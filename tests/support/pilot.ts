@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { repoRoot } from "./repo.ts";
+import type { SpeedDreams } from "./speed-dreams.ts";
 import {
   type RaceSystems,
   speedIndex,
@@ -42,6 +43,28 @@ function frameOf(m: RaceSystems): Float64Array {
 function lineIndex(distance: number, length: number): number {
   const wrapped = ((distance % length) + length) % length;
   return Math.min(count - 1, Math.floor((wrapped / length) * count));
+}
+
+export function driveTowards(
+  m: SpeedDreams,
+  f: Float64Array,
+  [px, py]: [number, number],
+  room: number,
+): void {
+  const speed = Math.abs(f[speedIndex] ?? 0);
+  const dx = px - (f[13] ?? 0);
+  const dy = py - (f[14] ?? 0);
+  const angle = Math.atan2(dy, dx) - Math.atan2(f[2] ?? 0, f[1] ?? 1);
+  const reach = Math.max(1, Math.hypot(dx, dy));
+  const steer =
+    Math.atan((2 * wheelbase * Math.sin(angle)) / reach) / steerLock;
+  m._sdInputAnalog(
+    1,
+    Math.max(-1, Math.min(1, steer)),
+    Math.max(0, Math.min(1, room * 0.5)),
+    speed > 1 ? Math.max(0, Math.min(1, -room * 0.35)) : 0,
+  );
+  m._sdStep(1);
 }
 
 export class Pilot {
@@ -88,21 +111,12 @@ export class Pilot {
     const distance = f[distanceIndex] ?? 0;
     const speed = Math.abs(f[speedIndex] ?? 0);
     const look = Math.max(8, speed * 0.45);
-    const [px, py] = this.world(lineIndex(distance + look, this.length));
-    const dx = px - (f[13] ?? 0);
-    const dy = py - (f[14] ?? 0);
-    const angle = Math.atan2(dy, dx) - Math.atan2(f[2] ?? 0, f[1] ?? 1);
-    const reach = Math.max(1, Math.hypot(dx, dy));
-    const steer =
-      Math.atan((2 * wheelbase * Math.sin(angle)) / reach) / steerLock;
-    const room = this.targetSpeed(distance, speed) - speed;
-    this.m._sdInputAnalog(
-      1,
-      Math.max(-1, Math.min(1, steer)),
-      Math.max(0, Math.min(1, room * 0.5)),
-      speed > 1 ? Math.max(0, Math.min(1, -room * 0.35)) : 0,
+    driveTowards(
+      this.m,
+      f,
+      this.world(lineIndex(distance + look, this.length)),
+      this.targetSpeed(distance, speed) - speed,
     );
-    this.m._sdStep(1);
   }
 
   driveUntil(done: () => boolean, limit = 400000): void {

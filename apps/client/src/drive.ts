@@ -1793,6 +1793,7 @@ async function main(): Promise<void> {
     const messages = engine.stewardMessages(stewardSeen);
     stewardSeen = messages.at(-1)?.id ?? stewardSeen;
     hud.updateStewards(messages, steward, engine.stewardFlags(), now);
+    pitWall.stewards(messages, now);
     showIncidents(messages);
   };
   const beepLights = () => {

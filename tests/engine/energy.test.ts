@@ -1,6 +1,10 @@
 import { existsSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import {
+  difficultyScale,
+  planWeekend,
+} from "../../apps/client/src/game/weekend.ts";
+import {
   accelerateTo,
   energyReader,
   lapsIndex,
@@ -9,12 +13,85 @@ import {
   startRace,
   statusReader,
 } from "../support/race-systems.ts";
+import {
+  sessionKind,
+  startField,
+  timingOf,
+  type Weekend,
+} from "../support/race-weekend.ts";
 import { wasm } from "../support/speed-dreams.ts";
 
 const none = 0;
 const medium = 1;
 const boost = 3;
 const full = 4e6;
+const raceLaps = 5;
+const sampleSteps = 20;
+const sampleSeconds = sampleSteps / 500;
+
+interface LapEnergy {
+  boost: number;
+  lowest: number;
+  topped: number;
+  harvested: number;
+  deployed: number;
+}
+
+function freshLap(): LapEnergy {
+  return { boost: 0, lowest: Infinity, topped: 0, harvested: 0, deployed: 0 };
+}
+
+function aiEnergyReader(m: RaceSystems) {
+  const memory = m._malloc(21 * 8);
+  return () => {
+    m._sdEnergyInfo(memory);
+    const v = new Float64Array(m.HEAPF64.buffer, memory, 21);
+    return {
+      battery: v[0] ?? 0,
+      capacity: v[1] ?? 0,
+      mode: v[7] ?? 0,
+      lapDeployed: v[12] ?? 0,
+      lapHarvested: v[13] ?? 0,
+    };
+  };
+}
+
+async function soloRaceEnergy(): Promise<LapEnergy[]> {
+  const [driver] = planWeekend("corvus", 0, null).entrants;
+  if (!driver) throw new Error("season data has no field");
+  const m = (await startField({
+    kind: sessionKind.race,
+    laps: raceLaps,
+    seed: 1,
+    plan: { entrants: [driver], slots: [0] },
+    difficulty: difficultyScale(75),
+  })) as unknown as Weekend & RaceSystems;
+  const read = aiEnergyReader(m);
+  const laps: LapEnergy[] = [];
+  let lap = freshLap();
+  let seen = 0;
+  for (let step = 0; step < (raceLaps + 1) * 150 * 25; step++) {
+    m._sdStep(sampleSteps);
+    const now = read();
+    const [car] = timingOf(m, 1);
+    if (!car) throw new Error("no timing for the car");
+    if (now.mode === boost) lap.boost += sampleSeconds;
+    if (now.battery >= now.capacity) lap.topped += sampleSeconds;
+    lap.lowest = Math.min(lap.lowest, now.battery);
+    if (car.laps !== seen) {
+      if (seen >= 1)
+        laps.push({
+          ...lap,
+          harvested: now.lapHarvested,
+          deployed: now.lapDeployed,
+        });
+      seen = car.laps;
+      lap = freshLap();
+    }
+    if (car.finished) break;
+  }
+  return laps;
+}
 
 function fuelOf(m: RaceSystems): number {
   const memory = m._malloc(24 * 8);
@@ -133,6 +210,21 @@ describe.runIf(existsSync(wasm))("ERS and fuel from the engine", () => {
     expect(standard).toBeLessThan(0.14);
     expect(await burn(0)).toBeLessThan(standard);
     expect(await burn(3)).toBeGreaterThan(standard);
+  });
+});
+
+describe.runIf(existsSync(wasm))("AI energy management", () => {
+  test("a racing AI car Boosts every lap and lives on what it harvests without running flat or sitting full", async () => {
+    const laps = await soloRaceEnergy();
+    expect(laps).toHaveLength(raceLaps);
+    for (const lap of laps) {
+      expect(lap.boost).toBeGreaterThan(8);
+      expect(lap.lowest).toBeGreaterThan(0.25e6);
+      expect(lap.topped).toBeLessThan(1);
+      expect(lap.harvested).toBeGreaterThan(6.5e6);
+    }
+    for (const lap of laps.slice(1))
+      expect(Math.abs(lap.deployed - lap.harvested)).toBeLessThan(0.8e6);
   });
 });
 

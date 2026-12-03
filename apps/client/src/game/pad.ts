@@ -22,7 +22,7 @@ const roomPattern = /^[A-Za-z0-9_-]{22}$/;
 const inputBytes = 36;
 const packetFloats = 11;
 const siteRetry = 1500;
-const siteTries = 80;
+const siteTries = 120;
 const openingNote = "Opening a secure link for your phone…";
 
 export interface PadInput {

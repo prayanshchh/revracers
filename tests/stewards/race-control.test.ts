@@ -57,12 +57,17 @@ function field(cars: number): WeekendPlan {
   return subset(planWeekend("corvus", 3, null), cars);
 }
 
-async function race(laps: number, rules: Rules, autopilot = true) {
+async function race(
+  laps: number,
+  rules: Rules,
+  autopilot = true,
+  plan = field(fieldCars),
+) {
   return (await startField({
     kind: sessionKind.race,
     laps,
     seed: 2,
-    plan: field(fieldCars),
+    plan,
     autopilot,
     rules,
   })) as unknown as Raced;
@@ -382,7 +387,17 @@ describe.runIf(existsSync(wasm))("race control", () => {
   }, 600_000);
 
   test("racing on through a virtual safety car breaks the delta and is penalised", async () => {
-    const m = await race(3, {}, false);
+    const grid = field(fieldCars);
+    const player = grid.entrants.findIndex((entrant) => entrant.player);
+    const pole = grid.slots.indexOf(0);
+    const slots = grid.slots.map((slot, index) =>
+      index === player
+        ? 0
+        : index === pole
+          ? (grid.slots[player] ?? slot)
+          : slot,
+    );
+    const m = await race(3, {}, false, { ...grid, slots });
     const pilot = new Pilot(m, 0.85);
     holdOnGrid(m);
     let deployed = false;

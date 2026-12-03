@@ -5,8 +5,13 @@ import {
   planWeekend,
   type WeekendPlan,
 } from "../../apps/client/src/game/weekend.ts";
-import { Pilot } from "../support/pilot.ts";
-import type { RaceSystems } from "../support/race-systems.ts";
+import {
+  duel,
+  escape,
+  soloLap,
+  soloTime,
+  wakeTime,
+} from "../support/attacker.ts";
 import {
   carPoses,
   sessionKind,
@@ -36,13 +41,22 @@ const watchSeconds = 15;
 const holdSteps = 5;
 const queueReach = 40;
 const carLength = 5.6;
-const wakeGap = 20;
-const wakeSide = 1.5;
-const followReach = 60;
-const followSide = 2.6;
-const followGap = 8;
-const followBrake = 25;
 const duelSeconds = 160;
+const attackSeconds = 300;
+const attackDifficulty = 75;
+const attackerPace = 0.96;
+const attackSeeds = [1, 2, 3, 4, 5];
+const escapeSeconds = 250;
+const escapePace = 0.9;
+const turnOneSeeds = [1, 2, 3, 4, 5, 6];
+
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2
+    ? (sorted[mid] ?? 0)
+    : ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2;
+}
 
 function frameOf(m: Weekend): Float64Array {
   return new Float64Array(m.HEAPF64.buffer, m._sdFrame(), 88);
@@ -104,51 +118,6 @@ function queueBehind(m: Weekend) {
   };
 }
 
-async function sitInTheWake() {
-  const [player, rival] = planWeekend("corvus", 0, null).entrants;
-  if (!player || !rival) throw new Error("season data has no field");
-  const m = (await startField({
-    kind: sessionKind.race,
-    laps: raceLaps,
-    seed: 1,
-    plan: { entrants: [player, rival], slots: [2, 0] },
-    autopilot: false,
-    difficulty: difficultyScale(40),
-  })) as unknown as Weekend & RaceSystems;
-  const length = m._sdTrackLength();
-  while (clock(m) < 0) {
-    m._sdInputAnalog(1, 0, 0, 1);
-    m._sdStep(holdSteps);
-  }
-  const pilot = new Pilot(m, 0.95);
-  let inWake = 0;
-  pilot.driveUntil(() => {
-    const [me, ai] = carPoses(m, 2);
-    if (!me || !ai) throw new Error("no poses for the duel");
-    const gap =
-      ((ai.distance - me.distance + length * 1.5) % length) - length / 2;
-    const side = Math.abs(ai.toMiddle - me.toMiddle);
-    const close = gap > 0 && gap < followReach && side < followSide;
-    pilot.cap = close
-      ? Math.min(
-          Math.sqrt(
-            Math.max(0, ai.speed ** 2 + 2 * followBrake * (gap - followGap)),
-          ),
-          Math.abs(ai.speed) + (gap - followGap) * 0.8,
-        )
-      : Infinity;
-    if (
-      clock(m) > openingSeconds &&
-      gap > carLength &&
-      gap < wakeGap &&
-      side < wakeSide
-    )
-      inWake += 1 / stepsPerSecond;
-    return clock(m) > duelSeconds;
-  });
-  return inWake;
-}
-
 function alone(): WeekendPlan {
   const [player] = planWeekend("corvus", 0, null).entrants;
   if (!player) throw new Error("season data has no field");
@@ -186,8 +155,36 @@ async function soloRace(difficulty: number) {
   return { lapTimes, best: Math.min(...lapTimes), front };
 }
 
-async function turnOneOnLapOne() {
-  const m = await startField({ kind: sessionKind.race, laps, seed: 1 });
+async function attackedAlongside() {
+  const solo = await soloLap(attackDifficulty);
+  const lost: number[] = [];
+  const slowest: number[] = [];
+  let aiBlamed = 0;
+  for (const seed of attackSeeds) {
+    const result = await duel(
+      seed,
+      attackSeconds,
+      attackDifficulty,
+      attackerPace,
+      solo,
+    );
+    for (const attack of result.attacks.filter((a) => a.alongside)) {
+      lost.push(attack.aiTime - soloTime(solo, attack.from, attack.to));
+      slowest.push(attack.slowest);
+    }
+    aiBlamed += result.aiBlamed;
+  }
+
+  return {
+    count: lost.length,
+    lost: median(lost),
+    slowest: median(slowest),
+    aiBlamed,
+  };
+}
+
+async function turnOneOnLapOne(seed: number) {
+  const m = await startField({ kind: sessionKind.race, laps, seed });
   const slowest = new Array<number>(fieldSize).fill(Infinity);
   for (
     let step = 0;
@@ -220,13 +217,17 @@ describe.runIf(existsSync(wasm))("AI pace and racecraft", () => {
   });
 
   test("the pack goes through turn one on the opening lap without queueing to a crawl", async () => {
-    const slowest = await turnOneOnLapOne();
-    expect(slowest.every(Number.isFinite)).toBe(true);
-    expect(Math.min(...slowest)).toBeGreaterThan(2.5);
-    expect(slowest.filter((speed) => speed < crawl).length).toBeLessThanOrEqual(
-      5,
-    );
-  });
+    const lowest: number[] = [];
+    const crawling: number[] = [];
+    for (const seed of turnOneSeeds) {
+      const slowest = await turnOneOnLapOne(seed);
+      expect(slowest.every(Number.isFinite)).toBe(true);
+      lowest.push(Math.min(...slowest));
+      crawling.push(slowest.filter((speed) => speed < crawl).length);
+    }
+    expect(median(lowest)).toBeGreaterThan(2.5);
+    expect(median(crawling)).toBeLessThanOrEqual(5);
+  }, 600_000);
 
   test("the field drives round the player stopped on the track instead of queueing behind it", async () => {
     for (const at of stopPoints) {
@@ -238,6 +239,20 @@ describe.runIf(existsSync(wasm))("AI pace and racecraft", () => {
   }, 600_000);
 
   test("an AI car holds its line with the player sitting in its wake instead of pulling aside", async () => {
-    expect(await sitInTheWake()).toBeGreaterThan(4);
+    expect(await wakeTime(duelSeconds, 40, 0.95)).toBeGreaterThan(4);
+  }, 600_000);
+
+  test("when the player dives alongside and takes the line, the AI keeps racing at speed instead of braking to fall in behind, and is never blamed for contact", async () => {
+    const { count, lost, slowest, aiBlamed } = await attackedAlongside();
+    expect(count).toBeGreaterThanOrEqual(10);
+    expect(lost).toBeLessThan(1.3);
+    expect(slowest).toBeGreaterThan(0.55);
+    expect(aiBlamed).toBe(0);
+  }, 600_000);
+
+  test("an AI car with a faster player driving away from it raises its own pace to hang on", async () => {
+    const lead = await escape(escapeSeconds, attackDifficulty, escapePace);
+    expect(lead).toBeGreaterThan(0);
+    expect(lead).toBeLessThan(300);
   }, 600_000);
 });

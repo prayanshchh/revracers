@@ -28,6 +28,8 @@ const double gripFloor = 17.0;
 const double gripAero = 0.006;
 const double brakeFloor = 19.0;
 const double brakeAero = 0.0034;
+const double slowGrip = 8.0;
+const double slowGripFade = 35.0;
 const double raceManage = 0.97;
 const double racePush = 1.0;
 const double openingManage = 0.93;
@@ -85,7 +87,27 @@ const double passGain = 10.0;
 const double passDecel = 9.0;
 const double passFloor = 6.0;
 const int passSteps = 6;
-const double attackOverlap = 1.0;
+const double mirrorReach = 0.4;
+const double racerClearance = 0.5;
+const double levelRoom = 0.6;
+const double lateDefend = 0.35;
+const double markStep = 50.0;
+const double gapWindow = 8.0;
+const double gapJump = 0.5;
+const double matchGain = 1.0;
+const double matchFade = 0.05;
+const double matchLost = 3.0;
+const double crowdGap = 25.0;
+const double humanFightShare = 2.0;
+const double fightLineCost = 0.4;
+const double coverInside = 1.5;
+const double outsideShare = 0.6;
+const double brakingMoveReach = 15.0;
+const double brakingMoveCmd = 0.3;
+const double yieldLift = 0.9;
+const double racerYaw = 1.0;
+const double racerSpeed = 6.0;
+const double racerBeyond = 1.5;
 const double offTrackSpeed = 26.0;
 const double offTrackDamaged = 0.45;
 const double limpLeak = 0.6;
@@ -158,8 +180,14 @@ const double longMouth = 80.0;
 const double mouthClear = 1.0;
 const double fastLaneOffset = 1.2;
 const double fastLaneRamp = 40.0;
+const int pitMergeSamples = 40;
+const double pitMergeLook = 60.0;
+const double pitMergeChord = 6.0;
 const int garageBays = 25;
 const double openingLapTime = 45.0;
+const double lineBlendTime = 4.0;
+const double wetLineOff = 0.03;
+const double lineBlendStep = 0.02;
 const double crawlSpeed = 3.0;
 const double crawlRivalSpeed = 1.5;
 const double reverseClear = 9.0;
@@ -197,6 +225,14 @@ struct PitLayout
     double entry, wallStart, wallEnd, exit, pitWall, shift, ramp, fastLane, speedLimit, boxLateral, garageStart, spacing, firstBay, side = 1.0;
 };
 
+struct LaneSet
+{
+    std::vector<double> line;
+    std::vector<double> kappa;
+    std::vector<float> lateral[laneCount];
+    std::vector<float> speed[laneCount];
+};
+
 struct TrackModel
 {
     tTrack *track = nullptr;
@@ -205,6 +241,10 @@ struct TrackModel
     std::vector<tTrackSeg *> segments;
     std::vector<double> line;
     std::vector<double> rawLine;
+    std::vector<double> openingRaw;
+    LaneSet race;
+    LaneSet opening;
+    double blend = 1.0;
     std::vector<double> leftBound;
     std::vector<double> rightBound;
     std::vector<double> leftLimit;
@@ -213,6 +253,7 @@ struct TrackModel
     std::vector<double> centreKappa;
     std::vector<double> pitLateral;
     std::vector<double> gain;
+    std::vector<double> openingGain;
     std::vector<float> laneLateral[laneCount];
     std::vector<float> laneSpeed[laneCount];
     std::vector<double> gridX;
@@ -305,6 +346,11 @@ struct Driver
     double passGoal = 0;
     double box = -1;
     bool stacked = false;
+    double brakeOff = 0;
+    double match = 0;
+    double deficit = 0;
+    bool deficitKnown = false;
+    double deficitAge = 0;
 };
 
 enum HumanPhase
@@ -340,6 +386,11 @@ double strickenUntil = -1;
 bool playerStricken = false;
 HumanPit humanPit;
 double paceScale = 1.0;
+double dryShare = 1.0;
+bool wetLines = false;
+double lineClock = -1.0;
+std::vector<std::vector<double>> markTimes;
+std::vector<int> lastMarks;
 
 double wrap(double d)
 {
@@ -457,23 +508,28 @@ double lateralLimit(double v)
     return gripFloor + gripAero * v * v;
 }
 
-double remainingGrip(double v, double k, double limit)
+double cornerGrip(double v, double boost)
 {
-    double used = std::min(1.0, pow(k * v * v / lateralLimit(v), 2.0));
+    return lateralLimit(v) + boost * std::max(0.0, 1.0 - v / slowGripFade);
+}
+
+double remainingGrip(double v, double k, double limit, double boost)
+{
+    double used = std::min(1.0, pow(k * v * v / cornerGrip(v, boost), 2.0));
     return limit * sqrt(1.0 - used);
 }
 
-double brakeLimit(double v, double k)
+double brakeLimit(double v, double k, double boost = slowGrip)
 {
-    return remainingGrip(v, k, brakeFloor + brakeAero * v * v);
+    return remainingGrip(v, k, brakeFloor + brakeAero * v * v, boost);
 }
 
-double cornerSpeed(double k)
+double cornerSpeed(double k, double boost)
 {
     double size = std::max(fabs(k), 1e-6);
     double v = topSpeed;
     for (int i = 0; i < 30; i++)
-        v = std::min(topSpeed, sqrt(lateralLimit(v) / size));
+        v = std::min(topSpeed, sqrt(cornerGrip(v, boost) / size));
     return v;
 }
 
@@ -492,13 +548,13 @@ void smooth(std::vector<double> &values, int width)
     values = sum;
 }
 
-void buildLanes()
+void buildLaneSet(const std::vector<double> &raw, const std::vector<double> &gain, double boost, LaneSet &lanes)
 {
     int n = model.count;
-    model.line = model.rawLine;
-    smooth(model.line, lineSmoothing);
+    lanes.line = raw;
+    smooth(lanes.line, lineSmoothing);
     for (int i = 0; i < n; i++)
-        model.line[i] = std::max(model.rightBound[i], std::min(model.leftBound[i], model.line[i]));
+        lanes.line[i] = std::max(model.rightBound[i], std::min(model.leftBound[i], lanes.line[i]));
     for (int j = 0; j < laneCount; j++)
     {
         std::vector<double> lateral(n);
@@ -507,7 +563,7 @@ void buildLanes()
         for (int i = 0; i < n; i++)
         {
             double limit = sign > 0 ? model.leftBound[i] : model.rightBound[i];
-            room[i] = std::max(0.0, std::min(fabs(laneOffsets[j]), (limit - model.line[i]) * sign));
+            room[i] = std::max(0.0, std::min(fabs(laneOffsets[j]), (limit - lanes.line[i]) * sign));
         }
         std::vector<double> tight = room;
         for (int i = 0; i < n; i++)
@@ -516,7 +572,7 @@ void buildLanes()
         smooth(tight, laneSmoothing);
         smooth(tight, laneSmoothing);
         for (int i = 0; i < n; i++)
-            lateral[i] = model.line[i] + sign * tight[i];
+            lateral[i] = lanes.line[i] + sign * tight[i];
         std::vector<double> px(n), py(n), k(n);
         for (int i = 0; i < n; i++)
             globalPoint(i * sampleStep, lateral[i], &px[i], &py[i]);
@@ -527,10 +583,10 @@ void buildLanes()
         }
         smooth(k, 1);
         if (j == laneCentre)
-            model.kappa = k;
+            lanes.kappa = k;
         std::vector<double> limit(n);
         for (int i = 0; i < n; i++)
-            limit[i] = cornerSpeed(k[i]) * model.gain[i];
+            limit[i] = cornerSpeed(k[i], boost) * gain[i];
         int start = (int)(std::min_element(limit.begin(), limit.end()) - limit.begin());
         std::vector<double> speed = limit;
         for (int pass = 0; pass < speedPasses; pass++)
@@ -539,17 +595,63 @@ void buildLanes()
                 int i = (start + m) % n;
                 int next = (i + 1) % n;
                 double v = speed[next];
-                double reach = sqrt(v * v + 2.0 * sampleStep * brakeLimit(v, k[next]));
+                double reach = sqrt(v * v + 2.0 * sampleStep * brakeLimit(v, k[next], boost));
                 speed[i] = std::min(limit[i], reach);
             }
-        model.laneLateral[j].resize(n);
-        model.laneSpeed[j].resize(n);
-        for (int i = 0; i < n; i++)
+        lanes.lateral[j].assign(lateral.begin(), lateral.end());
+        lanes.speed[j].assign(speed.begin(), speed.end());
+    }
+}
+
+void applyBlend(double w)
+{
+    model.blend = w;
+    const LaneSet &a = model.opening;
+    const LaneSet &b = model.race;
+    bool mixed = w > 0.0 && w < 1.0;
+    model.line.resize(model.count);
+    model.kappa.resize(model.count);
+    for (int i = 0; i < model.count; i++)
+    {
+        model.line[i] = a.line[i] + (b.line[i] - a.line[i]) * w;
+        model.kappa[i] = a.kappa[i] + (b.kappa[i] - a.kappa[i]) * w;
+    }
+    for (int j = 0; j < laneCount; j++)
+    {
+        model.laneLateral[j].resize(model.count);
+        model.laneSpeed[j].resize(model.count);
+        for (int i = 0; i < model.count; i++)
         {
-            model.laneLateral[j][i] = (float)lateral[i];
-            model.laneSpeed[j][i] = (float)speed[i];
+            model.laneLateral[j][i] = a.lateral[j][i] + (b.lateral[j][i] - a.lateral[j][i]) * (float)w;
+            model.laneSpeed[j][i] = mixed ? std::min(a.speed[j][i], b.speed[j][i]) : w > 0.0 ? b.speed[j][i] : a.speed[j][i];
         }
     }
+}
+
+void buildLanes()
+{
+    buildLaneSet(model.rawLine, model.gain, slowGrip, model.race);
+    if (model.openingRaw.empty())
+        buildLaneSet(model.rawLine, model.gain, slowGrip, model.opening);
+    else
+        buildLaneSet(model.openingRaw, model.openingGain, 0.0, model.opening);
+    applyBlend(model.blend);
+}
+
+void followLineFor(double sinceSignal, double now)
+{
+    double water = sdWeatherWaterAt(0.0, sampled(model.line, 0.0));
+    wetLines = water > (wetLines ? wetLineOff : wetTrack);
+    if (lineClock >= 0.0 && now > lineClock)
+    {
+        double step = (now - lineClock) / lineBlendTime;
+        dryShare += std::max(-step, std::min(step, (wetLines ? 0.0 : 1.0) - dryShare));
+    }
+    lineClock = now;
+    double w = dryShare * std::max(0.0, std::min(1.0, (sinceSignal - openingLapTime) / lineBlendTime));
+    w = floor(w / lineBlendStep + 0.5) * lineBlendStep;
+    if (model.ready && fabs(w - model.blend) > 1e-9)
+        applyBlend(w);
 }
 
 struct Frame
@@ -860,6 +962,42 @@ double pitSpeedCap(const Driver &driver, double s)
 
 void updateStricken(tSituation *s);
 
+void noteDeficit(Driver &driver, double deficit)
+{
+    if (driver.deficitKnown && fabs(deficit - driver.deficit) < gapJump)
+        driver.match = std::max(0.0, std::min(1.0, driver.match + matchGain * (deficit - driver.deficit)));
+    driver.deficit = deficit;
+    driver.deficitKnown = true;
+    driver.deficitAge = 0;
+}
+
+void updateMarks(tSituation *s)
+{
+    int count = std::max(1, (int)(model.length / markStep));
+    if ((int)markTimes.size() != s->_ncars || (int)markTimes[0].size() != count)
+    {
+        markTimes.assign(s->_ncars, std::vector<double>(count, -1e9));
+        lastMarks.assign(s->_ncars, -1);
+    }
+    double now = s->currentTime;
+    bool watching = human(0) && activeCar(s, 0);
+    for (int c = 0; c < s->_ncars; c++)
+    {
+        int mark = std::min(count - 1, (int)(wrap(s->cars[c]->_distFromStartLine) / markStep));
+        if (mark == lastMarks[c])
+            continue;
+        lastMarks[c] = mark;
+        markTimes[c][mark] = now;
+        if (!watching)
+            continue;
+        if (c != 0 && now - markTimes[0][mark] < gapWindow)
+            noteDeficit(drivers[c], now - markTimes[0][mark]);
+        for (int i = 1; c == 0 && i < s->_ncars; i++)
+            if (now - markTimes[i][mark] < gapWindow)
+                noteDeficit(drivers[i], markTimes[i][mark] - now);
+    }
+}
+
 bool turningIn(int i, tCarElt *car)
 {
     if (!human(i))
@@ -885,6 +1023,7 @@ void updateForecasts(tSituation *s)
         return;
     forecastClock = s->currentTime;
     updateStricken(s);
+    updateMarks(s);
     for (int i = 0; i < s->_ncars; i++)
     {
         tCarElt *car = s->cars[i];
@@ -968,6 +1107,8 @@ struct Rival
     int index;
     double gap;
     bool attacker;
+    bool level;
+    bool racer;
 };
 
 int nextCornerSide(double s, double look)
@@ -1035,7 +1176,7 @@ double candidateCost(const Driver &driver, tCarElt *car, const std::vector<Rival
             const Forecast &f = forecasts[rival.index];
             double gap = rival.gap + (f.s[k] - f.s[0]) - (pos - start);
             double lateralGap = fabs(f.l[k] - lateral);
-            double side = halfLat + f.halfLat[k] + lateralClearance + slowMargin(next);
+            double side = halfLat + f.halfLat[k] + (rival.level ? racerClearance : lateralClearance + slowMargin(next));
             double reach = (halfLong + f.halfLong[k] + longClearance) / alongScale(pos, lateral);
             if (lateralGap >= side)
                 continue;
@@ -1055,19 +1196,81 @@ double candidateCost(const Driver &driver, tCarElt *car, const std::vector<Rival
         pos += progress * planStep;
     }
     double travelled = pos - start;
-    double offLine = fabs(candidate) * offLineCost * (driver.task == AI_PUSH_LAP ? pushLapLineWeight : 1.0);
+    double lineCost = offLineCost;
+    for (const Rival &rival : rivals)
+        if (rival.racer && fabs(rival.gap) < std::max(1.0, (double)car->_speed_x) * fightGapAhead)
+            lineCost = fightLineCost;
+    double offLine = fabs(candidate) * lineCost * (driver.task == AI_PUSH_LAP ? pushLapLineWeight : 1.0);
     double firstLap = sdRaceControlSinceSignal(s) < 12.0 ? 3.0 : 1.0;
     double change = fabs(candidate - driver.laneTarget) * laneChangeCost * firstLap;
     return -travelled + offLine + change + penalty;
 }
 
-bool attackerBehind(int index, int i, double gap)
+double axleAhead(tCarElt *car)
 {
-    const Forecast &me = forecasts[index];
-    const Forecast &f = forecasts[i];
-    double overlap = gap + me.halfLong[0] + f.halfLong[0];
-    bool inLine = fabs(f.l[0] - me.l[0]) < me.halfLat[0] + f.halfLat[0];
-    return human(i) && !drivers[index].opening && overlap < (inLine ? attackOverlap : 0.0);
+    return 0.5 * (car->priv.wheel[FRNT_RGT].relPos.x + car->priv.wheel[FRNT_LFT].relPos.x);
+}
+
+bool earnedRoom(tSituation *s, int car, int from)
+{
+    return delta(s->cars[from]->_distFromStartLine, s->cars[car]->_distFromStartLine) + axleAhead(s->cars[car]) >= mirrorReach;
+}
+
+double offTrackBy(tCarElt *car)
+{
+    double pos = car->_distFromStartLine;
+    double lateral = car->_trkPos.toMiddle;
+    return std::max(lateral - sampled(model.leftLimit, pos), sampled(model.rightLimit, pos) - lateral);
+}
+
+bool racingHuman(tSituation *s, int index, int i)
+{
+    tCarElt *car = s->cars[i];
+    return human(i) && !drivers[index].opening && !playerStricken && car->_speed_x > racerSpeed && fabs(relativeYaw(car)) < racerYaw && offTrackBy(car) < racerBeyond;
+}
+
+bool owesPlace(int i, int index)
+{
+    return sdStewardsGiveBackTo(i) == index;
+}
+
+bool roomFor(tSituation *s, int index, int i)
+{
+    return earnedRoom(s, index, i) || owesPlace(i, index);
+}
+
+bool attackerBehind(tSituation *s, int index, int i, double gap)
+{
+    return racingHuman(s, index, i) && gap < 0 && !earnedRoom(s, i, index);
+}
+
+bool attackedUnderBraking(int index, tCarElt *car, tSituation *s)
+{
+    if (car->_brakeCmd < brakingMoveCmd)
+        return false;
+    for (int i = 0; i < s->_ncars; i++)
+    {
+        if (!racingHuman(s, index, i) || !activeCar(s, i))
+            continue;
+        double gap = delta(car->_distFromStartLine, s->cars[i]->_distFromStartLine);
+        if (gap < 0 && gap > -brakingMoveReach)
+            return true;
+    }
+    return false;
+}
+
+double holdLineUnderBraking(int index, Driver &driver, tCarElt *car, tSituation *s, double lateral)
+{
+    double line = sampled(model.line, car->_distFromStartLine);
+    double off = car->_trkPos.toMiddle - line;
+    if (!attackedUnderBraking(index, car, s))
+    {
+        driver.brakeOff = off;
+        return lateral;
+    }
+    const auto towardLine = [&](double x) { return std::max(std::min(0.0, driver.brakeOff), std::min(std::max(0.0, driver.brakeOff), x)); };
+    driver.brakeOff = towardLine(off);
+    return line + towardLine(lateral - line);
 }
 
 void gatherRivals(tCarElt *car, tSituation *s, int index, std::vector<Rival> &rivals)
@@ -1081,7 +1284,7 @@ void gatherRivals(tCarElt *car, tSituation *s, int index, std::vector<Rival> &ri
             continue;
         double gap = delta(car->_distFromStartLine, s->cars[i]->_distFromStartLine);
         if (gap > -rivalWindowBehind && gap < rivalWindowAhead)
-            rivals.push_back({i, gap, attackerBehind(index, i, gap)});
+            rivals.push_back({i, gap, attackerBehind(s, index, i, gap), racingHuman(s, index, i) && roomFor(s, index, i), racingHuman(s, index, i)});
     }
 }
 
@@ -1117,8 +1320,9 @@ double fightBonus(int index, const Driver &driver, tCarElt *car, tSituation *s, 
         {
             double rivalInside = (f.l[6] - lineLateral) * side;
             double clearOfRival = towardsInside - rivalInside;
-            if (clearOfRival > f.halfLat[6] * 2.0 + 0.4)
-                bonus += attackBonus * driver.racecraft * ramp(attackFrom, attackFull, rival.gap / v);
+            double room = f.halfLat[6] * 2.0 + 0.4;
+            double share = clearOfRival > room ? 1.0 : rival.racer && rivalInside > coverInside && clearOfRival < -room ? outsideShare : 0.0;
+            bonus += share * attackBonus * driver.racecraft * ramp(attackFrom, attackFull, rival.gap / v);
         }
         else if (rival.gap < 0 && -rival.gap / v < fightGapBehind && !drivers[rival.index].blueFlag)
         {
@@ -1126,7 +1330,8 @@ double fightBonus(int index, const Driver &driver, tCarElt *car, tSituation *s, 
             bool overlapped = -rival.gap < reach;
             bool brakingNow = sampled(model.kappa, pos + v * 0.8) != 0.0 && targetSpeedAt(driver, pos + v * 0.8, 0.0) < v - 5.0;
             bool holding = driver.defendMoves > 0 && fabs(candidate - driver.laneTarget) < 0.01;
-            bool moving = driver.defendMoves == 0 && !brakingNow;
+            bool late = human(rival.index) && -rival.gap / v < lateDefend;
+            bool moving = driver.defendMoves == 0 && !brakingNow && !late;
             if (!overlapped && (holding || moving) && towardsInside > 1.0 && towardsInside < 4.5)
                 bonus += defendBonus * driver.racecraft;
         }
@@ -1275,7 +1480,7 @@ double passStricken(int index, Driver &driver, tCarElt *car, tSituation *s, doub
     return driver.passLateral;
 }
 
-double lateralSafety(int index, tCarElt *car, tSituation *s, double wanted, double *speedFactor)
+double lateralSafety(int index, tCarElt *car, tSituation *s, double wanted, double *speedFactor, bool *held)
 {
     int skip = drivers[index].passing;
     double pos = car->_distFromStartLine;
@@ -1284,6 +1489,9 @@ double lateralSafety(int index, tCarElt *car, tSituation *s, double wanted, doub
     double high = sampled(model.leftBound, pos);
     const Forecast &me = forecasts[index];
     bool squeezed = false;
+    bool crowded = false;
+    bool giving = false;
+    bool beside = false;
     for (int i = 0; i < s->_ncars; i++)
     {
         if (i == index || i == skip || !activeCar(s, i) || ghostCar(i))
@@ -1293,24 +1501,33 @@ double lateralSafety(int index, tCarElt *car, tSituation *s, double wanted, doub
         tCarElt *other = s->cars[i];
         const Forecast &f = forecasts[i];
         double gap = delta(pos, other->_distFromStartLine);
-        if (attackerBehind(index, i, gap))
+        if (attackerBehind(s, index, i, gap))
             continue;
         double reach = (me.halfLong[0] + f.halfLong[0] + (skip >= 0 ? 0.0 : 3.0)) / alongScale(pos, mine);
         if (fabs(gap) > reach)
             continue;
-        double side = me.halfLat[0] + f.halfLat[0] + hardClearance + slowMargin(me.v[0]);
+        bool racer = racingHuman(s, index, i);
+        double side = me.halfLat[0] + f.halfLat[0] + hardClearance + (racer ? 0.0 : slowMargin(me.v[0]));
+        bool level = racer && earnedRoom(s, i, index) && earnedRoom(s, index, i);
+        double keep = side + (level ? levelRoom : 0.0);
         double lateral = other->_trkPos.toMiddle;
         if (lateral > mine)
-            high = std::min(high, lateral - side);
+            high = std::min(high, racer ? std::max(lateral - keep, mine) : lateral - side);
         else
-            low = std::max(low, lateral + side);
-        squeezed = true;
+            low = std::max(low, racer ? std::min(lateral + keep, mine) : lateral + side);
+        beside = beside || (level && fabs(lateral - mine) < keep);
+        squeezed = squeezed || !racer;
+        giving = giving || (racer && !roomFor(s, index, i) && fabs(lateral - mine) < side);
+        crowded = true;
     }
-    if (squeezed && (wet(drivers[index]) || sdRaceControlRacingHeld() || slowCornerAhead(drivers[index], pos, me.v[0]) || high - low < squeezeRoom))
+    bool lift = squeezed && (wet(drivers[index]) || sdRaceControlRacingHeld() || slowCornerAhead(drivers[index], pos, me.v[0]));
+    if (giving)
+        *speedFactor = std::min(*speedFactor, yieldLift);
+    else if (lift || (crowded && high - low < squeezeRoom))
         *speedFactor = std::min(*speedFactor, squeezeLift);
-    if (low > high)
-        return (low + high) * 0.5;
-    return std::max(low, std::min(high, wanted));
+    double chosen = low > high ? (low + high) * 0.5 : std::max(low, std::min(high, wanted));
+    *held = beside && chosen != wanted;
+    return chosen;
 }
 
 bool holdsInside(int index, tCarElt *car, tSituation *s)
@@ -1537,9 +1754,11 @@ double conflictSpeed(int index, tCarElt *car, tSituation *s, double target)
             continue;
         bool hazard = i == drivers[index].passing;
         double stopGap = hazard ? passStopGap : 0.0;
-        bool rivalGivesRoom = !inPit && !human(i) && drivers[i].pit == PIT_NONE && sdRaceControlSinceSignal(s) > openingLapTime;
+        bool racer = !inPit && !hazard && racingHuman(s, index, i);
+        bool level = racer && roomFor(s, index, i);
+        bool rivalGivesRoom = !inPit && (!human(i) || level) && drivers[i].pit == PIT_NONE && sdRaceControlSinceSignal(s) > openingLapTime;
         double claimReach = (me.halfLong[0] + f.halfLong[0] + 3.0) / alongScale(f.s[0], f.l[0]);
-        double claimSide = me.halfLat[0] + f.halfLat[0] + hardClearance + slowMargin(f.v[0]);
+        double claimSide = me.halfLat[0] + f.halfLat[0] + hardClearance + (level ? 0.0 : slowMargin(f.v[0]));
         if (rivalGivesRoom && gap < claimReach && fabs(f.l[0] - me.l[0]) >= claimSide)
             continue;
         for (int k = 0; k <= conflictSteps; k++)
@@ -1547,7 +1766,7 @@ double conflictSpeed(int index, tCarElt *car, tSituation *s, double target)
             double t = k * planStep;
             double ahead = gap + (f.s[k] - f.s[0]);
             double travelled = me.s[k] - me.s[0];
-            double side = me.halfLat[k] + f.halfLat[k] + (inPit ? pitClearance : hazard ? passMargin : hardClearance + (opening && k == 0 ? 0.0 : slowMargin(me.v[k])));
+            double side = me.halfLat[k] + f.halfLat[k] + (inPit ? pitClearance : hazard ? passMargin : hardClearance + (level || (opening && k == 0) ? 0.0 : slowMargin(me.v[k])));
             if (fabs(f.l[k] - me.l[k]) >= side)
                 continue;
             double reach = (me.halfLong[k] + f.halfLong[k] + 0.8 + v * 0.015) / alongScale(me.s[k], opening ? (me.l[k] + f.l[k]) * 0.5 : me.l[k]) + stopGap;
@@ -1557,7 +1776,7 @@ double conflictSpeed(int index, tCarElt *car, tSituation *s, double target)
             if (k == 0)
             {
                 bool blocked = fabs(f.l[0] - me.l[0]) < me.halfLat[0] + f.halfLat[0] + 0.2 && f.v[0] <= crawlRivalSpeed && !(hazard && (room + stopGap > passTouch || fabs(drivers[index].passGoal - f.l[0]) > fabs(me.l[0] - f.l[0]) + passTouch));
-                double backOff = opening && f.v[0] > v ? v : v * overlapBackOff;
+                double backOff = racer || (opening && f.v[0] > v) ? v : v * overlapBackOff;
                 limit = std::min(limit, room <= 0 ? std::max(std::min(f.v[0] - 0.5, backOff), blocked ? 0.0 : crawlSpeed) : sqrt(std::max(0.0, f.v[0] * f.v[0] + 30.0 * room)));
                 break;
             }
@@ -1571,6 +1790,28 @@ double conflictSpeed(int index, tCarElt *car, tSituation *s, double target)
         }
     }
     return std::max(0.0, limit);
+}
+
+template <class Path>
+double pathSpeedCap(double pos, Path pathAt)
+{
+    double cap = 1e9;
+    for (double d = 0.0; d <= pitMergeLook; d += 4.0)
+    {
+        double at = pos + d;
+        double ax, ay, bx, by, cx, cy;
+        globalPoint(at - pitMergeChord, pathAt(at - pitMergeChord), &ax, &ay);
+        globalPoint(at, pathAt(at), &bx, &by);
+        globalPoint(at + pitMergeChord, pathAt(at + pitMergeChord), &cx, &cy);
+        double corner = cornerSpeed(curvatureOf(ax, ay, bx, by, cx, cy), slowGrip);
+        cap = std::min(cap, sqrt(corner * corner + 2.0 * brakeLimit(corner, 0.0) * d));
+    }
+    return cap;
+}
+
+double mergeSpeedCap(double pos)
+{
+    return pathSpeedCap(pos, [](double at) { return sampled(model.pitLateral, at); });
 }
 
 template <class Path>
@@ -1859,10 +2100,11 @@ void drivePit(int index, Driver &driver, tCarElt *car, tSituation *s, double dt)
         return;
     if (driver.pit == PIT_APPROACH)
     {
-        double braking = sqrt(limit * limit + 2.0 * 26.0 * std::max(0.0, wrap(p.wallStart - 40.0 - pos)));
-        double speed = std::min(targetSpeedAt(driver, pos, 0.0), braking);
-        double soon = std::min(targetSpeedAt(driver, pos + std::max(4.0, v * 0.25), 0.0), sqrt(limit * limit + 2.0 * 26.0 * std::max(0.0, wrap(p.wallStart - 40.0 - pos - v * 0.25))));
         const auto path = [&](double at) { return approachPath(at); };
+        double ahead = pos + std::max(4.0, v * 0.25);
+        double braking = sqrt(limit * limit + 2.0 * 26.0 * std::max(0.0, wrap(p.wallStart - 40.0 - pos)));
+        double speed = std::min({targetSpeedAt(driver, pos, 0.0), braking, pathSpeedCap(pos, path)});
+        double soon = std::min({targetSpeedAt(driver, ahead, 0.0), sqrt(limit * limit + 2.0 * 26.0 * std::max(0.0, wrap(p.wallStart - 40.0 - pos - v * 0.25))), pathSpeedCap(ahead, path)});
         steerAndGo(index, driver, car, s, path, speed, soon, dt);
         double across = p.pitWall + 0.6 - p.side * (car->_trkPos.toMiddle + pitShift(pos));
         bool reached = across < 0;
@@ -1922,10 +2164,14 @@ void drivePit(int index, Driver &driver, tCarElt *car, tSituation *s, double dt)
     {
         bool inLimit = onArc(pos, p.entry, p.wallEnd);
         double cap = inLimit ? std::min(limit, yieldCap(index, car, s)) : 1e9;
-        double speed = inLimit ? cap : std::min(45.0, targetSpeedAt(driver, pos, 0.0));
-        double soon = inLimit ? cap : std::min(45.0, targetSpeedAt(driver, pos + std::max(4.0, v * 0.25), 0.0));
+        double offLine = car->_trkPos.toMiddle - sampled(model.line, pos);
+        double ahead = pos + std::max(4.0, v * 0.25);
+        double speed = inLimit ? cap : std::min({45.0, targetSpeedAt(driver, pos, offLine), mergeSpeedCap(pos)});
+        double soon = inLimit ? cap : std::min({45.0, targetSpeedAt(driver, ahead, offLine), mergeSpeedCap(ahead)});
         steerAndGo(index, driver, car, s, lanePath, speed, soon, dt);
-        if (wrap(pos - p.exit - 10.0) < 200.0)
+        bool merged = wrap(pos - p.exit - pitMergeSamples * sampleStep) < 200.0;
+        bool astray = wrap(pos - p.exit) < 200.0 && (v < pitStuckSpeed || fabs(relativeYaw(car)) > pitSkew);
+        if (merged || astray)
         {
             driver.pit = PIT_NONE;
             driver.driveThrough = false;
@@ -1941,6 +2187,50 @@ void drivePit(int index, Driver &driver, tCarElt *car, tSituation *s, double dt)
     }
 }
 
+double matchedPush(Driver &driver, double dt)
+{
+    driver.deficitAge += dt;
+    if (driver.deficitAge > matchLost || cautious(driver))
+    {
+        driver.deficitKnown = false;
+        driver.match = std::max(0.0, driver.match - matchFade * dt);
+    }
+    return driver.match > 0.0 ? 1.0 + humanFightShare * driver.match : 0.0;
+}
+
+struct FightState
+{
+    bool chasing = false, chased = false, alongside = false, crowded = false;
+    double attack = 0, defend = 0, humanAttack = 0, humanDefend = 0;
+};
+
+FightState readFight(int index, tCarElt *car, tSituation *s)
+{
+    FightState f;
+    double pos = car->_distFromStartLine;
+    double v = std::max(5.0, (double)car->_speed_x);
+    const Forecast &me = forecasts[index];
+    for (int i = 0; i < s->_ncars; i++)
+    {
+        if (i == index || !activeCar(s, i) || ghostCar(i) || sdAiInPitLane(i))
+            continue;
+        double gap = delta(pos, s->cars[i]->_distFromStartLine);
+        double time = fabs(gap) / v;
+        if (gap < 0 && drivers[i].blueFlag)
+            continue;
+        bool racer = racingHuman(s, index, i);
+        double attack = gap > 0 && time < fightGapAhead ? ramp(attackFrom, attackFull, time) : 0.0;
+        double defend = gap < 0 && time < defendGap ? ramp(defendGap, defendFull, time) : 0.0;
+        f.chasing = f.chasing || (gap > 0 && time < fightGapAhead);
+        f.chased = f.chased || (gap < 0 && time < fightGapBehind);
+        (racer ? f.humanAttack : f.attack) = std::max(racer ? f.humanAttack : f.attack, attack);
+        (racer ? f.humanDefend : f.defend) = std::max(racer ? f.humanDefend : f.defend, defend);
+        f.alongside = f.alongside || (fabs(gap) < car->_dimension_x + overlapMargin && !racer);
+        f.crowded = f.crowded || (gap > 0 && gap < crowdGap && fabs(forecasts[i].l[0] - me.l[0]) < me.halfLat[0] + forecasts[i].halfLat[0] + hardClearance);
+    }
+    return f;
+}
+
 void updatePush(int index, Driver &driver, tCarElt *car, tSituation *s, double dt)
 {
     double pos = car->_distFromStartLine;
@@ -1948,38 +2238,24 @@ void updatePush(int index, Driver &driver, tCarElt *car, tSituation *s, double d
     double wanted = 0;
     bool capped = true;
     driver.opening = sdRaceControlSinceSignal(s) < openingLapTime;
+    double matched = matchedPush(driver, dt);
     if (driver.task == AI_RACE && !driver.blueFlag && driver.caution >= 1.0 && !sdRaceControlRacingHeld())
     {
-        bool chasing = false, chased = false, alongside = false;
-        double attack = 0, defend = 0;
-        for (int i = 0; i < s->_ncars; i++)
-        {
-            if (i == index || !activeCar(s, i) || ghostCar(i) || sdAiInPitLane(i))
-                continue;
-            double gap = delta(pos, s->cars[i]->_distFromStartLine);
-            double time = fabs(gap) / v;
-            if (gap < 0 && drivers[i].blueFlag)
-                continue;
-            if (gap > 0 && time < fightGapAhead)
-            {
-                chasing = true;
-                attack = std::max(attack, ramp(attackFrom, attackFull, time));
-            }
-            if (gap < 0 && time < fightGapBehind)
-                chased = true;
-            if (gap < 0 && time < defendGap)
-                defend = std::max(defend, 1.0 + defendEdge * ramp(defendGap, defendFull, time));
-            if (fabs(gap) < car->_dimension_x + overlapMargin)
-                alongside = true;
-        }
+        FightState f = readFight(index, car, s);
         if (cautious(driver))
-            wanted = chasing ? 1.0 : chased ? openingDefend : 0.0;
+            wanted = f.chasing ? 1.0 : f.chased ? openingDefend : 0.0;
         else
         {
-            wanted = std::max(chasing ? 1.0 + attack : 0.0, defend);
-            capped = alongside || slowCornerAhead(driver, pos, v);
-            if (capped)
-                wanted = std::min(wanted, 1.0);
+            bool slow = slowCornerAhead(driver, pos, v);
+            bool aiCap = f.alongside || slow;
+            bool humanCap = f.alongside || (f.crowded && slow);
+            double aiPush = std::max(f.chasing ? 1.0 + f.attack : 0.0, f.defend > 0 ? 1.0 + defendEdge * f.defend : 0.0);
+            double humanDefend = f.humanDefend > 0 ? (slow ? 1.0 : 1.0 + humanFightShare * f.humanDefend) : 0.0;
+            double humanPush = std::max({f.humanAttack > 0 ? 1.0 + humanFightShare * f.humanAttack : 0.0, humanDefend, matched});
+            aiPush = aiCap ? std::min(aiPush, 1.0) : aiPush;
+            humanPush = humanCap ? std::min(humanPush, 1.0) : humanPush;
+            wanted = std::max(aiPush, humanPush);
+            capped = wanted <= 1.0 && (aiCap || (humanPush > 0.0 && humanCap));
         }
         double heat = sdTyresHeat(index);
         double margin = wanted > 1.0 ? fightHotMargin : hotMargin;
@@ -1993,15 +2269,149 @@ void updatePush(int index, Driver &driver, tCarElt *car, tSituation *s, double d
     driver.push += std::max(-step, std::min(step, wanted - driver.push));
 }
 
+enum EnergyMode
+{
+    ENERGY_NONE,
+    ENERGY_MEDIUM,
+    ENERGY_HOTLAP,
+    ENERGY_BOOST
+};
+
+const double energyStride = 6.0;
+const double energyReach = 1600.0;
+const double energyMass = 800.0;
+const double energyDrag = 0.55;
+const double energyPower = 565.0e3;
+const double energyFloorSpeed = 10.0;
+const double valueSpeed = 30.0;
+const double valueExponent = 3.5;
+const double rampTail = 3.5;
+const double deployBar = 27.0;
+const double barLow = 0.1;
+const double barHigh = 3000.0;
+const double chargeTarget = 0.5;
+const double chargeSlope = 1.0;
+const double chargeLearn = 4.0e-4;
+const double learnJump = 50.0;
+const double chargeFloor = 0.2;
+const double fullKnee = 0.85;
+const double fullSlope = 60.0;
+const double fightGap = 0.5;
+const double fightBar = 0.5;
+const double humanFightGap = 1.0;
+const double humanFightBar = 0.1;
+const double fightFloor = 0.3;
+const double pushBar = 5.4;
+const double pushSlope = 5.0;
+const double pushEnd = 0.05;
+
+struct EnergyPlan
+{
+    double at = -1e9;
+    double value = 0;
+    double bar = deployBar;
+    int lap = -1;
+    double start = 1.0;
+};
+
+std::vector<EnergyPlan> energyPlans;
+
+EnergyPlan &energyPlan(int index)
+{
+    if ((int)energyPlans.size() <= index)
+        energyPlans.resize(index + 1);
+    return energyPlans[index];
+}
+
+double deployValue(const Driver &driver, tCarElt *car)
+{
+    double s = car->_distFromStartLine;
+    double v = std::max(energyFloorSpeed, (double)car->_speed_x);
+    double value = 0, time = 0, tail = 0;
+    for (double run = 0; run < energyReach && v <= targetSpeedAt(driver, s + run, driver.lane); run += energyStride)
+    {
+        double dt = energyStride / v;
+        tail += value * std::min(dt, std::max(0.0, rampTail - time));
+        value += energyStride * pow(valueSpeed / v, valueExponent);
+        time += dt;
+        double accel = energyPower / (energyMass * v) - energyDrag * v * v / energyMass;
+        v = sqrt(std::max(1.0, v * v + 2.0 * accel * energyStride));
+    }
+    tail += value * std::max(0.0, rampTail - time);
+    return value - tail / rampTail;
+}
+
+double fightBarScale(int index, const Driver &driver, tCarElt *car, double fighting)
+{
+    if (fighting <= boostPush || driver.blueFlag)
+        return 1.0;
+    tSituation *s = ReInfo->s;
+    double v = std::max(energyFloorSpeed, (double)car->_speed_x);
+    double scale = 1.0;
+    for (int i = 0; i < s->_ncars; i++)
+    {
+        tCarElt *other = s->cars[i];
+        if (i == index || abs(other->_pos - car->_pos) != 1 || !activeCar(s, i) || sdAiInPitLane(i))
+            continue;
+        double gap = delta(car->_distFromStartLine, other->_distFromStartLine);
+        bool player = human(i);
+        if ((gap > 0) == (other->_pos < car->_pos) && fabs(gap) < (player ? humanFightGap : fightGap) * v)
+            scale = std::min(scale, player ? humanFightBar : fightBar);
+    }
+    return scale;
+}
+
+int raceEnergyMode(int index, const Driver &driver, tCarElt *car, double fighting)
+{
+    EnergyPlan &plan = energyPlan(index);
+    double pos = car->_distFromStartLine;
+    double soc = sdEnergyBatteryShare(index);
+    double fight = fightBarScale(index, driver, car, fighting);
+    double moved = fabs(delta(plan.at, pos));
+    if (moved >= energyStride)
+    {
+        if (moved < learnJump && car->_laps >= 2 && fight >= 1.0)
+            plan.bar = std::max(barLow, std::min(barHigh, plan.bar * exp(chargeLearn * (chargeTarget - soc) * moved)));
+        plan.at = pos;
+        plan.value = deployValue(driver, car);
+    }
+    if (soc < chargeFloor)
+        return ENERGY_NONE;
+    double bar = plan.bar * exp(chargeSlope * (chargeTarget - soc) - fullSlope * std::max(0.0, soc - fullKnee));
+    if (soc > fightFloor)
+        bar *= fight;
+    return plan.value > bar ? ENERGY_BOOST : ENERGY_NONE;
+}
+
+int pushEnergyMode(int index, const Driver &driver, tCarElt *car)
+{
+    EnergyPlan &plan = energyPlan(index);
+    double pos = car->_distFromStartLine;
+    double soc = sdEnergyBatteryShare(index);
+    if (car->_laps != plan.lap)
+    {
+        plan.lap = car->_laps;
+        plan.start = soc;
+    }
+    if (fabs(delta(plan.at, pos)) >= energyStride)
+    {
+        plan.at = pos;
+        plan.value = deployValue(driver, car);
+    }
+    double share = std::max(0.0, std::min(1.0, pos / std::max(1.0, model.length)));
+    double line = plan.start + (pushEnd - plan.start) * share;
+    return plan.value > pushBar * exp(pushSlope * (line - soc)) ? ENERGY_BOOST : ENERGY_NONE;
+}
+
 void updateEnergy(int index, Driver &driver, tCarElt *car, double fighting)
 {
-    int mode = 1;
+    int mode = ENERGY_MEDIUM;
     if (driver.task == AI_PUSH_LAP)
-        mode = 2;
+        mode = pushEnergyMode(index, driver, car);
     if (driver.task == AI_OUT_LAP || driver.task == AI_IN_LAP || driver.task == AI_COOL_DOWN)
-        mode = 0;
-    if (driver.task == AI_RACE && fighting > boostPush && sdEnergyBatteryShare(index) > 0.25)
-        mode = 3;
+        mode = ENERGY_NONE;
+    if (driver.task == AI_RACE)
+        mode = sdRaceControlNeutralised() ? ENERGY_NONE : raceEnergyMode(index, driver, car, fighting);
     sdEnergySetMode(index, mode);
 }
 
@@ -2023,6 +2433,20 @@ bool sdAiLineLateral(double distance, double *lateral)
         return false;
     *lateral = sampled(model.line, distance);
     return true;
+}
+
+void spreadGain(const std::vector<double> &knots, std::vector<double> &out)
+{
+    out.assign(model.count, 1.0);
+    if (knots.empty())
+        return;
+    for (int i = 0; i < model.count; i++)
+    {
+        double x = (double)i / model.count * knots.size();
+        int a = (int)x % knots.size();
+        int b = (a + 1) % knots.size();
+        out[i] = knots[a] + (knots[b] - knots[a]) * (x - floor(x));
+    }
 }
 
 bool sdAiLoadTrack(tTrack *track)
@@ -2078,6 +2502,23 @@ bool sdAiLoadTrack(tTrack *track)
     resample(points, model.rawLine, model.count);
     smooth(model.rawLine, 1);
     model.line = model.rawLine;
+    const auto &ox = data["opening_x"];
+    const auto &oz = data["opening_z"];
+    std::vector<Projected> openingPoints;
+    hint = first;
+    for (size_t i = 0; i < ox.size(); i++)
+    {
+        double wx, wy;
+        toWorld(frame, ox[i], oz[i], &wx, &wy);
+        openingPoints.push_back(project(&hint, wx, wy));
+    }
+    model.openingRaw.clear();
+    if (!openingPoints.empty())
+    {
+        resample(openingPoints, model.openingRaw, model.count);
+        smooth(model.openingRaw, 1);
+    }
+    model.blend = 1.0;
 
     const auto &cx = data["centre_x"];
     const auto &cz = data["centre_z"];
@@ -2111,16 +2552,8 @@ bool sdAiLoadTrack(tTrack *track)
     resample(leftLine, model.leftLimit, model.count);
     resample(rightLine, model.rightLimit, model.count);
 
-    const auto &gain = data["gain"];
-    model.gain.assign(model.count, 1.0);
-    if (!gain.empty())
-        for (int i = 0; i < model.count; i++)
-        {
-            double x = (double)i / model.count * gain.size();
-            int a = (int)x % gain.size();
-            int b = (a + 1) % gain.size();
-            model.gain[i] = gain[a] + (gain[b] - gain[a]) * (x - floor(x));
-        }
+    spreadGain(data["gain"], model.gain);
+    spreadGain(data["opening_gain"], model.openingGain);
 
     std::vector<double> px(model.count), py(model.count);
     model.centreKappa.assign(model.count, 0.0);
@@ -2191,6 +2624,12 @@ bool sdAiLoadTrack(tTrack *track)
         }
         previous = i;
     }
+    if (previous >= 0)
+        for (int g = 1; g <= pitMergeSamples; g++)
+        {
+            int m = (previous + g) % model.count;
+            model.pitLateral[m] = model.pitLateral[previous] + (model.line[m] - model.pitLateral[previous]) * ease((double)g / pitMergeSamples);
+        }
     for (int i = 0; i < model.count; i++)
     {
         double at = i * sampleStep;
@@ -2209,10 +2648,16 @@ void sdAiReset(int cars)
 {
     drivers.assign(cars, Driver());
     forecasts.assign(cars, Forecast());
+    energyPlans.assign(cars, EnergyPlan());
     forecastClock = -1;
     strickenUntil = -1;
     playerStricken = false;
     humanPit = HumanPit();
+    markTimes.clear();
+    lastMarks.clear();
+    dryShare = 1.0;
+    wetLines = false;
+    lineClock = -1.0;
 }
 
 void sdAiConfigure(int index, double pace, double racePace, double racecraft, int bay)
@@ -2285,7 +2730,7 @@ void sdAiSetSpeedCap(int index, double metresPerSecond)
 
 double sdAiLineSpeed(double distance)
 {
-    return model.ready ? sampled(model.laneSpeed[laneCentre], distance) : 60.0;
+    return model.ready ? sampled(model.race.speed[laneCentre], distance) : 60.0;
 }
 
 double sdAiPitEntry()
@@ -2563,6 +3008,7 @@ void sdAiDrive(int index, tCarElt *car, tSituation *s)
 {
     Driver &driver = drivers[index];
     double dt = s->deltaTime;
+    followLineFor(sdRaceControlSinceSignal(s), s->currentTime);
     car->_clutchCmd = 0.0f;
     car->_lightCmd = 0;
     driver.gripClock -= dt;
@@ -2628,7 +3074,8 @@ void sdAiDrive(int index, tCarElt *car, tSituation *s)
     double passCap = 1e9;
     double wanted = passStricken(index, driver, car, s, laneLateralAt(pos + v * 0.05, driver.lane), dt, &passCap);
     double speedFactor = (driver.blueFlag ? yieldSpeed : 1.0) * driver.caution;
-    double lateral = lateralSafety(index, car, s, wanted, &speedFactor);
+    bool held = false;
+    double lateral = lateralSafety(index, car, s, holdLineUnderBraking(index, driver, car, s, wanted), &speedFactor, &held);
     if (driver.passOn && lateral != wanted)
     {
         driver.passLateral = lateral;
@@ -2677,7 +3124,7 @@ void sdAiDrive(int index, tCarElt *car, tSituation *s)
     target = std::min(target, safe);
     upcoming = std::min(upcoming, safe);
     double offset = lateral - laneLateralAt(pos, driver.lane);
-    const auto path = [&](double at) { return clampLateral(at, laneLateralAt(at, driver.lane) + offset); };
+    const auto path = [&](double at) { return clampLateral(at, held ? lateral : laneLateralAt(at, driver.lane) + offset); };
     driver.steer = steerFor(driver, car, lateral, path, dt);
     car->_steerCmd = (tdble)driver.steer;
     applyPedals(driver, car, target, upcoming, dt);

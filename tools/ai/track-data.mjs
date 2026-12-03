@@ -55,8 +55,12 @@ export function writeTrackData(root, id, target) {
     existsSync(path.join(directory, file)) ? read(file) : fallback;
   const track = read("track.json");
   const line = read("racing-line.json");
+  const aiLine = optional("ai-line.json", line);
   const frame = read("sd-frame.json");
   const calibration = optional("ai-calibration.json", { gain: [1] });
+  const openingCalibration = optional("ai-opening-calibration.json", {
+    gain: [1],
+  });
   const kerbs = {
     length: track.length,
     ...optional("ai-kerbs.json", { surfaces: track.surfaces }),
@@ -70,8 +74,10 @@ export function writeTrackData(root, id, target) {
   const spacing = wrapped / bays;
   const body = [
     section("frame", [...frame.origin, frame.heading]),
-    section("line_x", line.x),
-    section("line_z", line.z),
+    section("line_x", aiLine.x),
+    section("line_z", aiLine.z),
+    section("opening_x", line.x),
+    section("opening_z", line.z),
     section("line_speed", line.profile.speed),
     section(
       "centre_x",
@@ -85,8 +91,14 @@ export function writeTrackData(root, id, target) {
       "centre_width",
       centre.map((c) => c.width),
     ),
-    section("kerb_left", kerbMask(kerbs, "left", centre.length)),
-    section("kerb_right", kerbMask(kerbs, "right", centre.length)),
+    section(
+      "kerb_left",
+      aiLine.kerbLeft ?? kerbMask(kerbs, "left", centre.length),
+    ),
+    section(
+      "kerb_right",
+      aiLine.kerbRight ?? kerbMask(kerbs, "right", centre.length),
+    ),
     section(
       "pit_x",
       pit.centerline.map((c) => c.x),
@@ -124,6 +136,7 @@ export function writeTrackData(root, id, target) {
       track.grid.map((g) => gridCar(track, g).heading),
     ),
     section("gain", calibration.gain),
+    section("opening_gain", openingCalibration.gain),
   ];
   writeFileSync(target, body.join(""));
 }

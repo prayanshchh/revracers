@@ -26,6 +26,13 @@ import {
   tyreLife,
   twoCompoundLaps,
 } from "./strategy.ts";
+import {
+  keptPlacePenalty,
+  offence,
+  penaltyName,
+  type StewardMessage,
+  stage,
+} from "./stewards.ts";
 import { surname } from "./tower.ts";
 import type { TyreInfo } from "./tyres.ts";
 import { weatherCall, type WeatherInfo } from "./weather.ts";
@@ -39,6 +46,11 @@ const wetTyre = 4;
 
 const sameLap = (a: FastestLap | null, b: FastestLap | null) =>
   a?.car === b?.car && a?.time === b?.time;
+
+const placeOffences = new Set<number>([
+  offence.leftTrackPosition,
+  offence.yellowOvertake,
+]);
 
 export interface PitWallContext {
   engine: Engine;
@@ -330,6 +342,32 @@ export class PitWall {
     if (alert && state.started) this.engineer.damage(alert);
     this.ctx.radio.push(this.engineer.update(state), now);
     this.showStrategy(state.lap, state.tyreLapsLeft);
+  }
+
+  stewards(messages: StewardMessage[], now: number): void {
+    if (!this.ctx.race) return;
+    for (const message of messages)
+      if (message.car === 0 && placeOffences.has(message.offence))
+        this.placeCall(message);
+    this.ctx.radio.push(this.engineer.drain(), now);
+  }
+
+  private placeCall(message: StewardMessage): void {
+    const rival = this.holderName(message.other);
+    if (message.stage === stage.instruction)
+      this.engineer.positionOwed(
+        rival,
+        message.value,
+        message.offence === offence.yellowOvertake,
+        penaltyName(keptPlacePenalty, 0),
+      );
+    else if (message.stage === stage.returned)
+      this.engineer.positionReturned(rival);
+    else if (message.stage === stage.decision)
+      this.engineer.positionKept(
+        rival,
+        penaltyName(message.penalty, message.value),
+      );
   }
 
   private flush(now: number): void {
