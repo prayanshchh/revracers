@@ -197,7 +197,9 @@ const penaltyNames: Record<number, string> = {
   [penalty.warning]: "Warning",
 };
 
-function penaltyName(code: number, value: number): string {
+export const keptPlacePenalty = penalty.time10;
+
+export function penaltyName(code: number, value: number): string {
   const amount = String(Math.round(value));
   if (code === penalty.timeAdded) return `${amount} seconds added to race time`;
   if (code === penalty.grid) return `${amount} place grid penalty`;

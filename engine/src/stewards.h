@@ -90,6 +90,7 @@ double sdStewardsOwedTime(int index);
 double sdStewardsTimeAdded(int index);
 bool sdStewardsDisqualified(int index);
 bool sdStewardsYield(int index);
+int sdStewardsGiveBackTo(int index);
 int sdStewardsGridDrop(int index);
 int sdStewardsOffTracks(int index);
 bool sdStewardsPlayerTrouble(int index);

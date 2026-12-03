@@ -189,6 +189,41 @@ export class Engineer {
     );
   }
 
+  positionOwed(
+    rival: string,
+    seconds: number,
+    yellow: boolean,
+    penalty: string,
+  ): void {
+    const why = yellow
+      ? `You passed ${spoken(rival)} under yellow flags.`
+      : `You gained a place on ${spoken(rival)} off the track.`;
+    this.say(
+      "give-back",
+      `${why} Give the position back within ${String(Math.round(seconds))} seconds, or keep it and take a ${penalty.toLowerCase()}. Your call.`,
+      4,
+      "warn",
+    );
+  }
+
+  positionReturned(rival: string): void {
+    this.say(
+      "give-back",
+      `Position given back to ${spoken(rival)}. No further action.`,
+      2,
+      "good",
+    );
+  }
+
+  positionKept(rival: string, penalty: string): void {
+    this.say(
+      "give-back",
+      `You kept the place from ${spoken(rival)}. That's a ${penalty.toLowerCase()}.`,
+      3,
+      "warn",
+    );
+  }
+
   damage(alert: DamageAlert): void {
     this.say("damage", `${alert.title}. ${alert.detail}.`, 3, "warn");
   }

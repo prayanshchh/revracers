@@ -343,7 +343,7 @@ struct Decision
 Kind kind = KIND_SOLO;
 int totalLaps = 0;
 double lightInterval = defaultLightInterval;
-bool trackLimitsOn = false;
+bool trackLimitsOn = true;
 double startClock = 0;
 double signalTime = 0;
 bool started = false;
@@ -765,13 +765,25 @@ double frontAxle(tCarElt *car)
     return (car->priv.wheel[FRNT_RGT].relPos.x + car->priv.wheel[FRNT_LFT].relPos.x) / 2.0;
 }
 
+double towardSide(Car &mover, Car &other, double t)
+{
+    return sampleAt(other, t).lat > sampleAt(mover, t).lat ? 1.0 : -1.0;
+}
+
 double moveToward(Car &mover, Car &other, double t)
 {
-    const Sample &a0 = sampleAt(mover, t - moveWindow);
-    const Sample &a1 = sampleAt(mover, t);
-    const Sample &b1 = sampleAt(other, t);
-    double side = b1.lat > a1.lat ? 1.0 : -1.0;
-    return (a1.lat - a0.lat) * side;
+    return (sampleAt(mover, t).lat - sampleAt(mover, t - moveWindow).lat) * towardSide(mover, other, t);
+}
+
+double lineOffset(const Sample &x)
+{
+    return x.lat - sdAiRacingLine(x.s);
+}
+
+double moveOffLineToward(Car &mover, Car &other, double t)
+{
+    double side = towardSide(mover, other, t);
+    return std::max(0.0, lineOffset(sampleAt(mover, t)) * side) - std::max(0.0, lineOffset(sampleAt(mover, t - moveWindow)) * side);
 }
 
 struct Judgement
@@ -811,7 +823,7 @@ Judgement judge(tSituation *s, int a, int b, double t)
         bool stranded = D.trouble > 0 || de.v < strandedSpeed;
         if ((lostD && !lostA) || stranded)
             return j;
-        bool brakingMove = moveD > moveUnderBraking && maxBrakeBetween(D, t - 1.0, t) > brakingCmd;
+        bool brakingMove = moveOffLineToward(D, A, t) > moveUnderBraking && maxBrakeBetween(D, t - 1.0, t) > brakingCmd;
         j.blamed = brakingMove ? def : att;
         j.victim = brakingMove ? att : def;
         return j;
@@ -2053,6 +2065,11 @@ bool sdStewardsYield(int index)
     if (index < 0 || index >= (int)cars.size() || cars[index].giveBackTo < 0)
         return false;
     return !waitingFor(ReInfo->s, index);
+}
+
+int sdStewardsGiveBackTo(int index)
+{
+    return index >= 0 && index < (int)cars.size() ? cars[index].giveBackTo : -1;
 }
 
 int sdStewardsGridDrop(int index)

@@ -222,6 +222,20 @@ describe("race engineer", () => {
     expect(engineer.drain().map((call) => call.topic)).toEqual(["fastest"]);
   });
 
+  test("a place gained off the track is put to the driver as a choice, give it back in time or take the penalty, and the outcome is called even on key calls only", () => {
+    const engineer = briefed(null, "reduced");
+    engineer.positionOwed("DE LA ROSA", 20, false, "10 second time penalty");
+    engineer.positionOwed("RUIZ", 20, true, "10 second time penalty");
+    engineer.positionReturned("DE LA ROSA");
+    engineer.positionKept("RUIZ", "10 second time penalty");
+    expect(said(engineer.drain(), "give-back")).toEqual([
+      "You gained a place on De La Rosa off the track. Give the position back within 20 seconds, or keep it and take a 10 second time penalty. Your call.",
+      "You passed Ruiz under yellow flags. Give the position back within 20 seconds, or keep it and take a 10 second time penalty. Your call.",
+      "Position given back to De La Rosa. No further action.",
+      "You kept the place from Ruiz. That's a 10 second time penalty.",
+    ]);
+  });
+
   test("after the chequered flag the radio goes quiet", () => {
     const engineer = briefed(rainComing);
     expect(engineer.update(at(300, { finished: true }))).toEqual([]);

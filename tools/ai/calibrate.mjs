@@ -1,16 +1,14 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 globalThis.navigator ??= {};
 const root = path.resolve(import.meta.dirname, "../..");
-const target = path.join(
-  root,
-  "content/tracks/hill-country/ai-calibration.json",
-);
+const id = process.argv[2] ?? "hill-country";
+const target = path.join(root, "content/tracks", id, "ai-calibration.json");
 const knotSamples = 20;
 const steps = [0.04, 0.02, 0.01];
-const passes = Number(process.argv[2] ?? 4);
-const edgeMargin = 1.4;
+const passes = Number(process.argv[3] ?? 4);
+const edgeMargin = Number(process.argv[4] ?? 1.0);
 const fuelReference = 15;
 
 const loaded = await import(
@@ -18,14 +16,8 @@ const loaded = await import(
 );
 const m = await loaded.default({ print: () => {}, printErr: () => {} });
 for (const [from, to] of [
-  [
-    "content/tracks/hill-country/hill-country.xml",
-    "tracks/circuit/hill-country/hill-country.xml",
-  ],
-  [
-    "apps/client/wasm/hill-country-ai.txt",
-    "tracks/circuit/hill-country/ai.dat",
-  ],
+  [`content/tracks/${id}/${id}.xml`, `tracks/circuit/${id}/${id}.xml`],
+  [`apps/client/wasm/${id}-ai.txt`, `tracks/circuit/${id}/ai.dat`],
 ]) {
   const target = `/sd/data/${to}`;
   m.FS.mkdirTree(target.slice(0, target.lastIndexOf("/")));
@@ -41,7 +33,7 @@ const status = m.cwrap("sdInit", "number", [
   "string",
   "string",
   "number",
-])("circuit", "hill-country", "config/raceman/quickrace.xml", "revracer-26", 0);
+])("circuit", id, "config/raceman/quickrace.xml", "revracer-26", 0);
 if (status !== 0) throw new Error(`engine failed to start: ${String(status)}`);
 const count = m._sdAiLineCount();
 const left = new Float64Array(count);
@@ -57,7 +49,9 @@ const refresh = () => {
   m._free(out);
 };
 const knots = Math.ceil(count / knotSamples);
-const stored = JSON.parse(readFileSync(target, "utf8")).gain;
+const stored = existsSync(target)
+  ? JSON.parse(readFileSync(target, "utf8")).gain
+  : [1];
 const gain = Array.from({ length: knots }, (_, k) => {
   const x = (k / knots) * stored.length;
   return stored[Math.floor(x) % stored.length] ?? 1;

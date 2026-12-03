@@ -6,6 +6,7 @@ import {
   stage,
 } from "../../apps/client/src/game/stewards.ts";
 import { planWeekend } from "../../apps/client/src/game/weekend.ts";
+import { passOffTrack } from "../support/attacker.ts";
 import { Pilot } from "../support/pilot.ts";
 import type { RaceSystems } from "../support/race-systems.ts";
 import { startField, sessionKind } from "../support/race-weekend.ts";
@@ -57,9 +58,8 @@ function drive(
   }
 }
 
-async function practiceLap(offTrack: boolean, enforced = true) {
+async function practiceLap(offTrack: boolean) {
   const m = await startCircuit<Driven>();
-  if (enforced) m._sdStewardsTrackLimits(1);
   drive(
     m,
     (lap) => offTrack && lap === 1,
@@ -78,14 +78,6 @@ async function practiceLap(offTrack: boolean, enforced = true) {
 }
 
 describe.runIf(existsSync(wasm))("track limits", () => {
-  test("are off by default: going wide keeps the lap and draws no track limits message", async () => {
-    const cut = await practiceLap(true, false);
-    expect(cut.offTracks).toBeGreaterThan(0);
-    expect(cut.invalid).toBe(false);
-    expect(cut.best).toBeCloseTo(cut.last, 3);
-    expect(cut.limits).toEqual([]);
-  }, 180_000);
-
   test("a lap with all four wheels past the white line is deleted and never becomes the best lap", async () => {
     const clean = await practiceLap(false);
     expect(clean.invalid).toBe(false);
@@ -107,7 +99,6 @@ describe.runIf(existsSync(wasm))("track limits", () => {
       plan: { entrants: [player], slots: [0] },
       autopilot: false,
     })) as unknown as Driven;
-    m._sdStewardsTrackLimits(1);
     const ladder = () =>
       stewardMessages(m).filter(
         (message) =>
@@ -131,4 +122,24 @@ describe.runIf(existsSync(wasm))("track limits", () => {
     ]);
     expect(stewardCar(m, 0).owedTime).toBe(5);
   }, 300_000);
+
+  test("passing a car off the track orders the place back: keeping it is a ten second penalty, handing it back is no further action", async () => {
+    const placeCalls = (m: Stewarded) =>
+      stewardMessages(m)
+        .filter(
+          (message) =>
+            message.car === 0 && message.offence === offence.leftTrackPosition,
+        )
+        .map((message) => [message.stage, message.penalty, message.other]);
+
+    expect(placeCalls(await passOffTrack(false))).toEqual([
+      [stage.instruction, penalty.none, 1],
+      [stage.noted, penalty.none, 1],
+      [stage.decision, penalty.time10, 1],
+    ]);
+    expect(placeCalls(await passOffTrack(true))).toEqual([
+      [stage.instruction, penalty.none, 1],
+      [stage.returned, penalty.none, 1],
+    ]);
+  }, 600_000);
 });

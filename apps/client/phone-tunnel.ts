@@ -5,16 +5,43 @@ import type { AddressInfo } from "node:net";
 import type { Plugin, ViteDevServer } from "vite";
 import { type PhoneSite, phoneSitePath } from "./src/game/pad-address.ts";
 
+const tunnelZone = "trycloudflare.com";
 const tunnelAddress = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/;
-const checkTries = 40;
+const checkTries = 80;
 const checkPause = 1500;
+const publicServers = ["1.1.1.1", "8.8.8.8"];
 
 function wait(ms: number): Promise<void> {
   return new Promise((done) => setTimeout(done, ms));
 }
 
-const publicDns = new Resolver();
-publicDns.setServers(["1.1.1.1", "8.8.8.8"]);
+function resolverAt(...servers: string[]): Resolver {
+  const resolver = new Resolver();
+  resolver.setServers(servers);
+  return resolver;
+}
+
+const lookupDns = resolverAt(...publicServers);
+const publicDns = publicServers.map((server) => resolverAt(server));
+
+async function zoneDns(): Promise<Resolver[]> {
+  const names = await lookupDns.resolveNs(tunnelZone).catch(() => []);
+  const addresses = await Promise.all(
+    names.map((name) => lookupDns.resolve4(name).catch(() => [])),
+  );
+  const zone = addresses.flat().map((server) => resolverAt(server));
+  return zone.length > 0 ? zone : publicDns;
+}
+
+async function addressesFrom(
+  resolvers: Resolver[],
+  host: string,
+): Promise<string[]> {
+  const found = await Promise.all(
+    resolvers.map((dns) => dns.resolve4(host).catch(() => [])),
+  );
+  return found.every((addresses) => addresses.length > 0) ? found.flat() : [];
+}
 
 function answers(host: string, address: string): Promise<boolean> {
   return new Promise((resolve) => {
@@ -43,8 +70,11 @@ function answers(host: string, address: string): Promise<boolean> {
 
 async function reachable(origin: string): Promise<boolean> {
   const host = new URL(origin).hostname;
+  const zone = await zoneDns();
+  let published = false;
   for (let attempt = 0; attempt < checkTries; attempt++) {
-    const [address] = await publicDns.resolve4(host).catch(() => []);
+    published ||= (await addressesFrom(zone, host)).length > 0;
+    const [address] = published ? await addressesFrom(publicDns, host) : [];
     if (address && (await answers(host, address))) return true;
     await wait(checkPause);
   }
