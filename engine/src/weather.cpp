@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <ctime>
 #include <vector>
 #include <emscripten/emscripten.h>
 
@@ -7,8 +8,12 @@
 #include "ai.h"
 #include "game.h"
 
+extern "C" struct tm *__real_gmtime_r(const time_t *clock, struct tm *date);
+
 namespace
 {
+
+const time_t raceDay = 1794744000;
 
 const double wetRate = 1.0 / 90.0;
 const double drainRate = 1.0 / 600.0;
@@ -171,6 +176,17 @@ int sdWeatherIdealCompound(double water, int dryChoice)
 }
 
 extern "C" {
+
+struct tm *__wrap_gmtime_r(const time_t *, struct tm *date)
+{
+    return __real_gmtime_r(&raceDay, date);
+}
+
+struct tm *__wrap_gmtime(const time_t *)
+{
+    static struct tm date;
+    return __real_gmtime_r(&raceDay, &date);
+}
 
 EMSCRIPTEN_KEEPALIVE void sdWeatherConfigure(int dynamic, double startLevel)
 {

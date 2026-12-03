@@ -8,7 +8,7 @@ export interface Rammer extends Weekend, Stewarded {
   _sdInputSteerDirect: (on: number) => void;
 }
 
-const steerGain = 2;
+const steerGain = 0.5;
 
 function aimAt(frame: Float64Array, rival: Float64Array) {
   const dx = (rival[carStride + 12] ?? 0) - (frame[13] ?? 0);

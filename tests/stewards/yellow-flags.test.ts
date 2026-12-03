@@ -8,6 +8,7 @@ import {
 } from "../../apps/client/src/game/stewards.ts";
 import { planWeekend } from "../../apps/client/src/game/weekend.ts";
 import { Pilot } from "../support/pilot.ts";
+import { chase, duel } from "../support/ram.ts";
 import type { RaceSystems } from "../support/race-systems.ts";
 import {
   sessionKind,
@@ -22,7 +23,6 @@ import {
   type Stewarded,
   stewardMessages,
 } from "../support/stewards.ts";
-import { carStride } from "../../apps/client/src/game/frame-layout.ts";
 
 type Raced = Weekend & Stewarded & RaceSystems;
 
@@ -46,16 +46,15 @@ function holdOnGrid(m: Weekend): void {
   }
 }
 
-function flags(m: Raced): StewardMessage[] {
+function flags(m: Stewarded): StewardMessage[] {
   return stewardMessages(m).filter((message) => message.stage === stage.flag);
 }
 
-function aboutPlayer(m: Raced, at: number): StewardMessage[] {
+function playerYellowCalls(m: Raced): StewardMessage[] {
   return stewardMessages(m).filter(
     (message) =>
-      message.stage === at &&
-      message.other === 0 &&
-      message.offence === offence.yellowOvertake,
+      message.offence === offence.yellowOvertake &&
+      (message.other === 0 || message.stage === stage.instruction),
   );
 }
 
@@ -104,45 +103,10 @@ async function stopUntilYellow() {
   return { m, pilot };
 }
 
-function rival(m: Raced): Float64Array {
-  const cars = m._malloc(2 * carStride * 8);
-  m._sdCars(cars);
-  const values = new Float64Array(
-    m.HEAPF64.buffer,
-    cars,
-    2 * carStride,
-  ).slice();
-  m._free(cars);
-  return values;
-}
-
-function ramUntil(m: Raced, until: number): void {
-  while (time(m) < until) {
-    const frame = frameOf(m);
-    const other = rival(m);
-    const dx = (other[carStride + 12] ?? 0) - (frame[13] ?? 0);
-    const dy = (other[carStride + 13] ?? 0) - (frame[14] ?? 0);
-    const turn = Math.atan2(dy, dx) - Math.atan2(frame[2] ?? 0, frame[1] ?? 1);
-    const steer = Math.atan2(Math.sin(turn), Math.cos(turn)) * 2;
-    m._sdInputAnalog(1, Math.max(-1, Math.min(1, steer)), 1, 0);
-    m._sdStep(1);
-  }
-}
-
 describe.runIf(existsSync(wasm))("yellow flags", () => {
   test("a car knocked into a spin by the player gets a yellow naming the spin and the contact with the player", async () => {
-    const [player, other] = planWeekend("corvus", 0, null).entrants;
-    if (!player || !other) throw new Error("season data has no field");
-    const m = (await startField({
-      kind: sessionKind.race,
-      laps: 3,
-      seed: 6,
-      plan: { entrants: [player, other], slots: [1, 0] },
-      autopilot: false,
-    })) as unknown as Raced;
-    m._sdInputSteerDirect(1);
-    holdOnGrid(m);
-    ramUntil(m, 30);
+    const m = await duel();
+    chase(m, 30);
     expect(flags(m).find((message) => message.car === 1)).toMatchObject({
       other: 0,
       points: flagCause.spun,
@@ -185,12 +149,7 @@ describe.runIf(existsSync(wasm))("yellow flags", () => {
     expect(passed.sort()).toEqual([...behind].sort());
     const after = timingOf(m, fieldCars).map((row) => row.position);
     for (const car of passed) expect(after[car]).toBeLessThan(after[0] ?? 0);
-    expect(aboutPlayer(m, stage.instruction)).toEqual([]);
-    expect(
-      stewardMessages(m).filter(
-        (message) => message.offence === offence.yellowOvertake,
-      ),
-    ).toEqual([]);
+    expect(playerYellowCalls(m)).toEqual([]);
   }, 600_000);
 
   test("cars that pass the player limping back from the gravel under its own yellow keep the place and are never told to give it back", async () => {
@@ -210,13 +169,6 @@ describe.runIf(existsSync(wasm))("yellow flags", () => {
     );
     expect(flags(m).filter((message) => message.car === 0)).not.toEqual([]);
     expect(passed.length).toBeGreaterThan(0);
-    expect(aboutPlayer(m, stage.instruction)).toEqual([]);
-    expect(
-      stewardMessages(m).filter(
-        (message) =>
-          message.offence === offence.yellowOvertake &&
-          (message.other === 0 || message.stage === stage.instruction),
-      ),
-    ).toEqual([]);
+    expect(playerYellowCalls(m)).toEqual([]);
   }, 600_000);
 });
