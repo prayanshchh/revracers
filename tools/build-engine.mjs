@@ -446,6 +446,8 @@ execFileSync(
     `-sEXPORTED_FUNCTIONS=${exported.join(",")}`,
     "-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,HEAPF64,HEAPF32,FS",
     `-Wl,--wrap=${trackLookup}`,
+    "-Wl,--wrap=gmtime",
+    "-Wl,--wrap=gmtime_r",
     "--embed-file",
     `${path.join(data, "sd")}@/sd`,
   ],

@@ -1,5 +1,8 @@
 import { existsSync } from "node:fs";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
+import { Pilot } from "../support/pilot.ts";
+import { speedOf, startRace } from "../support/race-systems.ts";
+import { frameOf } from "../support/stewards.ts";
 import {
   sessionKind,
   startField,
@@ -35,13 +38,31 @@ function seconds(m: Weekend, count: number, each?: (second: number) => void) {
   }
 }
 
+async function raceStartOn(date: string): Promise<number[]> {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(date));
+  const m = await startRace({ wear: 0 });
+  vi.useRealTimers();
+  m._sdStep(1000);
+  new Pilot(m, 1).driveUntil(() => speedOf(m) >= 50);
+  return Array.from(frameOf(m));
+}
+
+describe.runIf(existsSync(wasm))("the computer's clock", () => {
+  test("a race runs exactly the same whatever month the computer's clock says", async () => {
+    expect(await raceStartOn("2026-06-15T12:00:00Z")).toEqual(
+      await raceStartOn("2026-12-15T12:00:00Z"),
+    );
+  });
+});
+
 describe.runIf(existsSync(wasm))("rain and a drying track", () => {
   test("a wet start puts the field on wets, then inters, then slicks as the line dries", async () => {
     const laps = 10;
     const m = await startField({
       kind: sessionKind.race,
       laps,
-      seed: 9,
+      seed: 7,
       rain: "medium",
     });
     const rivals = () => timingOf(m, fieldSize).slice(1);
