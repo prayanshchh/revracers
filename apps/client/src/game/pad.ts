@@ -3,11 +3,13 @@ import {
   controlChannel,
   delay,
   gathered,
+  heardOffers,
   inputChannel,
+  listenAddress,
   type PadOffer,
   peerConfig,
+  ping,
   postAnswer,
-  waitOffers,
 } from "../pad-signal.ts";
 import { padAddress, phoneSite } from "./pad-address.ts";
 
@@ -15,9 +17,14 @@ const staleAfter = 0.6;
 const feedbackInterval = 0.1;
 const connectTimeout = 15_000;
 const listenRetry = 2000;
+const listenRetryMax = 60_000;
+const heartbeat = 30_000;
 const releaseDelay = 500;
 const lostAfter = 3000;
+const comeBackWindow = 240_000;
+const backTransit = 150;
 const roomKey = "revracers.padRoom";
+const phoneAtKey = "revracers.padPhoneAt";
 const roomPattern = /^[A-Za-z0-9_-]{22}$/;
 const inputBytes = 36;
 const packetFloats = 11;
@@ -64,6 +71,11 @@ function newRoom(): string {
     .replace(/=+$/, "");
 }
 
+function lastPhoneAt(): number {
+  const at = Number(sessionStorage.getItem(phoneAtKey));
+  return Number.isFinite(at) ? at : 0;
+}
+
 function padRoom(): string {
   const saved = sessionStorage.getItem(roomKey);
   if (saved && roomPattern.test(saved)) return saved;
@@ -92,6 +104,7 @@ export class PadLink {
   private seen = 0;
   private linked = false;
   private listening: AbortController | null = null;
+  private comeBackTimer = 0;
 
   constructor(
     private readonly panel: HTMLElement,
@@ -99,7 +112,9 @@ export class PadLink {
   ) {
     void this.showCode();
     window.addEventListener("pagehide", () => {
-      this.phone?.pc.close();
+      if (!this.phone) return;
+      this.rememberPhone();
+      this.phone.pc.close();
     });
     this.updateListening();
   }
@@ -112,6 +127,14 @@ export class PadLink {
   close(): void {
     this.panel.hidden = true;
     this.updateListening();
+  }
+
+  async comingBack(): Promise<void> {
+    const control = this.phone?.control;
+    if (control?.readyState !== "open") return;
+    this.rememberPhone();
+    control.send(JSON.stringify({ back: true }));
+    await delay(backTransit);
   }
 
   get connected(): boolean {
@@ -146,8 +169,19 @@ export class PadLink {
     control.send(JSON.stringify(state));
   }
 
+  private rememberPhone(): void {
+    sessionStorage.setItem(phoneAtKey, String(Date.now()));
+  }
+
   private updateListening(): void {
-    const wanted = !this.phone || !this.panel.hidden;
+    window.clearTimeout(this.comeBackTimer);
+    const comeBackLeft = lastPhoneAt() + comeBackWindow - Date.now();
+    const awaitingPhone = !this.phone && comeBackLeft > 0;
+    if (awaitingPhone)
+      this.comeBackTimer = window.setTimeout(() => {
+        this.updateListening();
+      }, comeBackLeft);
+    const wanted = !this.panel.hidden || awaitingPhone;
     if (wanted && !this.listening) {
       this.listening = new AbortController();
       void this.listen(this.listening.signal);
@@ -158,19 +192,51 @@ export class PadLink {
   }
 
   private async listen(signal: AbortSignal): Promise<void> {
+    let retry = listenRetry;
     for (;;) {
-      const offers = await waitOffers(this.room, this.seen, signal).catch(
-        () => null,
-      );
+      const opened = await this.hear(signal);
       if (signal.aborted) return;
-      if (!offers) {
-        await delay(listenRetry);
-        continue;
-      }
-      for (const offer of offers) {
-        this.seen = Math.max(this.seen, offer.seq);
-        void this.accept(offer).catch(() => undefined);
-      }
+      if (opened) retry = listenRetry;
+      await delay(retry);
+      if (!opened) retry = Math.min(retry * 2, listenRetryMax);
+    }
+  }
+
+  private hear(signal: AbortSignal): Promise<boolean> {
+    if (signal.aborted) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const socket = new WebSocket(listenAddress(this.room));
+      let opened = false;
+      let answered = true;
+      const beat = window.setInterval(() => {
+        if (!answered) socket.close();
+        else if (socket.readyState === WebSocket.OPEN) socket.send(ping);
+        answered = false;
+      }, heartbeat);
+      const stop = () => {
+        socket.close();
+      };
+      signal.addEventListener("abort", stop);
+      socket.addEventListener("open", () => {
+        opened = true;
+      });
+      socket.addEventListener("message", (event) => {
+        answered = true;
+        this.offered(heardOffers(event.data));
+      });
+      socket.addEventListener("close", () => {
+        window.clearInterval(beat);
+        signal.removeEventListener("abort", stop);
+        resolve(opened);
+      });
+    });
+  }
+
+  private offered(offers: PadOffer[]): void {
+    for (const offer of offers) {
+      if (offer.seq <= this.seen) continue;
+      this.seen = offer.seq;
+      void this.accept(offer).catch(() => undefined);
     }
   }
 
@@ -242,6 +308,7 @@ export class PadLink {
 
   private drop(phone: Phone): void {
     if (this.phone === phone) {
+      this.rememberPhone();
       this.phone = null;
       this.input = idle;
       this.steering = null;

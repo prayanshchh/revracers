@@ -1,9 +1,22 @@
 import { type Context, type Env, Hono } from "hono";
-import type { PadRooms } from "./pad-rooms.ts";
-import { checkId, checkInteger, Invalid, invalidAnswer } from "./validate.ts";
+import type { PadOffer, PadRooms } from "./pad-rooms.ts";
+import { checkId, Invalid, invalidAnswer } from "./validate.ts";
 
 const roomPattern = /^[A-Za-z0-9_-]{22}$/;
+const listenPath = /^\/api\/pad\/([A-Za-z0-9_-]{22})\/listen$/;
 const maxSdp = 20_000;
+const noGame = 404;
+
+export const ping = "ping";
+export const pong = "pong";
+
+export function listeningRoom(url: string): string | null {
+  return listenPath.exec(new URL(url, "http://site").pathname)?.[1] ?? null;
+}
+
+export function offersMessage(offers: PadOffer[]): string {
+  return JSON.stringify({ offers });
+}
 
 function checkRoom(c: Context): string {
   const room = c.req.param("room") ?? "";
@@ -37,22 +50,13 @@ export function padRoutes<E extends Env>(
   });
 
   app.post("/api/pad/:room/offers", async (c) => {
-    const offer = rooms.offer(checkRoom(c), await readSdp(c));
+    const room = checkRoom(c);
+    const sdp = await readSdp(c);
+    if (!rooms.hasGame(room))
+      return c.json({ error: "No game is open." }, noGame);
+    const offer = rooms.offer(room, sdp);
     if (!offer) return c.json({ error: "Too many phones are pairing." }, 429);
     return c.json({ id: offer.id, seq: offer.seq }, 201);
-  });
-
-  app.get("/api/pad/:room/offers", async (c) => {
-    const room = checkRoom(c);
-    const after = checkInteger(
-      Number(c.req.query("after") ?? 0),
-      "after",
-      0,
-      Number.MAX_SAFE_INTEGER,
-    );
-    if (rooms.offers(room, after).length === 0)
-      await rooms.wait(room, wait, c.req.raw.signal);
-    return c.json({ offers: rooms.offers(room, after) });
   });
 
   app.put("/api/pad/:room/answers/:id", async (c) => {

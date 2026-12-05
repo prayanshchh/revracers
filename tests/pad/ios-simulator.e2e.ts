@@ -102,6 +102,7 @@ test.describe("phone pad in the iOS Simulator's Safari", () => {
 
   test("real iOS Safari pairs over a direct link, steers the car within one game frame and lets go when it leaves", async () => {
     const testInfo = test.info();
+    await game.showPairing();
     const phone = await simulator.open(await game.padUrl());
     try {
       await holdSideways(phone);
@@ -111,6 +112,7 @@ test.describe("phone pad in the iOS Simulator's Safari", () => {
       );
       await waitLive(phone);
       await expect(game.phoneBadge()).toBeVisible();
+      await game.resume();
       for (const route of await game.route())
         expect(route).toMatch(/^(host|prflx)-(host|prflx)$/);
       await pause(3_500);

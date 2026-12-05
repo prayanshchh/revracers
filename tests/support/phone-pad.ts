@@ -124,6 +124,7 @@ const standardGravity = 9.81;
 const restingLean = Math.atan2(4, 9);
 const touchPoint = { gas: 0.85, brake: 0.15 };
 const touchId = { gas: 1, brake: 2 };
+const webrtcOnEveryNetworkInterface = ["microphone"];
 
 export function phoneTilt(degreesLeft: number): Tilt {
   const angle = (degreesLeft * Math.PI) / 180;
@@ -374,6 +375,7 @@ export interface PhoneOptions {
   motion?: string;
   portrait?: boolean;
   strictCertificates?: boolean;
+  webrtcEveryInterface?: boolean;
 }
 
 export class Phone {
@@ -405,6 +407,9 @@ export class Phone {
         "accelerometer",
         "gyroscope",
         "magnetometer",
+        ...(options.webrtcEveryInterface === false
+          ? []
+          : webrtcOnEveryNetworkInterface),
       ]);
     const page = await context.newPage();
     const sensors = kind.ios ? null : await context.newCDPSession(page);
@@ -585,7 +590,7 @@ export class Game {
   private readonly openAsks = new Set<unknown>();
 
   private constructor(readonly page: Page) {
-    const pairing = /\/api\/pad\/[^/]+\/offers/;
+    const pairing = /\/api\/pad\/[^/]+\/(offers|listen)/;
     page.on("request", (request) => {
       if (!pairing.test(request.url())) return;
       this.pairingAsks.push(request.url());
@@ -593,6 +598,12 @@ export class Game {
     });
     page.on("requestfinished", (request) => this.openAsks.delete(request));
     page.on("requestfailed", (request) => this.openAsks.delete(request));
+    page.on("websocket", (socket) => {
+      if (!pairing.test(socket.url())) return;
+      this.pairingAsks.push(socket.url());
+      this.openAsks.add(socket);
+      socket.on("close", () => this.openAsks.delete(socket));
+    });
   }
 
   pairingRequests(): { sent: number; open: number } {
@@ -603,6 +614,7 @@ export class Game {
     const page = await browser.newPage({
       baseURL,
       viewport: { width: 1280, height: 720 },
+      permissions: webrtcOnEveryNetworkInterface,
     });
     await page.addInitScript(installGameProbe);
     await page.addInitScript(() => {
@@ -611,15 +623,30 @@ export class Game {
         JSON.stringify({ session: "practice" }),
       );
     });
+    const game = new Game(page);
     await page.goto("/?autostart&debug");
-    await page.waitForFunction(
+    await game.running();
+    return game;
+  }
+
+  async restartSession(): Promise<void> {
+    const reloaded = this.page.waitForEvent("load", { timeout: 60_000 });
+    const menu = this.page.locator("[data-menu=root]");
+    if (await menu.isHidden()) await this.page.keyboard.press("Escape");
+    await expect(menu).toBeVisible();
+    await this.page.locator("[data-menu=start]").click();
+    await reloaded;
+    await this.running();
+  }
+
+  private async running(): Promise<void> {
+    await this.page.waitForFunction(
       () => document.body.dataset["driveStatus"] === "running",
       null,
       { timeout: 170_000 },
     );
-    await page.waitForLoadState("networkidle", { timeout: 170_000 });
-    await page.evaluate(wrapEngine);
-    return new Game(page);
+    await this.page.waitForLoadState("networkidle", { timeout: 170_000 });
+    await this.page.evaluate(wrapEngine);
   }
 
   async padUrl(): Promise<string> {

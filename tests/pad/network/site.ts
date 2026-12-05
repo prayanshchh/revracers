@@ -5,6 +5,8 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { createApi, embeddedDb } from "../../../apps/api/src/index.ts";
+import { listenForPhones } from "../../../apps/api/src/pad-listen.ts";
+import { PadRooms } from "../../../apps/api/src/pad-rooms.ts";
 
 const root = fileURLToPath(
   new URL("../../../apps/client/dist", import.meta.url),
@@ -29,7 +31,8 @@ const types: Record<string, string> = {
   ".ktx2": "image/ktx2",
 };
 
-const api = createApi(embeddedDb());
+const padRooms = new PadRooms();
+const api = createApi(embeddedDb(), { padRooms });
 
 async function callApi(
   request: IncomingMessage,
@@ -93,18 +96,18 @@ function serveFile(request: IncomingMessage, response: ServerResponse): void {
   createReadStream(file).pipe(response);
 }
 
-https
-  .createServer(
-    {
-      key: readFileSync(process.env["SITE_KEY"] ?? ""),
-      cert: readFileSync(process.env["SITE_CERT"] ?? ""),
-    },
-    (request, response) => {
-      if (request.url?.startsWith("/api/"))
-        void callApi(request, response).catch(() => {
-          response.writeHead(500).end();
-        });
-      else serveFile(request, response);
-    },
-  )
-  .listen(Number(process.env["SITE_PORT"] ?? 8443), "0.0.0.0");
+const site = https.createServer(
+  {
+    key: readFileSync(process.env["SITE_KEY"] ?? ""),
+    cert: readFileSync(process.env["SITE_CERT"] ?? ""),
+  },
+  (request, response) => {
+    if (request.url?.startsWith("/api/"))
+      void callApi(request, response).catch(() => {
+        response.writeHead(500).end();
+      });
+    else serveFile(request, response);
+  },
+);
+listenForPhones(site, padRooms);
+site.listen(Number(process.env["SITE_PORT"] ?? 8443), "0.0.0.0");

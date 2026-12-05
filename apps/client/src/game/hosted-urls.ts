@@ -8,6 +8,15 @@ export function hostedPath(
   return `${site}${input.slice(1)}`;
 }
 
+export function hostedSocket(address: string, server: string): string {
+  const url = new URL(address);
+  if (!url.pathname.startsWith("/api/")) return address;
+  const home = new URL(server);
+  url.protocol = home.protocol === "http:" ? "ws:" : "wss:";
+  url.host = home.host;
+  return url.href;
+}
+
 export function rehomeSizes(
   sizes: Record<string, number>,
   site: string,

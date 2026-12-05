@@ -29,6 +29,9 @@ const maxBuffered = 1024;
 const openTimeout = 10_000;
 const lostAfter = 3000;
 const retryDelay = 1500;
+const retryMax = 60_000;
+const unansweredLimit = 6;
+const reconnectWindow = 240_000;
 const maxPedalStep = 0.25;
 const pedalBite = 1 / 60;
 const roomPattern = /^[A-Za-z0-9_-]{22}$/;
@@ -38,7 +41,9 @@ const fallTime: Record<Pedal, number> = { gas: 0.2, brake: 0.15 };
 const boostSettle = 600;
 
 type Pedal = "gas" | "brake";
-type LinkState = "connecting" | "live" | "waiting" | "lost" | "blocked";
+type Ending = "closed" | "network";
+type LinkState =
+  "connecting" | "live" | "waiting" | "lost" | "blocked" | "gone";
 
 interface Permissioned {
   requestPermission?: () => Promise<string>;
@@ -119,18 +124,23 @@ function opened(channel: RTCDataChannel): Promise<boolean> {
   });
 }
 
-function ended(pc: RTCPeerConnection, channel: RTCDataChannel): Promise<void> {
+function ended(
+  pc: RTCPeerConnection,
+  channel: RTCDataChannel,
+): Promise<Ending> {
   return new Promise((resolve) => {
     let lostTimer = 0;
     channel.addEventListener("close", () => {
-      resolve();
+      resolve("closed");
     });
     pc.addEventListener("connectionstatechange", () => {
       window.clearTimeout(lostTimer);
-      if (pc.connectionState === "failed" || pc.connectionState === "closed")
-        resolve();
+      if (pc.connectionState === "failed") resolve("network");
+      else if (pc.connectionState === "closed") resolve("closed");
       else if (pc.connectionState === "disconnected")
-        lostTimer = window.setTimeout(resolve, lostAfter);
+        lostTimer = window.setTimeout(() => {
+          resolve("network");
+        }, lostAfter);
     });
   });
 }
@@ -138,6 +148,8 @@ function ended(pc: RTCPeerConnection, channel: RTCDataChannel): Promise<void> {
 class PhoneLink {
   private input: RTCDataChannel | null = null;
   private running = false;
+  private ending: Ending | null = null;
+  private gameComingBack = false;
 
   constructor(
     private readonly room: string,
@@ -149,6 +161,8 @@ class PhoneLink {
   start(): void {
     if (this.running) return;
     this.running = true;
+    this.ending = null;
+    this.gameComingBack = false;
     this.onState("connecting");
     void this.run();
   }
@@ -164,12 +178,40 @@ class PhoneLink {
     return !this.running;
   }
 
+  private takeEnding(): Ending | null {
+    const ending = this.ending;
+    this.ending = null;
+    return ending;
+  }
+
   private async run(): Promise<void> {
+    let retry = retryDelay;
+    let unanswered = 0;
+    let droveUntil = -Infinity;
     while (this.running) {
       const outcome = await this.session().catch(() => "lost" as const);
       if (this.stopped()) return;
-      this.onState(outcome);
-      await delay(retryDelay);
+      const ending = this.takeEnding();
+      if (ending === "closed") {
+        this.running = false;
+        this.onState("gone");
+        return;
+      }
+      if (ending === "network") {
+        retry = retryDelay;
+        droveUntil = performance.now();
+      }
+      unanswered = outcome === "waiting" ? unanswered + 1 : 0;
+      const gameGone =
+        outcome === "gone" && performance.now() - droveUntil > reconnectWindow;
+      if (gameGone || unanswered >= unansweredLimit) {
+        this.running = false;
+        this.onState("gone");
+        return;
+      }
+      this.onState(outcome === "gone" ? "lost" : outcome);
+      await delay(retry);
+      retry = Math.min(retry * 2, retryMax);
     }
   }
 
@@ -190,13 +232,16 @@ class PhoneLink {
       });
       await pc.setLocalDescription(await pc.createOffer());
       const id = await postOffer(this.room, await gathered(pc));
+      if (id === null) return "gone";
       const answer = await waitAnswer(this.room, id);
       if (answer === null) return "waiting";
       await pc.setRemoteDescription({ type: "answer", sdp: answer });
       if (!(await opened(input))) return "blocked";
       this.input = input;
       this.onState("live");
-      await ended(pc, input);
+      const how = await ended(pc, input);
+      this.ending = this.gameComingBack ? "network" : how;
+      this.gameComingBack = false;
       return "lost";
     } finally {
       window.removeEventListener("pagehide", leave);
@@ -213,6 +258,10 @@ class PhoneLink {
       this.running = false;
       this.input?.close();
       this.onReplaced();
+      return;
+    }
+    if ("back" in message) {
+      this.gameComingBack = true;
       return;
     }
     this.onFeedback(message);
@@ -440,6 +489,7 @@ class Pad {
       waiting: "Waiting for game",
       lost: "Reconnecting",
       blocked: "No connection",
+      gone: "Game not found",
     };
     element("dot").classList.toggle("on", state === "live");
     element("link").textContent = labels[state];
@@ -448,6 +498,12 @@ class Pad {
         "Can't reach the game",
         "Phone and computer must be on the same Wi-Fi. If they are, this network keeps devices apart: turn on your phone's hotspot and join it from the computer.",
         false,
+      );
+    else if (state === "gone")
+      this.showNotice(
+        "Can't find the game",
+        "Press P on your computer and scan the code again.",
+        true,
       );
     else if (state === "live") element("notice").hidden = true;
   }

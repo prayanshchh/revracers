@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   hostedPath,
+  hostedSocket,
   rehomeSizes,
 } from "../../apps/client/src/game/hosted-urls.ts";
 
@@ -14,6 +15,22 @@ describe("game hosted under another site's folder", () => {
     );
     expect(hostedPath("/api/pad/room/offers?after=3", site, server)).toBe(
       "https://revracers.com/api/pad/room/offers?after=3",
+    );
+  });
+
+  test("the game's pairing socket goes to the RevRacers server, other sockets stay put", () => {
+    const room = "a".repeat(22);
+    expect(
+      hostedSocket(`wss://games.example.net/api/pad/${room}/listen`, server),
+    ).toBe(`wss://revracers.com/api/pad/${room}/listen`);
+    expect(
+      hostedSocket(
+        `ws://localhost:4173/api/pad/${room}/listen`,
+        "http://localhost:5173",
+      ),
+    ).toBe(`ws://localhost:5173/api/pad/${room}/listen`);
+    expect(hostedSocket("wss://games.example.net/live", server)).toBe(
+      "wss://games.example.net/live",
     );
   });
 

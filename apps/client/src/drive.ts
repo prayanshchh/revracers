@@ -203,8 +203,18 @@ function element(selector: string): HTMLElement {
   return found;
 }
 
+let livePad: PadLink | null = null;
+
 function padLink(): PadLink {
-  return new PadLink(element("[data-pad=panel]"), element("[data-pad=badge]"));
+  livePad = new PadLink(
+    element("[data-pad=panel]"),
+    element("[data-pad=badge]"),
+  );
+  return livePad;
+}
+
+function leavePage(go: () => void): void {
+  void (livePad?.comingBack() ?? Promise.resolve()).then(go);
 }
 
 function menuMusic(music: Music): void {
@@ -236,7 +246,9 @@ function toHub(): void {
   const url = new URL(location.href);
   url.searchParams.delete("tutorial");
   url.searchParams.delete("autostart");
-  location.assign(url);
+  leavePage(() => {
+    location.assign(url);
+  });
 }
 
 function restart(autostart: boolean): void {
@@ -245,7 +257,9 @@ function restart(autostart: boolean): void {
     return;
   }
   sessionStorage.setItem(autostartKey, "1");
-  location.reload();
+  leavePage(() => {
+    location.reload();
+  });
 }
 
 function entryScript(html: string): string | undefined {
