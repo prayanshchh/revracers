@@ -1,3 +1,4 @@
+import { type ControlAction, keyBindings } from "./key-bindings.ts";
 import { mfdPages } from "./mfd.ts";
 import type { PitPhase } from "./pitstop.ts";
 import type { Cue } from "./racing-line.ts";
@@ -191,6 +192,10 @@ function glance(title: string): Card {
   return card(title, "", { compact: true });
 }
 
+function key(action: ControlAction): string {
+  return keyBindings.label(action);
+}
+
 function by(c: Context, keyboard: string, phone: string): string {
   return c.control === "phone" ? phone : keyboard;
 }
@@ -230,7 +235,7 @@ function welcomeSteps(): Step[] {
           "Phone or keyboard?",
           s.phone
             ? "Phone connected."
-            : "Press P to use your phone, or K for the keyboard.",
+            : `Press ${key("phone")} to use your phone, or K for the keyboard.`,
         ),
       done: (s, c) => s.phone || c.chosen,
       leave: (s, c) => {
@@ -243,7 +248,7 @@ function welcomeSteps(): Step[] {
 function check(
   id: string,
   action: "left" | "right" | "brake" | "gas",
-  words: [title: string, keyboard: string, phone: string],
+  words: [title: string, keyboard: ControlAction, phone: string],
   held: (s: TutorialSample) => boolean,
 ): Step {
   const [title, keyboard, phone] = words;
@@ -252,7 +257,9 @@ function check(
     mode: "modal",
     hold: true,
     card: (_s, c) =>
-      card(title, by(c, keyboard, phone), { widget: "controls" }),
+      card(title, by(c, `Hold ${key(keyboard)}`, phone), {
+        widget: "controls",
+      }),
     done: (s, c) => holdFor(s, c, held(s)),
     leave: (_s, c) => {
       c.checks[action] = true;
@@ -265,25 +272,25 @@ function steeringSteps(): Step[] {
     check(
       "steer-left",
       "left",
-      ["Steer left", "Hold ←", "Tilt left"],
+      ["Steer left", "steerLeft", "Tilt left"],
       (s) => s.input.steer >= 0.5,
     ),
     check(
       "steer-right",
       "right",
-      ["Steer right", "Hold →", "Tilt right"],
+      ["Steer right", "steerRight", "Tilt right"],
       (s) => s.input.steer <= -0.5,
     ),
     check(
       "brake-pedal",
       "brake",
-      ["Brake", "Hold ↓", "Hold Brake"],
+      ["Brake", "brake", "Hold Brake"],
       (s) => s.input.brake >= 0.8,
     ),
     check(
       "gas-pedal",
       "gas",
-      ["Accelerate", "Hold ↑", "Hold Gas"],
+      ["Accelerate", "accelerate", "Hold Gas"],
       (s) => s.input.throttle >= 0.8,
     ),
     ...padSteps(),
@@ -340,8 +347,12 @@ function lineSteps(p: Place): Step[] {
         card(
           "Brake!",
           s.input.brake >= 0.5 && s.input.throttle > 0.15
-            ? by(c, "Let go of ↑", "Let go of Gas")
-            : by(c, "Let go of ↑ and hold ↓", "Let go of Gas, hold Brake"),
+            ? by(c, `Let go of ${key("accelerate")}`, "Let go of Gas")
+            : by(
+                c,
+                `Let go of ${key("accelerate")} and hold ${key("brake")}`,
+                "Let go of Gas, hold Brake",
+              ),
         ),
       done: (s) => s.input.throttle <= 0.15 && s.input.brake >= 0.5,
     },
@@ -370,7 +381,7 @@ function boostSteps(p: Place): Step[] {
           "Boost",
           by(
             c,
-            "Press B for extra power.",
+            `Press ${key("boost")} for extra power.`,
             "Tap Boost on your phone for extra power.",
           ),
           {
@@ -407,15 +418,15 @@ function viewSteps(p: Place): Step[] {
         s.cameras > c.startCameras
           ? card(
               "Camera",
-              `Keep pressing C to see every view. ${progress(camerasSeen(s, c), carCameras)}`,
+              `Keep pressing ${key("camera")} to see every view. ${progress(camerasSeen(s, c), carCameras)}`,
               { high: true },
             )
           : card(
               "Camera",
               by(
                 c,
-                "Press C to change the view. Keep pressing C to go through every camera.",
-                "Press C on the keyboard. Keep pressing C to go through every camera.",
+                `Press ${key("camera")} to change the view. Keep pressing ${key("camera")} to go through every camera.`,
+                `Press ${key("camera")} on the keyboard. Keep pressing ${key("camera")} to go through every camera.`,
               ),
               { high: true },
             ),
@@ -430,8 +441,8 @@ function viewSteps(p: Place): Step[] {
               "Screens",
               `${by(
                 c,
-                "Keep pressing Y to see every screen.",
-                "Keep pressing Y, or Display on your phone, to see every screen.",
+                `Keep pressing ${key("mfd")} to see every screen.`,
+                `Keep pressing ${key("mfd")}, or Display on your phone, to see every screen.`,
               )} ${progress(screensSeen(s, c), mfdPages.length)}`,
               { spot: "mfd" },
             )
@@ -439,8 +450,8 @@ function viewSteps(p: Place): Step[] {
               "Screens",
               by(
                 c,
-                "Press Y to change the screen at the bottom right. Keep pressing Y to see every screen.",
-                "Press Y, or Display on your phone, to change the screen at the bottom right. Keep pressing Y to see every screen.",
+                `Press ${key("mfd")} to change the screen at the bottom right. Keep pressing ${key("mfd")} to see every screen.`,
+                `Press ${key("mfd")}, or Display on your phone, to change the screen at the bottom right. Keep pressing ${key("mfd")} to see every screen.`,
               ),
               { spot: "mfd" },
             ),
@@ -461,7 +472,7 @@ function reverseSteps(p: Place): Step[] {
           "Reverse",
           by(
             c,
-            "Brake to a stop, then keep holding ↓ to go backwards.",
+            `Brake to a stop, then keep holding ${key("brake")} to go backwards.`,
             "Brake to a stop, then keep holding Brake to go backwards.",
           ),
         ),
@@ -473,7 +484,7 @@ function reverseSteps(p: Place): Step[] {
       calm: true,
       card: (s, c) =>
         s.gear < 0
-          ? glance(by(c, "Keep holding ↓", "Keep holding Brake"))
+          ? glance(by(c, `Keep holding ${key("brake")}`, "Keep holding Brake"))
           : glance("Brake to a stop"),
       done: reversedLongEnough,
     },
@@ -498,8 +509,8 @@ function phoneSteps(): Step[] {
         card(
           "Phone",
           s.phone
-            ? "Press P any time in a race to connect another phone."
-            : "Press P any time in a race to steer with your phone.",
+            ? `Press ${key("phone")} any time in a race to connect another phone.`
+            : `Press ${key("phone")} any time in a race to steer with your phone.`,
           { spot: "phone-key" },
         ),
       done: (s) => s.panel,
@@ -996,10 +1007,31 @@ function since(start: number | null, now: number): number {
   return start === null ? -Infinity : now - start;
 }
 
-const offTrackCard = card("Off track", "Steer back on, or press R to undo.");
+function liveCard(title: string, body: () => string): Card {
+  return {
+    ...card(title, ""),
+    get body() {
+      return body();
+    },
+  };
+}
 
-const stuckCard = card("Get going", "Accelerate, or press R to undo.");
+const offTrackCard = liveCard(
+  "Off track",
+  () => `Steer back on, or press ${key("replay")} to undo.`,
+);
 
-const crashCard = card("Crash!", "Press R to undo it. No damage.");
+const stuckCard = liveCard(
+  "Get going",
+  () => `Accelerate, or press ${key("replay")} to undo.`,
+);
 
-const retiredCard = card("Car's too damaged", "Press R to undo the crash.");
+const crashCard = liveCard(
+  "Crash!",
+  () => `Press ${key("replay")} to undo it. No damage.`,
+);
+
+const retiredCard = liveCard(
+  "Car's too damaged",
+  () => `Press ${key("replay")} to undo the crash.`,
+);

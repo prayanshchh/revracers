@@ -1,0 +1,242 @@
+kbd[data-key][hidden],
+span[data-key][hidden] {
+  display: none;
+}
+
+.controls-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ctl-head,
+.ctl-row {
+  display: grid;
+  grid-template-columns: 1fr 210px 210px;
+  gap: 8px;
+  align-items: center;
+}
+
+.ctl-head {
+  margin: 14px 0 4px;
+  padding: 0 10px 8px;
+  border-bottom: 1px solid rgb(255 255 255 / 22%);
+  color: #fff;
+  font-size: 19px;
+  font-weight: 800;
+  font-stretch: 112%;
+  text-transform: uppercase;
+}
+
+.ctl-head:first-child {
+  margin-top: 0;
+}
+
+.ctl-head small {
+  color: #b9bcc8;
+  font-size: 15px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.ctl-row {
+  flex: none;
+  height: 40px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  background: rgb(255 255 255 / 6%);
+  border: 2px solid transparent;
+  border-radius: 3px;
+  font-size: 21px;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+
+.ctl-row.focus {
+  border-color: #f2f3f6;
+  background: linear-gradient(
+    90deg,
+    rgb(160 170 30 / 55%),
+    rgb(120 128 40 / 30%) 55%,
+    rgb(255 255 255 / 8%)
+  );
+  color: #f6f774;
+}
+
+.ctl-row.fixed {
+  color: #9ea1ad;
+}
+
+.ctl-label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  white-space: nowrap;
+}
+
+.ctl-row.missing .ctl-label::after {
+  content: "Unassigned";
+  padding: 2px 8px;
+  border-radius: 3px;
+  background: var(--red);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.ctl-key {
+  display: grid;
+  place-items: center;
+  height: 30px;
+  padding: 0;
+  border: 1px solid rgb(255 255 255 / 18%);
+  border-radius: 3px;
+  background: rgb(0 0 0 / 28%);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ctl-key kbd {
+  min-width: 32px;
+  height: 26px;
+  border-width: 1.5px;
+  font-size: 15px;
+}
+
+.ctl-key kbd.arrow {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.ctl-key.locked {
+  border-style: dashed;
+  background: none;
+  cursor: default;
+}
+
+.ctl-key.locked:empty {
+  border-color: transparent;
+}
+
+.ctl-row.focus .ctl-key.active {
+  border-color: #f6f774;
+  background: rgb(246 247 116 / 16%);
+  box-shadow: inset 0 0 0 1px #f6f774;
+}
+
+.ctl-key.listening,
+.ctl-row.focus .ctl-key.listening {
+  border-color: #fff;
+  background: rgb(225 6 60 / 55%);
+  box-shadow: none;
+  color: #fff;
+  animation: ctl-pulse 0.9s ease-in-out infinite;
+}
+
+.ctl-wait {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ctl-none {
+  color: #7d808c;
+}
+
+@keyframes ctl-pulse {
+  50% {
+    background: rgb(225 6 60 / 22%);
+  }
+}
+
+.controls-side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.controls-side h4 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.controls-side p {
+  margin: 0;
+  color: #eceef3;
+  font-size: 19px;
+  line-height: 1.15;
+}
+
+.ctl-side-group {
+  color: #b9bcc8;
+  font-size: 15px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.controls-side .ctl-status,
+.controls-side .ctl-warning {
+  padding: 8px 12px;
+  color: #fff;
+}
+
+.ctl-status {
+  border-left: 4px solid var(--green);
+  background: rgb(30 215 96 / 14%);
+}
+
+.ctl-warning {
+  border-left: 4px solid var(--red);
+  background: rgb(225 6 60 / 18%);
+}
+
+.ctl-help {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 4px;
+  margin-top: 6px;
+}
+
+.ctl-help .prompt {
+  padding: 0 8px 0 0;
+  font-size: 17px;
+  cursor: default;
+}
+
+.controls-body {
+  position: absolute;
+  left: 100px;
+  right: 100px;
+  top: 250px;
+  bottom: 130px;
+  display: grid;
+  grid-template-columns: 1150px 1fr;
+  gap: 22px;
+  align-items: start;
+}
+
+.controls-body .controls-list {
+  max-height: 100%;
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 18px;
+  background: rgb(36 38 52 / 60%);
+  border: 1px solid rgb(255 255 255 / 16%);
+  border-radius: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: rgb(255 255 255 / 30%) transparent;
+}
+
+.controls-body .controls-side {
+  min-height: 160px;
+  padding: 20px 20px 24px;
+  background: rgb(46 48 64 / 78%);
+  border-radius: 6px;
+}
