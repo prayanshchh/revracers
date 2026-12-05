@@ -3,11 +3,13 @@ import {
   controlChannel,
   delay,
   gathered,
+  heardOffers,
   inputChannel,
+  listenAddress,
   type PadOffer,
   peerConfig,
+  ping,
   postAnswer,
-  waitOffers,
 } from "../pad-signal.ts";
 import { padAddress, phoneSite } from "./pad-address.ts";
 
@@ -15,6 +17,8 @@ const staleAfter = 0.6;
 const feedbackInterval = 0.1;
 const connectTimeout = 15_000;
 const listenRetry = 2000;
+const listenRetryMax = 60_000;
+const heartbeat = 30_000;
 const releaseDelay = 500;
 const lostAfter = 3000;
 const roomKey = "revracers.padRoom";
@@ -158,19 +162,51 @@ export class PadLink {
   }
 
   private async listen(signal: AbortSignal): Promise<void> {
+    let retry = listenRetry;
     for (;;) {
-      const offers = await waitOffers(this.room, this.seen, signal).catch(
-        () => null,
-      );
+      const opened = await this.hear(signal);
       if (signal.aborted) return;
-      if (!offers) {
-        await delay(listenRetry);
-        continue;
-      }
-      for (const offer of offers) {
-        this.seen = Math.max(this.seen, offer.seq);
-        void this.accept(offer).catch(() => undefined);
-      }
+      if (opened) retry = listenRetry;
+      await delay(retry);
+      if (!opened) retry = Math.min(retry * 2, listenRetryMax);
+    }
+  }
+
+  private hear(signal: AbortSignal): Promise<boolean> {
+    if (signal.aborted) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const socket = new WebSocket(listenAddress(this.room));
+      let opened = false;
+      let answered = true;
+      const beat = window.setInterval(() => {
+        if (!answered) socket.close();
+        else if (socket.readyState === WebSocket.OPEN) socket.send(ping);
+        answered = false;
+      }, heartbeat);
+      const stop = () => {
+        socket.close();
+      };
+      signal.addEventListener("abort", stop);
+      socket.addEventListener("open", () => {
+        opened = true;
+      });
+      socket.addEventListener("message", (event) => {
+        answered = true;
+        this.offered(heardOffers(event.data));
+      });
+      socket.addEventListener("close", () => {
+        window.clearInterval(beat);
+        signal.removeEventListener("abort", stop);
+        resolve(opened);
+      });
+    });
+  }
+
+  private offered(offers: PadOffer[]): void {
+    for (const offer of offers) {
+      if (offer.seq <= this.seen) continue;
+      this.seen = offer.seq;
+      void this.accept(offer).catch(() => undefined);
     }
   }
 

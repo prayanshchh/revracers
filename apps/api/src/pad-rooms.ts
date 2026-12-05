@@ -34,15 +34,22 @@ const defaultLimits: PadRoomLimits = {
 
 export class RoomsFull extends Error {}
 
+type OfferListener = (roomId: string, offer: PadOffer) => void;
+
 export class PadRooms {
   private readonly rooms = new Map<string, Room>();
   private readonly limits: PadRoomLimits;
+  private readonly listeners = new Set<OfferListener>();
 
   constructor(
     limits: Partial<PadRoomLimits> = {},
     private readonly now: () => number = Date.now,
   ) {
     this.limits = { ...defaultLimits, ...limits };
+  }
+
+  onOffer(listener: OfferListener): void {
+    this.listeners.add(listener);
   }
 
   offer(roomId: string, sdp: string): PadOffer | null {
@@ -58,14 +65,16 @@ export class PadRooms {
     };
     room.pending.push(offer);
     this.notify(room);
-    return { id: offer.id, seq: offer.seq, sdp };
+    const shown = { id: offer.id, seq: offer.seq, sdp };
+    for (const listener of this.listeners) listener(roomId, shown);
+    return shown;
   }
 
-  offers(roomId: string, after: number): PadOffer[] {
+  offers(roomId: string): PadOffer[] {
     const room = this.find(roomId);
     if (!room) return [];
     return room.pending
-      .filter((offer) => offer.seq > after && offer.answer === null)
+      .filter((offer) => offer.answer === null)
       .map(({ id, seq, sdp }) => ({ id, seq, sdp }));
   }
 

@@ -1,5 +1,9 @@
+import { once } from "node:events";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createApi, type Db, embeddedDb } from "../../apps/api/src/index.ts";
+import { listenForPhones } from "../../apps/api/src/pad-listen.ts";
 import { PadRooms } from "../../apps/api/src/pad-rooms.ts";
 
 const wait = 400;
@@ -14,21 +18,37 @@ const newRoom = () => {
   return `room${String(serial).padStart(18, "0")}`;
 };
 
+interface ListeningGame {
+  heard: (within: number) => Promise<unknown>;
+  say: (text: string) => void;
+  close: () => void;
+}
+
 describe("phone pad pairing", () => {
   let db: Db;
   let now = 0;
   let app: ReturnType<typeof createApi>;
+  let server: Server;
+  let socketBase = "";
 
   beforeAll(async () => {
     db = embeddedDb();
     await db.exec("select 1");
-    app = createApi(db, {
-      padRooms: new PadRooms({ offerLife, maxPending }, () => now),
-      padWait: wait,
-    });
+    const padRooms = new PadRooms({ offerLife, maxPending }, () => now);
+    app = createApi(db, { padRooms, padWait: wait });
+    server = createServer();
+    listenForPhones(server, padRooms);
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const { port } = server.address() as AddressInfo;
+    socketBase = `ws://127.0.0.1:${String(port)}`;
   });
 
-  afterAll(() => db.close());
+  afterAll(async () => {
+    server.closeAllConnections();
+    server.close();
+    await db.close();
+  });
 
   const call = (method: string, url: string, sdp?: string) =>
     app.request(url, {
@@ -47,16 +67,39 @@ describe("phone pad pairing", () => {
     return (await response.json()) as { id: string; seq: number };
   };
 
-  const offers = async (room: string, after = 0) => {
-    const response = await call(
-      "GET",
-      `/api/pad/${room}/offers?after=${String(after)}`,
-    );
-    expect(response.status).toBe(200);
-    const body = (await response.json()) as {
-      offers: { id: string; seq: number; sdp: string }[];
+  const listen = async (room: string): Promise<ListeningGame> => {
+    const socket = new WebSocket(`${socketBase}/api/pad/${room}/listen`);
+    const messages: string[] = [];
+    let wake = (): void => undefined;
+    socket.addEventListener("message", (event) => {
+      messages.push(String(event.data));
+      wake();
+    });
+    await new Promise((resolve, reject) => {
+      socket.addEventListener("open", resolve);
+      socket.addEventListener("error", reject);
+    });
+    return {
+      heard: async (within) => {
+        if (messages.length === 0)
+          await new Promise<void>((resolve) => {
+            const timer = setTimeout(resolve, within);
+            wake = () => {
+              clearTimeout(timer);
+              resolve();
+            };
+          });
+        const text = messages.shift();
+        if (text === undefined) return null;
+        return text.startsWith("{") ? (JSON.parse(text) as unknown) : text;
+      },
+      say: (text) => {
+        socket.send(text);
+      },
+      close: () => {
+        socket.close();
+      },
     };
-    return body.offers;
   };
 
   const timed = async <T>(work: T | Promise<T>) => {
@@ -65,14 +108,13 @@ describe("phone pad pairing", () => {
     return { result, ms: performance.now() - start };
   };
 
-  test("a phone's offer wakes the waiting game and the game's answer wakes the waiting phone", async () => {
+  test("a phone's offer reaches the listening game at once and the game's answer wakes the waiting phone", async () => {
     const room = newRoom();
-    const gameWaiting = timed(offers(room));
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    const { id } = await offer(room);
-    const seen = await gameWaiting;
+    const game = await listen(room);
+    const { id, seq } = await offer(room);
+    const seen = await timed(game.heard(wait));
     expect(seen.ms).toBeLessThan(wait / 2);
-    expect(seen.result).toEqual([{ id, seq: 1, sdp: offerSdp }]);
+    expect(seen.result).toEqual({ offers: [{ id, seq, sdp: offerSdp }] });
 
     const phoneWaiting = timed(call("GET", `/api/pad/${room}/answers/${id}`));
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -90,26 +132,42 @@ describe("phone pad pairing", () => {
 
     const again = await call("GET", `/api/pad/${room}/answers/${id}`);
     expect(again.status).toBe(404);
+    expect(await game.heard(wait)).toBeNull();
+    game.close();
   });
 
-  test("a game only sees offers made to its own room, newer than the last one it saw and not yet answered", async () => {
+  test("a game that starts listening after phones offered hears the ones still waiting, not the answered ones", async () => {
     const room = newRoom();
-    const other = newRoom();
     const first = await offer(room);
     const second = await offer(room);
-    await offer(other);
-    expect((await offers(room)).map((o) => o.id)).toEqual([
-      first.id,
-      second.id,
-    ]);
-    expect((await offers(room, first.seq)).map((o) => o.id)).toEqual([
-      second.id,
-    ]);
-
     await call("PUT", `/api/pad/${room}/answers/${second.id}`, answerSdp);
-    const late = await timed(offers(room, first.seq));
-    expect(late.result).toEqual([]);
-    expect(late.ms).toBeGreaterThanOrEqual(wait - 50);
+    const game = await listen(room);
+    expect(await game.heard(wait)).toEqual({
+      offers: [{ id: first.id, seq: first.seq, sdp: offerSdp }],
+    });
+    expect(await game.heard(wait)).toBeNull();
+    game.close();
+  });
+
+  test("a game hears only phones that scanned its own room, and its heartbeat is answered", async () => {
+    const room = newRoom();
+    const game = await listen(room);
+    await offer(newRoom());
+    expect(await game.heard(wait)).toBeNull();
+    game.say("ping");
+    expect(await game.heard(wait)).toBe("pong");
+    game.close();
+  });
+
+  test("a game that stops listening is no longer sent offers, and other games in the room still are", async () => {
+    const room = newRoom();
+    const gone = await listen(room);
+    const staying = await listen(room);
+    gone.close();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const { id } = await offer(room);
+    expect(await staying.heard(wait)).toMatchObject({ offers: [{ id }] });
+    staying.close();
   });
 
   test("a phone with no answer yet is told to keep waiting, and an offer nobody answers expires", async () => {
@@ -119,11 +177,17 @@ describe("phone pad pairing", () => {
     expect(pending.status).toBe(204);
 
     now += offerLife + 1;
-    expect(await offers(room)).toEqual([]);
+    const late = await listen(room);
+    expect(await late.heard(wait)).toBeNull();
+    late.close();
     const expired = await call("GET", `/api/pad/${room}/answers/${id}`);
     expect(expired.status).toBe(404);
-    const late = await call("PUT", `/api/pad/${room}/answers/${id}`, answerSdp);
-    expect(late.status).toBe(404);
+    const tooLate = await call(
+      "PUT",
+      `/api/pad/${room}/answers/${id}`,
+      answerSdp,
+    );
+    expect(tooLate.status).toBe(404);
   });
 
   test("a room holds a bounded number of waiting phones", async () => {

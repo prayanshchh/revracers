@@ -1,9 +1,12 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { getRequestListener } from "@hono/node-server";
+import type { EventEmitter } from "node:events";
 import type { Connect, Plugin } from "vite";
 import { crossSite } from "../api/src/cross-site.ts";
 import { createApi, type Db, openDatabase } from "../api/src/index.ts";
+import { listenForPhones } from "../api/src/pad-listen.ts";
+import { PadRooms } from "../api/src/pad-rooms.ts";
 
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
 const shared = globalThis as typeof globalThis & {
@@ -25,9 +28,16 @@ function database(): Promise<Db> {
   return db;
 }
 
-async function apiMiddleware(): Promise<Connect.NextHandleFunction> {
+interface Served {
+  middlewares: Connect.Server;
+  httpServer: EventEmitter | null;
+}
+
+async function apiMiddleware(
+  padRooms: PadRooms,
+): Promise<Connect.NextHandleFunction> {
   const db = await database();
-  const app = createApi(db);
+  const app = createApi(db, { padRooms });
   const listener = getRequestListener((request, env) =>
     crossSite(request, async () => app.fetch(request, env)),
   );
@@ -37,14 +47,16 @@ async function apiMiddleware(): Promise<Connect.NextHandleFunction> {
   };
 }
 
+async function serveApi(server: Served): Promise<void> {
+  const rooms = new PadRooms();
+  if (server.httpServer) listenForPhones(server.httpServer, rooms);
+  server.middlewares.use(await apiMiddleware(rooms));
+}
+
 export function apiServer(): Plugin {
   return {
     name: "revracers-api",
-    async configureServer(server) {
-      server.middlewares.use(await apiMiddleware());
-    },
-    async configurePreviewServer(server) {
-      server.middlewares.use(await apiMiddleware());
-    },
+    configureServer: serveApi,
+    configurePreviewServer: serveApi,
   };
 }

@@ -10,6 +10,8 @@ export const sensitivities = [
 export const inputChannel = "input";
 export const controlChannel = "control";
 export const peerConfig: RTCConfiguration = { iceServers: [] };
+export const ping = "ping";
+const pong = "pong";
 const gatherTimeout = 2000;
 const retryDelay = 1000;
 
@@ -73,19 +75,16 @@ export async function waitAnswer(
   }
 }
 
-export async function waitOffers(
-  room: string,
-  after: number,
-  signal: AbortSignal,
-): Promise<PadOffer[]> {
-  const response = await fetch(
-    `${path(room, "offers")}?after=${String(after)}`,
-    { signal },
-  );
-  if (!response.ok)
-    throw new Error(`offers failed: ${String(response.status)}`);
-  const body = (await response.json()) as { offers: PadOffer[] };
-  return body.offers;
+export function listenAddress(room: string): string {
+  const url = new URL(path(room, "listen"), location.href);
+  url.protocol = url.protocol === "http:" ? "ws:" : "wss:";
+  return url.href;
+}
+
+export function heardOffers(data: unknown): PadOffer[] {
+  if (typeof data !== "string" || data === pong) return [];
+  const message = JSON.parse(data) as { offers?: PadOffer[] };
+  return message.offers ?? [];
 }
 
 export async function postAnswer(

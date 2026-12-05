@@ -29,6 +29,8 @@ const maxBuffered = 1024;
 const openTimeout = 10_000;
 const lostAfter = 3000;
 const retryDelay = 1500;
+const retryMax = 60_000;
+const unansweredLimit = 6;
 const maxPedalStep = 0.25;
 const pedalBite = 1 / 60;
 const roomPattern = /^[A-Za-z0-9_-]{22}$/;
@@ -38,7 +40,8 @@ const fallTime: Record<Pedal, number> = { gas: 0.2, brake: 0.15 };
 const boostSettle = 600;
 
 type Pedal = "gas" | "brake";
-type LinkState = "connecting" | "live" | "waiting" | "lost" | "blocked";
+type LinkState =
+  "connecting" | "live" | "waiting" | "lost" | "blocked" | "gone";
 
 interface Permissioned {
   requestPermission?: () => Promise<string>;
@@ -138,6 +141,7 @@ function ended(pc: RTCPeerConnection, channel: RTCDataChannel): Promise<void> {
 class PhoneLink {
   private input: RTCDataChannel | null = null;
   private running = false;
+  private wasLive = false;
 
   constructor(
     private readonly room: string,
@@ -164,12 +168,28 @@ class PhoneLink {
     return !this.running;
   }
 
+  private tookLive(): boolean {
+    const lived = this.wasLive;
+    this.wasLive = false;
+    return lived;
+  }
+
   private async run(): Promise<void> {
+    let retry = retryDelay;
+    let unanswered = 0;
     while (this.running) {
       const outcome = await this.session().catch(() => "lost" as const);
       if (this.stopped()) return;
+      if (this.tookLive()) retry = retryDelay;
+      unanswered = outcome === "waiting" ? unanswered + 1 : 0;
+      if (unanswered >= unansweredLimit) {
+        this.running = false;
+        this.onState("gone");
+        return;
+      }
       this.onState(outcome);
-      await delay(retryDelay);
+      await delay(retry);
+      retry = Math.min(retry * 2, retryMax);
     }
   }
 
@@ -195,6 +215,7 @@ class PhoneLink {
       await pc.setRemoteDescription({ type: "answer", sdp: answer });
       if (!(await opened(input))) return "blocked";
       this.input = input;
+      this.wasLive = true;
       this.onState("live");
       await ended(pc, input);
       return "lost";
@@ -440,6 +461,7 @@ class Pad {
       waiting: "Waiting for game",
       lost: "Reconnecting",
       blocked: "No connection",
+      gone: "Game not found",
     };
     element("dot").classList.toggle("on", state === "live");
     element("link").textContent = labels[state];
@@ -448,6 +470,12 @@ class Pad {
         "Can't reach the game",
         "Phone and computer must be on the same Wi-Fi. If they are, this network keeps devices apart: turn on your phone's hotspot and join it from the computer.",
         false,
+      );
+    else if (state === "gone")
+      this.showNotice(
+        "Can't find the game",
+        "Press P on your computer and scan the code again.",
+        true,
       );
     else if (state === "live") element("notice").hidden = true;
   }

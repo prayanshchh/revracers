@@ -124,6 +124,7 @@ const standardGravity = 9.81;
 const restingLean = Math.atan2(4, 9);
 const touchPoint = { gas: 0.85, brake: 0.15 };
 const touchId = { gas: 1, brake: 2 };
+const webrtcOnEveryNetworkInterface = ["microphone"];
 
 export function phoneTilt(degreesLeft: number): Tilt {
   const angle = (degreesLeft * Math.PI) / 180;
@@ -405,6 +406,7 @@ export class Phone {
         "accelerometer",
         "gyroscope",
         "magnetometer",
+        ...webrtcOnEveryNetworkInterface,
       ]);
     const page = await context.newPage();
     const sensors = kind.ios ? null : await context.newCDPSession(page);
@@ -585,7 +587,7 @@ export class Game {
   private readonly openAsks = new Set<unknown>();
 
   private constructor(readonly page: Page) {
-    const pairing = /\/api\/pad\/[^/]+\/offers/;
+    const pairing = /\/api\/pad\/[^/]+\/(offers|listen)/;
     page.on("request", (request) => {
       if (!pairing.test(request.url())) return;
       this.pairingAsks.push(request.url());
@@ -593,6 +595,12 @@ export class Game {
     });
     page.on("requestfinished", (request) => this.openAsks.delete(request));
     page.on("requestfailed", (request) => this.openAsks.delete(request));
+    page.on("websocket", (socket) => {
+      if (!pairing.test(socket.url())) return;
+      this.pairingAsks.push(socket.url());
+      this.openAsks.add(socket);
+      socket.on("close", () => this.openAsks.delete(socket));
+    });
   }
 
   pairingRequests(): { sent: number; open: number } {
@@ -603,6 +611,7 @@ export class Game {
     const page = await browser.newPage({
       baseURL,
       viewport: { width: 1280, height: 720 },
+      permissions: webrtcOnEveryNetworkInterface,
     });
     await page.addInitScript(installGameProbe);
     await page.addInitScript(() => {
