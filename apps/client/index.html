@@ -247,7 +247,13 @@
       <section class="pit-tyres" data-hud="pit-tyres" hidden>
         <header>Choose Tyres</header>
         <div data-hud="pit-tyre-options"></div>
-        <small>Press 1 2 3 4 5 or T, or Tyres on the pad</small>
+        <small
+          >Press
+          <span data-key="tyreSoft tyreMedium tyreHard tyreInter tyreWet"
+            >1 2 3 4 5</span
+          >
+          or <span data-key="tyreNext">T</span>, or Tyres on the pad</small
+        >
       </section>
       <section class="pit-turn" data-hud="pit-turn" hidden>
         <small>Turn-In</small>
@@ -274,7 +280,7 @@
         <div class="gear" data-hud="gear"></div>
         <div class="dash-status" data-hud="status"></div>
         <div class="boost-prompt part-fuel">
-          <kbd>B</kbd><span data-hud="boost-state">Boost</span>
+          <kbd data-key="boost">M</kbd><span data-hud="boost-state">Boost</span>
         </div>
       </section>
 
@@ -288,29 +294,32 @@
               <path d="M20 20 q0 2 -5 2" /></svg
           ></span>
           <span class="mfd-tab mfd-pages">
-            <i data-hud="mfd-dots"></i><kbd>Y</kbd>
+            <i data-hud="mfd-dots"></i><kbd data-key="mfd">Y</kbd>
           </span>
         </div>
         <div class="mfd-screen">
           <div class="mfd-page quick" data-for="quick">
             <div class="quick-row">
               <span>Fuel Mix <em data-hud="fuel-delta"></em></span
-              ><b data-hud="fuel-mix">Standard</b><kbd>F</kbd>
+              ><b data-hud="fuel-mix">Standard</b
+              ><kbd data-key="fuelMix">G</kbd>
             </div>
             <div class="quick-row">
               <span>Front Brake Bias</span><b data-hud="bias">56%</b
-              ><kbd>[ ]</kbd>
+              ><kbd data-key="brakeBiasDown brakeBiasUp">[ ]</kbd>
             </div>
             <div class="quick-row">
-              <span>Differential</span><b data-hud="diff">60%</b><kbd>, .</kbd>
+              <span>Differential</span><b data-hud="diff">60%</b
+              ><kbd data-key="differentialDown differentialUp">, .</kbd>
             </div>
             <div class="quick-row">
               <span>Next Stop: Front Wing</span
-              ><b data-hud="wing-change">Keep</b><kbd>N</kbd>
+              ><b data-hud="wing-change">Keep</b
+              ><kbd data-key="wingChange">N</kbd>
             </div>
             <div class="quick-row selected" data-hud="ers-row">
               <span>ERS Deploy</span><b data-hud="ers-mode">Medium</b
-              ><kbd>M</kbd>
+              ><kbd data-key="ersMode">J</kbd>
             </div>
           </div>
           <div class="mfd-page strategy" data-for="strategy">
@@ -354,11 +363,19 @@
 
       <div class="pad-badge" data-pad="badge" hidden>Phone connected</div>
       <div class="help part-help">
-        <span><kbd>Esc</kbd> Menu</span><span><kbd>Arrows</kbd> Drive</span
-        ><span><kbd>E</kbd><kbd>Q</kbd> Shift</span><span><kbd>Y</kbd> MFD</span
-        ><span data-help="phone"><kbd>P</kbd> Phone</span
-        ><span><kbd>R</kbd> Replay</span><span><kbd>O</kbd> Photo</span
-        ><span><kbd>C</kbd> Cameras</span><span><kbd>F2–F11</kbd> Cameras</span>
+        <span><kbd>Esc</kbd> Menu</span
+        ><span
+          ><kbd data-key="accelerate steerLeft brake steerRight">W A S D</kbd>
+          Drive</span
+        ><span
+          ><kbd data-key="gearUp">Space</kbd
+          ><kbd data-key="gearDown">Shift</kbd> Gears</span
+        ><span><kbd data-key="mfd">Y</kbd> MFD</span
+        ><span data-help="phone"><kbd data-key="phone">P</kbd> Phone</span
+        ><span><kbd data-key="replay">X</kbd> Replay</span
+        ><span><kbd data-key="photo">O</kbd> Photo</span
+        ><span><kbd data-key="camera">C</kbd> Cameras</span
+        ><span><kbd>F2–F11</kbd> Cameras</span>
       </div>
     </div>
 
@@ -543,7 +560,8 @@
         </section>
         <h2>Drive with your phone</h2>
         <p data-ready="unlinked">
-          Press <kbd>P</kbd> and scan the code to connect your phone.
+          Press <kbd data-key="phone">P</kbd> and scan the code to connect your
+          phone.
         </p>
         <p class="ready-linked" data-ready="linked" hidden>Phone connected</p>
         <p>
@@ -572,7 +590,7 @@
         Your phone and this computer must be on the same Wi&#8209;Fi or the same
         hotspot.
       </p>
-      <p class="pad-close"><kbd>P</kbd>Close</p>
+      <p class="pad-close"><kbd data-key="phone">P</kbd>Close</p>
     </div>
     <script type="module" src="/src/boot.ts"></script>
   </body>

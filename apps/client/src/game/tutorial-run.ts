@@ -1,5 +1,6 @@
 import { type Engine, frameIndex } from "./engine.ts";
 import { hurtOf, Incidents } from "./incidents.ts";
+import { type ControlAction, keyBindings } from "./key-bindings.ts";
 import type { CarStatus } from "./mfd.ts";
 import type { PadLink } from "./pad.ts";
 import { LineReader, type RacingLineData } from "./racing-line.ts";
@@ -47,18 +48,17 @@ export interface TutorialTrack {
 
 type Held = Record<"left" | "right" | "up" | "down", boolean>;
 
-const arrows: Partial<Record<string, keyof Held>> = {
-  ArrowLeft: "left",
-  ArrowRight: "right",
-  ArrowUp: "up",
-  ArrowDown: "down",
+const pedals: Partial<Record<ControlAction, keyof Held>> = {
+  steerLeft: "left",
+  steerRight: "right",
+  accelerate: "up",
+  brake: "down",
 };
 const keyActions: Partial<Record<string, "skip" | "keyboard">> = {
   Escape: "skip",
   k: "keyboard",
   K: "keyboard",
 };
-const cameraKey = /^(c|C)$/;
 const offSurface = 2;
 const offWheels = 3;
 
@@ -326,10 +326,12 @@ export class TutorialRun {
       event.stopImmediatePropagation();
       return;
     }
-    const arrow = arrows[event.key];
+    const held = keyBindings
+      .actions(event.code)
+      .flatMap((action) => pedals[action] ?? []);
     const menu = this.hooks.menuOpen();
-    if (arrow) {
-      this.held[arrow] = down && !menu;
+    if (held.length > 0) {
+      for (const pedal of held) this.held[pedal] = down && !menu;
       return;
     }
     if (down && !event.repeat && !menu && !typing(event)) this.command(event);
@@ -337,7 +339,7 @@ export class TutorialRun {
 
   private command(event: KeyboardEvent): void {
     if (this.ended) return;
-    if (cameraKey.test(event.key) && !event.ctrlKey) {
+    if (keyBindings.has("camera", event.code) && !event.ctrlKey) {
       this.cameras++;
       return;
     }

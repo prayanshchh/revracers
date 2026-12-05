@@ -503,7 +503,7 @@ describe("driving school", () => {
     }, 4);
     expect(drive.tutorial.frozen).toBe(true);
     expect(drive.travel).toBe(stoppedAt);
-    expect(drive.tutorial.view.card?.body).toBe("Let go of ↑");
+    expect(drive.tutorial.view.card?.body).toBe("Let go of W");
 
     drive.drive((d) => {
       d.input = { steer: 0, throttle: 0, brake: 1 };
@@ -698,7 +698,7 @@ describe("driving school", () => {
     expect(drive.travel).toBeGreaterThan(turnAt(11));
     expect(drive.travel).toBeLessThan(turnAt(12) - 900);
     expect(drive.tutorial.view.card?.spot).toBe("battery");
-    expect(drive.tutorial.view.card?.body).toMatch(/Press B/);
+    expect(drive.tutorial.view.card?.body).toMatch(/Press M /);
     drive.drive(() => undefined, 10);
     expect(drive.id).toBe("boost");
     expect(drive.tutorial.frozen).toBe(true);
@@ -729,17 +729,17 @@ describe("driving school", () => {
     const keyboard = pastTurnOne();
     keyboard.until("boost", racer);
     expect(keyboard.tutorial.view.card?.widget).toBeNull();
-    expect(keyboard.tutorial.view.card?.body).toMatch(/Press B/);
+    expect(keyboard.tutorial.view.card?.body).toMatch(/Press M /);
   });
 
-  test("a crash is called out at once with R to undo it, even when the car is off the track too", () => {
+  test("a crash is called out at once with the replay key to undo it, even when the car is off the track too", () => {
     const drive = pastTurnOne();
     drive.crashed = true;
     drive.offTrack = true;
     drive.drive(racer, 1);
     expect(drive.tutorial.view.alert?.title).toBe("Crash!");
     expect(drive.tutorial.view.alert?.body).toContain("No damage");
-    expect(drive.tutorial.view.alert?.body).toMatch(/Press R/);
+    expect(drive.tutorial.view.alert?.body).toMatch(/Press X /);
     drive.crashed = false;
     drive.offTrack = false;
     drive.drive(racer, 2);
@@ -792,7 +792,7 @@ describe("driving school", () => {
 
     drive.drive(brakeOnly, 0.2);
     expect(drive.gear).toBe(-1);
-    expect(drive.tutorial.view.card?.title).toBe("Keep holding ↓");
+    expect(drive.tutorial.view.card?.title).toBe("Keep holding S");
     const reversingFrom = drive.now - 0.2;
     drive.drive(brakeOnly, 4.5);
     expect(drive.id).toBe("reversing");

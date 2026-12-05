@@ -13,6 +13,7 @@ import "./front.css";
 import "./event.css";
 import "./buildup.css";
 import "./tutorial.css";
+import "./controls.css";
 import * as THREE from "three/webgpu";
 import {
   boostMode,
@@ -52,7 +53,14 @@ import type { GridSpot } from "./game/buildup-shots.ts";
 import { FrontEnd } from "./game/front-end.ts";
 import { Hud, type HudOptions, lapTime, signed } from "./game/hud.ts";
 import type { TrackMap } from "./game/minimap.ts";
-import { sdlKeycode } from "./game/keys.ts";
+import { cameraKey, engineKey, viewOnlyKey } from "./game/keys.ts";
+import {
+  type ControlAction,
+  HeldActions,
+  keyBindings,
+  pitTyreActions,
+} from "./game/key-bindings.ts";
+import { watchKeyHints } from "./game/controls-panel.ts";
 import {
   retirementLabel,
   tyreRoughness,
@@ -426,51 +434,49 @@ function raceControls(
   const nudgeBias = (delta: number) => {
     engine.setBrakeBias(engine.energyInfo().brakeBias + delta);
   };
-  const keys: Record<string, () => void> = {
-    b: flipBoost,
-    m: cycleErs,
-    f: () => {
+  const keys: Partial<Record<ControlAction, () => void>> = {
+    boost: flipBoost,
+    ersMode: cycleErs,
+    fuelMix: () => {
       engine.setFuelMix((engine.energyInfo().fuelMix + 1) % fuelMixes.length);
     },
-    "[": () => {
+    brakeBiasDown: () => {
       nudgeBias(-0.01);
     },
-    "]": () => {
+    brakeBiasUp: () => {
       nudgeBias(0.01);
     },
-    y: () => {
+    mfd: () => {
       hud.nextMfdPage();
     },
-    tab: () => {
+    tower: () => {
       hud.toggleTower();
     },
-    n: flipWing,
-    t: cycleTyre,
+    wingChange: flipWing,
+    tyreNext: cycleTyre,
     ...Object.fromEntries(
-      Array.from({ length: pitCompounds }, (_, compound) => [
-        String(compound + 1),
+      pitTyreActions.map((action, compound) => [
+        action,
         () => {
           pickTyre(compound);
         },
       ]),
     ),
-    x: () => {
+    straightMode: () => {
       engine.armStraight();
     },
-    ",": () => {
+    differentialDown: () => {
       engine.setDifferential(engine.energyInfo().differential - 5);
     },
-    ".": () => {
+    differentialUp: () => {
       engine.setDifferential(engine.energyInfo().differential + 5);
     },
   };
   return {
-    key(event: KeyboardEvent, down: boolean): boolean {
-      const action = keys[event.key.toLowerCase()];
-      if (!action) return false;
-      event.preventDefault();
-      if (down && !event.repeat) action();
-      return true;
+    key(actions: readonly ControlAction[], fresh: boolean): boolean {
+      const bound = actions.flatMap((action) => keys[action] ?? []);
+      if (fresh) for (const action of bound) action();
+      return bound.length > 0;
     },
     pad(pressed: PadCommands): void {
       if (pressed.boost !== padBoost) flipBoost();
@@ -1257,6 +1263,7 @@ async function main(): Promise<void> {
   const refreshProbe = new RefreshProbe((step) => requestAnimationFrame(step));
   fitStage();
   window.addEventListener("resize", fitStage);
+  watchKeyHints(document);
   if (!("gpu" in navigator))
     throw new PlayerError("This page needs WebGPU (Chrome 113 or newer).");
 
@@ -1397,6 +1404,13 @@ async function main(): Promise<void> {
   resize();
 
   let pitPressed = false;
+  const held = new HeldActions();
+  const engineCodes = (actions: readonly ControlAction[]) =>
+    actions.flatMap((action) => engineKey(action) ?? []);
+  const releaseKeys = () => {
+    for (const code of engineCodes(held.releaseAll())) engine.key(code, false);
+  };
+  window.addEventListener("blur", releaseKeys);
   let damageClock = 0;
   let hudFade = 1;
   let replay: InstantReplay | null = null;
@@ -1432,6 +1446,7 @@ async function main(): Promise<void> {
   const pause = () => {
     if (paused || finished()) return;
     paused = true;
+    releaseKeys();
     sound.mute(true);
     radio.mute(true);
     void menu.run(true).then((action) => {
@@ -1532,7 +1547,8 @@ async function main(): Promise<void> {
   };
 
   const phoneKey = (event: KeyboardEvent) => {
-    if (event.code !== "KeyP" || buildingUp || typing(event)) return;
+    if (!keyBindings.has("phone", event.code) || buildingUp || typing(event))
+      return;
     event.preventDefault();
     event.stopImmediatePropagation();
     if (!freshPress(event)) return;
@@ -1546,15 +1562,36 @@ async function main(): Promise<void> {
     pitWall.nextCompound(),
   );
 
-  const drive = (down: boolean, event: KeyboardEvent) => {
-    if (down && event.code === "Space") pitPressed = true;
-    if (controls.key(event, down)) return;
-    const code = sdlKeycode(event);
-    if (code === null) return;
+  const holdKeys = (actions: ControlAction[], event: KeyboardEvent) => {
+    const pedals = actions.filter((action) => engineKey(action) !== undefined);
+    held.press(event.code, pedals);
+    if (!event.repeat)
+      for (const code of engineCodes(pedals)) engine.key(code, true);
+  };
+  const fixedView = (event: KeyboardEvent) => {
+    const view = viewOnlyKey(event);
+    if (view === null) return;
     event.preventDefault();
-    if (event.repeat) return;
-    if (down) engine.viewKey(code, event.ctrlKey);
-    engine.key(code, down);
+    if (!event.repeat) engine.viewKey(view, event.ctrlKey);
+  };
+  const liftKeys = (event: KeyboardEvent) => {
+    for (const code of engineCodes(held.lift(event.code)))
+      engine.key(code, false);
+  };
+  const drive = (event: KeyboardEvent) => {
+    const bound = keyBindings.actions(event.code);
+    const pitButton = pitPhase !== "track" && bound.includes("pitStop");
+    const actions: ControlAction[] = pitButton ? ["pitStop"] : bound;
+    if (actions.length === 0) {
+      fixedView(event);
+      return;
+    }
+    event.preventDefault();
+    if (actions.includes("pitStop")) pitPressed = true;
+    if (actions.includes("camera") && !event.repeat)
+      engine.viewKey(cameraKey, false);
+    controls.key(actions, !event.repeat);
+    holdKeys(actions, event);
   };
   const replayKey = (down: boolean, event: KeyboardEvent): boolean => {
     if (replay?.active) {
@@ -1562,7 +1599,7 @@ async function main(): Promise<void> {
       return true;
     }
     const wanted =
-      down && event.key.toLowerCase() === "r" && !event.repeat && !paused;
+      down && keyBindings.has("replay", event.code) && !event.repeat && !paused;
     if (wanted) openReplay();
     return wanted;
   };
@@ -1573,7 +1610,7 @@ async function main(): Promise<void> {
     }
     if (replay?.active) return false;
     const wanted =
-      down && event.key.toLowerCase() === "o" && !event.repeat && !paused;
+      down && keyBindings.has("photo", event.code) && !event.repeat && !paused;
     if (wanted) livePhoto();
     return wanted;
   };
@@ -1584,15 +1621,17 @@ async function main(): Promise<void> {
   };
   const sceneKey = (down: boolean, event: KeyboardEvent): boolean =>
     podiumKey(down, event) || replayKey(down, event);
+  const pauseKey = (down: boolean, event: KeyboardEvent): boolean => {
+    if (event.key !== "Escape") return false;
+    event.preventDefault();
+    if (down && !event.repeat) pause();
+    return true;
+  };
   const onKey = (down: boolean) => (event: KeyboardEvent) => {
+    if (!down) liftKeys(event);
     if (buildingUp || waiting || photoKey(down, event)) return;
-    if (sceneKey(down, event)) return;
-    if (event.key === "Escape") {
-      event.preventDefault();
-      if (down && !event.repeat) pause();
-    } else if (!paused && !finished()) {
-      drive(down, event);
-    }
+    if (sceneKey(down, event) || pauseKey(down, event)) return;
+    if (down && !paused && !finished()) drive(event);
   };
   window.addEventListener("keydown", onKey(true));
   window.addEventListener("keyup", onKey(false));

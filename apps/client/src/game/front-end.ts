@@ -1,4 +1,5 @@
 import { api, type Driver, type DriverProfile, rememberDriver } from "./api.ts";
+import { ControlsScreen } from "./controls-panel.ts";
 import { CreditsScreen } from "./credits-screen.ts";
 import { button, el, loading, prompt } from "./dom.ts";
 import { countries, countryName, flagUrl, guessCountry } from "./flags.ts";
@@ -637,6 +638,16 @@ export class FrontEnd {
         detail: "Name, nationality and number",
         run: () => {
           void this.onboard(driver).then(reopen);
+        },
+      },
+      {
+        label: "Controls",
+        detail: "Change your keyboard keys",
+        run: () => {
+          void new ControlsScreen().run().then(() => {
+            reopen(driver);
+          });
+          this.keys = {};
         },
       },
     ];

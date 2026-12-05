@@ -1,5 +1,6 @@
 import { ersModes, fuelMixes } from "./energy.ts";
 import { el } from "./dom.ts";
+import { ControlsPanel } from "./controls-panel.ts";
 import { carArt } from "./mfd.ts";
 import { ParamDoc } from "./params.ts";
 import { compounds } from "./tyres.ts";
@@ -70,6 +71,7 @@ interface Tab {
   setup: boolean;
   rows: () => Row[];
   reset: () => void;
+  panel?: ControlsPanel;
 }
 
 const onOff: Option[] = [
@@ -114,6 +116,9 @@ const setupInfo: Record<string, string> = {
     "The maximum angle the front wheels can turn. More lock helps hairpins, less lock calms high-speed corners.",
   "steer-speed": "How fast the steering can move from lock to lock.",
 };
+
+const controlsIntro =
+  "Change the keyboard key for every action. Each action has a primary and a secondary key, and both work. Changes are saved straight away.";
 
 const tabIntro: Record<string, string> = {
   session:
@@ -203,6 +208,7 @@ export class Menu {
   private readonly initial: string;
   private store: (settings: Settings) => void = saveSettings;
   private guardKey: ((event: KeyboardEvent) => boolean) | null = null;
+  private readonly controls = new ControlsPanel();
 
   constructor(
     private readonly source: SetupSource,
@@ -282,7 +288,18 @@ export class Menu {
     return node;
   }
 
+  private panelKey(event: KeyboardEvent): boolean {
+    if (this.tab !== "controls") return false;
+    const clicked =
+      event.target instanceof HTMLButtonElement && event.key === "Enter";
+    if (!this.controls.listening && clicked) return false;
+    if (!this.controls.key(event)) return false;
+    event.preventDefault();
+    return true;
+  }
+
   private onKey(event: KeyboardEvent): void {
+    if (this.panelKey(event)) return;
     if (event.target instanceof HTMLButtonElement && event.key === "Enter")
       return;
     const big = event.shiftKey;
@@ -336,6 +353,7 @@ export class Menu {
   }
 
   private finish(action: MenuAction): void {
+    this.controls.cancel();
     this.store(this.settings);
     this.root.classList.remove("open");
     this.root.hidden = true;
@@ -430,6 +448,18 @@ export class Menu {
         },
       },
       {
+        id: "controls",
+        label: "Controls",
+        title: "Controls",
+        info: controlsIntro,
+        setup: false,
+        rows: () => [],
+        panel: this.controls,
+        reset: () => {
+          this.controls.reset();
+        },
+      },
+      {
         id: "rules",
         label: "Rules & Flags",
         title: "Rules & Flags",
@@ -493,6 +523,7 @@ export class Menu {
   }
 
   private show(tab: string, focus = 0, animate = true): void {
+    if (tab !== this.tab) this.controls.cancel();
     this.tab = tab;
     const all = this.tabs();
     const active = this.current();
@@ -520,7 +551,9 @@ export class Menu {
     this.rows = active.rows();
     this.focus = Math.max(0, Math.min(this.rows.length - 1, focus));
     this.rowElements = this.rows.map((row, i) => this.renderRow(row, i));
-    this.body.replaceChildren(...this.rowElements);
+    this.body.replaceChildren(
+      ...(active.panel ? [active.panel.list] : this.rowElements),
+    );
     this.body.classList.remove("enter");
     if (animate) {
       void this.body.getBoundingClientRect();
@@ -660,7 +693,8 @@ export class Menu {
     const parts: HTMLElement[] = [];
     if (tab.setup) parts.push(this.carDrawing(tab.id));
     parts.push(head);
-    if (row) {
+    if (tab.panel) parts.push(tab.panel.side);
+    else if (row) {
       const detail = el("div", "info-row");
       detail.append(el("h4", "", row.label), el("p", "", row.info));
       parts.push(detail);
