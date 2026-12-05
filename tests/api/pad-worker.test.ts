@@ -180,13 +180,30 @@ describe("phone pairing on the deployed worker", () => {
   );
 
   test.concurrent(
-    "a game on another site that starts listening late hears the phone already waiting",
+    "a game on another site hears a phone's offer",
     async ({ expect }) => {
       const room = newRoom();
-      const { id } = await offer(room);
       const game = await listen(room, "https://games.example.net");
+      const { id } = await offer(room);
       expect(await heardOffer(game, id)).toBe(true);
       game.socket.close();
+    },
+  );
+
+  test.concurrent(
+    "a phone is told at once that no game is open when nobody listens in its room, and again once the game has closed its line",
+    async ({ expect }) => {
+      const room = newRoom();
+      expect((await offer(room)).status).toBe(404);
+      const game = await listen(room);
+      expect((await offer(room)).status).toBe(201);
+      game.socket.close();
+      let status = 0;
+      for (let tries = 0; tries < 100 && status !== 404; tries++) {
+        await pause(50);
+        status = (await offer(room)).status;
+      }
+      expect(status).toBe(404);
     },
   );
 

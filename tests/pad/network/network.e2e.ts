@@ -27,7 +27,9 @@ async function players(
 ): Promise<Players> {
   if (!android) throw new Error("no Android phone kind");
   const game = await NetworkGame.open(gameBrowser, site);
-  const phone = await Phone.open(phoneBrowser, android, await game.padUrl());
+  const phone = await Phone.open(phoneBrowser, android, await game.padUrl(), {
+    webrtcEveryInterface: false,
+  });
   return { game, phone };
 }
 

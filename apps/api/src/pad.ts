@@ -5,6 +5,7 @@ import { checkId, Invalid, invalidAnswer } from "./validate.ts";
 const roomPattern = /^[A-Za-z0-9_-]{22}$/;
 const listenPath = /^\/api\/pad\/([A-Za-z0-9_-]{22})\/listen$/;
 const maxSdp = 20_000;
+const noGame = 404;
 
 export const ping = "ping";
 export const pong = "pong";
@@ -49,7 +50,11 @@ export function padRoutes<E extends Env>(
   });
 
   app.post("/api/pad/:room/offers", async (c) => {
-    const offer = rooms.offer(checkRoom(c), await readSdp(c));
+    const room = checkRoom(c);
+    const sdp = await readSdp(c);
+    if (!rooms.hasGame(room))
+      return c.json({ error: "No game is open." }, noGame);
+    const offer = rooms.offer(room, sdp);
     if (!offer) return c.json({ error: "Too many phones are pairing." }, 429);
     return c.json({ id: offer.id, seq: offer.seq }, 201);
   });

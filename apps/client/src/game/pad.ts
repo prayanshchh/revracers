@@ -95,7 +95,6 @@ export class PadLink {
   private sentAt = -Infinity;
   private seen = 0;
   private linked = false;
-  private listening: AbortController | null = null;
 
   constructor(
     private readonly panel: HTMLElement,
@@ -105,17 +104,15 @@ export class PadLink {
     window.addEventListener("pagehide", () => {
       this.phone?.pc.close();
     });
-    this.updateListening();
+    void this.listen();
   }
 
   toggle(): void {
     this.panel.hidden = !this.panel.hidden;
-    this.updateListening();
   }
 
   close(): void {
     this.panel.hidden = true;
-    this.updateListening();
   }
 
   get connected(): boolean {
@@ -150,30 +147,17 @@ export class PadLink {
     control.send(JSON.stringify(state));
   }
 
-  private updateListening(): void {
-    const wanted = !this.phone || !this.panel.hidden;
-    if (wanted && !this.listening) {
-      this.listening = new AbortController();
-      void this.listen(this.listening.signal);
-    } else if (!wanted && this.listening) {
-      this.listening.abort();
-      this.listening = null;
-    }
-  }
-
-  private async listen(signal: AbortSignal): Promise<void> {
+  private async listen(): Promise<void> {
     let retry = listenRetry;
     for (;;) {
-      const opened = await this.hear(signal);
-      if (signal.aborted) return;
+      const opened = await this.hear();
       if (opened) retry = listenRetry;
       await delay(retry);
       if (!opened) retry = Math.min(retry * 2, listenRetryMax);
     }
   }
 
-  private hear(signal: AbortSignal): Promise<boolean> {
-    if (signal.aborted) return Promise.resolve(false);
+  private hear(): Promise<boolean> {
     return new Promise((resolve) => {
       const socket = new WebSocket(listenAddress(this.room));
       let opened = false;
@@ -183,10 +167,6 @@ export class PadLink {
         else if (socket.readyState === WebSocket.OPEN) socket.send(ping);
         answered = false;
       }, heartbeat);
-      const stop = () => {
-        socket.close();
-      };
-      signal.addEventListener("abort", stop);
       socket.addEventListener("open", () => {
         opened = true;
       });
@@ -196,7 +176,6 @@ export class PadLink {
       });
       socket.addEventListener("close", () => {
         window.clearInterval(beat);
-        signal.removeEventListener("abort", stop);
         resolve(opened);
       });
     });
@@ -318,7 +297,6 @@ export class PadLink {
     this.linked = on;
     this.badge.hidden = !on;
     if (on) this.panel.hidden = true;
-    this.updateListening();
   }
 
   private async showCode(): Promise<void> {

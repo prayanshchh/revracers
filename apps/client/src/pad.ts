@@ -31,6 +31,7 @@ const lostAfter = 3000;
 const retryDelay = 1500;
 const retryMax = 60_000;
 const unansweredLimit = 6;
+const reconnectWindow = 240_000;
 const maxPedalStep = 0.25;
 const pedalBite = 1 / 60;
 const roomPattern = /^[A-Za-z0-9_-]{22}$/;
@@ -177,17 +178,23 @@ class PhoneLink {
   private async run(): Promise<void> {
     let retry = retryDelay;
     let unanswered = 0;
+    let droveUntil = -Infinity;
     while (this.running) {
       const outcome = await this.session().catch(() => "lost" as const);
       if (this.stopped()) return;
-      if (this.tookLive()) retry = retryDelay;
+      if (this.tookLive()) {
+        retry = retryDelay;
+        droveUntil = performance.now();
+      }
       unanswered = outcome === "waiting" ? unanswered + 1 : 0;
-      if (unanswered >= unansweredLimit) {
+      const gameGone =
+        outcome === "gone" && performance.now() - droveUntil > reconnectWindow;
+      if (gameGone || unanswered >= unansweredLimit) {
         this.running = false;
         this.onState("gone");
         return;
       }
-      this.onState(outcome);
+      this.onState(outcome === "gone" ? "lost" : outcome);
       await delay(retry);
       retry = Math.min(retry * 2, retryMax);
     }
@@ -210,6 +217,7 @@ class PhoneLink {
       });
       await pc.setLocalDescription(await pc.createOffer());
       const id = await postOffer(this.room, await gathered(pc));
+      if (id === null) return "gone";
       const answer = await waitAnswer(this.room, id);
       if (answer === null) return "waiting";
       await pc.setRemoteDescription({ type: "answer", sdp: answer });

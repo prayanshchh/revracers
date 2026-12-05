@@ -34,12 +34,15 @@ const defaultLimits: PadRoomLimits = {
 
 export class RoomsFull extends Error {}
 
-type OfferListener = (roomId: string, offer: PadOffer) => void;
+export interface GameLines {
+  anyOpen: (roomId: string) => boolean;
+  tell: (roomId: string, offer: PadOffer) => void;
+}
 
 export class PadRooms {
   private readonly rooms = new Map<string, Room>();
   private readonly limits: PadRoomLimits;
-  private readonly listeners = new Set<OfferListener>();
+  private lines: GameLines | null = null;
 
   constructor(
     limits: Partial<PadRoomLimits> = {},
@@ -48,8 +51,12 @@ export class PadRooms {
     this.limits = { ...defaultLimits, ...limits };
   }
 
-  onOffer(listener: OfferListener): void {
-    this.listeners.add(listener);
+  connect(lines: GameLines): void {
+    this.lines = lines;
+  }
+
+  hasGame(roomId: string): boolean {
+    return this.lines?.anyOpen(roomId) ?? false;
   }
 
   offer(roomId: string, sdp: string): PadOffer | null {
@@ -66,7 +73,7 @@ export class PadRooms {
     room.pending.push(offer);
     this.notify(room);
     const shown = { id: offer.id, seq: offer.seq, sdp };
-    for (const listener of this.listeners) listener(roomId, shown);
+    this.lines?.tell(roomId, shown);
     return shown;
   }
 

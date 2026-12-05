@@ -375,6 +375,7 @@ export interface PhoneOptions {
   motion?: string;
   portrait?: boolean;
   strictCertificates?: boolean;
+  webrtcEveryInterface?: boolean;
 }
 
 export class Phone {
@@ -406,7 +407,9 @@ export class Phone {
         "accelerometer",
         "gyroscope",
         "magnetometer",
-        ...webrtcOnEveryNetworkInterface,
+        ...(options.webrtcEveryInterface === false
+          ? []
+          : webrtcOnEveryNetworkInterface),
       ]);
     const page = await context.newPage();
     const sensors = kind.ios ? null : await context.newCDPSession(page);
@@ -620,15 +623,25 @@ export class Game {
         JSON.stringify({ session: "practice" }),
       );
     });
+    const game = new Game(page);
     await page.goto("/?autostart&debug");
-    await page.waitForFunction(
+    await game.running();
+    return game;
+  }
+
+  async reload(): Promise<void> {
+    await this.page.reload();
+    await this.running();
+  }
+
+  private async running(): Promise<void> {
+    await this.page.waitForFunction(
       () => document.body.dataset["driveStatus"] === "running",
       null,
       { timeout: 170_000 },
     );
-    await page.waitForLoadState("networkidle", { timeout: 170_000 });
-    await page.evaluate(wrapEngine);
-    return new Game(page);
+    await this.page.waitForLoadState("networkidle", { timeout: 170_000 });
+    await this.page.evaluate(wrapEngine);
   }
 
   async padUrl(): Promise<string> {

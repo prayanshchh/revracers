@@ -136,8 +136,9 @@ describe("phone pad pairing", () => {
     game.close();
   });
 
-  test("a game that starts listening after phones offered hears the ones still waiting, not the answered ones", async () => {
+  test("a game that reconnects hears the phones still waiting, not the answered ones", async () => {
     const room = newRoom();
+    const before = await listen(room);
     const first = await offer(room);
     const second = await offer(room);
     await call("PUT", `/api/pad/${room}/answers/${second.id}`, answerSdp);
@@ -147,16 +148,40 @@ describe("phone pad pairing", () => {
     });
     expect(await game.heard(wait)).toBeNull();
     game.close();
+    before.close();
+  });
+
+  test("a phone is told at once that no game is open when nobody listens in its room, and again once the game has left", async () => {
+    const room = newRoom();
+    const early = await timed(
+      call("POST", `/api/pad/${room}/offers`, offerSdp),
+    );
+    expect(early.result.status).toBe(404);
+    expect(early.ms).toBeLessThan(wait / 2);
+
+    const game = await listen(room);
+    await offer(room);
+    game.close();
+    let refused = 0;
+    for (let tries = 0; tries < 20 && refused !== 404; tries++) {
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      refused = (await call("POST", `/api/pad/${room}/offers`, offerSdp))
+        .status;
+    }
+    expect(refused).toBe(404);
   });
 
   test("a game hears only phones that scanned its own room, and its heartbeat is answered", async () => {
     const room = newRoom();
     const game = await listen(room);
-    await offer(newRoom());
+    const elsewhere = newRoom();
+    const other = await listen(elsewhere);
+    await offer(elsewhere);
     expect(await game.heard(wait)).toBeNull();
     game.say("ping");
     expect(await game.heard(wait)).toBe("pong");
     game.close();
+    other.close();
   });
 
   test("a game that stops listening is no longer sent offers, and other games in the room still are", async () => {
@@ -172,7 +197,9 @@ describe("phone pad pairing", () => {
 
   test("a phone with no answer yet is told to keep waiting, and an offer nobody answers expires", async () => {
     const room = newRoom();
+    const game = await listen(room);
     const { id } = await offer(room);
+    game.close();
     const pending = await call("GET", `/api/pad/${room}/answers/${id}`);
     expect(pending.status).toBe(204);
 
@@ -192,9 +219,11 @@ describe("phone pad pairing", () => {
 
   test("a room holds a bounded number of waiting phones", async () => {
     const room = newRoom();
+    const game = await listen(room);
     for (let i = 0; i < maxPending; i++) await offer(room);
     const refused = await call("POST", `/api/pad/${room}/offers`, offerSdp);
     expect(refused.status).toBe(429);
+    game.close();
   });
 
   test.each([

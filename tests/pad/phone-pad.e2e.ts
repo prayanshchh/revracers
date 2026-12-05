@@ -206,26 +206,53 @@ for (const kind of phoneKinds) {
       for (const route of routes) expect(route).toMatch(directRoute);
     });
 
-    test("while a phone drives and the pairing code is hidden, the game stops asking the pairing server for phones", async () => {
+    test("the game keeps one quiet line open to the pairing server while phones come and go", async () => {
+      await expect.poll(() => game.pairingRequests().open).toBe(1);
+      const sent = game.pairingRequests().sent;
       const phone = await openPhone();
       await phone.startAndCalibrate();
       await expect(game.phoneBadge()).toBeVisible();
-      await expect
-        .poll(() => game.pairingRequests().open, { timeout: 2_000 })
-        .toBe(0);
-      const sent = game.pairingRequests().sent;
       await phone.tilt(15);
-      await pause(3_000);
-      expect(game.pairingRequests()).toEqual({ sent, open: 0 });
-
       await game.showPairing();
-      await expect.poll(() => game.pairingRequests().open).toBe(1);
       await game.resume();
-      await expect.poll(() => game.pairingRequests().open).toBe(0);
-
       await phone.close();
       await expect(game.phoneBadge()).toBeHidden();
-      await expect.poll(() => game.pairingRequests().open).toBe(1);
+      await pause(3_000);
+      expect(game.pairingRequests()).toEqual({ sent, open: 1 });
+    });
+
+    test("a phone whose game is not open is told at once, after a single try", async () => {
+      const url = (await game.padUrl()).replace(/#.*$/, `#${"z".repeat(22)}`);
+      const phone = await Phone.open(phones, kind, url);
+      opened.push(phone);
+      await phone.start();
+      await expect(phone.page.locator("[data-pad=notice]")).toContainText(
+        "Can't find the game",
+        { timeout: 5_000 },
+      );
+      await pause(3_000);
+      const asked = phone.requests().filter((url) => url.includes("/api/pad/"));
+      expect(asked).toHaveLength(1);
+    });
+
+    test("a phone that was driving reconnects by itself after the game reloads its page between sessions", async ({
+      browser,
+    }, testInfo) => {
+      testInfo.setTimeout(480_000);
+      const baseURL = testInfo.project.use.baseURL ?? "";
+      const other = await Game.open(browser, baseURL);
+      try {
+        const phone = await openPhone({}, other);
+        await phone.startAndCalibrate();
+        await expect(other.phoneBadge()).toBeVisible();
+        await other.reload();
+        await expect(phone.page.locator("[data-pad=link]")).toHaveText("Live", {
+          timeout: 120_000,
+        });
+        await expect(other.phoneBadge()).toBeVisible();
+      } finally {
+        await other.close();
+      }
     });
 
     test("a phone only drives the game whose QR code it scanned", async ({

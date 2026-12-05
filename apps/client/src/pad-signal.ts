@@ -12,6 +12,7 @@ export const controlChannel = "control";
 export const peerConfig: RTCConfiguration = { iceServers: [] };
 export const ping = "ping";
 const pong = "pong";
+const noGame = 404;
 const gatherTimeout = 2000;
 const retryDelay = 1000;
 
@@ -52,8 +53,12 @@ async function send(
   });
 }
 
-export async function postOffer(room: string, sdp: string): Promise<string> {
+export async function postOffer(
+  room: string,
+  sdp: string,
+): Promise<string | null> {
   const response = await send("POST", path(room, "offers"), sdp);
+  if (response.status === noGame) return null;
   if (!response.ok)
     throw new Error(`offer refused: ${String(response.status)}`);
   const body = (await response.json()) as { id: string };

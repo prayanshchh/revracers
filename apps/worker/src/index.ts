@@ -30,8 +30,11 @@ export class PadRoom extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(ping, pong));
-    this.rooms.onOffer((_room, offer) => {
-      this.tell(offersMessage([offer]));
+    this.rooms.connect({
+      anyOpen: () => this.games().length > 0,
+      tell: (_room, offer) => {
+        for (const game of this.games()) game.send(offersMessage([offer]));
+      },
     });
   }
 
@@ -50,10 +53,10 @@ export class PadRoom extends DurableObject<Env> {
     return new Response(null, { status: 101, webSocket: game });
   }
 
-  private tell(message: string): void {
-    for (const socket of this.ctx.getWebSockets())
-      if (socket.readyState === WebSocket.READY_STATE_OPEN)
-        socket.send(message);
+  private games(): WebSocket[] {
+    return this.ctx
+      .getWebSockets()
+      .filter((socket) => socket.readyState === WebSocket.READY_STATE_OPEN);
   }
 }
 

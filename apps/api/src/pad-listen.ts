@@ -8,8 +8,12 @@ import type { PadRooms } from "./pad-rooms.ts";
 export function listenForPhones(server: EventEmitter, rooms: PadRooms): void {
   const games = new Map<string, Set<WebSocket>>();
   const sockets = new WebSocketServer({ noServer: true });
-  rooms.onOffer((room, offer) => {
-    for (const game of games.get(room) ?? []) game.send(offersMessage([offer]));
+  rooms.connect({
+    anyOpen: (room) => games.has(room),
+    tell: (room, offer) => {
+      for (const game of games.get(room) ?? [])
+        game.send(offersMessage([offer]));
+    },
   });
   server.on(
     "upgrade",
