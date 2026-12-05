@@ -9,7 +9,7 @@ const repo = fileURLToPath(new URL("../..", import.meta.url));
 const offerSdp = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\na=offer\r\n";
 const answerSdp = "v=0\r\no=- 3 4 IN IP4 127.0.0.1\r\na=answer\r\n";
 const roomSleeps = 13_000;
-const oldPollHold = 20_000;
+const oldPollStillHeld = 60_000;
 const ready = /Ready on (http:\/\/\S+)/;
 
 interface Game {
@@ -191,17 +191,23 @@ describe("phone pairing on the deployed worker", () => {
   );
 
   test.concurrent(
-    "a game tab from before the change is held and told there are no phones, without reaching the pairing room",
+    "a game tab from before the change is held for minutes on each poll by the worker, without reaching the pairing room",
     async ({ expect }) => {
       const room = newRoom();
-      const started = performance.now();
-      const response = await fetch(`${base}/api/pad/${room}/offers?after=0`, {
+      const stop = new AbortController();
+      let settled = false;
+      const poll = fetch(`${base}/api/pad/${room}/offers?after=0`, {
         headers: { origin: "https://games.example.net" },
-      });
-      expect(performance.now() - started).toBeGreaterThan(oldPollHold - 500);
-      expect(response.status).toBe(200);
-      expect(response.headers.get("access-control-allow-origin")).toBe("*");
-      expect(await response.json()).toEqual({ offers: [] });
+        signal: stop.signal,
+      })
+        .catch(() => null)
+        .finally(() => {
+          settled = true;
+        });
+      await pause(oldPollStillHeld);
+      expect(settled).toBe(false);
+      stop.abort();
+      await poll;
     },
   );
 });

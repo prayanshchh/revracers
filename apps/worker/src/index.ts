@@ -20,6 +20,7 @@ interface Env extends FileEnv {
 const padPath = /^\/api\/pad\/([A-Za-z0-9_-]{22})\//;
 const oldGamePoll = /^\/api\/pad\/[A-Za-z0-9_-]{22}\/offers$/;
 const padWait = 20_000;
+const oldGameHold = 270_000;
 let migrated = false;
 
 export class PadRoom extends DurableObject<Env> {
@@ -57,7 +58,7 @@ export class PadRoom extends DurableObject<Env> {
 }
 
 async function noOffersForOldGame(): Promise<Response> {
-  await scheduler.wait(padWait);
+  await scheduler.wait(oldGameHold);
   return Response.json(
     { offers: [] },
     { headers: { "cache-control": "no-store" } },
