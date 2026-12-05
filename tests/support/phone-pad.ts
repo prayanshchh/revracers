@@ -629,8 +629,13 @@ export class Game {
     return game;
   }
 
-  async reload(): Promise<void> {
-    await this.page.reload();
+  async restartSession(): Promise<void> {
+    const reloaded = this.page.waitForEvent("load", { timeout: 60_000 });
+    const menu = this.page.locator("[data-menu=root]");
+    if (await menu.isHidden()) await this.page.keyboard.press("Escape");
+    await expect(menu).toBeVisible();
+    await this.page.locator("[data-menu=start]").click();
+    await reloaded;
     await this.running();
   }
 

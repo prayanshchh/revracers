@@ -122,7 +122,7 @@ describe("phone pairing on the deployed worker", () => {
   };
 
   const offer = async (room: string) => {
-    const response = await fetch(`${base}/api/pad/${room}/offers`, {
+    const response = await fetch(`${base}/api/pad/${room}/offers?v=2`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ sdp: offerSdp }),
@@ -204,6 +204,29 @@ describe("phone pairing on the deployed worker", () => {
         status = (await offer(room)).status;
       }
       expect(status).toBe(404);
+    },
+  );
+
+  test.concurrent(
+    "a phone page from before the change that finds no game is held for minutes before it is told, so it cannot retry every second and a half",
+    async ({ expect }) => {
+      const room = newRoom();
+      const stop = new AbortController();
+      let settled = false;
+      const post = fetch(`${base}/api/pad/${room}/offers`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ sdp: offerSdp }),
+        signal: stop.signal,
+      })
+        .catch(() => null)
+        .finally(() => {
+          settled = true;
+        });
+      await pause(oldPollStillHeld);
+      expect(settled).toBe(false);
+      stop.abort();
+      await post;
     },
   );
 

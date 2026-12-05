@@ -21,6 +21,8 @@ const padPath = /^\/api\/pad\/([A-Za-z0-9_-]{22})\//;
 const oldGamePoll = /^\/api\/pad\/[A-Za-z0-9_-]{22}\/offers$/;
 const padWait = 20_000;
 const oldGameHold = 270_000;
+const oldPhoneHold = 270_000;
+const noGame = 404;
 let migrated = false;
 
 export class PadRoom extends DurableObject<Env> {
@@ -68,6 +70,22 @@ async function noOffersForOldGame(): Promise<Response> {
   );
 }
 
+function oldPhone(request: Request): boolean {
+  return (
+    request.method === "POST" && !new URL(request.url).searchParams.has("v")
+  );
+}
+
+async function slowForOldPhone(
+  request: Request,
+  answer: Response,
+): Promise<Response> {
+  if (answer.status !== noGame || !oldPhone(request)) return answer;
+  const body = await answer.text();
+  await scheduler.wait(oldPhoneHold);
+  return new Response(body, answer);
+}
+
 function padRoom(request: Request, env: Env, room: string): Promise<Response> {
   if (
     request.method === "GET" &&
@@ -77,7 +95,9 @@ function padRoom(request: Request, env: Env, room: string): Promise<Response> {
   const stub = env.PAD_ROOMS.get(env.PAD_ROOMS.idFromName(room));
   if (request.headers.get("upgrade") === "websocket")
     return stub.fetch(request);
-  return crossSite(request, () => stub.fetch(request));
+  return crossSite(request, async () =>
+    slowForOldPhone(request, await stub.fetch(request)),
+  );
 }
 
 async function api(

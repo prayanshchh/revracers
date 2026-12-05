@@ -41,6 +41,7 @@ const fallTime: Record<Pedal, number> = { gas: 0.2, brake: 0.15 };
 const boostSettle = 600;
 
 type Pedal = "gas" | "brake";
+type Ending = "closed" | "network";
 type LinkState =
   "connecting" | "live" | "waiting" | "lost" | "blocked" | "gone";
 
@@ -123,18 +124,23 @@ function opened(channel: RTCDataChannel): Promise<boolean> {
   });
 }
 
-function ended(pc: RTCPeerConnection, channel: RTCDataChannel): Promise<void> {
+function ended(
+  pc: RTCPeerConnection,
+  channel: RTCDataChannel,
+): Promise<Ending> {
   return new Promise((resolve) => {
     let lostTimer = 0;
     channel.addEventListener("close", () => {
-      resolve();
+      resolve("closed");
     });
     pc.addEventListener("connectionstatechange", () => {
       window.clearTimeout(lostTimer);
-      if (pc.connectionState === "failed" || pc.connectionState === "closed")
-        resolve();
+      if (pc.connectionState === "failed") resolve("network");
+      else if (pc.connectionState === "closed") resolve("closed");
       else if (pc.connectionState === "disconnected")
-        lostTimer = window.setTimeout(resolve, lostAfter);
+        lostTimer = window.setTimeout(() => {
+          resolve("network");
+        }, lostAfter);
     });
   });
 }
@@ -142,7 +148,8 @@ function ended(pc: RTCPeerConnection, channel: RTCDataChannel): Promise<void> {
 class PhoneLink {
   private input: RTCDataChannel | null = null;
   private running = false;
-  private wasLive = false;
+  private ending: Ending | null = null;
+  private gameComingBack = false;
 
   constructor(
     private readonly room: string,
@@ -154,6 +161,8 @@ class PhoneLink {
   start(): void {
     if (this.running) return;
     this.running = true;
+    this.ending = null;
+    this.gameComingBack = false;
     this.onState("connecting");
     void this.run();
   }
@@ -169,10 +178,10 @@ class PhoneLink {
     return !this.running;
   }
 
-  private tookLive(): boolean {
-    const lived = this.wasLive;
-    this.wasLive = false;
-    return lived;
+  private takeEnding(): Ending | null {
+    const ending = this.ending;
+    this.ending = null;
+    return ending;
   }
 
   private async run(): Promise<void> {
@@ -182,7 +191,13 @@ class PhoneLink {
     while (this.running) {
       const outcome = await this.session().catch(() => "lost" as const);
       if (this.stopped()) return;
-      if (this.tookLive()) {
+      const ending = this.takeEnding();
+      if (ending === "closed") {
+        this.running = false;
+        this.onState("gone");
+        return;
+      }
+      if (ending === "network") {
         retry = retryDelay;
         droveUntil = performance.now();
       }
@@ -223,9 +238,10 @@ class PhoneLink {
       await pc.setRemoteDescription({ type: "answer", sdp: answer });
       if (!(await opened(input))) return "blocked";
       this.input = input;
-      this.wasLive = true;
       this.onState("live");
-      await ended(pc, input);
+      const how = await ended(pc, input);
+      this.ending = this.gameComingBack ? "network" : how;
+      this.gameComingBack = false;
       return "lost";
     } finally {
       window.removeEventListener("pagehide", leave);
@@ -242,6 +258,10 @@ class PhoneLink {
       this.running = false;
       this.input?.close();
       this.onReplaced();
+      return;
+    }
+    if ("back" in message) {
+      this.gameComingBack = true;
       return;
     }
     this.onFeedback(message);

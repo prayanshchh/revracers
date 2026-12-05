@@ -137,6 +137,7 @@ for (const kind of phoneKinds) {
     const opened: Phone[] = [];
 
     const openPhone = async (options?: PhoneOptions, host = game) => {
+      await host.showPairing();
       const phone = await Phone.open(
         phones,
         kind,
@@ -145,6 +146,11 @@ for (const kind of phoneKinds) {
       );
       opened.push(phone);
       return phone;
+    };
+
+    const pair = async (phone: Phone, host = game) => {
+      await phone.startAndCalibrate();
+      await host.resume();
     };
 
     test.beforeAll(async ({ browser }, testInfo) => {
@@ -166,11 +172,16 @@ for (const kind of phoneKinds) {
       await game.close();
     });
 
+    test("a game where nobody has opened the pairing code never talks to the pairing server", async () => {
+      await pause(2_000);
+      expect(game.pairingRequests()).toEqual({ sent: 0, open: 0 });
+    });
+
     test("pairs from the link in the game's QR code", async () => {
       await expect(game.page.locator("[data-pad=pad-qr] svg")).toBeAttached();
       const phone = await openPhone();
       await expect(game.phoneBadge()).toBeHidden();
-      await phone.startAndCalibrate();
+      await pair(phone);
       await expect(game.phoneBadge()).toBeVisible();
     });
 
@@ -183,14 +194,14 @@ for (const kind of phoneKinds) {
         new URL(game.page.url()).origin,
       );
       const phone = await openPhone({ strictCertificates: true });
-      await phone.startAndCalibrate();
+      await pair(phone);
       await expect(game.phoneBadge()).toBeVisible();
       await game.resume();
     });
 
     test("once paired, input goes straight from phone to game with no server in between", async () => {
       const phone = await openPhone();
-      await phone.startAndCalibrate();
+      await pair(phone);
       const pairing = phone.requests().length;
       await phone.tilt(15);
       await phone.press("gas");
@@ -206,19 +217,15 @@ for (const kind of phoneKinds) {
       for (const route of routes) expect(route).toMatch(directRoute);
     });
 
-    test("the game keeps one quiet line open to the pairing server while phones come and go", async () => {
-      await expect.poll(() => game.pairingRequests().open).toBe(1);
-      const sent = game.pairingRequests().sent;
+    test("the game opens its pairing line only while the code is on screen, and holds none while a phone drives", async () => {
       const phone = await openPhone();
-      await phone.startAndCalibrate();
-      await expect(game.phoneBadge()).toBeVisible();
+      await expect.poll(() => game.pairingRequests().open).toBe(1);
+      await pair(phone);
+      await expect.poll(() => game.pairingRequests().open).toBe(0);
+      const sent = game.pairingRequests().sent;
       await phone.tilt(15);
-      await game.showPairing();
-      await game.resume();
-      await phone.close();
-      await expect(game.phoneBadge()).toBeHidden();
       await pause(3_000);
-      expect(game.pairingRequests()).toEqual({ sent, open: 1 });
+      expect(game.pairingRequests()).toEqual({ sent, open: 0 });
     });
 
     test("a phone whose game is not open is told at once, after a single try", async () => {
@@ -235,7 +242,31 @@ for (const kind of phoneKinds) {
       expect(asked).toHaveLength(1);
     });
 
-    test("a phone that was driving reconnects by itself after the game reloads its page between sessions", async ({
+    test("when the game's tab closes, the phone hears it over the direct link and stops without asking the server", async ({
+      browser,
+    }, testInfo) => {
+      testInfo.setTimeout(300_000);
+      const baseURL = testInfo.project.use.baseURL ?? "";
+      const other = await Game.open(browser, baseURL);
+      try {
+        const phone = await openPhone({}, other);
+        await pair(phone, other);
+        await expect(other.phoneBadge()).toBeVisible();
+        const asked = phone.requests().length;
+        await other.close();
+        await expect(phone.page.locator("[data-pad=notice]")).toContainText(
+          "Can't find the game",
+          { timeout: 10_000 },
+        );
+        await pause(5_000);
+        const later = phone.requests().slice(asked);
+        expect(later.filter((url) => url.includes("/api/pad/"))).toEqual([]);
+      } finally {
+        await other.close();
+      }
+    });
+
+    test("a phone that was driving reconnects by itself when the game restarts the session", async ({
       browser,
     }, testInfo) => {
       testInfo.setTimeout(480_000);
@@ -243,9 +274,9 @@ for (const kind of phoneKinds) {
       const other = await Game.open(browser, baseURL);
       try {
         const phone = await openPhone({}, other);
-        await phone.startAndCalibrate();
+        await pair(phone, other);
         await expect(other.phoneBadge()).toBeVisible();
-        await other.reload();
+        await other.restartSession();
         await expect(phone.page.locator("[data-pad=link]")).toHaveText("Live", {
           timeout: 120_000,
         });
@@ -262,7 +293,7 @@ for (const kind of phoneKinds) {
       const other = await Game.open(browser, baseURL);
       try {
         const phone = await openPhone({}, game);
-        await phone.startAndCalibrate();
+        await pair(phone);
         await phone.tilt(25);
         await expect
           .poll(async () => Math.sign(await game.settledSteer()))
@@ -276,7 +307,7 @@ for (const kind of phoneKinds) {
 
     test("a second phone takes over and the first is told it is no longer driving", async () => {
       const first = await openPhone();
-      await first.startAndCalibrate();
+      await pair(first);
       await first.tilt(25);
       await expect
         .poll(async () => Math.sign(await game.settledSteer()))
@@ -284,7 +315,7 @@ for (const kind of phoneKinds) {
 
       await game.showPairing();
       const second = await openPhone();
-      await second.startAndCalibrate();
+      await pair(second);
       await game.resume();
       await second.tilt(-25);
       await expect(first.page.locator("[data-pad=notice]")).toContainText(
@@ -328,7 +359,7 @@ for (const kind of phoneKinds) {
 
     test("turning the phone left steers like the Left key, harder turns steer more, and level drives straight", async () => {
       const phone = await openPhone();
-      await phone.startAndCalibrate();
+      await pair(phone);
       expect(Math.abs(await game.settledSteer())).toBeLessThan(level);
 
       await phone.tilt(10);
@@ -350,7 +381,7 @@ for (const kind of phoneKinds) {
 
     test("gas and brake zones drive the throttle and brake, and holding both keeps gas under the finger", async () => {
       const phone = await openPhone();
-      await phone.startAndCalibrate();
+      await pair(phone);
 
       await upToSpeed(game, phone, 40);
       await phone.press("brake");
@@ -372,7 +403,7 @@ for (const kind of phoneKinds) {
 
     test("ERS and boost change the car once per tap and the phone shows the mode", async () => {
       const phone = await openPhone();
-      await phone.startAndCalibrate();
+      await pair(phone);
       const start = await game.ersMode();
 
       await phone.tap("ers");
@@ -396,7 +427,7 @@ for (const kind of phoneKinds) {
 
     test("boost switched in the game lights and clears the phone's Boost button", async () => {
       const phone = await openPhone();
-      await phone.startAndCalibrate();
+      await pair(phone);
       const boost = phone.page.locator("[data-pad=boost]");
 
       await game.page.keyboard.press("b");
@@ -409,7 +440,7 @@ for (const kind of phoneKinds) {
 
     test("the phone shows the car's speed and gear", async () => {
       const phone = await openPhone();
-      await phone.startAndCalibrate();
+      await pair(phone);
       await upToSpeed(game, phone, 25);
       await phone.release("gas");
 
@@ -428,7 +459,7 @@ for (const kind of phoneKinds) {
 
     test("a phone that goes silent lets go of the throttle within a second", async () => {
       const phone = await openPhone();
-      await phone.startAndCalibrate();
+      await pair(phone);
       await drivingLeft(game, phone, left);
 
       const since = nodeClock();
@@ -440,7 +471,7 @@ for (const kind of phoneKinds) {
 
     test("a phone that closes lets go of the throttle at once and the game shows it left", async () => {
       const phone = await openPhone();
-      await phone.startAndCalibrate();
+      await pair(phone);
       await drivingLeft(game, phone, left);
 
       const since = nodeClock();
@@ -453,7 +484,7 @@ for (const kind of phoneKinds) {
 
     test("a phone that reconnects does not press ERS or boost by itself", async () => {
       const first = await openPhone();
-      await first.startAndCalibrate();
+      await pair(first);
       const start = await game.ersMode();
       await first.tap("ers");
       await expect.poll(() => game.ersMode()).not.toBe(start);
@@ -464,7 +495,7 @@ for (const kind of phoneKinds) {
       const before = await game.ersMode();
 
       const second = await openPhone();
-      await second.startAndCalibrate();
+      await pair(second);
       await pause(1_000);
       expect(await game.ersMode()).toBe(before);
     });
@@ -472,7 +503,7 @@ for (const kind of phoneKinds) {
     test("a tilt reaches the car's steering within one game frame", async () => {
       const testInfo = test.info();
       const phone = await openPhone();
-      await phone.startAndCalibrate();
+      await pair(phone);
       const phoneClock = await clockOffset(phone.page);
       const gameClock = await clockOffset(game.page);
       await game.clearLogs();
@@ -531,7 +562,7 @@ for (const kind of phoneKinds) {
     test("pressing gas reaches the car's throttle within one game frame", async () => {
       const testInfo = test.info();
       const phone = await openPhone();
-      await phone.startAndCalibrate();
+      await pair(phone);
       const phoneClock = await clockOffset(phone.page);
       const gameClock = await clockOffset(game.page);
       await game.clearLogs();

@@ -21,7 +21,10 @@ const listenRetryMax = 60_000;
 const heartbeat = 30_000;
 const releaseDelay = 500;
 const lostAfter = 3000;
+const comeBackWindow = 240_000;
+const backTransit = 150;
 const roomKey = "revracers.padRoom";
+const phoneAtKey = "revracers.padPhoneAt";
 const roomPattern = /^[A-Za-z0-9_-]{22}$/;
 const inputBytes = 36;
 const packetFloats = 11;
@@ -68,6 +71,11 @@ function newRoom(): string {
     .replace(/=+$/, "");
 }
 
+function lastPhoneAt(): number {
+  const at = Number(sessionStorage.getItem(phoneAtKey));
+  return Number.isFinite(at) ? at : 0;
+}
+
 function padRoom(): string {
   const saved = sessionStorage.getItem(roomKey);
   if (saved && roomPattern.test(saved)) return saved;
@@ -95,6 +103,8 @@ export class PadLink {
   private sentAt = -Infinity;
   private seen = 0;
   private linked = false;
+  private listening: AbortController | null = null;
+  private comeBackTimer = 0;
 
   constructor(
     private readonly panel: HTMLElement,
@@ -102,17 +112,29 @@ export class PadLink {
   ) {
     void this.showCode();
     window.addEventListener("pagehide", () => {
-      this.phone?.pc.close();
+      if (!this.phone) return;
+      this.rememberPhone();
+      this.phone.pc.close();
     });
-    void this.listen();
+    this.updateListening();
   }
 
   toggle(): void {
     this.panel.hidden = !this.panel.hidden;
+    this.updateListening();
   }
 
   close(): void {
     this.panel.hidden = true;
+    this.updateListening();
+  }
+
+  async comingBack(): Promise<void> {
+    const control = this.phone?.control;
+    if (control?.readyState !== "open") return;
+    this.rememberPhone();
+    control.send(JSON.stringify({ back: true }));
+    await delay(backTransit);
   }
 
   get connected(): boolean {
@@ -147,17 +169,41 @@ export class PadLink {
     control.send(JSON.stringify(state));
   }
 
-  private async listen(): Promise<void> {
+  private rememberPhone(): void {
+    sessionStorage.setItem(phoneAtKey, String(Date.now()));
+  }
+
+  private updateListening(): void {
+    window.clearTimeout(this.comeBackTimer);
+    const comeBackLeft = lastPhoneAt() + comeBackWindow - Date.now();
+    const awaitingPhone = !this.phone && comeBackLeft > 0;
+    if (awaitingPhone)
+      this.comeBackTimer = window.setTimeout(() => {
+        this.updateListening();
+      }, comeBackLeft);
+    const wanted = !this.panel.hidden || awaitingPhone;
+    if (wanted && !this.listening) {
+      this.listening = new AbortController();
+      void this.listen(this.listening.signal);
+    } else if (!wanted && this.listening) {
+      this.listening.abort();
+      this.listening = null;
+    }
+  }
+
+  private async listen(signal: AbortSignal): Promise<void> {
     let retry = listenRetry;
     for (;;) {
-      const opened = await this.hear();
+      const opened = await this.hear(signal);
+      if (signal.aborted) return;
       if (opened) retry = listenRetry;
       await delay(retry);
       if (!opened) retry = Math.min(retry * 2, listenRetryMax);
     }
   }
 
-  private hear(): Promise<boolean> {
+  private hear(signal: AbortSignal): Promise<boolean> {
+    if (signal.aborted) return Promise.resolve(false);
     return new Promise((resolve) => {
       const socket = new WebSocket(listenAddress(this.room));
       let opened = false;
@@ -167,6 +213,10 @@ export class PadLink {
         else if (socket.readyState === WebSocket.OPEN) socket.send(ping);
         answered = false;
       }, heartbeat);
+      const stop = () => {
+        socket.close();
+      };
+      signal.addEventListener("abort", stop);
       socket.addEventListener("open", () => {
         opened = true;
       });
@@ -176,6 +226,7 @@ export class PadLink {
       });
       socket.addEventListener("close", () => {
         window.clearInterval(beat);
+        signal.removeEventListener("abort", stop);
         resolve(opened);
       });
     });
@@ -257,6 +308,7 @@ export class PadLink {
 
   private drop(phone: Phone): void {
     if (this.phone === phone) {
+      this.rememberPhone();
       this.phone = null;
       this.input = idle;
       this.steering = null;
@@ -297,6 +349,7 @@ export class PadLink {
     this.linked = on;
     this.badge.hidden = !on;
     if (on) this.panel.hidden = true;
+    this.updateListening();
   }
 
   private async showCode(): Promise<void> {
