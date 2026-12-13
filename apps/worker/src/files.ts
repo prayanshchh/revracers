@@ -1,6 +1,10 @@
 export interface FileEnv {
   ASSETS: Fetcher;
-  BIG_FILES: R2Bucket;
+}
+
+interface Pieces {
+  size: number;
+  pieces: string[];
 }
 
 const immutable = "public, max-age=31536000, immutable";
@@ -17,16 +21,17 @@ function contentType(pathname: string): string {
   );
 }
 
-async function streamParts(
-  bucket: R2Bucket,
-  keys: string[],
+async function streamPieces(
+  pieces: URL[],
+  env: FileEnv,
   writable: WritableStream,
 ): Promise<void> {
   try {
-    for (const key of keys) {
-      const part = await bucket.get(key);
-      if (!part) throw new Error(`missing part ${key}`);
-      await part.body.pipeTo(writable, { preventClose: true });
+    for (const url of pieces) {
+      const piece = await env.ASSETS.fetch(url);
+      if (!piece.ok || !piece.body)
+        throw new Error(`missing piece ${url.pathname}`);
+      await piece.body.pipeTo(writable, { preventClose: true });
     }
     await writable.close();
   } catch (error) {
@@ -34,20 +39,25 @@ async function streamParts(
   }
 }
 
-async function bigFile(
+async function piecedFile(
   pathname: string,
+  request: Request,
   env: FileEnv,
   ctx: ExecutionContext,
 ): Promise<Response | null> {
-  const key = pathname.slice(1);
-  const { objects } = await env.BIG_FILES.list({ prefix: `${key}/` });
-  if (objects.length === 0) return null;
-  const size = objects.reduce((total, part) => total + part.size, 0);
+  const manifest = await env.ASSETS.fetch(
+    new URL(`${pathname}.pieces.json`, request.url),
+  );
+  if (!manifest.ok) {
+    await manifest.body?.cancel();
+    return null;
+  }
+  const { size, pieces } = await manifest.json<Pieces>();
   const { readable, writable } = new FixedLengthStream(size);
   ctx.waitUntil(
-    streamParts(
-      env.BIG_FILES,
-      objects.map((part) => part.key),
+    streamPieces(
+      pieces.map((piece) => new URL(piece, request.url)),
+      env,
       writable,
     ),
   );
@@ -79,7 +89,8 @@ async function storedFile(
   ctx: ExecutionContext,
 ): Promise<Response | null> {
   return (
-    (await staticFile(pathname, request, env)) ?? bigFile(pathname, env, ctx)
+    (await staticFile(pathname, request, env)) ??
+    piecedFile(pathname, request, env, ctx)
   );
 }
 
@@ -109,7 +120,7 @@ export async function serveFile(
 ): Promise<Response> {
   const { pathname } = new URL(request.url);
   if (!compressible.test(pathname))
-    return (await bigFile(pathname, env, ctx)) ?? notFound();
+    return (await piecedFile(pathname, request, env, ctx)) ?? notFound();
   const packed = await storedFile(`${pathname}.br`, request, env, ctx);
   if (packed) return variant(packed, pathname, true);
   const plain = await storedFile(pathname, request, env, ctx);

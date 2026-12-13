@@ -28,7 +28,9 @@ jobs:
         if: inputs.commit != ''
         run: |
           git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
-          git show FETCH_HEAD:tools/deploy.mjs > tools/deploy.mjs
+          for script in tools/deploy.mjs tools/big-files.mjs; do
+            git show "FETCH_HEAD:$script" > "$script"
+          done
       - name: Skip commits that are no longer the tip of main
         id: tip
         if: github.event_name == 'workflow_run'
