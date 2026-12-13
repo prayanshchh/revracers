@@ -3,6 +3,7 @@ import math
 
 import numpy as np
 
+from landmark_frontages import Face
 from landmark_mesh import UP, flat, heading, railing, srgb, truss, unit
 
 UNITS = (90.0, 18.0, 72.0, 13.0, 7.6)
@@ -111,6 +112,20 @@ def team_units(parts, line, ground, write, teams):
         railing(paint, edge, 1.05, FRAME, 2.4, 0.04)
         for t in (0.25, 0.55, 0.85):
             umbrella(paint, origin + along * width * t + across * depth * 0.35 + UP * tall, 1.5, secondary if t != 0.55 else primary)
+            table = origin + along * width * t + across * depth * 0.35 + UP * (tall + 0.85)
+            paint.box(table, along * 0.65, across * 0.47, UP * 0.06, WHITE)
+            for d in (-1, 1):
+                seat = table + along * d * 0.95 - UP * 0.6
+                paint.box(seat, along * 0.25, across * 0.28, UP * 0.25, deep)
+                paint.box(seat + along * d * 0.24 + UP * 0.32, along * 0.05, across * 0.28, UP * 0.32, secondary)
+        roof = origin + across * (depth - 3.0) + along * (width / 2) + UP * tall
+        for x in (-0.38, 0.38):
+            for y in (-1.8, 1.8):
+                post = roof + along * (width * x) + across * y
+                paint.beam(post, post + UP * 2.75, 0.15, deep)
+            paint.box(roof + along * (width * x) + UP * 2.68, along * 0.08, across * 1.86, UP * 0.09, deep)
+        for y in np.linspace(-2.0, 2.0, 8):
+            paint.box(roof + across * y + UP * 2.8, along * width * 0.42, across * 0.16, UP * 0.07, primary if abs(y) > 1.8 else WHITE)
         stair = origin + along * (width + 0.2) + across * (depth - 1.0)
         steps = 14
         for j in range(steps):
@@ -237,7 +252,7 @@ def helipads(parts, line, ground):
             paint.poly([p + along * a0 + across * c0, p + along * a1 + across * c0, p + along * a1 + across * c1, p + along * a0 + across * c1], WHITE)
 
 
-def zip_tower(parts, line, ground):
+def zip_tower(parts, line, ground, write):
     steel, paint = parts("speedcity", "metal"), parts("speedcity", "paint")
     s, lateral, height = ZIP_TOWER
     base = line.at(s, lateral)
@@ -262,6 +277,26 @@ def zip_tower(parts, line, ground):
     for c in corners:
         steel.beam(c + UP * height, c + UP * (height + 3.6), 0.14, STEEL)
     paint.slab(top - along * 4.4 - across * 4.4 + UP * 3.6, along * 8.8, across * 8.8, 0.25, RED)
+    for direction in (along, -along, across, -across):
+        front = Face(parts, "speedcity", top, np.cross(UP, direction), direction)
+        front.bar(0, 4.28, 3.35, 8.74, 0.18, 0.74, RED)
+        front.bar(0, 4.32, 2.99, 8.78, 0.21, 0.08, WHITE)
+        front.bar(0, 4.02, 0.23, 8.1, 0.14, 0.4, WHITE)
+        front.lettering(write, "HILL COUNTRY", 0, 4.39, 3.11, 0.49)
+        for x in (-3.76, 3.76):
+            steel.beam(front.at(x, 3.76, 0.0), front.at(x * .54, 2.1, -3.3), 0.23, FRAME)
+            front.bar(x, 3.75, 1.85, 0.12, 0.12, 3.54, FRAME)
+        for z in (7.2, 16.8, 26.4):
+            front.bar(0, half + .05, z - height, 4.58, .21, .42, RED)
+            front.bar(0, half + .08, z - height - .25, 4.56, .25, .1, FRAME)
+    for level in range(math.ceil(height / 3.2)):
+        z = level * 3.2
+        end = min(height, z + 3.2)
+        sign = 1 if level % 2 else -1
+        a = base + UP * z - along * sign * 1.6 + across * sign * .65
+        b = base + UP * end + along * sign * 1.6 + across * sign * .65
+        steel.beam(a, b, 1.1, FRAME, .27)
+        railing(steel, [a + across * sign * .53, b + across * sign * .53], .96, FRAME, 1.16, .052)
     landing = flat(ZIP_LANDING)
     landing[2] = ground(*ZIP_LANDING) + 6.0
     steel.tube([landing - UP * 6.5, landing], 0.3, STEEL, 8)
@@ -320,6 +355,11 @@ def plaza(parts, ground):
         parts.footprint("plaza pavilion", [(base + pu * a * 5 + pv * b * 3)[:2] for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
         paint.box(base + UP * 1.6, pu * 5.0, pv * 3.0, UP * 1.8, srgb("#ece9e1"), open_bottom=False)
         paint.poly([base + pu * 5.02 + pv * -2.6 + UP * 0.4, base + pu * 5.02 + pv * 2.6 + UP * 0.4, base + pu * 5.02 + pv * 2.6 + UP * 2.6, base + pu * 5.02 + pv * -2.6 + UP * 2.6], srgb("#2a3238"))
+        face = Face(parts, "plaza", base + pu * 5, pv, pu)
+        face.bar(0, 0.28, 1.1, 5.72, 0.62, 0.19, srgb("#9a6136"))
+        face.bar(0, 0.48, 2.78, 6.3, 1.04, 0.33, srgb("#c81b33"))
+        for a in (-2.65, -0.9, 0.9, 2.65):
+            face.bar(a, 0.08, 1.82, 0.11, 0.22, 1.57, WHITE)
         cloth = parts("plaza", "fabric")
         for sign in (-1, 1):
             mast = base + pu * sign * 6.5 + pv * 4.5
@@ -458,6 +498,9 @@ def terrace(parts, line, ground, write):
     for a in (-half, half):
         paint.poly([at(a, -front, top), at(a, -front + 3.0, top), at(a, -front + 3.0, eave_back - 0.3), at(a, -front, eave_back)], white)
     right = np.cross(-n, UP)
+    paint.beam(at(-half - 0.5, front + over, eave_front - 1.0), at(half + 0.5, front + over, eave_front - 1.0), 0.22, srgb("#ca1736"))
+    for a in np.linspace(-half + 0.3, half - 0.3, int(length / TERRACE_POSTS) + 1):
+        steel.beam(at(a, front - 0.3, eave_front - 1.8), at(a, front + over, eave_front - 0.45), 0.15, white)
     for a in (-length / 4, length / 4):
         write(paint, "REVRACERS", "barlow", 0.55, at(a, front + over + 0.03, eave_front - 0.85) - right * 2.0, right, UP, n, srgb("#c8102e"))
     outline = [at(a, b, base)[:2] for a, b in ring[:-1]]
@@ -528,7 +571,18 @@ def trackside_suites(parts, line, ground, write, spec, label):
     cloth.poly([at(-half - 0.3, -front - 0.2, roof + 0.65), at(half + 0.3, -front - 0.2, roof + 0.65), at(half + 0.3, front + over, roof), at(-half - 0.3, front + over, roof)], white)
     paint.poly([at(half, -front, terrace), at(-half, -front, terrace), at(-half, -front, roof + 0.6), at(half, -front, roof + 0.6)], white)
     right = np.cross(-n, UP)
+    face = Face(parts, label, centre, right, n)
+    face.bar(0, front + 0.77, roof - 0.34, length + 0.62, 0.17, 0.72, dark)
+    face.bar(0, front + 0.79, roof - 0.72, length + 0.62, 0.18, 0.105, srgb("#da1434"))
+    for a in np.linspace(-half + 0.4, half - 0.4, int(length / SUITES_BAY) + 1):
+        face.bar(a, front + 0.17, terrace / 2, 0.33, 0.45, terrace, white)
+        for sign in (-1, 1):
+            if abs(a + sign * 1.8) < half:
+                paint.beam(face.at(a, front - 0.4, roof - 1.42), face.at(a + sign * 1.8, front - 0.4, roof), 0.12, white)
+    face.bar(0, front + 0.26, 0.88, length, 0.25, 0.39, srgb("#b5142c"))
     words = max(1, round(length / SUITES_WORD_EVERY))
+    for x in np.linspace(-half, half, words + 2)[1:-1]:
+        face.lettering(write, "HILL COUNTRY    /    CLUB", x, front + 0.9, roof - 0.56, 0.42)
     for a in np.linspace(-half, half, words + 2)[1:-1]:
         write(paint, "REVRACERS", "barlow", 0.5, at(a, front + 0.04, spandrel + 0.15) - right * 1.8, right, UP, n, srgb("#c8102e"))
     parts.footprint(label, [at(a, b, 0.0)[:2] for a, b in ring[:-1]])
@@ -544,7 +598,7 @@ def trackside_suites(parts, line, ground, write, spec, label):
     parts.footprint(f"{label} terrace", seats, solid=False, focus=[round(float(focus[0]), 2), round(float(-focus[1]), 2)], rows=rows)
 
 
-def pavilion(parts, ground):
+def pavilion(parts, ground, write):
     paint, glass = parts("pavilion", "paint"), parts("pavilion", "glass")
     (cx, cy), axis, length, depth, tall = PAVILION
     u = np.array([math.cos(math.radians(axis)), math.sin(math.radians(axis)), 0.0])
@@ -562,6 +616,15 @@ def pavilion(parts, ground):
         glass.poly([a + UP * (base + 0.6), b + UP * (base + 0.6), b + UP * (base + 3.4), a + UP * (base + 3.4)], srgb("#3a4650"))
         paint.poly([a + UP * (base + 3.4), b + UP * (base + 3.4), b + UP * (base + tall), a + UP * (base + tall)], white)
     paint.poly([np.array([*p[:2], base + tall]) for p in ring], white)
+    for sign in (-1, 1):
+        face = Face(parts, "pavilion", centre + UP * base + n * (sign * depth / 2), -sign * u, sign * n)
+        face.bar(0, 0.65, 3.55, length + 0.48, 1.62, 0.31, white)
+        face.bar(0, 0.18, 4.08, length, 0.44, 0.95, dark)
+        face.lettering(write, "PAVILION", 0, 0.46, 3.76, 0.62)
+        for x in np.linspace(-length / 2 + 0.14, length / 2 - 0.14, 11):
+            face.bar(x, 0.1, 1.72, 0.13, 0.25, 3.44, dark)
+        for x in (-length / 2 + 0.35, length / 2 - 0.35):
+            face.bar(x, 0.36, 2.31, 0.4, 0.76, 4.66, srgb("#bf1e3d"))
     parts.footprint("support pavilion", [p[:2] for p in ring])
 
 
@@ -603,6 +666,15 @@ def platform(parts, line, ground):
         steel.beam(at(a * 0.97, b * 0.9, box), at(a * 0.97, b * 0.9, roof), 0.16, white)
     paint.poly([at(-half - 0.4, front + 0.6, roof), at(half + 0.4, front + 0.6, roof), at(half + 0.4, -front - 0.3, roof + 0.3), at(-half - 0.4, -front - 0.3, roof + 0.3)], white)
     paint.poly([at(-half - 0.4, -front - 0.3, roof + 0.3), at(half + 0.4, -front - 0.3, roof + 0.3), at(half + 0.4, front + 0.6, roof), at(-half - 0.4, front + 0.6, roof)], white)
+    face = Face(parts, "platform", at(0, front, 0), np.cross(-n, UP), n)
+    face.bar(0, 0.52, roof - 0.15, length + 0.84, 0.2, 0.4, srgb("#be1836"))
+    face.bar(0, 0.1, deck, length, 0.18, 0.09, white)
+    face.bar(0, 0.06, box - 0.34, length, 0.21, 0.6, dark)
+    for a in np.linspace(-half + 0.58, half - 0.58, 6):
+        face.bar(a, 0.09, (legs + box) / 2, 0.095, 0.2, box - legs, white)
+    for d in (-1, 1):
+        steel.beam(at(d * half * 0.95, front * 0.9, 0.3), at(0, front * 0.9, legs), 0.14, white)
+        steel.beam(at(d * half * 0.97, front * 0.9, roof - 1.3), at(d * (half - 1.25), front * 0.9, roof), 0.13, white)
     steps = int(box / PLATFORM_STEP)
     for k in range(steps):
         a = -half - 3.0 + 3.0 * k / steps
@@ -627,7 +699,7 @@ def build(parts, site):
     clutter(parts, site.line, site.ground, teams)
     tv_compound(parts, site.line, site.ground)
     helipads(parts, site.line, site.ground)
-    zip_tower(parts, site.line, site.ground)
+    zip_tower(parts, site.line, site.ground, site.write)
     plaza_canopy(parts, site.ground)
     plaza(parts, site.ground)
     dressing = json.loads((site.root / "dressing.json").read_text())
@@ -638,5 +710,5 @@ def build(parts, site):
     trackside_suites(parts, site.line, site.ground, site.write, SUITES, "trackside suites")
     trackside_suites(parts, site.line, site.ground, site.write, HAIRPIN, "hairpin hospitality")
     trackside_suites(parts, site.line, site.ground, site.write, T1_EXIT, "t1 exit hospitality")
-    pavilion(parts, site.ground)
+    pavilion(parts, site.ground, site.write)
     platform(parts, site.line, site.ground)

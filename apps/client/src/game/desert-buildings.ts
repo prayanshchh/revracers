@@ -1,8 +1,15 @@
+import { frontages } from "./desert-frontages.ts";
 import { ShapeUtils, Vector2, Vector3 } from "three";
 import { beam } from "./street-layout.ts";
 import { inside } from "./street-shell.ts";
 import { lampGains, type LampSpot } from "./desert-lamps.ts";
-import { box, Builder, type Part, up } from "./training-layout.ts";
+import {
+  box,
+  Builder,
+  type Part,
+  type Station,
+  up,
+} from "./training-layout.ts";
 
 export interface Footprint {
   height: number;
@@ -62,6 +69,7 @@ function wall(
   low: number,
   high: number,
   lift: number,
+  seed?: number,
 ): void {
   let along = 0;
   ring.forEach((a, i) => {
@@ -75,7 +83,16 @@ function wall(
       [b, along + span],
     ] as const)
       for (const h of [low, high])
-        builder.vertex([p.x, lift + h, p.y], normal, [[u, h]]);
+        builder.vertex(
+          [p.x, lift + h, p.y],
+          normal,
+          seed === undefined
+            ? [[u, h]]
+            : [
+                [u, h],
+                [seed, high],
+              ],
+        );
     builder.quad(first, first + 2, first + 3, first + 1);
     along += span;
   });
@@ -196,7 +213,7 @@ function block(
   seed: number,
 ): void {
   const { height } = footprint;
-  wall(parts.facade, ring, -groundSink, height, base);
+  wall(parts.facade, ring, -groundSink, height, base, seeded(seed));
   wall(parts.trim, ring, height, height + parapet, base);
   cap(parts.roof, ring, base + height, 1);
   plant(parts, ring, base + height, seed);
@@ -259,14 +276,16 @@ function marquee(
 
 export function buildingParts(
   buildings: Footprint[],
-  base: number,
+  origin: Station,
   spots: LampSpot[],
 ): Part[] {
+  const base = origin.y;
+  const trim = new Builder(3);
   const parts: BuildingParts = {
     spots,
     cloth: new Builder(1),
     canvas: new Builder(1),
-    facade: new Builder(1),
+    facade: new Builder(2),
     trim: new Builder(1),
     roof: new Builder(1),
     plant: new Builder(1),
@@ -275,12 +294,14 @@ export function buildingParts(
   };
   buildings.forEach((footprint, index) => {
     const ring = ringOf(footprint.ring);
+    frontages(trim, ring, footprint, origin, index);
     if (footprint.kind === "carport") shade(parts, ring, base);
     else if (footprint.kind === "marquee")
       marquee(parts, footprint, ring, base);
     else block(parts, footprint, ring, base, index * 17);
   });
   return [
+    trim.part("Dune Bay frontages", "track dune trim"),
     parts.cloth.part("marquee roofs", "track marquee red"),
     parts.canvas.part("marquee walls", "track stand canopy"),
     parts.facade.part("scenery walls", "track scenery facade"),

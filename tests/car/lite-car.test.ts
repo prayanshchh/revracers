@@ -24,6 +24,8 @@ const tolerance: Record<string, number> = {
   POSITION: 2e-4,
   NORMAL: 2e-3,
   TEXCOORD_0: 2e-4,
+  TEXCOORD_1: 2e-4,
+  TEXCOORD_2: 2e-4,
 };
 
 interface Shape {
@@ -63,6 +65,8 @@ const components: Record<string, number> = {
   POSITION: 3,
   NORMAL: 3,
   TEXCOORD_0: 2,
+  TEXCOORD_1: 2,
+  TEXCOORD_2: 2,
 };
 
 function summary(values: ArrayLike<number>, stride: number): number[] {

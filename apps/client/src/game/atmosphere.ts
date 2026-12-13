@@ -1,18 +1,18 @@
 import * as THREE from "three/webgpu";
+import { RainLens } from "./rain-lens.ts";
+import { ReflectedLights, waterSurface } from "./rain-film.ts";
 import { bloom } from "three/examples/jsm/tsl/display/BloomNode.js";
 import {
-  atan,
   Break,
+  dFdx,
+  dFdy,
   dot,
   exp,
   float,
-  floor,
   Fn,
-  fract,
   getViewPosition,
   hash,
   If,
-  length,
   Loop,
   max,
   min,
@@ -34,27 +34,10 @@ import {
 } from "three/tsl";
 
 const clearHaze = 16000;
-const dropRows = [3, 6, 11];
-const dropShare = 0.38;
-const dropBlownOff = 0.45;
-const dropRefraction = 0.06;
-const dropBlur = 0.012;
+const dropRefraction = 0.029;
+const dropBlur = 0.009;
 const dropTaps = 8;
-const dropFloor = 0.002;
-const dropScatter = 0.08;
-const dropRim = 0.18;
-const dropGlint = 0.04;
-const dropLifeSlow = 0.12;
-const dropLifeFast = 1.1;
-const dropRadiusSmall = 0.07;
-const dropRadiusLarge = 0.28;
-const dropRun = 0.22;
-const dropSlide = 0.05;
-const dropStretch = 0.9;
-const dropWobble = 0.12;
-const dropSoftness = 0.55;
-const dropTrail = 3.2;
-const dropTrailShare = 0.75;
+const dropFloor = 0.009;
 const hazeMax = 0.92;
 const skyGraze = 0.012;
 const mistFrom = 2;
@@ -68,19 +51,19 @@ const mirrorThickness = 0.3;
 const mirrorThicknessMin = 0.5;
 const mirrorEdge = 0.06;
 const mirrorBlur = 0.009;
-const mirrorBlurGrowth = 0.05;
-const mirrorAside = 0.6;
+const mirrorBlurGrowth = 0.012;
+const mirrorAside = 0.47;
 const mirrorTaps: [number, number][] = [
   [0, 0],
-  [1, 1],
-  [-1, -1],
-  [-1, 2],
-  [1, -2],
+  [0.92, 0.52],
+  [-0.49, -0.93],
+  [-0.8, 1.64],
+  [0.65, -1.93],
 ];
 const mirrorReach = 220;
 const mirrorSky = 1000;
-const glowStreak = 0.025;
-const glowTaps = [-4, -3, -2, -1, 0, 1, 2, 3, 4];
+const glowStreak = 0.015;
+const glowTaps = [-4.1, -2.68, -1.5, -0.69, 0, 0.69, 1.5, 2.68, 4.1];
 const hazeForward = 0.35;
 const scatterPower = 4;
 const veilPower = 5;
@@ -134,6 +117,8 @@ export interface AtmosphereState {
   exposure: number;
   visibility: number;
   lensWater: number;
+  rain: number;
+  lampHeads: readonly THREE.Vector3[];
   reflections: number;
   mist: number;
   airflow: number;
@@ -152,86 +137,6 @@ export interface AtmosphereState {
   veil: number;
 }
 
-type FloatNode = THREE.Node<"float">;
-
-function dropLayer(
-  at: THREE.Node<"vec2">,
-  rows: number,
-  amount: FloatNode,
-  airflow: FloatNode,
-  time: FloatNode,
-  aspect: FloatNode,
-) {
-  return Fn(() => {
-    const result = vec3(0).toVar();
-    const scaled = at.mul(vec2(aspect.mul(rows), float(rows)));
-    const cell = floor(scaled);
-    const seed = cell.x
-      .mul(37.13)
-      .add(cell.y.mul(91.7))
-      .add(rows * 3.1)
-      .toVar();
-    const present = step(
-      hash(seed),
-      amount.mul(dropShare).mul(float(1).sub(airflow.mul(dropBlownOff))),
-    );
-    If(present.greaterThan(0), () => {
-      const rate = mix(float(dropLifeSlow), float(dropLifeFast), airflow);
-      const phase = fract(time.mul(rate).add(hash(seed.add(4.2))));
-      const away = normalize(at.sub(vec2(0.5, 0.55)));
-      const flow = normalize(
-        mix(vec2(0, -1), away.mul(vec2(1, 0.6)).add(vec2(0, 0.5)), airflow),
-      );
-      const across = vec2(flow.y.negate(), flow.x);
-      const radius = mix(
-        float(dropRadiusSmall),
-        float(dropRadiusLarge),
-        hash(seed.add(7.3)).pow(2.2),
-      );
-      const run = airflow.mul(phase).mul(dropRun).add(phase.mul(dropSlide));
-      const start = vec2(hash(seed.add(1.7)), hash(seed.add(2.9)))
-        .mul(0.36)
-        .add(0.32);
-      const offset = fract(scaled)
-        .sub(start)
-        .sub(flow.mul(run.sub(dropRun * 0.5)));
-      const along = offset.dot(flow);
-      const side = offset.dot(across);
-      const stretch = float(1).add(airflow.mul(dropStretch));
-      const angle = atan(side, along);
-      const wobble = float(1).add(
-        angle
-          .mul(3)
-          .add(hash(seed.add(5.1)).mul(6.3))
-          .sin()
-          .mul(dropWobble),
-      );
-      const reach = radius.mul(wobble);
-      const shape = vec2(along.div(stretch), side);
-      const distance = length(shape);
-      const life = smoothstep(0, 0.05, phase).mul(smoothstep(1, 0.75, phase));
-      const body = smoothstep(reach, reach.mul(dropSoftness), distance);
-      const behind = along.negate().div(radius);
-      const trail = smoothstep(radius.mul(0.32), float(0), side.abs())
-        .mul(smoothstep(0, 0.4, behind))
-        .mul(smoothstep(dropTrail, dropTrail * 0.3, behind))
-        .mul(airflow)
-        .mul(dropTrailShare);
-      const inside = fract(scaled).sub(0.5).abs();
-      const window = smoothstep(0.5, 0.36, inside.x).mul(
-        smoothstep(0.5, 0.36, inside.y),
-      );
-      const mask = body.max(trail).mul(life).mul(window);
-      const bend = shape
-        .div(reach)
-        .mul(body)
-        .add(across.mul(side.div(radius.mul(0.32))).mul(trail));
-      result.assign(vec3(bend.mul(mask), mask));
-    });
-    return result;
-  })() as THREE.Node<"vec3">;
-}
-
 export class Atmosphere {
   private readonly pipeline: THREE.RenderPipeline;
   private readonly sunView = uniform(new THREE.Vector3(0, 0, -1));
@@ -239,8 +144,11 @@ export class Atmosphere {
   private readonly sunColor = uniform(new THREE.Color());
   private readonly hazeDistance = uniform(clearHaze);
   private readonly lensWater = uniform(0);
+  private readonly rainfall = uniform(0);
+  private readonly rainTime = uniform(0);
+  private readonly lamps = new ReflectedLights();
   private readonly airflow = uniform(0);
-  private readonly lensTime = uniform(0);
+  private readonly lens = new RainLens();
   private readonly aspect = uniform(16 / 9);
   private readonly sharpen = uniform(0);
   private readonly shock = uniform(0);
@@ -280,11 +188,41 @@ export class Atmosphere {
     const resolved = scenePass.getTextureNode("output");
     const depthTexture = scenePass.getTextureNode("depth");
     const depth = depthTexture.r;
-    const view = getViewPosition(
-      uv(),
-      depth,
-      uniform(camera.projectionMatrixInverse),
-    );
+    const inverse = uniform(camera.projectionMatrixInverse);
+    const view = getViewPosition(uv(), depth, inverse);
+    const facing = dFdy(view).cross(dFdx(view));
+    const normal = facing.div(facing.length().max(1e-9)).toVar();
+    const contact = Fn(() => {
+      const point = view.toVar();
+      const dark = float(0).toVar();
+      const range = point.z.abs();
+      const spacing = this.texel
+        .mul(float(110).div(range.max(1)).clamp(1.3, 10))
+        .toVar();
+      const sample = (x: number, y: number) => {
+        const at = uv().add(spacing.mul(vec2(x, y)));
+        const delta = getViewPosition(at, depthTexture.sample(at).r, inverse)
+          .sub(point)
+          .toVar();
+        const radius = delta.length().max(0.002);
+        const above = delta.dot(normal).div(radius).sub(0.075).max(0);
+        return above.mul(smoothstep(1.35, 0.04, radius));
+      };
+      If(range.lessThan(115), () => {
+        for (const [x, y] of [
+          [0.4, 0],
+          [0, 0.4],
+          [0.96, 0.72],
+          [-0.72, 0.96],
+        ] as const)
+          dark.addAssign(sample(x, y).add(sample(-x, -y)));
+      });
+      return dark
+        .mul(0.245)
+        .min(0.49)
+        .mul(smoothstep(115, 74, range))
+        .oneMinus();
+    })();
     const toSun = max(dot(normalize(view), this.sunView), 0);
     const ground = step(1e-7, depth);
     const mist = smoothstep(mistFrom, mistTo, view.length()).mul(this.mist);
@@ -359,8 +297,9 @@ export class Atmosphere {
     ).getTextureNode();
     const sceneDepthAt = (at: THREE.Node<"vec2">) =>
       this.depthFar.negate().div(depthTexture.sample(at).r.add(this.depthNear));
+    const viewMatrix = uniform(camera.matrixWorldInverse);
     const wetRoad = Fn(() => {
-      const colour = crisp.toVar();
+      const colour = crisp.mul(contact).toVar();
       If(this.reflections.greaterThan(0), () => {
         const share = float(1).sub(resolved.a).clamp(0, 1).toVar();
         colour.assign(
@@ -371,7 +310,34 @@ export class Atmosphere {
           ),
         );
         If(share.greaterThan(mirrorFloor), () => {
-          const ray = normalize(view).reflect(this.upView).toVar();
+          const point = world.mul(vec4(view, 1)).xyz.toVar();
+          const water = waterSurface(
+            point,
+            view.length(),
+            this.rainTime,
+            this.rainfall,
+          );
+          const ripple = viewMatrix.mul(vec4(water.slope, 0, 0)).xyz;
+          const grade = normal.dot(this.upView);
+          const trust = smoothstep(0.92, 0.98, grade.abs()).mul(
+            smoothstep(55, 14, view.length()),
+          );
+          const surfaceUp = mix(this.upView, normal.mul(grade.sign()), trust);
+          const ray = normalize(view)
+            .reflect(surfaceUp.add(ripple).normalize())
+            .toVar();
+          const cover = share.mul(3.3).min(1).toVar();
+          const strength = share
+            .mul(0.76)
+            .add(share.sqrt().mul(0.245))
+            .min(0.59);
+          const lift = this.hazeColor.rgb.max(vec3(0.38, 0.41, 0.45));
+          colour.addAssign(
+            lift
+              .mul(water.glint)
+              .mul(cover.sqrt())
+              .mul(float(0.49).sub(this.airflow.mul(0.32))),
+          );
           const clipView = projection.mul(vec4(view, 1)).toVar();
           const clipRay = projection.mul(vec4(ray, 0)).toVar();
           const screenAt = (t: THREE.Node<"float"> | number) => {
@@ -421,13 +387,17 @@ export class Atmosphere {
               smoothstep(0, mirrorEdge, border.y),
             );
             const spread = vec2(float(mirrorAside).div(this.aspect), 1).mul(
-              float(mirrorBlur).mul(float(1).add(far.mul(mirrorBlurGrowth))),
+              float(mirrorBlur)
+                .mul(float(1).add(far.mul(mirrorBlurGrowth)))
+                .mul(
+                  float(1.35).sub(cover.mul(0.81)).add(water.swell.mul(0.13)),
+                ),
             );
             const seen = mirrorTaps
               .map(([x, y]) =>
                 resolved
                   .sample(at.add(spread.mul(vec2(x, y))))
-                  .rgb.min(vec3(bloomThreshold)),
+                  .rgb.min(vec3(1.02)),
               )
               .reduce((a, b) => a.add(b))
               .div(mirrorTaps.length);
@@ -436,11 +406,23 @@ export class Atmosphere {
               mix(
                 colour,
                 seen,
-                share.mul(edge).mul(fade).mul(this.reflections),
+                strength.mul(edge).mul(fade).mul(this.reflections),
               ),
             );
           });
           If(this.glowMirror.greaterThan(0), () => {
+            const direction = world.mul(vec4(ray, 0)).xyz;
+            const streak = this.lamps.streaks(point, direction, cover);
+            const surface = float(1)
+              .add(water.swell.mul(0.091))
+              .add(water.glint);
+            colour.addAssign(
+              vec3(0.84, 0.91, 1)
+                .mul(streak)
+                .mul(strength)
+                .mul(surface)
+                .mul(0.39),
+            );
             const at = screenAt(mirrorSky);
             const border = min(at, vec2(1).sub(at));
             const edge = smoothstep(0, mirrorEdge, border.x).mul(
@@ -478,21 +460,12 @@ export class Atmosphere {
     const wetLens = Fn(() => {
       const result = graded.toVar();
       If(this.lensWater.greaterThan(0.001), () => {
-        const layers = dropRows.map((rows) =>
-          dropLayer(
-            uv(),
-            rows,
-            this.lensWater,
-            this.airflow,
-            this.lensTime,
-            this.aspect,
-          ),
-        );
-        const drop = layers.reduce((a, b) => a.add(b)).toVar();
-        const mask = drop.z.min(1).toVar();
+        const bead = texture(this.lens.texture, uv());
+        const mask = bead.a.toVar();
         If(mask.greaterThan(dropFloor), () => {
-          const bend = drop.xy.div(drop.z.max(1e-3));
-          const widen = vec2(float(1).div(this.aspect), 1);
+          const bend = bead.rg.sub(0.5).mul(2).toVar();
+          const size = bead.b.mul(0.72).add(0.28);
+          const widen = vec2(float(1).div(this.aspect), 1).mul(size);
           const at = uv().sub(bend.mul(widen).mul(dropRefraction));
           const blur = widen.mul(dropBlur);
           const ring = Array.from({ length: dropTaps }, (_, k) => {
@@ -524,17 +497,27 @@ export class Atmosphere {
           );
           const seenHaze = float(1)
             .sub(exp(seenView.length().div(this.hazeDistance).negate()))
+            .max(smoothstep(mistFrom, mistTo, seenView.length()).mul(this.mist))
             .mul(hazeMax)
-            .mul(step(1e-7, seenDepth));
-          const edge = bend.length().min(1);
-          const rim = float(1).sub(smoothstep(0.55, 1, edge).mul(dropRim));
-          const glint = smoothstep(0.25, 0, bend.sub(vec2(-0.35, 0.4)).length())
-            .mul(dropGlint)
-            .mul(mask);
-          const lit = mix(mix(seen, tint, seenHaze), tint, dropScatter)
-            .mul(rim)
-            .add(tint.mul(glint))
-            .add(glow.rgb);
+            .mul(step(1e-7, seenDepth))
+            .add(skyHaze);
+          const softened = mix(seen, tint, seenHaze.min(hazeMax))
+            .add(glow.rgb.mul(0.83))
+            .mul(vec3(grade.x, grade.y, grade.z))
+            .max(graded.mul(0.44));
+          const transmitted = mix(graded, softened, size.mul(0.45).add(0.41));
+          const scatter = softened
+            .mul(0.12)
+            .add(tint.max(vec3(0.12, 0.13, 0.14)).mul(0.122))
+            .add(glow.rgb.mul(0.42));
+          const arc = smoothstep(
+            0.72,
+            0.04,
+            bend.add(vec2(0.13, 0.33)).length(),
+          );
+          const lit = transmitted
+            .mul(bend.y.mul(0.31).add(0.95))
+            .add(scatter.mul(arc));
           result.assign(mix(result, lit, mask));
         });
       });
@@ -629,9 +612,20 @@ export class Atmosphere {
     this.lift.value = state.lift;
     this.scatter.value = state.scatter;
     this.veil.value = state.veil;
-    this.lensWater.value = state.lensWater;
+    this.lensWater.value = this.lens.update(
+      state.time,
+      state.lensWater,
+      state.airflow,
+      this.camera.aspect,
+    )
+      ? 1
+      : 0;
     if (this.glow) this.glow.strength.value = bloomStrength * state.glare;
     this.reflections.value = state.reflections;
+    this.rainfall.value = state.rain;
+    this.rainTime.value = state.time;
+    if (state.reflections > 0 && state.glowMirror > 0)
+      this.lamps.update(state.lampHeads, this.camera);
     this.glowMirror.value = state.glowMirror;
     this.sheen.value = state.sheen;
     const lens = this.camera.projectionMatrix.elements;
@@ -642,7 +636,6 @@ export class Atmosphere {
       .set(0, 0, 1)
       .transformDirection(this.camera.matrixWorldInverse);
     this.airflow.value = state.airflow;
-    this.lensTime.value = state.time;
     this.shock.value = state.shock;
     this.aspect.value = this.camera.aspect;
     const size = this.renderer.getDrawingBufferSize(this.texel.value);

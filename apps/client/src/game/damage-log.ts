@@ -1,4 +1,6 @@
 import type { WheelTyre } from "./tyres.ts";
+import { partCount } from "./car-damage.ts";
+import { tyreField } from "./frame-layout.ts";
 
 const partChange = 1e-4;
 const tyreChange = 0.004;
@@ -158,7 +160,11 @@ function moved(
 ): boolean {
   for (let k = 0; k < stride; k++) {
     const now = state[at + k] ?? 0;
-    if (Math.abs((was?.[k] ?? 0) - now) > partChange) return true;
+    const field = (k - partCount) % tyreField.stride;
+    const threshold = field >= tyreField.scrub ? tyreChange : partChange;
+    const previous = was?.[k] ?? 0;
+    if (Math.abs(previous - now) > threshold || (now === 0 && previous !== 0))
+      return true;
   }
   return false;
 }

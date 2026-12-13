@@ -64,6 +64,7 @@ export interface Weekend extends SpeedDreams {
   _sdTiming: (out: number) => void;
   _sdCars: (out: number) => void;
   _sdTyresInfo: (out: number) => void;
+  _sdCarsTyres: (out: number) => number;
   _sdFieldPits: (out: number) => void;
   _sdSessionPasses: (out: number, max: number, from: number) => number;
   _sdRaceControlConfigure: (

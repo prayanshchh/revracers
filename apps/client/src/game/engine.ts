@@ -20,7 +20,12 @@ import {
 } from "./stewards.ts";
 
 export { carField, carStride, carWheel, frameIndex } from "./frame-layout.ts";
-import { carStride, frameIndex, pitStateSize } from "./frame-layout.ts";
+import {
+  carStride,
+  frameIndex,
+  pitStateSize,
+  tyreField,
+} from "./frame-layout.ts";
 import type { Pass } from "./highlights.ts";
 import {
   type FieldSectors,
@@ -634,7 +639,7 @@ export class Engine {
   }
 
   carsTyres(): Float64Array {
-    const values = 12;
+    const values = 4 * tyreField.stride;
     this.tyreMemory ||= this.module._malloc(this.carCount * values * 8);
     const count = this.module._sdCarsTyres(this.tyreMemory);
     return new Float64Array(

@@ -25,6 +25,7 @@ export type Maps = Record<
   | "asphalt"
   | "asphaltNormal"
   | "asphaltRoughness"
+  | "pavement"
   | "streaks"
   | "concrete"
   | "concreteNormal"
@@ -64,7 +65,11 @@ function better(map: THREE.Texture, url: string): THREE.Texture {
   return map;
 }
 
-export function loadMaps(anisotropy: number, after: Promise<unknown>): Maps {
+export function loadMaps(
+  anisotropy: number,
+  after: Promise<unknown>,
+  upgrades = trainingUpgrades,
+): Maps {
   const load = (url: string, colour: boolean) => {
     const map = releaseOnceUploaded(later(url, after));
     map.flipY = false;
@@ -79,6 +84,7 @@ export function loadMaps(anisotropy: number, after: Promise<unknown>): Maps {
     asphaltNormal,
     asphaltRoughness,
     streaks,
+    pavement,
     concrete,
     concreteNormal,
     grass,
@@ -89,13 +95,11 @@ export function loadMaps(anisotropy: number, after: Promise<unknown>): Maps {
     tecpro,
     terrain,
   ] = [
-    better(load(trainingMaps.asphaltBase, true), trainingUpgrades.asphaltBase),
-    better(
-      load(trainingMaps.asphaltNormal, false),
-      trainingUpgrades.asphaltNormal,
-    ),
+    better(load(trainingMaps.asphaltBase, true), upgrades.asphaltBase),
+    better(load(trainingMaps.asphaltNormal, false), upgrades.asphaltNormal),
     load(trainingMaps.asphaltRoughness, false),
     load(trainingMaps.streaks, false),
+    load(trainingMaps.pavement, false),
     load(trainingMaps.concreteBase, true),
     load(trainingMaps.concreteNormal, false),
     load(trainingMaps.grassBase, true),
@@ -111,6 +115,7 @@ export function loadMaps(anisotropy: number, after: Promise<unknown>): Maps {
     asphaltNormal,
     asphaltRoughness,
     streaks,
+    pavement,
     concrete,
     concreteNormal,
     grass,
@@ -167,6 +172,7 @@ export function bakedGround(maps: Maps): BakedGround {
     apronA,
     apronB,
     streaks: maps.streaks,
+    pavement: maps.pavement,
     terrain: maps.terrain,
     grain: maps.asphalt,
   };

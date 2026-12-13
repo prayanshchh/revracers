@@ -28,7 +28,7 @@ DECK_RAIL = 1.15
 POOLS = ((-26.0, -7.5, 12.0, 4.0), (-9.0, -7.5, 10.0, 4.0))
 PERGOLAS = (-34.0, 4.0, 14.0)
 SIGN_WORDS = (("HILL COUNTRY", "white"), ("CIRCUIT", "red"))
-SIGN_HEIGHT = 2.0
+SIGN_HEIGHT = 1.68
 SIGN_GAP = 1.4
 GONDOLA_LINE = ((300.6, -195.0), (414.1, -275.9), (483.6, -325.5), (590.4, -401.8), (606.3, -413.1))
 GONDOLA_MASTS = (15.5, 21.0, 14.0)
@@ -48,7 +48,7 @@ FLAG_WIND = 35.0
 FLAG_GRID = (11, 24)
 
 CHARCOAL = srgb("#2b2d31")
-CLADDING = srgb("#3a3c41")
+CLADDING = srgb("#555963")
 GLASS = srgb("#1c242c")
 GLASS_TOP = srgb("#7d8c94")
 WATER = srgb("#3f8fa6")
@@ -140,6 +140,18 @@ def clubhouse(parts, ground, write):
     for k in range(FINS):
         a = half - 0.4 - k * FIN_SPACING
         paint.slab(front(a - FIN_THICKNESS / 2, -0.2, 0.0), u * FIN_THICKNESS, n * FIN_DEPTH, LEVELS[-1] + 0.4, FIN_RED)
+    for i in range(3):
+        x = -half + 0.45 + 1.42 * i
+        paint.box(front(x, 0.87, 11.55), u * 0.23, n * 1.18, UP * 11.7, FIN_RED)
+    for z in (6.3, 10.7, 17.5, 22.2):
+        paint.box(front(0, 0.57, z), u * (half + 0.72), n * 0.94, UP * 0.15, WHITE, False)
+        lamp.box(front(0, 1.18, z - 0.16), u * (half - 0.75), n * 0.062, UP * 0.033, srgb("#ffe8c1"), False)
+    for z in (6.52, 10.9, 17.69):
+        end = 15.65 if z < 16 else half - 0.5
+        railing(paint, [front(a, 1.28, z - 0.08) for a in np.linspace(-half + 0.5, end, 8)], 1.0, STEEL)
+    for side in (-1, 1):
+        for d in np.arange(-depth + 1.5, -0.5, 2.55):
+            paint.box(front(half * side, d, 13.92), u * 0.18, n * 0.092, UP * 8.31, STEEL)
     top = LEVELS[-1]
     deck = parts("clubhouse", "timber")
     deck.slab(front(-half + 0.6, -depth + 0.6, top - 0.95), u * (CLUBHOUSE_WIDTH - 1.2), n * (depth - 1.2), 0.08, TEAK)
@@ -171,12 +183,12 @@ def clubhouse(parts, ground, write):
     louvres(paint, plant - n * 0.02, u * 7.0, UP * 2.6, -n, 9, DARK_STEEL)
     for k in range(3):
         fan(paint, plant + u * (1.4 + k * 2.2) + n * 2.5 + UP * 3.2, 0.8, STEEL, DARK_STEEL)
-    sign_at = front(16.0, BAND_REACH + 0.05, (SPANDRELS[2][0] + SPANDRELS[2][1]) / 2 - SIGN_HEIGHT / 2)
+    sign_at = front(13.0, BAND_REACH + 0.23, (SPANDRELS[2][0] + SPANDRELS[2][1]) / 2 - SIGN_HEIGHT / 2)
     lift = UP * SIGN_HEIGHT
-    paint.poly([sign_at + u * 3.6, sign_at + u * 4.4 + lift * 0.9, sign_at + u * 1.6 + lift * 1.15, sign_at + u * 1.0 + lift * 0.15], SIGN_RED)
+    lamp.poly([sign_at + u * 3.6, sign_at + u * 4.4 + lift * 0.9, sign_at + u * 1.6 + lift * 1.15, sign_at + u * 1.0 + lift * 0.15], SIGN_RED)
     offset = 0.0
     for word, tone in SIGN_WORDS:
-        width = write(paint, word, "montserrat", SIGN_HEIGHT, sign_at - u * offset, -u, UP, n, WHITE if tone == "white" else SIGN_RED)
+        width = write(lamp, word, "barlow", SIGN_HEIGHT, sign_at - u * offset, -u, UP, n, WHITE if tone == "white" else SIGN_RED)
         offset += width + SIGN_GAP
     return floor
 
@@ -262,6 +274,16 @@ def station(parts, ground, start, along, across):
     for t in np.linspace(0, math.pi, 9):
         hood.append([start + along * a + UP * (2.6 + math.sin(t) * 2.2) + across * math.cos(t) * 5.6 for a in np.linspace(-9.0, 9.0, 7)])
     frame_part.sheet(np.array(hood), WHITE, True)
+    for side in (-1, 1):
+        sill = deck + across * (5.49 * side)
+        frame_part.box(sill + UP * 0.38, along * 9.25, across * 0.26, UP * 0.36, FIN_RED, False)
+        frame_part.box(sill + UP * 3.96, along * 9.25, across * 0.21, UP * 0.25, FIN_RED, False)
+        for pos in np.linspace(-8, 8, 9):
+            post = sill + along * pos
+            frame_part.beam(post, post + UP * 3.95, 0.12, STEEL)
+        for a in (-8, 8):
+            foot = base + along * a + across * (side * 5.0)
+            frame_part.beam(foot + UP * 1.8, deck + across * (side * 5), 0.22, STEEL)
     wheel = start + along * 6.0 + UP * 0.4
     frame_part.tube([wheel - UP * 0.2, wheel + UP * 0.2], [GONDOLA_GAUGE / 2 + 0.3] * 2, DARK_STEEL, 24, caps=True)
     for dc in (-1, 1):

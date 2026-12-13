@@ -52,7 +52,7 @@ function ribbon(builder: Builder, road: Road, base: number): void {
       builder.vertex([at.x, base + roadLift, at.y], up, [[along, across]]);
     }
   });
-  builder.grid(points.length, 2, first);
+  builder.grid(points.length, 2, first, true);
 }
 
 interface Lighting {

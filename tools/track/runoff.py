@@ -6,6 +6,7 @@ from PIL import Image, ImageDraw
 from scipy.ndimage import distance_transform_edt
 
 from brands import font
+from palette import word_key
 
 LAYERS = 2
 INDEX_STEP = 16
@@ -114,7 +115,7 @@ def star_outline(space, design):
     for k in range(10):
         r = radius if k % 2 == 0 else radius * STAR_INNER
         a = turn + k * math.pi / 5
-        points.append((s + r * math.cos(a), l + r * math.sin(a)))
+        points.append((s + r * math.cos(a) * design.get("alongScale", 1), l + r * math.sin(a)))
     return points
 
 
@@ -186,7 +187,8 @@ def word_mask(space, design, fonts):
     art = word_image(design, fonts)
     height = design["height"]
     scale = height / art.shape[0]
-    length = art.shape[1] * scale
+    width_scale = scale * design.get("alongScale", 1)
+    length = art.shape[1] * width_scale
     turn = math.radians(design.get("turn", 0.0))
     along = np.array([math.cos(turn), math.sin(turn)])
     up = np.array([-math.sin(turn), math.cos(turn)])
@@ -215,7 +217,7 @@ def word_mask(space, design, fonts):
         cc = space.lateral[0] + (cols[None, :, None, None] + sub[None, None, None, :]) * space.step
         ds = rr - centre[0]
         dl = cc - centre[1]
-        x = (ds * along[0] + dl * along[1]) / scale + art.shape[1] / 2
+        x = (ds * along[0] + dl * along[1]) / width_scale + art.shape[1] / 2
         y = art.shape[0] / 2 - (ds * up[0] + dl * up[1]) / scale
         inside = (x >= 0) & (x < art.shape[1] - 1) & (y >= 0) & (y < art.shape[0] - 1)
         xi = np.clip(x.astype(int), 0, art.shape[1] - 1)
@@ -398,10 +400,6 @@ def paint(source, rows, lateral, half, walls, row_metres, sealed_field):
 ATLAS_WIDTH = 2048
 ATLAS_ROW = 256
 ATLAS_PAD = 8
-
-
-def word_key(design):
-    return "|".join(str(design.get(k, "")) for k in ("style", "emblem", "tracking", "slant", "colour"))
 
 
 def word_atlas(source, fonts):

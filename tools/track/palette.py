@@ -26,3 +26,7 @@ BRAND_ASPECT = 8
 def palette_uv(name):
     index = list(PALETTE).index(name)
     return ((index % PALETTE_CELLS + 0.5) / PALETTE_CELLS, 1 - (index // PALETTE_CELLS + 0.5) / PALETTE_CELLS)
+
+
+def word_key(design):
+    return "|".join(str(design.get(k, "")) for k in ("text", "style", "emblem", "tracking", "slant", "colour"))

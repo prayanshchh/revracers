@@ -217,6 +217,30 @@ def sidepods():
     both("inlet-lip", lip, caps=(False, False))
 
 
+def camera_bar():
+    carbon = dict(material_name="carbon-part", atlas=False)
+    path = [(-0.335, 0, z) for z in (0.938, 0.958, 0.965, 0.999, 1.015, 1.026)]
+    loft("t-bar-stalk", sweep(path, [0.033, 0.026, 0.021, 0.014, 0.021, 0.035],
+         [0.039, 0.034, 0.031, 0.026, 0.031, 0.036], 2.4, 20, up=(1, 0, 0)), **carbon)
+    for side in (1, -1):
+        rings = []
+        for y, width, height in ((0, 0.045, 0.018), (0.08, 0.040, 0.017), (0.131, 0.037, 0.018),
+                                 (0.158, 0.036, 0.020), (0.176, 0.032, 0.019),
+                                 (0.183, 0.026, 0.015), (0.188, 0.011, 0.006)):
+            ring = superellipse(width, height, 2.55, 24, (-0.355, 1.030))
+            rings.append(np.column_stack([ring[:, 0], np.full(24, y * side), ring[:, 1]]))
+        loft(f"t-bar-{side}", rings, caps=(False, True), **carbon)
+        for label, material_name, profile in (
+            ("bezel", "rim-dark", [(-0.331, 0.014), (-0.318, 0.015), (-0.314, 0.013), (-0.314, 0.010)]),
+            ("glass", "lens", [(-0.316, 0.011), (-0.313, 0.010), (-0.312, 0.006)]),
+        ):
+            rings = []
+            for x, radius in profile:
+                ring = superellipse(radius, radius, 2, 20, (side * 0.158, 1.030))
+                rings.append(np.column_stack([np.full(20, x), ring]))
+            loft(f"t-bar-{label}.{side}", rings, material_name=material_name, atlas=False, caps=(False, True))
+
+
 def airbox():
     path = superellipse(0.098 * param("airbox", 1.0), 0.082, 2.6, 48, (0.0, 0.835))
     rings = []
@@ -238,15 +262,13 @@ def airbox():
     outline = [(-0.20, 0.915), (-0.27, 0.955), (-0.42, 0.965), (-0.56, 0.86), (-0.42, 0.86), (-0.28, 0.90)]
     plate("roll-hoop-blade", outline, 0.0, 0.03, side=1, samples=48)
     cap = []
-    for x, width, height in ((-0.155, 0.070, 0.012), (-0.18, 0.128, 0.026), (-0.33, 0.132, 0.030), (-0.41, 0.100, 0.018)):
-        ring = superellipse(width * param("airbox", 1.0), height, 4.0, 28, (0.0, 0.900 + (x + 0.155) * -0.12))
-        cap.append(np.stack([np.full(28, x), ring[:, 0], ring[:, 1]], axis=-1))
-    loft("airbox-cap", cap, material_name="headrest", atlas=False)
-    tube("t-bar-stalk", [(-0.335, 0.0, 0.930), (-0.335, 0.0, 1.022)], 0.016, 0.011, power=3.0, samples=6, points=14, material_name="headrest", atlas=False, up=(1, 0, 0))
-    tube("t-bar", [(-0.335, -0.195, 1.030), (-0.335, 0.195, 1.030)], 0.019, 0.017, power=3.0, samples=10, points=18, material_name="headrest", atlas=False, up=(0, 0, 1))
-    for side in (1, -1):
-        lens = superellipse(0.011, 0.011, 2.0, 16, (side * 0.160, 1.030))
-        loft(f"t-bar-lens.{side}", [np.stack([np.full(16, x), lens[:, 0], lens[:, 1]], axis=-1) for x in (-0.316, -0.312)], material_name="lens", atlas=False)
+    for x, z, width, height in ((-0.143, 0.919, 0.045, 0.006), (-0.188, 0.923, 0.094, 0.013),
+                                (-0.275, 0.934, 0.094, 0.023), (-0.340, 0.937, 0.086, 0.027),
+                                (-0.405, 0.924, 0.069, 0.020), (-0.51, 0.868, 0.047, 0.012)):
+        ring = superellipse(width * param("airbox", 1.0), height, 2.35, 32, (0, z))
+        cap.append(np.column_stack([np.full(32, x), ring]))
+    loft("airbox-cap", cap, material_name="carbon-part", atlas=False)
+    camera_bar()
     fin = param("finHeight", 1.0)
     outline = [(-0.60, 0.72 + 0.08 * fin), (-1.25, 0.50 + 0.09 * fin), (-1.68, 0.42 + 0.05 * fin), (-1.68, 0.42), (-1.25, 0.50), (-0.60, 0.72)]
     plate("engine-fin", outline, 0.0, 0.008, side=1, samples=64)

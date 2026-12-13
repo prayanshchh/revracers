@@ -11,6 +11,7 @@ from shapely.ops import linemerge, unary_union
 from shapely.strtree import STRtree
 
 from boulevard_geo import Osm, Terrain
+from boulevard_hotels import PROPERTY_OF, SHAFT_HEIGHT
 
 LANDMARKS = frozenset((
     8086330, 27831699, 27858544, 29709970, 114697074, 114977810, 115647489,
@@ -67,18 +68,21 @@ STANDS = (
     (5880, 6040, -1, 16),
 )
 TREE_ZONES = (
-    (3330, 5120, 0.55, 9.0),
-    (2640, 3250, 0.7, 11.0),
-    (780, 1550, 0.8, 13.0),
+    (3330, 3790, 0.94, 18.0),
+    (3790, 4250, 0.85, 24.0),
+    (4310, 4490, 0.95, 28.0),
+    (4890, 5120, 0.95, 18.0),
+    (2640, 3250, 0.9, 18.0),
+    (780, 1550, 0.96, 18.0),
     (2290, 2590, 0.7, 12.0),
-    (5330, 5990, 0.75, 11.0),
+    (5330, 5990, 0.92, 18.0),
     (430, 760, 0.9, 12.0),
 )
 TREE_SETBACK = (3.2, 7.5)
 SIGN_ZONE = (3330, 5100)
-SIGN_SPACING = 105.0
+SIGN_SPACING = 82.0
 SIGN_SETBACK = (9.0, 14.0)
-SIGN_TURN = 0.6
+SIGN_TURN = 0.96
 FRONTAGE_ZONES = ((3330, 5120),)
 FRONTAGE_LENGTH = (35.0, 90.0)
 FRONTAGE_SETBACK = (13.0, 22.0)
@@ -133,11 +137,11 @@ STYLE_POOL = {
 }
 MARQUEE_REACH = 650.0
 MARQUEE_HEIGHT = 55.0
-MARQUEE_WIDTH = (16.0, 46.0)
+MARQUEE_WIDTH = (21.0, 66.0)
 MARQUEE_SHARE = 0.62
-MARQUEE_ASPECT = 5.33
+MARQUEE_ASPECT = 4.7
 MARQUEE_INSET = 2.5
-MARQUEE_LIFT = 1.2
+MARQUEE_LIFT = 1.5
 MARQUEE_NAMES = 24
 FASCIA_REACH = 60.0
 FASCIA_EDGE = 16.0
@@ -153,7 +157,10 @@ ENTRANCE_SHARE = 0.42
 ENTRANCE_DEPTH = (6.0, 13.0)
 ENTRANCE_HEIGHT = (6.5, 9.0)
 ENTRANCE_CLEAR = 1.5
-ENTRANCE_CLASSICAL = frozenset(("cream", "ivory", "sand", "white", "terracotta", "arcade", "casino"))
+ENTRANCE_CLASSICAL = frozenset((
+    "cream", "ivory", "sand", "white", "terracotta", "arcade", "casino",
+    "forum", "palazzo", "chateau", "lagoon", "lake", "versailles",
+))
 CANOPY_SLAB = 0.9
 CANOPY_SIGN_SHARE = 0.7
 FRIEZE_LIFT = 0.72
@@ -174,7 +181,7 @@ SCREEN_TALL = (5.5, 22.0)
 SCREEN_OUT = 0.6
 SCREEN_ASPECT = 1.78
 BALCONY_REACH = 420.0
-BALCONY_STYLES = frozenset(("rose", "terracotta", "azure", "charcoal", "ivory"))
+BALCONY_STYLES = frozenset(("terraces", "versailles", "suites"))
 ROADS = {"primary", "secondary", "tertiary", "primary_link", "secondary_link", "unclassified", "residential", "motorway", "motorway_link"}
 
 
@@ -250,7 +257,7 @@ def footprints(osm):
                 continue
             item = {
                 "polygon": polygon,
-                "height": height_of(tags, polygon.area),
+                "height": SHAFT_HEIGHT.get(element["id"], height_of(tags, polygon.area)),
                 "base": number(tags.get("min_height")) or 0.0,
                 "tags": tags,
                 "id": element["id"],
@@ -261,7 +268,10 @@ def footprints(osm):
     for outline in outlines:
         if tree is not None:
             hits = tree.query(outline["polygon"])
-            if any(outline["polygon"].contains(parts[i]["polygon"].representative_point()) for i in hits):
+            # A rooftop feature alone does not replace a whole hotel. Keep
+            # the main structure unless mapped parts describe most of it.
+            covered = outline["polygon"].intersection(unary_union([parts[i]["polygon"] for i in hits])).area if len(hits) else 0
+            if covered > outline["polygon"].area * 0.55:
                 continue
         kept.append(outline)
     return kept + parts
@@ -303,6 +313,22 @@ def marquee_of(polygon, top, toward, index):
     width = float(np.clip(span * MARQUEE_SHARE, *MARQUEE_WIDTH))
     height = width / MARQUEE_ASPECT
     at = centre + direction * (front - MARQUEE_INSET)
+    # Anchor rooftop lettering on a real parapet instead of a projected
+    # bounding box. On Y-shaped hotels the latter can hang over empty air.
+    edges = facing_edges(polygon, toward)
+    face = max((e for e in edges if e[0] > 20 and e[1] > 0.42),
+               key=lambda e: min(85, e[0]) * e[1], default=None)
+    if face is not None:
+        run, _, anchor, direction = face
+        at = anchor - direction * 0.5
+        width = float(np.clip(run * 0.87, *MARQUEE_WIDTH))
+        height = width / MARQUEE_ASPECT
+    if index in (1, 22) and face is not None:
+        # Bronze glass hotels have script lettering set into their top floors.
+        run, _, anchor, direction = face
+        at = anchor + direction * 1.75
+        width, height = min(52, run * 1.4), 16
+        top -= 29
     return {
         "x": round(float(at[0]), 1),
         "y": round(top + MARQUEE_LIFT + height / 2, 1),
@@ -665,8 +691,9 @@ def landmarks(osm, track, terrain_at):
     globe = shape_of(osm, GLOBE[0])
     if globe is not None:
         point, at = placed(globe)
-        nearest = centre[int(np.argmin(np.sum((centre - point) ** 2, 1)))]
-        toward = nearest - point
+        # Aim the main display at the approach to the chicane at the Sphere.
+        entry = next(turn["distance"] for turn in track["turns"] if turn["number"] == 7)
+        toward = centre[round(entry * len(centre) / track["length"])] - point
         out["globe"] = {**at, "radius": GLOBE[1], "height": GLOBE[2], "facing": round(float(np.arctan2(-toward[1], toward[0])), 3)}
     tower = shape_of(osm, TOWER[0])
     if tower is not None:
@@ -676,6 +703,9 @@ def landmarks(osm, track, terrain_at):
     if balloon is not None:
         _, at = placed(balloon)
         out["balloon"] = {**at, "height": BALLOON[1]}
+    # Fountain line in the lake opposite the balloon, aligned with the Strip.
+    lake = np.array([[-1018.0, 445.0]])
+    out["fountains"] = {"x": -1018.0, "z": -445.0, "y": round(float(terrain_at(lake)[0]), ROUND)}
     wheel = attraction(osm, WHEEL[0])
     if wheel is not None:
         _, at = placed(wheel)
@@ -796,6 +826,7 @@ def fitted_stands(track, footprints_tree, polygons):
                     "to": round(float((a + offsets[last]) % length), ROUND),
                     "side": side,
                     "rows": int(room[first : last + 1].min()),
+                    "roof": a >= 5800 and rows >= 16,
                 }
             )
     return out
@@ -856,7 +887,8 @@ def street_signs(track, terrain_at):
     d = SIGN_ZONE[0] + 40
     side = -1
     while d < SIGN_ZONE[1]:
-        if not in_stand(d, side, length):
+        # Keep the lake, tower and balloon visible from the southbound lanes.
+        if not in_stand(d, side, length) and not (4410 < d < 4830):
             i = int(d / length * count) % count
             wall = walls[i, 0 if side > 0 else 1]
             lateral = wall + rng.uniform(*SIGN_SETBACK)
@@ -870,9 +902,9 @@ def street_signs(track, terrain_at):
                 "y": round(ground, ROUND),
                 "z": round(float(-point[1]), ROUND),
                 "facing": round(facing + float(rng.uniform(-0.2, 0.2)), 3),
-                "width": round(float(rng.uniform(10, 18)), 1),
-                "height": round(float(rng.uniform(9, 18)), 1),
-                "lift": round(float(rng.uniform(3, 9)), 1),
+                "width": round(float(rng.uniform(13, 21)), 1),
+                "height": round(float(rng.uniform(12, 24)), 1),
+                "lift": round(float(rng.uniform(7, 12)), 1),
                 "seed": round(float(rng.random()), 3),
             })
         d += SIGN_SPACING * rng.uniform(0.7, 1.3)
@@ -898,13 +930,16 @@ def build(root):
     buildings = []
     tallest = {}
     nearest_of = []
+    track_line = LineString(centre)
     for item in footprints(osm):
         polygon = item["polygon"]
         distance = Point(middle).distance(polygon)
         if distance > REACH:
             continue
         if distance > NEAR and item["height"] < FAR_HEIGHT:
-            continue
+            # A radial cutoff misses buildings near Koval, Sands and Harmon.
+            if polygon.area < 270 or polygon.distance(track_line) > 240:
+                continue
         if polygon.intersects(corridor):
             polygon = polygon.difference(corridor)
             if polygon.is_empty:
@@ -917,6 +952,12 @@ def build(root):
         base = float(terrain(polygon.representative_point().coords[:1])[0]) - origin_height
         kind = kind_of(item)
         style, spot = style_of(osm, spots, polygon, kind)
+        # Avoid switching a wing to its neighbour's facade just because its
+        # centroid lies closer to the neighbouring hotel's sign.
+        if item["id"] in PROPERTY_OF:
+            style, spot = PROPERTY_OF[item["id"]]
+        elif item["tags"].get("building") == "hotel" and kind == "low":
+            style, spot = ("courtyard" if item["height"] < 10 else "villas"), None
         buildings.append({
             "kind": kind,
             "style": style,
@@ -931,7 +972,7 @@ def build(root):
         named = spot is not None and kind == "tower" and item["height"] >= MARQUEE_HEIGHT and gap < MARQUEE_REACH and polygon.area > 900
         if named and item["height"] > tallest.get(spot, (0.0,))[0]:
             tallest[spot] = (item["height"], polygon, base + item["height"], centre[nearest])
-    marquees = [marquee_of(polygon, top, toward, index) for index, (_, polygon, top, toward) in enumerate(tallest[spot] for spot in sorted(tallest))]
+    marquees = [marquee_of(polygon, top, toward, index) for index, (_, polygon, top, toward) in sorted(tallest.items())]
     rails = monorail_shift([densify(osm.local(way["geometry"]), MONORAIL_STEP) for way in osm.tagged("railway", "monorail")], track)
     monorail = []
     for line in rails:
@@ -954,7 +995,6 @@ def build(root):
     trees = np.array(trees) if trees else np.zeros((0, 2))
     tree_ground = terrain(trees) - origin_height if len(trees) else np.zeros(0)
     roads = []
-    track_line = LineString(centre)
     for way in osm.shapes.values():
         tags = way.get("tags", {})
         if tags.get("highway") not in ROADS or tags.get("area") == "yes":
@@ -993,7 +1033,8 @@ def build(root):
         LineString(np.array(r["line"]).reshape(-1, 2) * np.array([1.0, -1.0])).buffer(r["width"] / 2 + 3)
         for r in roads
     ]).difference(corridor)
-    added = frontages(track, footprints_tree, polygons, crossing.union(paddock), terrain_at)
+    ponds = [Polygon(np.array(ring).reshape(-1, 2) * [1, -1]) for ring in water]
+    added = frontages(track, footprints_tree, polygons, unary_union([crossing, paddock, *ponds]), terrain_at)
     buildings += added
     polygons = [Polygon(np.array(b["ring"]).reshape(-1, 2) * np.array([1.0, -1.0])) for b in buildings]
     footprints_tree = STRtree(polygons)
@@ -1014,10 +1055,10 @@ def build(root):
             gap = polygon.distance(Point(toward))
         sign = None
         if gap < FASCIA_REACH and building["kind"] != "tower":
-            sign = wall_sign(polygon, building["base"], building["height"], toward, len(marquees), detail)
+            sign = wall_sign(polygon, building["base"], building["height"], toward, spot if spot is not None else len(marquees), detail)
             if sign is not None:
                 marquees.append(sign)
-        if gap < SCREEN_REACH and not building.get("balcony"):
+        if gap < SCREEN_REACH and not building.get("balcony") and building["style"] not in ("campanile", "plume", "lake", "chateau"):
             screen = wall_screen(polygon, building["base"], building["height"], toward, display)
             if screen is not None:
                 signs.append(screen)

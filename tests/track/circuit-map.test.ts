@@ -1,0 +1,80 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { describe, expect, test } from "vitest";
+import { repoRoot } from "../support/repo.ts";
+import { type TrainingTrack } from "../../apps/client/src/game/training-layout.ts";
+
+interface Turn {
+  number: number;
+  distance: number;
+  side: string;
+}
+
+interface CourseMap {
+  track: { length: number };
+  sectors: number[];
+  turns: Turn[];
+  speedTrap: number;
+}
+
+function content(id: string, file: string): unknown {
+  return JSON.parse(
+    readFileSync(path.join(repoRoot, "content/tracks", id, file), "utf8"),
+  );
+}
+
+const vegas = "neon-boulevard";
+const austin = "hill-country";
+
+describe.each([
+  { id: vegas, count: 17, corner: 14, lead: 140 },
+  { id: austin, count: 20, corner: 12, lead: 180 },
+])("$id timing map", ({ id, count, corner, lead }) => {
+  const map = content(id, "circuit-map.json") as CourseMap;
+  const track = content(id, "track.json") as TrainingTrack & {
+    sectors: number[];
+  };
+
+  test("each turn has its own place on the drivable lap", () => {
+    expect(map.track.length).toBe(track.length);
+    expect(map.sectors).toEqual(track.sectors);
+    expect(map.turns).toHaveLength(count);
+    let previous = 0;
+    for (const [i, turn] of map.turns.entries()) {
+      expect(turn.number).toBe(i + 1);
+      expect(turn.distance).toBeGreaterThan(previous);
+      expect(turn.distance).toBeLessThan(track.length);
+      previous = turn.distance;
+    }
+  });
+
+  test("the speed trap sits on the approach to the braking zone", () => {
+    expect(map.speedTrap + lead).toBeCloseTo(
+      map.turns[corner - 1]?.distance ?? 0,
+      1,
+    );
+  });
+});
+
+test("the Strip ends with a left-right-left and an inside kerb at each apex", () => {
+  const track = content(vegas, "track.json") as TrainingTrack & {
+    turns: Turn[];
+  };
+  const map = content(vegas, "circuit-map.json") as CourseMap;
+  expect(map.turns).toEqual(track.turns);
+  const chicane = track.turns.slice(13, 16);
+  expect(chicane.map((turn) => turn.side)).toEqual(["left", "right", "left"]);
+  for (const { side, distance } of chicane) {
+    expect(
+      track.surfaces.some(
+        (s) =>
+          s.kind === "kerb" &&
+          s.side === side &&
+          s.from <= distance &&
+          distance <= s.to,
+      ),
+    ).toBe(true);
+  }
+  expect(map.sectors[0]).toBeCloseTo((map.turns[4]?.distance ?? 0) + 90, 1);
+  expect(map.sectors[1]).toBeCloseTo((map.turns[11]?.distance ?? 0) + 140, 1);
+});

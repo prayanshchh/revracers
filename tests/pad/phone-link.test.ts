@@ -71,6 +71,7 @@ async function overInternet(
 
 describe.runIf(hasTunnel)("the dev server's phone link", () => {
   let server: ViteDevServer;
+  let local = "";
   let site: PhoneSite = { origin: null, problem: null };
 
   beforeAll(async () => {
@@ -96,7 +97,7 @@ describe.runIf(hasTunnel)("the dev server's phone link", () => {
       logLevel: "silent",
     });
     await server.listen();
-    const local = server.resolvedUrls?.local[0] ?? "";
+    local = server.resolvedUrls?.local[0] ?? "";
     const started = Date.now();
     while (!site.origin && !site.problem && Date.now() - started < tunnelWait) {
       const answer = await fetch(new URL(phoneSitePath, local));
@@ -117,9 +118,28 @@ describe.runIf(hasTunnel)("the dev server's phone link", () => {
 
   test("opens the pad and the pairing service from outside this computer", async () => {
     const origin = site.origin ?? "";
-    expect(await overInternet(`${origin}/phonepad`, "GET")).toBe(200);
-    expect(await overInternet(`${origin}/api/pad/${room}/offers`, "POST")).toBe(
-      201,
+    const game = new WebSocket(
+      new URL(`/api/pad/${room}/listen`, local.replace(/^http/, "ws")),
     );
+    const heard = new Promise<string>((resolve) => {
+      game.addEventListener("message", (event) => {
+        resolve(String(event.data));
+      });
+    });
+    await new Promise((resolve, reject) => {
+      game.addEventListener("open", resolve);
+      game.addEventListener("error", reject);
+    });
+    try {
+      expect(await overInternet(`${origin}/phonepad`, "GET")).toBe(200);
+      expect(
+        await overInternet(`${origin}/api/pad/${room}/offers`, "POST"),
+      ).toBe(201);
+      expect(JSON.parse(await heard)).toMatchObject({
+        offers: [{ sdp: "v=0" }],
+      });
+    } finally {
+      game.close();
+    }
   }, 60_000);
 });

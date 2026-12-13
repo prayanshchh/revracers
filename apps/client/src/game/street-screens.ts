@@ -1,3 +1,4 @@
+import { commercial, type NightShow } from "./street-show.ts";
 import * as THREE from "three/webgpu";
 import {
   clamp,
@@ -45,7 +46,7 @@ const slideStride = 7;
 const fade = 0.08;
 const zoom = 0.12;
 const drift = 0.4;
-const shine = 1.5;
+const shine = 3.15;
 const standby = 0.4;
 const bezel = 0.2;
 const seam = 0.12;
@@ -59,7 +60,7 @@ const post = 0.7;
 const flameShare = 0.2;
 const waveShare = 0.22;
 
-export function slide(
+function slide(
   atlas: THREE.Texture,
   at: THREE.Node<"vec2">,
   index: THREE.Node<"float">,
@@ -77,6 +78,7 @@ export function slide(
 function screenMaterial(
   atlas: THREE.Texture,
   glow: THREE.Node<"float">,
+  show?: NightShow,
 ): THREE.MeshBasicNodeMaterial {
   const material = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide });
   const seed = uv(1).x;
@@ -90,7 +92,7 @@ function screenMaterial(
   const slot = floor(phase);
   const progress = fract(phase);
   const count = columns * rows;
-  const current = floor(seed.mul(97)).add(slot.mul(slideStride)).mod(count);
+  const current = floor(seed.mul(73)).add(slot.mul(slideStride)).mod(count);
   const next = current.add(slideStride).mod(count);
   const sway = step(0.5, fract(seed.mul(7.3)))
     .mul(2)
@@ -120,6 +122,9 @@ function screenMaterial(
     });
     return shown;
   })();
+  const film = show
+    ? mix(picture, commercial(show, panel, seed).mul(0.78), show.live)
+    : picture;
   const led = metres.div(ledPitch);
   const offset = fract(led).sub(0.5).abs();
   const lamp = smoothstep(0.5, 0.5 - ledGap, max(offset.x, offset.y));
@@ -135,7 +140,7 @@ function screenMaterial(
     .mul(smoothstep(0, seam, size.y.sub(metres.y)));
   material.colorNode = mix(
     vec3(casing),
-    picture.mul(dots).mul(edge).mul(glow.mul(shine).add(standby)),
+    film.mul(dots).mul(edge).mul(glow.mul(shine).add(standby)),
     front,
   );
   return material;
@@ -192,7 +197,7 @@ function waves(
   return mix(first, second, band).mul(pulse.mul(0.45).add(0.55));
 }
 
-function addSign(mesh: Mesh, sign: Sign): void {
+function addSign(mesh: Mesh, sign: Sign, aspect: number): void {
   const dx = Math.cos(sign.facing);
   const dz = -Math.sin(sign.facing);
   const half = sign.width / 2;
@@ -219,7 +224,7 @@ function addSign(mesh: Mesh, sign: Sign): void {
       [1, 1],
     );
   };
-  const shape = sign.width / sign.height / tileAspect;
+  const shape = sign.width / sign.height / aspect;
   const across = Math.max(1, Math.round(shape));
   const stacked = Math.max(1, Math.round(1 / shape));
   const wide = sign.width / across;
@@ -241,7 +246,7 @@ function addSign(mesh: Mesh, sign: Sign): void {
         [wide, tall],
         [0, tall],
       ],
-      [(sign.seed + k * 0.371) % 1, 1],
+      [(sign.seed + k * 0.417) % 1, 1],
       [wide, tall],
     );
   }
@@ -299,10 +304,14 @@ export function signMesh(
   signs: Sign[],
   atlas: THREE.Texture,
   glow: THREE.Node<"float">,
+  show?: NightShow,
 ): THREE.Mesh {
   const mesh = new Mesh();
-  for (const sign of signs) addSign(mesh, sign);
-  const result = new THREE.Mesh(mesh.geometry(), screenMaterial(atlas, glow));
+  for (const sign of signs) addSign(mesh, sign, show ? 420 / 270 : tileAspect);
+  const result = new THREE.Mesh(
+    mesh.geometry(),
+    screenMaterial(atlas, glow, show),
+  );
   result.name = "city_signs";
   return result;
 }

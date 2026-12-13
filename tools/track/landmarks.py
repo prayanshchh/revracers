@@ -8,6 +8,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import landmark_buildings
+import landmark_frontages
 import landmark_grandstand
 import landmark_paddock
 import landmark_park
@@ -253,7 +254,7 @@ def main():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     site = Site(root, fonts)
     parts = Parts()
-    for module in (landmark_t1, landmark_tower, landmark_grandstand, landmark_park, landmark_pit, landmark_buildings, landmark_paddock):
+    for module in (landmark_t1, landmark_tower, landmark_grandstand, landmark_park, landmark_pit, landmark_buildings, landmark_paddock, landmark_frontages):
         module.build(parts, site)
     folder = tempfile.mkdtemp()
     materials = {look: look_material(look, folder, flag_texture() if look == "flag" else None) for look in LOOKS}

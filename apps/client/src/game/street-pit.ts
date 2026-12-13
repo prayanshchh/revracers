@@ -26,6 +26,7 @@ export interface PitEnds {
 }
 
 export interface GarageCar {
+  bay: number;
   s: number;
   lateral: number;
   team: string;
@@ -93,7 +94,7 @@ function hash(value: number): number {
 export function teamOfBay(bay: number): Team | null {
   if (bay < firstTeamBay) return null;
   const index = Math.floor((bay - firstTeamBay) / 2);
-  return teams.find((t) => t.index === index) ?? null;
+  return teams.find((t) => t.garage === index) ?? null;
 }
 
 export function teamColour(bay: number): number[] {
@@ -323,7 +324,7 @@ function boxKit(
   const team: Paint = { colour: teamColour(bay), glow: 0.35 };
   const front = side.front;
   boom(builder, at(centre - boomSpread), front, team, false);
-  boom(builder, at(centre + boomSpread), front, team, true);
+  boom(builder, at(centre + boomSpread), front, team, side.sign === -1);
   for (let k = 0; k < 4; k++)
     gunCart(builder, at(centre + cartsAhead + k * 0.68), front - 0.4, team);
   frontJack(builder, at(centre + jackAhead), front - 0.5, team);
@@ -652,6 +653,7 @@ export function garageCars(side: PitSide, length: number): GarageCar[] {
     if (!team) return [];
     return [
       {
+        bay,
         s: wrap(side.from + (bay + 0.5) * side.bay, length),
         lateral: (side.sign ?? 1) * (side.front + carInGarage),
         team: team.car,

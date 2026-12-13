@@ -2,6 +2,7 @@ import math
 
 import numpy as np
 
+from landmark_frontages import Face
 from landmark_mesh import UP, flat, heading, railing, srgb
 
 TOWER_CENTRE = (421.71, 78.83)
@@ -11,7 +12,8 @@ TOWER_SHIFT = -2.6
 TOWER_WIDTH = 10.8
 TOWER_DECK = 70.0
 FLIGHT_RISE = 3.5
-FLIGHT_WIDTH = 1.3
+FLIGHT_WIDTH = 1.82
+STEPS_PER_FLIGHT = 20
 CORE_HALF = 1.7
 CORNER_RADIUS = 0.28
 POST_RADIUS = 0.16
@@ -21,9 +23,9 @@ DECK_SIDE = 0.8
 DECK_ROOM = 3.8
 RAIL = 1.15
 VEIL_TUBES = 18
-VEIL_RADIUS = 0.15
-VEIL_OUT = 4.8
-VEIL_CURVE = 4.5
+VEIL_RADIUS = 0.202
+VEIL_OUT = 2.75
+VEIL_CURVE = 2.85
 VEIL_TOP = 76.5
 TRUSS_FROM = 2.8
 TRUSS_PITCH = 1.6
@@ -59,7 +61,7 @@ BOWL_CLEAR = (66.0, 178.0)
 BOWL_CLEAR_RADII = (22.0, 84.0)
 
 WHITE = srgb("#f2f0ea")
-RED = srgb("#ae1f2a")
+RED = srgb("#df1023")
 GLASS = srgb("#c6ccd0")
 DECK_GLASS = srgb("#8ea3ad")
 CONCRETE = srgb("#9a9690")
@@ -82,6 +84,29 @@ class Tower:
         return self.origin + self.f * f + self.a * a + UP * (self.base + z)
 
 
+def stairs(tower, steel, start, end, z):
+    # Continue around the corner instead of reversing along the same wall.
+    a, b = tower.at(*start, z), tower.at(*end, z)
+    axis = (b - a) / np.linalg.norm(b - a)
+    across = np.cross(UP, axis) * FLIGHT_WIDTH
+    p = a + axis * FLIGHT_WIDTH
+    q = b - axis * FLIGHT_WIDTH
+    rise = UP * FLIGHT_RISE / STEPS_PER_FLIGHT
+    tread = (q - p) / STEPS_PER_FLIGHT
+    steel.slab(a - UP * 0.34, axis * FLIGHT_WIDTH, across, 0.34, WHITE)
+    railing(steel, [a + across, a, p], RAIL, WHITE, 1.1, 0.065)
+    for k in range(STEPS_PER_FLIGHT):
+        foot = p + k * (tread + rise)
+        steel.poly([foot, foot + across, foot + across + rise, foot + rise], WHITE)
+        steel.poly([foot + rise, foot + rise + tread, foot + rise + tread + across, foot + rise + across], WHITE)
+    top = q + UP * FLIGHT_RISE
+    for offset in (0 * across, across):
+        steel.beam(p + offset - UP * 0.24, top + offset - UP * 0.24, 0.17, WHITE, 0.65)
+        railing(steel, [p + offset, top + offset], RAIL, WHITE, 1.14, 0.067)
+    steel.poly([p - UP * 0.4, top - UP * 0.4, top + across - UP * 0.4, p + across - UP * 0.4], WHITE)
+    steel.beam(p + UP * 0.37, top + UP * 0.37, 0.095, WHITE, 0.48)
+
+
 def lattice(tower, parts):
     steel = parts("tower", "paint")
     half_f, half_a = TOWER_DEPTH / 2, TOWER_WIDTH / 2
@@ -92,19 +117,10 @@ def lattice(tower, parts):
         for f in (-half_f / 3, half_f / 3):
             steel.tube([tower.at(f, sf * half_a, -1.0), tower.at(f, sf * half_a, TOWER_DECK)], POST_RADIUS, WHITE, 6)
     flights = int(TOWER_DECK / FLIGHT_RISE)
-    for side in (-1, 1):
-        inner = side * (half_a - FLIGHT_WIDTH)
-        outer = side * half_a
-        for k in range(flights):
-            z0, z1 = k * FLIGHT_RISE, (k + 1) * FLIGHT_RISE
-            rising = 1 if (k + (side > 0)) % 2 == 0 else -1
-            f0, f1 = -rising * (half_f - 1.2), rising * (half_f - 1.2)
-            steel.poly([tower.at(f0, inner, z0), tower.at(f1, inner, z1), tower.at(f1, outer, z1), tower.at(f0, outer, z0)], WHITE)
-            steel.poly([tower.at(f0, outer, z0), tower.at(f1, outer, z1), tower.at(f1, outer, z1 - 0.75), tower.at(f0, outer, z0 - 0.75)], WHITE)
-            steel.poly([tower.at(f0, inner, z0 - 0.75), tower.at(f1, inner, z1 - 0.75), tower.at(f1, inner, z1), tower.at(f0, inner, z0)], WHITE)
-            steel.rod(tower.at(f0, outer, z0 + RAIL), tower.at(f1, outer, z1 + RAIL), 0.04, WHITE, 4)
-            landing = min(f1, np.sign(f1) * half_f)
-            steel.slab(tower.at(landing - 0.7 + 0.7 * np.sign(f1), inner, z1 - 0.2), tower.f * 1.4, tower.a * (outer - inner), 0.2, WHITE)
+    corners = [(-half_f, -half_a), (half_f, -half_a), (half_f, half_a), (-half_f, half_a)]
+    for k in range(flights):
+        for side in (k, k + 2):
+            stairs(tower, steel, corners[side % 4], corners[(side + 1) % 4], k * FLIGHT_RISE)
     for k in range(0, flights + 1, 2):
         z = k * FLIGHT_RISE
         ring = [tower.at(sf * half_f, sa * half_a, z) for sf, sa in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
@@ -120,7 +136,7 @@ def lattice(tower, parts):
             z0, z1 = k * FLIGHT_RISE, (k + 2) * FLIGHT_RISE
             steel.rod(tower.at(sf * half_f, -half_a, z0), tower.at(sf * half_f, half_a, z1), 0.09, WHITE, 5)
             steel.rod(tower.at(sf * half_f, half_a, z0), tower.at(sf * half_f, -half_a, z1), 0.09, WHITE, 5)
-    glass = parts("tower", "paint")
+    glass = parts("tower", "glass")
     corners = [(-CORE_HALF, -CORE_HALF), (CORE_HALF, -CORE_HALF), (CORE_HALF, CORE_HALF), (-CORE_HALF, CORE_HALF)]
     for (f0, a0), (f1, a1) in zip(corners, corners[1:] + corners[:1]):
         glass.poly([tower.at(f0, a0, -0.5), tower.at(f1, a1, -0.5), tower.at(f1, a1, TOWER_DECK + DECK_ROOM), tower.at(f0, a0, TOWER_DECK + DECK_ROOM)], GLASS)
@@ -136,12 +152,33 @@ def deck(tower, parts):
     half_f, half_a = TOWER_DEPTH / 2, TOWER_WIDTH / 2
     back, front, side = -half_f - DECK_BACK, half_f + DECK_FRONT, half_a + DECK_SIDE
     steel.slab(tower.at(back, -side, TOWER_DECK - 0.7), tower.f * (front - back), tower.a * 2 * side, 0.7, WHITE)
+    for sign in (-1, 1):
+        for direction, end in ((-1, back + 0.6), (1, front - 0.2)):
+            foot = tower.at(half_f * direction, sign * half_a, TOWER_DECK - 5.2)
+            steel.rod(foot, tower.at(end, sign * (side - 0.38), TOWER_DECK - 0.55), 0.16, WHITE, 6)
+            steel.rod(foot, tower.at(end, 0, TOWER_DECK - 0.55), 0.12, WHITE, 6)
+        for a in (-half_a + 0.5, half_a - 0.5):
+            steel.rod(tower.at(sign * half_f, a, TOWER_DECK - 0.78), tower.at(sign * half_f, a, TOWER_DECK + DECK_ROOM + 1.0), 0.13, WHITE, 6)
     outline = [(back + 1.2, -side), (front, -side), (front, side), (back + 1.2, side), (back, side - 1.2), (back, -side + 1.2)]
     for (f0, a0), (f1, a1) in zip(outline, outline[1:] + outline[:1]):
         glass.poly([tower.at(f0, a0, TOWER_DECK), tower.at(f1, a1, TOWER_DECK), tower.at(f1, a1, TOWER_DECK + RAIL), tower.at(f0, a0, TOWER_DECK + RAIL)], DECK_GLASS)
         steel.rod(tower.at(f0, a0, TOWER_DECK + RAIL), tower.at(f1, a1, TOWER_DECK + RAIL), 0.05, WHITE, 4)
+        length = math.hypot(f1 - f0, a1 - a0)
+        for t in np.arange(0, length, 1.2) / length:
+            f, a = f0 + (f1 - f0) * t, a0 + (a1 - a0) * t
+            steel.rod(tower.at(f, a, TOWER_DECK), tower.at(f, a, TOWER_DECK + RAIL), 0.045, WHITE, 5)
     glass.poly([tower.at(back + 0.3, -side + 1.0, TOWER_DECK + 0.02), tower.at(-half_f, -side + 1.0, TOWER_DECK + 0.02), tower.at(-half_f, side - 1.0, TOWER_DECK + 0.02), tower.at(back + 0.3, side - 1.0, TOWER_DECK + 0.02)], DECK_GLASS)
     steel.slab(tower.at(-half_f + 1.0, -half_a + 1.0, TOWER_DECK), tower.f * 6.0, tower.a * (TOWER_WIDTH - 2.0), DECK_ROOM, WHITE)
+    for sign in (-1, 1):
+        out = tower.a * sign
+        room = Face(parts, "tower", tower.at(-half_f + 4, sign * (half_a - 1), TOWER_DECK), -tower.f * sign, out)
+        room.panes(5.66, 0.18, 3.32, 1.14, 0.07, WHITE)
+        room.bar(0, 0.15, 3.51, 6.05, 0.34, 0.14, WHITE)
+        room.bar(0, 0.21, 3.39, 5.88, 0.08, 0.07, srgb("#fff1cc"), room.light)
+    lobby = Face(parts, "tower", tower.at(-half_f + 1, 0, TOWER_DECK), -tower.a, -tower.f)
+    lobby.panes(TOWER_WIDTH - 2.4, 0.05, 3.42, 1.22, 0.07, WHITE)
+    for a in np.linspace(-side + 0.32, side - 0.32, 9):
+        steel.beam(tower.at(back + .22, a, TOWER_DECK - .8), tower.at(front, a, TOWER_DECK - .8), .18, WHITE, .36)
     for f in (back + 1.5, -half_f, half_f):
         for a in (-side + 0.5, side - 0.5):
             steel.beam(tower.at(f, a, TOWER_DECK), tower.at(f, a, TOWER_DECK + DECK_ROOM + 1.0), 0.2, WHITE)
@@ -154,6 +191,10 @@ def deck(tower, parts):
         for k, (f0, f1) in enumerate(zip(stations, stations[1:])):
             z0, z1 = (low, high) if k % 2 == 0 else (high, low)
             steel.beam(tower.at(f0, a, z0), tower.at(f1, a, z1), 0.1, WHITE)
+    for a in (-side + 0.3, side - 0.3):
+        nose = tower.at(-half_f - DECK_BACK - VISOR_TIP + 0.4, a, VEIL_TOP + VISOR_FLICK - .23)
+        steel.beam(tower.at(back + 0.3, a, low), nose, 0.18, WHITE)
+        steel.beam(tower.at(back + 0.3, a, high), nose, 0.12, WHITE)
     for f in stations[::2]:
         steel.beam(tower.at(f, -side + 0.3, high), tower.at(f, side - 0.3, high), 0.12, WHITE)
 
@@ -183,7 +224,6 @@ def veil(tower, parts):
     tubes = parts("tower", "gloss")
     steel = parts("tower", "paint")
     spacing = (TOWER_WIDTH - 0.6) / (VEIL_TUBES - 1)
-    ends = []
     for k in range(VEIL_TUBES):
         a = (k - (VEIL_TUBES - 1) / 2) * spacing
         points, run = veil_profile(VEIL_CURVE * (1 - (2 * a / TOWER_WIDTH) ** 2))
@@ -192,14 +232,24 @@ def veil(tower, parts):
             spread = 1 + (CANOPY_SPREAD - 1) * t**1.2
             flare = CANOPY_FLARE * max(0.0, (t - 0.8) / 0.2) ** 2
             path.append(tower.at(f, a * spread, z + flare))
-        tubes.tube(path, VEIL_RADIUS, RED, 6)
-        ends.append(path)
+        tubes.tube(path, VEIL_RADIUS, RED, 8)
+        # Each pipe is clamped to the curved truss at the top of the veil.
+        for joint in (5, 11, 15):
+            p = path[joint]
+            along = path[joint + 1] - path[joint - 1]
+            along *= 0.12 / np.linalg.norm(along)
+            steel.rod(p - along, p + along, VEIL_RADIUS + 0.025, RED, 8)
     plane = TOWER_DEPTH / 2 + VEIL_OUT
     for z in np.arange(J_LOW + J_RADIUS + 2.0, VEIL_TOP - 4.0, STRUT_EVERY):
         steel.beam(tower.at(TOWER_DEPTH / 2, 0.0, z), tower.at(plane + VEIL_CURVE, 0.0, z), 0.16, WHITE)
         steel.beam(tower.at(TOWER_DEPTH / 2, -TOWER_WIDTH / 2, z), tower.at(plane, -TOWER_WIDTH / 2 + 0.3, z), 0.16, WHITE)
         steel.beam(tower.at(TOWER_DEPTH / 2, TOWER_WIDTH / 2, z), tower.at(plane, TOWER_WIDTH / 2 - 0.3, z), 0.16, WHITE)
-        tubes.rod(tower.at(plane - 0.15, -TOWER_WIDTH / 2 + 0.3, z), tower.at(plane - 0.15, TOWER_WIDTH / 2 - 0.3, z), 0.06, WHITE, 4)
+        chord = [tower.at(plane + VEIL_CURVE * (1 - (2 * a / TOWER_WIDTH) ** 2) - VEIL_RADIUS, a, z)
+                 for a in np.linspace(-TOWER_WIDTH / 2 + 0.3, TOWER_WIDTH / 2 - 0.3, VEIL_TUBES)]
+        steel.tube(chord, 0.088, WHITE, 5)
+        for sign in (-1, 1):
+            foot = tower.at(TOWER_DEPTH / 2, sign * TOWER_WIDTH / 2, z)
+            steel.beam(foot, chord[4 if sign < 0 else -5], 0.115, WHITE)
     start = plane + J_RADIUS
     for row in V_ROWS:
         t = row / CANOPY_RUN
@@ -223,7 +273,7 @@ def veil(tower, parts):
     roof.sheet(grid, WHITE)
 
 
-def stage(tower, parts):
+def stage(tower, parts, write):
     u = heading(STAGE_AXIS)
     n = np.array([-u[1], u[0], 0.0])
     centre = flat(STAGE_CENTRE)
@@ -252,6 +302,33 @@ def stage(tower, parts):
     scrim.poly([lip + UP * (top - 3.2), lip + u * length + UP * (top - 3.2), lip + u * length + UP * (top - 0.5), lip + UP * (top - 0.5)], SCRIM)
     wall = parts("stage", "paint")
     wall.slab(base + n * depth + UP * (floor - 1.0), u * length, n * 1.2, STAGE_DECK + 1.0, STONE)
+
+    front = Face(parts, "stage", lip + u * length / 2 + UP * floor, -u, n)
+    front.bar(0, 0.0, 13.65, length, 0.32, 2.72, srgb("#171f32"))
+    front.bar(0, 0.2, 12.35, length, 0.19, 0.2, RED)
+    front.wall = front.light
+    front.lettering(write, "HILL COUNTRY   /   LIVE", 0, 0.21, 12.97, 1.45)
+    front.wall = steel
+    for x in np.linspace(-15.0, 15.0, 13):
+        front.bar(x, 0, 12.06, 0.46, 0.52, 0.5, SCRIM)
+        front.bar(x, 0.27, 12.06, 0.34, 0.05, 0.32, srgb("#ffb862"), front.light)
+    for sign in (-1, 1):
+        for i in range(8):
+            y = 0.012 * i ** 2
+            front.bar(14.4 * sign, y, 11.88 - 0.64 * i, 1.74, 1.2, 0.62, srgb("#11141a"))
+            front.bar(14.4 * sign, y + 0.62, 11.91 - 0.64 * i, 1.55, 0.065, 0.45, SCRIM)
+    for direction in (1, -1):
+        panel = Face(parts, "stage", base + u * length / 2 + UP * floor, -u * direction, n * direction)
+        panel.bar(0, 0.08, 8.2, length - 0.48, 0.19, 12.9, srgb("#131e31"))
+        panel.wall = panel.light
+        for sign in (-1, 1):
+            for i, colour in enumerate(("#d71035", "#f83c2b", "#ff8424", "#ffd579")):
+                x = sign * (11.8 + 1.18 * i)
+                for dz in (-1, 1):
+                    panel.wall.poly([panel.at(x + sign * k, 0.22, 8.1 + z * dz)
+                                     for k, z in [(0, 0), (0.84, 0), (-3.25, 6.55), (-4.1, 6.55)]], srgb(colour))
+        panel.lettering(write, "HILL COUNTRY", 0, 0.23, 6.94, 2.42)
+        panel.lettering(write, "A U S T I N     /     T E X A S", 0, 0.23, 4.71, 0.82, srgb("#ffc786"))
 
 
 def bowl(tower, parts):
@@ -310,5 +387,5 @@ def build(parts, site):
     lattice(tower, parts)
     deck(tower, parts)
     veil(tower, parts)
-    stage(tower, parts)
+    stage(tower, parts, site.write)
     bowl(tower, parts)

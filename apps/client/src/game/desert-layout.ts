@@ -1,3 +1,4 @@
+import { desertArchitecture } from "./desert-architecture.ts";
 import type { DesertLandmarks } from "./desert-landmarks.ts";
 import { lampGains, type LampSpot } from "./desert-lamps.ts";
 import { buildingParts, type Footprint } from "./desert-buildings.ts";
@@ -249,7 +250,7 @@ function surroundings(
 ): Part[] {
   const base = list[0]?.y ?? 0;
   return [
-    ...buildingParts(venue.buildings, base, spots),
+    ...buildingParts(venue.buildings, stationAt(list, length, 0), spots),
     ...serviceParts(list, length, venue.service ?? [], spots),
     ...lotParts(venue.lots ?? [], base, spots),
     ...pavingParts(
@@ -299,6 +300,7 @@ export function desertParts(
       lamps(list, track),
       ...overheads(list, track.length, venue.gantries),
       ...props(list, track.length, venue),
+      ...desertArchitecture(list, track.length, venue),
       ...surroundings(list, track.length, venue, spots),
       ...venueParts(
         list,

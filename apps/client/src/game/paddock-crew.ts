@@ -1,4 +1,5 @@
 import * as THREE from "three/webgpu";
+import { attribute, positionLocal, sin, time } from "three/tsl";
 import { MeshoptSimplifier } from "meshoptimizer/simplifier";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { clone as cloneRig } from "three/examples/jsm/utils/SkeletonUtils.js";
@@ -10,7 +11,7 @@ import type { CrewSpot } from "./street-pit.ts";
 const kitMaterials = new Set(["crew suit", "crew shell"]);
 const poseShare = 0.4;
 const figureError = 0.01;
-const keptAttributes = ["position", "normal", "uv"] as const;
+const keptAttributes = ["position", "normal", "uv", "uv1"] as const;
 
 type Pose = Map<
   string,
@@ -65,7 +66,7 @@ function lighter(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
   );
   const [remap, unique] = MeshoptSimplifier.compactMesh(indices);
   const out = new THREE.BufferGeometry();
-  for (const name of keptAttributes) {
+  for (const name of [...keptAttributes, "gesture"]) {
     const attribute = attributeOf(geometry, name);
     if (!attribute) continue;
     const size = attribute.itemSize;
@@ -86,18 +87,34 @@ function bake(model: THREE.Object3D, clip: THREE.AnimationClip): Pose {
   const rig = cloneRig(model);
   const mixer = new THREE.AnimationMixer(rig);
   mixer.clipAction(clip).play();
-  mixer.setTime(clip.duration * poseShare);
-  rig.updateMatrixWorld(true);
   const pose: Pose = new Map();
-  rig.traverse((object) => {
-    if (!(object instanceof THREE.Mesh)) return;
-    if (object instanceof THREE.SkinnedMesh) object.skeleton.update();
-    const source = object.material as THREE.Material;
-    pose.set(source.name, {
-      geometry: lighter(skinned(object as THREE.Mesh)),
-      source,
+  for (const share of [poseShare, 0.77]) {
+    mixer.setTime(clip.duration * share);
+    rig.updateMatrixWorld(true);
+    rig.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      if (object instanceof THREE.SkinnedMesh) object.skeleton.update();
+      const source = object.material as THREE.Material;
+      const sample = skinned(object as THREE.Mesh);
+      const start = pose.get(source.name);
+      if (!start) {
+        pose.set(source.name, { source, geometry: sample });
+        return;
+      }
+      const end = sample.getAttribute("position");
+      const base = start.geometry.getAttribute("position");
+      const delta = new Float32Array(3 * base.count);
+      for (let i = 0; i < base.count; i++)
+        for (let axis = 0; axis < 3; axis++)
+          delta[i * 3 + axis] =
+            end.getComponent(i, axis) - base.getComponent(i, axis);
+      start.geometry.setAttribute(
+        "gesture",
+        new THREE.BufferAttribute(delta, 3),
+      );
+      start.geometry = lighter(start.geometry);
     });
-  });
+  }
   return pose;
 }
 
@@ -108,7 +125,14 @@ function teamMaterial(
 ): THREE.Material {
   const copy = (source as THREE.MeshStandardMaterial).clone();
   if (kitMaterials.has(source.name)) copy.map = map;
-  return surface(copy, anisotropy);
+  const made = surface(copy, anisotropy);
+  const phase = attribute("phase", "float");
+  const cycle = time.mul(phase.mul(0.12).add(1.6)).add(phase);
+  const weight = sin(cycle).mul(0.5).add(0.5);
+  made.positionNode = positionLocal.add(
+    attribute("gesture", "vec3").mul(weight),
+  );
+  return made;
 }
 
 type Parts = Map<
@@ -137,7 +161,12 @@ function teamParts(
     );
     for (const [name, { geometry, source }] of pose) {
       const entry = parts.get(name) ?? { source, pieces: [] };
-      entry.pieces.push(geometry.clone().applyMatrix4(place));
+      const piece = geometry.clone().applyMatrix4(place);
+      const offsets = piece.getAttribute("gesture") as THREE.BufferAttribute;
+      offsets.applyMatrix3(new THREE.Matrix3().setFromMatrix4(place));
+      const phase = new Float32Array(offsets.count).fill(spot.s % 6.28);
+      piece.setAttribute("phase", new THREE.BufferAttribute(phase, 1));
+      entry.pieces.push(piece);
       parts.set(name, entry);
     }
   }

@@ -688,8 +688,45 @@ function tower(
     [columnSize / 2, foot / 2 + 0.3, columnSize / 2],
     axes,
   );
-  box(parts.body, centre(foot + board / 2), [half, board / 2, deep], axes);
+  box(
+    parts.body,
+    centre(foot + board / 2),
+    [half - 0.095, board / 2, deep],
+    axes,
+  );
   const pitch = (board - 2 * plateInset) / plateLines;
+  for (const side of [-1, 1]) {
+    const column = (x: number, h: number) =>
+      centre(h).map((v, i) => v + side * x * (along[i] ?? 0));
+    box(
+      parts.body,
+      column(half - 0.057, foot + board / 2),
+      [0.055, board / 2, deep],
+      axes,
+    );
+    box(
+      parts.lamps,
+      column(half - 0.02, foot + board / 2),
+      [0.02, board / 2, deep * 0.34],
+      axes,
+    );
+    box(
+      parts.body,
+      column(half * 0.74, pylon.tall + 0.47),
+      [0.035, 0.57, 0.035],
+      axes,
+    );
+    box(
+      parts.body,
+      column(columnSize * 0.5, foot / 2),
+      [0.08, foot / 2, deep],
+      axes,
+    );
+  }
+  box(parts.body, centre(pylon.tall + 0.05), [half, 0.115, deep], axes);
+  box(parts.body, centre(foot - 0.12), [half, 0.12, deep], axes);
+  box(parts.lamps, centre(foot - 0.22), [half, 0.034, deep], axes);
+  box(parts.body, centre(0.16), [columnSize * 0.83, 0.28, deep], axes);
   for (const side of [1, -1]) {
     const normal = across.map((v) => v * side);
     for (let line = 0; line < plateLines; line++) {
