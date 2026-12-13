@@ -190,7 +190,7 @@ describe("circuit map content", () => {
   });
 
   test("turns have the real corner directions", () => {
-    const lefts = [1, 3, 5, 8, 10, 11, 12, 15, 19, 20];
+    const lefts = [1, 3, 5, 7, 9, 10, 11, 12, 15, 19, 20];
     for (const turn of map.turns)
       expect(turn.side, `turn ${String(turn.number)}`).toBe(
         lefts.includes(turn.number) ? "left" : "right",

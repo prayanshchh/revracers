@@ -40,11 +40,11 @@ const letterings: Lettering[] = [
   { text: "ORO ALTO", font: classic, spacing: 8, tint: gold },
   { text: "Corvina", font: script, spacing: 0, tint: pink },
   { text: "MIRAMONTE", font: classic, spacing: 6, tint: white },
-  { text: "LUNARA", font: modern, spacing: 14, tint: ice },
-  { text: "Bella Notte", font: script, spacing: 0, tint: white },
+  { text: "Lumière", font: script, spacing: 0, tint: gold },
+  { text: "STELLAR", font: modern, spacing: 11, tint: white },
   { text: "CASA BRAVA", font: modern, spacing: 8, tint: red },
-  { text: "ALTURA", font: modern, spacing: 16, tint: white },
-  { text: "Carnelian", font: script, spacing: 0, tint: red },
+  { text: "IMPERIUM", font: classic, spacing: 7, tint: red },
+  { text: "Bella Notte", font: script, spacing: 0, tint: gold },
   { text: "OPALINE", font: classic, spacing: 10, tint: ice },
   { text: "SUNDIAL", font: modern, spacing: 12, tint: gold },
   { text: "MONTE ALTO", font: classic, spacing: 6, tint: white },
@@ -52,8 +52,8 @@ const letterings: Lettering[] = [
   { text: "GOLDEN MILE", font: modern, spacing: 6, tint: gold },
   { text: "Silver Palm", font: script, spacing: 0, tint: ice },
   { text: "THE CITADEL", font: classic, spacing: 6, tint: white },
-  { text: "VERMILION", font: modern, spacing: 10, tint: red },
-  { text: "KESTREL GRAND", font: classic, spacing: 4, tint: gold },
+  { text: "LAGUNA", font: classic, spacing: 9, tint: white },
+  { text: "Kestrel", font: script, spacing: 0, tint: gold },
   { text: "Neon Royale", font: script, spacing: 0, tint: pink },
 ];
 
@@ -61,8 +61,8 @@ const columns = 2;
 const cellWidth = 512;
 const cellHeight = 96;
 const margin = 22;
-const halo = 12;
-const shine = 1.5;
+const halo = 9;
+const shine = 4.4;
 const standby = 0.12;
 
 function atlas(): THREE.CanvasTexture {

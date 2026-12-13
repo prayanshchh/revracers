@@ -1,3 +1,5 @@
+import { clubGuests } from "../../apps/client/src/game/desert-architecture.ts";
+import { stations } from "../../apps/client/src/game/training-layout.ts";
 import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -117,11 +119,15 @@ describe("dune bay circuit", () => {
   test("no building, stand, garage, terrace, service prop, car park, road or lawn lies between the walls", () => {
     const { parts } = desertParts(track, null, venue);
     const built = parts.filter((part) =>
-      /^(scenery walls|scenery shades|marquee walls|stand concrete|garage front|paddock hall|service white|lot surface|lot cars white|service roads|lawns)$/.test(
+      /^(Dune Bay decks|Dune Bay screens|Dune Bay frontages|Dune Bay skyline|scenery walls|scenery shades|marquee walls|stand concrete|garage front|paddock hall|service white|lot surface|lot cars white|service roads|lawns)$/.test(
         part.name,
       ),
     );
     expect(built.map((part) => part.name).sort()).toEqual([
+      "Dune Bay decks",
+      "Dune Bay frontages",
+      "Dune Bay screens",
+      "Dune Bay skyline",
       "garage front",
       "lawns",
       "lot cars white",
@@ -143,6 +149,31 @@ describe("dune bay circuit", () => {
           part.name,
         );
     }
+  });
+
+  test("hospitality guests stand on both decks behind the pit railings", () => {
+    const pad = venue.paddock;
+    if (!pad) throw new Error("missing paddock");
+    const list = stations(track, null);
+    const guests = clubGuests(list, track.length, pad);
+    expect(guests.length).toBeGreaterThan(0);
+    const floors = new Set<number>();
+    for (let i = 0; i < guests.length; i += 3) {
+      const { s, lateral } = lateralOf(
+        Number(guests[i]),
+        Number(guests[i + 2]),
+      );
+      expect(s).toBeGreaterThanOrEqual(pad.from - 1);
+      expect(s).toBeLessThanOrEqual(pad.to + 1);
+      expect(-lateral).toBeGreaterThan(pad.front - 1);
+      expect(-lateral).toBeLessThan(pad.front + 1);
+      const y = Number(guests[i + 1]);
+      expect(y).toBeGreaterThan(10);
+      expect(y + 2).toBeLessThan(pad.height);
+      floors.add(Math.round(y));
+    }
+    expect(floors.size).toBe(2);
+    expect(clubGuests(list, track.length, null)).toEqual([]);
   });
 
   test("nothing built around the circuit hangs in the air", () => {

@@ -28,6 +28,7 @@ import { replaceImage, swapLater } from "./upgrades.ts";
 import { loadPicture, releaseOnceUploaded } from "./preload.ts";
 import { screenBump } from "./track-surface.ts";
 import { compounds } from "./tyres.ts";
+import { tyreField } from "./frame-layout.ts";
 
 type FloatNode = THREE.Node<"float">;
 
@@ -38,21 +39,20 @@ const treadHalf = 0.21;
 const blocks = 3;
 const taps = 5;
 const turn = Math.PI * 2;
-const wallRubber = 0.018;
-const treadRubber = 0.021;
+const wallRubber = 0.024;
+const treadRubber = 0.03;
 const wornRubber = 0.032;
 const pickupRubber = 0.011;
 const paintGain = 0.82;
 const whitePaint = 0.6;
-const wallRoughness = 0.5;
+const wallRoughness = 0.57;
 const paintRoughness = 0.4;
-const treadRoughness = 0.52;
+const treadRoughness = 0.61;
 const pickupRoughness = 0.92;
 const reliefStrength = 0.022;
 const averagedFrom = 0.12;
 const averagedTo = 0.35;
 const shutter = 0.5;
-const cleanPickup = 0.4;
 const reflection = 0.5;
 const rimRadius = 0.2286;
 const treadRadius = 0.354;
@@ -95,6 +95,10 @@ export interface TyreLook {
   tread: number;
   blur: number;
   wear: number;
+  scrub: number;
+  graining: number;
+  inside: number;
+  phase: number;
   flat: number;
   flatTurn: number;
   shred: number;
@@ -106,12 +110,16 @@ export interface TyreLook {
 
 export const tyreWetness = uniform(0);
 
-export function tyreLook(): TyreLook {
+export function tyreLook(wheel = 0): TyreLook {
   return {
     compound: new THREE.Color(compounds[1].colour),
     tread: 0,
     blur: 0,
     wear: 0,
+    scrub: 0,
+    graining: 0,
+    inside: wheel % 2 === 0 ? 1 : -1,
+    phase: (wheel * 0.382) % 1,
     flat: 0,
     flatTurn: 0,
     shred: 0,
@@ -120,6 +128,15 @@ export function tyreLook(): TyreLook {
     dirt: 0,
     gravel: 0,
   };
+}
+
+export function setTreadFinish(
+  look: TyreLook,
+  state: ArrayLike<number>,
+  at: number,
+): void {
+  look.scrub = state[at + tyreField.scrub] ?? 0;
+  look.graining = state[at + tyreField.grain] ?? 0;
 }
 
 export function deflatedSag(leak: number): number {
@@ -259,6 +276,11 @@ function lookUniforms(condition: THREE.Texture) {
   const surface = uniform(new THREE.Vector4());
   const coat = uniform(new THREE.Vector4());
   const shape = uniform(new THREE.Vector4());
+  const finish = uniform(new THREE.Vector4());
+  finish.onObjectUpdate(({ object }) => {
+    const look = lookOf(object);
+    finish.value.set(look.scrub, look.graining, look.inside, look.phase);
+  });
   compound.onObjectUpdate(({ object }) => {
     const look = lookOf(object);
     const { r, g, b } = look.compound;
@@ -281,11 +303,17 @@ function lookUniforms(condition: THREE.Texture) {
     const look = lookOf(object);
     shape.value.set(look.sag, look.down.x, look.down.y, look.blur);
   });
-  return { compound, surface, coat, shape };
+  return { compound, surface, coat, shape, finish };
 }
 
 function detailed(look: TyreLook): boolean {
-  return look.wear > 0.3 || look.flat > 0 || look.shred > 0 || look.dirt > 0;
+  return (
+    look.scrub > 0 ||
+    look.wear > 0.3 ||
+    look.flat > 0 ||
+    look.shred > 0 ||
+    look.dirt > 0
+  );
 }
 
 type Vec2Node = THREE.Node<"vec2">;
@@ -311,12 +339,44 @@ function wrapped(turns: FloatNode): FloatNode {
   return fract(turns.add(0.5)).sub(0.5);
 }
 
+function contactFinish(
+  inside: FloatNode,
+  finish: Vec4Node,
+  wear: FloatNode,
+  worn: Vec4Node,
+  grit: FloatNode,
+) {
+  const pressure = inside.sub(0.09).abs();
+  const start = pressure.mul(pressure).mul(0.55);
+  const travel = finish.x.add(worn.g.sub(0.5).mul(0.45)).add(grit.mul(0.12));
+  const scrub = smoothstep(start, start.add(0.42), travel)
+    .mul(smoothstep(0, 0.16, finish.x))
+    .max(smoothstep(0, 0.018, wear));
+  const glaze = float(1).sub(
+    scrub.mul(float(1).sub(smoothstep(0.79, 0.94, inside.abs()).mul(0.65))),
+  );
+  const grain = finish.y;
+  const drift = worn.g.sub(0.5).mul(0.19).add(worn.b.sub(0.5).mul(0.09));
+  const centre = finish.w.mul(0.15).add(0.38);
+  const width = grain.mul(0.23).add(0.065);
+  const distance = inside.sub(centre).add(drift).abs();
+  const strip = float(1).sub(
+    smoothstep(width.mul(0.3), width.mul(1.6), distance),
+  );
+  const patch = smoothstep(0.25, 0.65, worn.g.add(grit.mul(0.3)));
+  const band = strip
+    .mul(smoothstep(0, 0.23, grain))
+    .mul(patch.mul(0.6).add(0.4));
+  const spread = smoothstep(0.09, 0.76, grain).mul(patch);
+  return { glaze, scoured: band.max(spread).mul(scrub) };
+}
+
 function buildMaterial(
   map: THREE.Texture,
   condition: THREE.Texture,
 ): THREE.MeshPhysicalNodeMaterial {
   const material = new THREE.MeshPhysicalNodeMaterial({ name: "tyre" });
-  const { compound, surface, coat, shape } = lookUniforms(condition);
+  const { compound, surface, coat, shape, finish } = lookUniforms(condition);
   const blur = shape.w;
   const wear = surface.x;
   const flat = surface.y;
@@ -359,7 +419,7 @@ function buildMaterial(
       shred.greaterThan(0),
       vec4(0),
       (at) => texture(condition, at).level(float(5)),
-      vec2(angle, conditionV),
+      vec2(angle.add(finish.w), conditionV),
     ).a,
   ).mul(step(0.001, shred));
   const spot = float(1)
@@ -421,10 +481,15 @@ function buildMaterial(
   );
   const aroundX = spin(dx).abs().max(blur);
   const aroundY = spin(dy);
-  const tread = texture(map, vec2(angle, treadV)).grad(
+  const treadAngle = angle.add(finish.w);
+  const tread = texture(map, vec2(treadAngle, treadV)).grad(
     vec2(aroundX, dFdx(treadV)),
     vec2(aroundY, dFdy(treadV)),
   ).rgb;
+  const tracks = texture(map, vec2(finish.w.add(0.043), treadV)).grad(
+    vec2(0, dFdx(treadV)),
+    vec2(0, dFdy(treadV)),
+  ).rg;
   const detail = compound.w.greaterThan(0.5);
   const conditionAt = (at: Vec2Node, gx: Vec2Node, gy: Vec2Node) =>
     texture(condition, at).grad(gx, gy);
@@ -432,7 +497,7 @@ function buildMaterial(
     detail,
     vec4(0.5, 0.5, 0.5, 0),
     conditionAt,
-    vec2(angle, conditionV),
+    vec2(treadAngle, conditionV),
     vec2(aroundX, dFdx(conditionV)),
     vec2(aroundY, dFdy(conditionV)),
   );
@@ -440,7 +505,7 @@ function buildMaterial(
     detail,
     vec4(0, 0, 0, 0.5),
     conditionAt,
-    vec2(angle, patternV),
+    vec2(treadAngle, patternV),
     vec2(aroundX, dFdx(patternV)),
     vec2(aroundY, dFdy(patternV)),
   );
@@ -453,6 +518,17 @@ function buildMaterial(
   );
   const grain = tread.r.sub(0.5).mul(2);
   const blobs = tread.g.sub(0.5).mul(2);
+  const grit = pattern.a.sub(0.5);
+  const { glaze, scoured } = contactFinish(
+    axial.div(local.w.max(1e-4)).mul(finish.z),
+    finish,
+    wear,
+    worn,
+    grit,
+  );
+  const rolls = scoured.mul(pattern.r);
+  const crease = scoured.mul(pattern.g);
+  const polished = glaze.mul(float(1).sub(step(0.5, treadKind).mul(0.65)));
   const pickup = smoothstep(
     0.35,
     0.75,
@@ -460,16 +536,16 @@ function buildMaterial(
   )
     .mul(smoothstep(0.55, 0.85, across))
     .mul(onTread)
-    .mul(mix(float(cleanPickup), float(1), wear));
+    .mul(mix(finish.x.mul(0.4), float(1), wear));
 
   const scuff = smoothstep(0.68, 1, wear);
   const matte = smoothstep(0.3, 0.9, wear);
-  const grained = smoothstep(0.3, 0.8, wear);
+  const fatigue = smoothstep(0.3, 0.8, wear);
   const cover = smoothstep(
-    float(0.9).sub(grained.mul(0.32)),
-    float(1.1).sub(grained.mul(0.32)),
+    float(0.9).sub(fatigue.mul(0.32)),
+    float(1.1).sub(fatigue.mul(0.32)),
     worn.g,
-  ).mul(grained);
+  ).mul(fatigue);
   const ripple = worn.r.sub(0.5);
   const granular = smoothstep(0.55, 1, wear)
     .mul(smoothstep(0.55, 1, wear))
@@ -522,16 +598,38 @@ function buildMaterial(
     .max(smoothstep(0.35, 1, coat.x).mul(coat.y).mul(dirtReach).mul(0.9))
     .mul(float(1).sub(groove.mul(0.8)));
 
-  const fresh = mix(float(treadRubber), float(wornRubber), wear).mul(
-    grain.mul(0.12).add(1),
-  );
+  const shoulder = smoothstep(0.65, 0.95, across);
+  const pressed = float(1).sub(smoothstep(0.5, 0.91, across));
+  const textureWeight = float(1).sub(wear.mul(0.65));
+  const rubberGrain = grain
+    .mul(textureWeight)
+    .mul(mix(float(0.48), float(0.2), polished));
+  const lines = tracks.r
+    .sub(0.5)
+    .mul(0.65)
+    .add(tracks.g.sub(0.5).mul(0.35))
+    .mul(finish.x)
+    .mul(smoothstep(0, 0.08, blur).mul(0.7).add(0.3));
+  const abrasion = grit.mul(finish.x).add(lines);
+  const fresh = mix(float(treadRubber), float(wornRubber), wear)
+    .mul(mix(float(1.13), float(0.62), polished))
+    .mul(abrasion.mul(0.58).add(1))
+    .mul(rubberGrain.mul(0.56).add(1))
+    .mul(float(1).sub(shoulder.mul(0.14)));
   const treadTone = mix(
     mix(fresh, float(scuffedRubber), scuff),
     float(lumpRubber),
     shred.mul(0.7),
   )
     .mul(lumps.mul(granular).mul(0.7).add(1))
-    .mul(ripple.mul(cover).mul(-0.9).add(1));
+    .mul(ripple.mul(cover).mul(-0.9).add(1))
+    .mul(
+      float(1)
+        .add(scoured.mul(0.06))
+        .sub(rolls.mul(0.62))
+        .sub(crease.mul(0.86))
+        .max(0.12),
+    );
   const spotTone = mix(
     mix(
       float(flatSpotDull),
@@ -542,7 +640,9 @@ function buildMaterial(
     smoothstep(0.16, 0.3, lumps),
   );
   const rubber = mix(
-    float(wallRubber).mul(float(1).add(scuff.mul(0.45))),
+    float(wallRubber).mul(
+      float(1).add(scuff.mul(0.45)).add(wall.b.sub(0.5).mul(0.93)),
+    ),
     mix(
       mix(mix(treadTone, float(lumpRubber), marbles), spotTone, flatMask),
       float(lumpRubber),
@@ -585,8 +685,15 @@ function buildMaterial(
   material.colorNode = soiled;
   const isPainted = paint.r.max(paint.g);
   const rough = mix(
-    float(wallRoughness).add(scuff.mul(0.12)),
+    float(wallRoughness).add(scuff.mul(0.12)).sub(wall.b.sub(0.5).mul(0.42)),
     float(treadRoughness)
+      .sub(shoulder.mul(0.08))
+      .sub(polished.mul(0.32))
+      .add(abrasion.mul(0.14))
+      .add(scoured.mul(0.1))
+      .sub(rolls.mul(0.32))
+      .add(rubberGrain.mul(0.21))
+      .sub(pressed.mul(wear).mul(0.1))
       .add(matte.mul(0.16))
       .add(scuff.mul(0.2))
       .sub(ripple.mul(cover).mul(0.2))
@@ -615,12 +722,30 @@ function buildMaterial(
   material.metalnessNode = float(0);
   material.specularIntensityNode = float(1)
     .sub(torn.mul(float(0.55).add(smoothstep(0.1, 0.5, cracks).mul(0.4))))
-    .sub(dirty.mul(0.4));
-  material.clearcoatNode = tyreWetness
-    .mul(wetCoat)
-    .mul(float(1).sub(groove.mul(0.6)));
-  material.clearcoatRoughnessNode = float(wetCoatRoughness);
+    .sub(dirty.mul(0.4))
+    .mul(float(1).sub(scoured.mul(onTread).mul(0.22)))
+    .mul(float(1).sub(crease.mul(onTread).mul(0.85)));
+  const sheen = polished
+    .mul(onTread)
+    .mul(float(1).sub(dirty))
+    .mul(float(1).sub(flatMask));
+  material.clearcoatNode = mix(
+    sheen.mul(0.19),
+    float(wetCoat),
+    tyreWetness,
+  ).mul(float(1).sub(groove.mul(0.6)));
+  material.clearcoatRoughnessNode = mix(
+    float(0.26),
+    float(wetCoatRoughness),
+    tyreWetness,
+  );
   const relief = paint.b
+    .sub(0.5)
+    .mul(mix(float(6), float(2.5).sub(polished.mul(1.65)), onTread))
+    .add(abrasion.mul(onTread).mul(5.2))
+    .add(rolls.mul(onTread).mul(17))
+    .sub(crease.mul(onTread).mul(4))
+    .add(rubberGrain.mul(onTread).mul(1.35))
     .add(pickup.mul(0.25))
     .add(ripple.mul(cover).mul(2.2))
     .add(lumps.mul(granular).mul(1.3))

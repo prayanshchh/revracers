@@ -27,10 +27,7 @@ PICKUP_ACROSS = 2.5
 NOISE_SPREAD = 0.15
 CONDITION_AROUND = 4096
 CONDITION_SEED = 27
-CIRCUMFERENCE = 2 * np.pi * 0.355
 FIELD_SPREAD = 0.17
-INTER = {"pitch": 36, "from": 0.14, "to": 0.93, "sweep": 0.075, "bend": 1.3, "width": 0.0028}
-WET = {"pitch": 26, "from": 0.05, "to": 0.97, "sweep": 0.3, "bend": 1.0, "width": 0.0042}
 
 
 def wall_row(radius):
@@ -121,7 +118,11 @@ def wall(rng):
         height += 0.16 * band(rows, wall_row(centre), wall_row(centre + 0.0007) - wall_row(centre))[:, None]
     height += 0.20 * gaussian_filter(np.maximum(colour, white), 0.6, mode="wrap")
     height += 0.18 * gaussian_filter(relief, 0.5, mode="wrap")
-    height += 0.025 * rubber_noise(rng, (ROWS, AROUND), 1.2, 1.2)
+    # Parting lines and very fine radial tool marks in the cured rubber.
+    wall_grain = unit_field(rng, (ROWS, AROUND), 0.9, 3.5)
+    height += 0.026 * wall_grain
+    height += 0.075 * band(rows, wall_row(0.308), 2)[:, None]
+    height += 0.070 * band(rows, wall_row(0.250), 2)[:, None]
     return colour, white, height
 
 
@@ -132,16 +133,28 @@ def tread(rng):
     grain /= grain.std()
     fine = rubber_noise(rng, (ROWS, AROUND), 2.0, 0.7)
     fine /= fine.std()
-    height = FLAT + 0.05 * grain + 0.035 * fine
+    # A fresh slick has a thin casting line, streaks along the direction
+    # of rotation and broader patches of release compound. The longer
+    # wavelengths keep the surface legible after texture filtering.
+    shape = (ROWS, AROUND)
+    scrub = unit_field(rng, shape, 69.0, 3.1)
+    mottling = unit_field(rng, shape, 36.0, 9.0)
+    pores = unit_field(rng, shape, 3.5, 1.5)
+    mold = unit_field(rng, (ROWS, 1), 0.0, 1.65)
+    seam = band(rows, ROWS / 2, 1.6)[:, None]
+    height = FLAT + 0.065 * grain + 0.04 * fine + 0.04 * pores + 0.05 * scrub + 0.19 * seam
+    tone = 0.53 * grain + 0.45 * scrub + 0.40 * mottling + 0.25 * mold + 0.37 * pores - 1.5 * seam
     axial = rows / ROWS * 2 * TREAD_HALF - TREAD_HALF
     for turn in (0.06, 0.31, 0.56, 0.81):
         for across in WEAR_MARKS:
             dy = (axial[:, None] - across) / 0.0026
             dx = ((columns[None, :] / AROUND - turn + 0.5) % 1.0 - 0.5) * 2 * np.pi * 0.35 / 0.0026
-            height -= 0.35 * np.clip(1 - np.hypot(dx, dy), 0, 1) ** 0.6
+            pit = np.clip((1 - np.hypot(dx, dy)) * 3, 0, 1)
+            height -= 0.38 * pit
+            tone -= 3 * pit
     blobs = rubber_noise(rng, (ROWS, AROUND), PICKUP_AROUND, PICKUP_ACROSS)
     blobs /= blobs.std()
-    return np.clip(0.5 + NOISE_SPREAD * grain, 0, 1), np.clip(0.5 + NOISE_SPREAD * blobs, 0, 1), height
+    return np.clip(0.5 + NOISE_SPREAD * tone, 0, 1), np.clip(0.5 + NOISE_SPREAD * blobs, 0, 1), height
 
 
 def unit_field(rng, shape, along, across):
@@ -169,24 +182,24 @@ def condition(rng):
     return ridges, cover, lumps, tear
 
 
-def groove(pattern, across, along):
-    side = np.sign(across)
-    t = (np.abs(across) - pattern["from"]) / (pattern["to"] - pattern["from"])
-    pitch = CIRCUMFERENCE / pattern["pitch"]
-    centre = pattern["sweep"] * np.clip(t, 0, 1) ** pattern["bend"] + np.where(side < 0, pitch / 2, 0)
-    phase = np.mod(along - centre, pitch)
-    distance = np.minimum(phase, pitch - phase)
-    ends = np.clip(np.minimum(t, 1 - t) * 40, 0, 1)
-    return np.clip((pattern["width"] - distance) / 0.0007 + 0.5, 0, 1) * ends
+def rolled_rubber(rng, shape, grit):
+    # Axial shear folds rubber into short ragged ridges. Warp the folds
+    # together in groups so a heavy patch has a consistent direction.
+    rows, columns = np.indices(shape, dtype=np.float32)
+    drift = 6.5 * unit_field(rng, shape, 14, 9) + 1.2 * unit_field(rng, shape, 3.2, 3)
+    folds = unit_field(rng, shape, 6.2, 0.85)
+    crests = map_coordinates(folds, [rows + drift, columns], order=1, mode="grid-wrap")
+    clumps = unit_field(rng, shape, 2.6, 1.65)
+    islands = unit_field(rng, shape, 10, 6.5)
+    rubber = crests * 0.77 + clumps * 0.55 + islands * 0.52 + (grit - 0.5) * 1.4
+    height = np.clip((rubber - 0.3) * 0.95, 0, 1) ** 0.62
+    # Dark creases under a curling edge survive at a grazing view angle.
+    lip = np.maximum(np.roll(height, 1, axis=0), np.roll(height, -1, axis=1))
+    crease = np.maximum(0, lip - height)
+    return height, np.maximum(crease, gaussian_filter(height, 1.4, mode="wrap") * 0.7)
 
 
 def treads(rng):
-    rows = (np.arange(ROWS, dtype=np.float32) + 0.5) / ROWS * 2 - 1
-    columns = (np.arange(CONDITION_AROUND, dtype=np.float32) + 0.5) / CONDITION_AROUND * CIRCUMFERENCE
-    across = np.repeat(rows[:, None], CONDITION_AROUND, axis=1)
-    along = np.repeat(columns[None, :], ROWS, axis=0)
-    inter = groove(INTER, across, along)
-    wet = groove(WET, across, along)
     shape = (ROWS, CONDITION_AROUND)
     coarse = 1 - np.abs(unit_field(rng, shape, 16.0, 13.0))
     medium = 1 - np.abs(unit_field(rng, shape, 7.0, 6.0))
@@ -194,7 +207,8 @@ def treads(rng):
     specks = unit_field(rng, (ROWS, CONDITION_AROUND), 0.7, 0.7)
     clumps = unit_field(rng, (ROWS, CONDITION_AROUND), 3.0, 3.0)
     grit = spread(0.7 * specks + 0.7 * clumps)
-    return inter, wet, chunks, grit
+    height, crease = rolled_rubber(rng, shape, grit)
+    return height, crease, chunks, grit
 
 
 def to_bytes(channel):

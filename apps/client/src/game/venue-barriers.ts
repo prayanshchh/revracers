@@ -148,13 +148,20 @@ export function armcoParts(
         point.at(top, -postBehind),
         postSize,
       );
-      for (let rail = 0; rail < count; rail++)
+      for (let rail = 0; rail < count; rail++) {
+        box(
+          posts,
+          point.at(railFirst + rail * railPitch, 0.029),
+          [0.019, 0.023, 0.023],
+          axes,
+        );
         box(
           posts,
           point.at(railFirst + rail * railPitch, -postBehind / 2),
           spacer,
           axes,
         );
+      }
     });
   }
   return { rails, posts };

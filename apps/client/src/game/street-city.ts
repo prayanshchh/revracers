@@ -1,3 +1,8 @@
+import { cityLights } from "./street-horizon.ts";
+import { Ornaments } from "./street-ornaments.ts";
+import { decorateHotels } from "./street-resorts.ts";
+import { frontages } from "./street-frontages.ts";
+import { exosphere, type NightShow } from "./street-show.ts";
 import * as THREE from "three/webgpu";
 import type { Entrance } from "./street-entrances.ts";
 import { type Building, buildingMesh } from "./street-facades.ts";
@@ -5,6 +10,7 @@ import type { Landmarks } from "./street-landmarks.ts";
 import { type Marquee, marqueeMesh } from "./street-marquee.ts";
 import {
   type Ground,
+  pavementHeight,
   type Street,
   streetMesh,
   waterMesh,
@@ -13,7 +19,16 @@ import { type Sign, signMesh } from "./street-screens.ts";
 import { speciesIndex } from "./scenery-trees.ts";
 import { hash } from "./street-shell.ts";
 import type { Venue } from "./street-venue.ts";
-import { float, uniform, vec3 } from "three/tsl";
+import {
+  float,
+  uniform,
+  vec3,
+  vec2,
+  positionLocal,
+  smoothstep,
+  sin,
+  fract,
+} from "three/tsl";
 
 export interface CityData {
   ground: Ground;
@@ -45,7 +60,11 @@ const palmHeights = [11, 17] as const;
 const leafyHeights = [7.5, 11.5] as const;
 const treeStride = 8;
 
-function groundMesh(ground: Ground): THREE.Mesh {
+function groundMesh(
+  ground: Ground,
+  globe: Landmarks["globe"],
+  show: NightShow,
+): THREE.Mesh {
   const geometry = new THREE.BufferGeometry();
   const positions: number[] = [];
   const uvs: number[] = [];
@@ -73,8 +92,28 @@ function groundMesh(ground: Ground): THREE.Mesh {
   const material = new THREE.MeshStandardNodeMaterial({
     side: THREE.DoubleSide,
   });
+  material.name = "city ground";
   material.colorNode = vec3(0.07, 0.068, 0.065);
   material.roughnessNode = float(0.95);
+  if (globe) {
+    const offset = positionLocal.xz.sub(vec2(globe.x, globe.z));
+    const radius = offset.length();
+    const edge = smoothstep(169, 76, radius);
+    const tiles = fract(offset.mul(0.32)).sub(0.5).abs();
+    const paving = smoothstep(0.46, 0.5, tiles.x.max(tiles.y))
+      .mul(-0.19)
+      .add(1);
+    const arc = sin(radius.mul(0.86)).mul(0.08).add(0.91);
+    const reflected = exosphere(show, float(0.13), float(-0.09))
+      .mul(0.16)
+      .mul(show.live);
+    material.emissiveNode = reflected
+      .add(vec3(0.014, 0.023, 0.049))
+      .mul(paving)
+      .mul(edge)
+      .mul(cityGlow)
+      .mul(arc);
+  }
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = "city_ground";
   mesh.receiveShadow = true;
@@ -250,6 +289,18 @@ function planted(list: number[], stride: number, palm: number): number[][] {
   return rows;
 }
 
+export function sidewalkCrowd(city: CityData, cleared: Clear): number[] {
+  const people = cleared(city.spectators, 3).slice();
+  for (let i = 0; i < people.length; i += 3)
+    people[i + 1] = pavementHeight(
+      city.ground,
+      people[i] ?? 0,
+      people[i + 2] ?? 0,
+      people[i + 1] ?? 0,
+    );
+  return people;
+}
+
 export function cityTrees(city: CityData, cleared: Clear): Float32Array {
   const palm = speciesIndex("palm");
   const rows = [
@@ -260,7 +311,11 @@ export function cityTrees(city: CityData, cleared: Clear): Float32Array {
   rows.forEach(([x = 0, y = 0, z = 0, kind = 0], i) => {
     const [low, high] = kind === palm ? palmHeights : leafyHeights;
     const height = low + (high - low) * hash(i * 1.7);
-    values.set([x, -z, y, height, kind, hash(i * 3.1 + 0.4)], i * treeStride);
+    const floor = pavementHeight(city.ground, x, z, y);
+    values.set(
+      [x, -z, floor - 0.04, height, kind, hash(i * 3.1 + 0.4)],
+      i * treeStride,
+    );
   });
   return values;
 }
@@ -268,17 +323,23 @@ export function cityTrees(city: CityData, cleared: Clear): Float32Array {
 export function buildCity(
   city: CityData,
   screens: THREE.Texture,
+  show: NightShow,
 ): THREE.Object3D {
   const root = new THREE.Group();
   root.name = "city";
+  const detail = new Ornaments();
+  decorateHotels(detail, city.buildings);
+  const { signs, letters } = frontages(detail, city.signs, city.marquees);
   root.add(
-    groundMesh(city.ground),
+    groundMesh(city.ground, city.landmarks?.globe, show),
+    cityLights(cityGlow),
     streetMesh(city.roads, city.ground, cityGlow),
     waterMesh(city.water, city.ground, cityGlow),
-    buildingMesh(city.buildings, cityGlow),
+    buildingMesh(city.buildings, cityGlow, city.ground),
     monorailMesh(city.monorail, city.monorailColumns),
-    signMesh(city.signs, screens, cityGlow),
-    marqueeMesh(city.marquees, cityGlow),
+    detail.mesh("hotel architecture", cityGlow),
+    signMesh(signs, screens, cityGlow, show),
+    marqueeMesh(letters, cityGlow),
   );
   return root;
 }

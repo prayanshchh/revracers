@@ -25,18 +25,18 @@ RUNOFF_BEFORE = 50.0
 RUNOFF_AFTER = 90.0
 RUNOFF_RAMP = 30.0
 RUNOFFS = (
-    (-1, 285.0, 420.0, 11.0, False),
-    (-1, 2030.0, 2170.0, 15.0, True),
-    (1, 3236.0, 3284.0, 5.0, False),
-    (-1, 5125.0, 5240.0, 12.0, False),
+    (-1, 285.0, 420.0, 11.0),
+    (-1, 2030.0, 2170.0, 15.0),
+    (1, 3236.0, 3284.0, 5.0),
+    (-1, 5160.0, 5205.0, 11.0),
 )
-ESCAPES = ((3232.0, 70.0),)
+ESCAPES = ((3215.0, 70.0),)
 ESCAPE_SMOOTHING = 4.0
 ESCAPE_CLOSE = 0.4
 ESCAPE_BLOCK = 1.8
 ESCAPE_SPILL = 6.0
-BOLLARDS = ((12, 4.0),)
-BOLLARD_SET = 0.35
+BOLLARDS = ((7, 2.0), (8, 2.0), (12, 4.0), (14, 2.0), (15, 2.0),)
+BOLLARD_SET = -0.28
 INSIDE_SHARE = 0.45
 APEX_VERGE = 0.4
 WALL_SMOOTHING = 30.0
@@ -58,12 +58,14 @@ ROUND = 4
 DEFAULT_WIDTH = 12.2
 PADDOCK_WIDTH = 13.2
 TURNS = (
-    (1, 318), (2, 540), (3, 589), (4, 714), (5, 1608), (6, 1860), (7, 2069), (8, 2126), (9, 2276),
-    (10, 2601), (11, 2626), (12, 3259), (13, 3700), (14, 5186), (15, 5315), (16, 5560), (17, 6048),
+    (1, 318), (2, 410), (3, 589), (4, 714), (5, 1608), (6, 1860), (7, 2069), (8, 2126), (9, 2276),
+    (10, 2750), (11, 3030), (12, 3245), (13, 3910), (14, 5205), (15, 5250), (16, 5325), (17, 6048),
 )
-TURN_SNAP = 40.0
+TURN_SNAP = 20.0
 PIT_ENTRY = 5985.0
 PIT_EXIT = 255.0
+PIT_REJOIN = 384.0
+PIT_EXIT_LANE = 4.6
 PIT_MOUTH = 50.0
 PIT_SPLAY = 40.0
 PIT_WALL = 9.9
@@ -72,14 +74,14 @@ PIT_LANE_SIGN = 16.0
 PIT_CLEAR = 2.4
 PIT_SPEED = 80
 GARAGE_FRONT = 24.0
-GARAGE_GAP = 5.0
+GARAGE_LEAD_IN = 13.0
+GARAGE_LEAD_OUT = 5.0
 GARAGE_BAYS = 25
 BAY_SPACING = 14.0
 FAST_LANE = 15.0
 BOX_LATERAL = 20.5
 PLAYER_BAY = 7
 STRAIGHTS = ((760.0, 1560.0), (3330.0, 5120.0))
-SPEED_TRAP = 5060.0
 
 
 def box(values, width):
@@ -160,17 +162,13 @@ def windowed_max(values, before, after):
 def runoff_profile(count, step, side):
     s = np.arange(count) * step
     out = np.zeros(count)
-    for sign, begin, end, width, _ in RUNOFFS:
+    for sign, begin, end, width in RUNOFFS:
         if sign != side:
             continue
         rise = np.clip((s - begin + RUNOFF_RAMP) / RUNOFF_RAMP, 0, 1)
         fall = np.clip((end + RUNOFF_RAMP - s) / RUNOFF_RAMP, 0, 1)
         out = np.maximum(out, width * np.minimum(rise, fall))
     return out
-
-
-def painted_runoffs():
-    return [["left" if sign > 0 else "right", begin, end] for sign, begin, end, _, painted in RUNOFFS if painted]
 
 
 def walls(kappa, half, step):
@@ -208,29 +206,29 @@ def ray_span(base, ray, frame, limits):
     return lo, hi
 
 
-def escape_road(path, step, half, right, start, reach):
+def escape_road(path, step, half, wall, start, reach, side=-1):
     i0 = int(round(start / step)) % len(path)
     tangent, normal = frames(path)
-    frame = (tangent[i0], normal[i0])
-    limits = ((0.0, reach), (-right[i0], half[i0] + ESCAPE_SPILL))
+    frame = (tangent[i0], -side * normal[i0])
+    limits = ((0.0, reach), (-wall[i0], half[i0] + ESCAPE_SPILL))
     return i0, frame, limits
 
 
-def escape_walls(path, step, half, right):
-    tangent, normal = frames(path)
-    out = right.copy()
-    for start, reach in ESCAPES:
-        i0, frame, limits = escape_road(path, step, half, right, start, reach)
+def escape_walls(path, step, half, wall, escapes=ESCAPES, side=-1):
+    _, normal = frames(path)
+    out = wall.copy()
+    for start, reach in escapes:
+        i0, frame, limits = escape_road(path, step, half, wall, start, reach, side)
         for i in (i0 + np.arange(int(round(2 * reach / step)))) % len(path):
-            lo, hi = ray_span(path[i] - path[i0], -normal[i], frame, limits)
+            lo, hi = ray_span(path[i] - path[i0], side * normal[i], frame, limits)
             if lo <= half[i] + BORDER and hi > out[i]:
                 out[i] = hi
-    out = np.maximum(right, box(out, ESCAPE_SMOOTHING))
+    out = np.maximum(wall, box(out, ESCAPE_SMOOTHING))
     count = len(path)
-    for start, reach in ESCAPES:
+    for start, reach in escapes:
         rows = (int(round(start / step)) + np.arange(int(round(2 * reach / step)))) % count
         peak = int(rows[np.argmax(out[rows])])
-        span = int(np.ceil((out[peak] - right[peak]) / (ESCAPE_CLOSE * step)))
+        span = int(np.ceil((out[peak] - wall[peak]) / (ESCAPE_CLOSE * step)))
         for k in range(peak + 1, peak + span + 1):
             out[k % count] = max(out[k % count], out[(k - 1) % count] - ESCAPE_CLOSE * step)
     return out
@@ -270,10 +268,11 @@ def corners(kappa, step):
 
 def kerbs(kappa, found, length):
     count = len(kappa)
+    step = length / count
     local = box(kappa, 6.0)
     masks = {"left": np.zeros(count, bool), "right": np.zeros(count, bool)}
     for corner in found:
-        reach = int(round(30 / STEP))
+        reach = int(round(30 / step))
         window = (corner["rows"][0] - reach + np.arange(len(corner["rows"]) + 2 * reach)) % count
         sign = np.sign(corner["turn"])
         strength = np.abs(local[window]) * (np.sign(local[window]) == sign)
@@ -285,17 +284,17 @@ def kerbs(kappa, found, length):
         tail = np.flatnonzero(strength[apex:] >= EXIT_SHARE * peak)
         last = apex + int(tail.max())
         masks[outside][window[apex + (last - apex) // 3 : last + 1]] = True
-        masks[outside][(window[last] + np.arange(1, int(round(EXIT_KERB / STEP)))) % count] = True
+        masks[outside][(window[last] + np.arange(1, int(round(EXIT_KERB / step)))) % count] = True
     out = []
     for side, mask in masks.items():
         for begin, size in spans(merged(mask, KERB_LONGEST_PAUSE)):
-            if size * STEP < KERB_SHORTEST:
+            if size * step < KERB_SHORTEST:
                 continue
             out.append({
                 "kind": "kerb",
                 "side": side,
-                "from": round(begin * STEP % length, 3),
-                "to": round((begin + size) * STEP % length, 3),
+                "from": round(begin * step % length, 3),
+                "to": round((begin + size) * step % length, 3),
                 "width": KERB_WIDTH,
             })
     return sorted(out, key=lambda k: k["from"])
@@ -344,6 +343,34 @@ def node_widths(osm, chain):
     return np.array([width.get(node, DEFAULT_WIDTH) for node in chain])
 
 
+# The road relation switches carriageways at Koval and follows the normal
+# diagonal slip road at Harmon. The race uses the full intersections. Anchor
+# the temporary route to the mapped approaches (local east, north in metres).
+RACE_LINKS = (
+    # Round the approach to Sands before the crossing.
+    (12638889521, 11052835397, (
+        (191, 1468), (194, 1482), (192, 1495), (184, 1505),
+    )),
+    (5717469570, 137402151, (
+        (-96, 1517), (-136, 1519), (-172, 1523), (-209, 1533),
+    )),
+    (11348729066, 2852160864, (
+        (-953.5, -17), (-913, -17), (-863, -67), (-852, -74),
+    )),
+)
+
+
+def race_route(osm):
+    chain = circuit_chain(osm)
+    points = osm.local([osm.nodes[n] for n in chain]).tolist()
+    widths = node_widths(osm, chain).tolist()
+    for entry, exit_node, link in reversed(RACE_LINKS):
+        a, b = chain.index(entry), chain.index(exit_node)
+        points[a + 1:b] = link
+        widths[a + 1:b] = np.linspace(widths[a], widths[b], len(link) + 2)[1:-1]
+    return np.array(points), np.array(widths)
+
+
 def resample(position, values, length):
     count = int(round(length / SPACING))
     fine = np.arange(len(position)) * length / len(position)
@@ -371,18 +398,21 @@ def pit_walls(s, left, length):
 
 
 def pit_lane(s, xy, values, length):
-    rows = np.flatnonzero(on_arc(s, PIT_ENTRY, PIT_EXIT, length))
+    rows = np.flatnonzero(on_arc(s, PIT_ENTRY, PIT_REJOIN, length))
     rows = rows[np.argsort((s[rows] - PIT_ENTRY) % length)]
     forward = np.roll(xy, -1, 0) - np.roll(xy, 1, 0)
     forward /= np.linalg.norm(forward, axis=1)[:, None]
     normal = np.stack([-forward[:, 1], forward[:, 0]], 1)
     wall = values["left"][rows]
     lateral = np.minimum((PIT_WALL + wall) / 2, wall - PIT_CLEAR)
+    corner = eased((s[rows] - PIT_EXIT + 10.0) / 26.0)
+    corner[s[rows] > PIT_REJOIN] = 0
+    lateral += (PIT_EXIT_LANE - lateral) * corner
     lane = xy[rows] + normal[rows] * lateral[:, None]
     wall_start = (PIT_ENTRY + PIT_MOUTH) % length
     wall_end = (PIT_EXIT - PIT_MOUTH) % length
-    garage_start = (wall_start + GARAGE_GAP) % length
-    garage_end = (wall_end - GARAGE_GAP) % length
+    garage_start = (wall_start + GARAGE_LEAD_IN) % length
+    garage_end = (wall_end - GARAGE_LEAD_OUT) % length
     span = (garage_end - garage_start) % length
     spacing = span / max(GARAGE_BAYS, int(span // BAY_SPACING))
     return {
@@ -391,6 +421,7 @@ def pit_lane(s, xy, values, length):
         "wallStart": round(wall_start, 3),
         "wallEnd": round(wall_end, 3),
         "exit": round(PIT_EXIT % length, 3),
+        "rejoin": PIT_REJOIN,
         "pitWall": PIT_WALL,
         "speedLimit": PIT_SPEED,
         "centerline": [
@@ -419,9 +450,8 @@ def nearest_distance(path, length, point):
 def build(root):
     osm = Osm(root / "source" / "osm.json")
     terrain = Terrain(root / "source" / "dem.png", osm)
-    chain = circuit_chain(osm)
-    points = osm.local([osm.nodes[n] for n in chain])
-    raw, _, widths = densify(points, node_widths(osm, chain))
+    points, road_widths = race_route(osm)
+    raw, _, widths = densify(points, road_widths)
     raw_length = np.sum(np.linalg.norm(np.roll(raw, -1, 0) - raw, axis=1))
     path = smooth_path(raw, raw_length)
     length = float(np.sum(np.linalg.norm(np.roll(path, -1, 0) - path, axis=1)))
@@ -430,6 +460,7 @@ def build(root):
     width = box(box(widths, WIDTH_SMOOTHING), WIDTH_SMOOTHING)
     half = width / 2
     left, right = walls(kappa, half, step)
+    left = escape_walls(path, step, half, left, ((1582.0, 58.0),), 1)
     right = escape_walls(path, step, half, right)
     ground = terrain(path)
     ground = gaussian_filter1d(ground, HEIGHT_SIGMA / step, mode="wrap")
@@ -472,25 +503,25 @@ def build(root):
         window = (centre + np.arange(-reach, reach + 1)) % len(local)
         best = int(window[np.argmax(np.abs(local[window]))])
         turns.append({"number": number, "distance": round(best * step, 1), "side": "left" if local[best] > 0 else "right"})
+    at = {turn["number"]: turn["distance"] for turn in turns}
     track = {
         "id": root.name,
         "name": "Neon Boulevard Circuit",
         "length": round(length, 3),
         "width": DEFAULT_WIDTH,
         "runoff": BORDER,
-        "paintedRunoff": painted_runoffs(),
         "sideSurface": "asphalt-lines",
         "maxRadius": MAX_RADIUS,
         "local": {"station": "KLAS", "precipitation": 106, "timeOfDay": 22.0, "latitude": 36.1147, "longitude": -115.1728, "altitude": 620},
         "centerline": centerline,
         "surfaces": surfaces,
         "pitLane": pit_lane(s, xy, values, length),
-        "sectors": [round(length / 3, 3), round(2 * length / 3, 3)],
+        "sectors": [round(at[5] + 90, 1), round(at[12] + 140, 1)],
         "startLine": round(start, 3),
         "grid": grid,
         "turns": turns,
         "straights": [list(pair) for pair in STRAIGHTS],
-        "speedTrap": SPEED_TRAP,
+        "speedTrap": round(at[14] - 140, 1),
         "props": props(path, step, half, right, turns),
     }
     report = {

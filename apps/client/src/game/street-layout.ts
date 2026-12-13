@@ -23,10 +23,17 @@ import {
 import {
   boxCentres,
   type CrewSpot,
-  crewSpots,
   type GarageCar,
   garageCars,
 } from "./street-pit.ts";
+import {
+  startBanner,
+  brakingBoards,
+  crosswalks,
+  lightingTrusses,
+  onRig,
+  roadDashesAt,
+} from "./street-fixtures.ts";
 import { type TrackProp, trackProps } from "./street-props.ts";
 import { type Venue, venueParts } from "./street-venue.ts";
 import dressing from "../../../../content/tracks/neon-boulevard/dressing.json";
@@ -57,8 +64,8 @@ interface StreetPit {
 export interface StreetTrack extends TrainingTrack {
   name: string;
   pitLane: StreetPit;
-  paintedRunoff: [string, number, number][];
   props?: TrackProp[];
+  turns?: { number: number; distance: number; side: string }[];
 }
 
 interface Run {
@@ -80,7 +87,7 @@ export interface StreetPole {
 const barrierHeight = 1.1;
 const barrierThickness = 0.6;
 const wrapLength = barrierHeight * wrapAspect;
-const crossingBoards = ["boulevard tag", "revracers", "boulevard prix"];
+const crossingBoards = ["boulevard tag", "boulevard prix", "aurenne"];
 const fenceInset = 0.22;
 const fenceKnee = 3.9;
 const fenceTop = 4.5;
@@ -91,9 +98,9 @@ const postSize = 0.16;
 const railSize = 0.05;
 const poleSpacing = 30;
 const poleSetback = 2.2;
-const poleHeight = 15;
+const poleHeight = 12.4;
 const poleArm = 2.6;
-const poleSize = 0.34;
+const poleSize = 0.22;
 const headLength = 1.5;
 const headWidth = 0.55;
 const headDepth = 0.18;
@@ -102,9 +109,6 @@ const cableSize = 0.035;
 const lampInset = 0.06;
 const runoffTile = 2;
 const runoffColumns = 4;
-const paintFrom = 3;
-const paintFull = 6;
-const paintRamp = 30;
 const laneWidth = 3.6;
 const laneDash = 3;
 const laneGap = 9;
@@ -191,6 +195,7 @@ function runRows(list: Station[], length: number, run: Run): Station[] {
 function laneDashes(list: Station[], track: TrainingTrack): Part {
   const builder = new Builder(1);
   for (let s = lanesFrom; s < lanesTo; s += laneDash + laneGap) {
+    if (!roadDashesAt(s)) continue;
     const a = stationAt(list, track.length, s);
     const b = stationAt(list, track.length, s + laneDash);
     const lanes = Math.floor((2 * a.half) / laneWidth);
@@ -203,15 +208,8 @@ function laneDashes(list: Station[], track: TrainingTrack): Part {
       builder.quad(first, first + 2, first + 3, first + 1);
     }
   }
+  crosswalks(list, track.length, builder);
   return builder.part("lane dashes", "track lane road paint");
-}
-
-function paintedAt(track: StreetTrack, s: number, sign: number): boolean {
-  return track.paintedRunoff.some(
-    ([side, from, to]) =>
-      (side === "left" ? 1 : -1) === sign &&
-      onArc(s, from - paintRamp, to + paintRamp, track.length),
-  );
 }
 
 function runoff(list: Station[], track: StreetTrack): Part {
@@ -227,17 +225,11 @@ function runoff(list: Station[], track: StreetTrack): Part {
         (_, k) => edge + ((wall - edge) * k) / (runoffColumns - 1),
       );
       const ordered = sign > 0 ? columns : [...columns].reverse();
-      const painted = paintedAt(track, station.s, sign)
-        ? Math.min(
-            Math.max((wall - edge - paintFrom) / (paintFull - paintFrom), 0),
-            1,
-          )
-        : 0;
       for (const distance of ordered) {
         const lateral = sign * distance;
         builder.vertex(place(station, lateral, -0.002), up, [
           [lateral / runoffTile, station.s / runoffTile],
-          [painted, 0],
+          [100, 0],
         ]);
       }
     }
@@ -291,13 +283,18 @@ function zoneRows(
   });
 }
 
+function panelU(zone: Zone, distance: number, sign: number): number {
+  return (sign > 0 ? distance - zone.start : zone.to - distance) / wrapLength;
+}
+
 export function barrierFaces(
   list: Station[],
   track: TrainingTrack,
   runs: Run[],
   boards: BoardSpan[],
+  material = "track wall wraps",
 ): Part {
-  const builder = new Builder(1);
+  const builder = new Builder(2);
   for (const run of runs)
     for (const back of run.backed ? [false, true] : [false]) {
       const facing = back ? -run.sign : run.sign;
@@ -307,16 +304,17 @@ export function barrierFaces(
         for (const { station, s } of rows) {
           const wall = run.lateral(station) + (back ? barrierThickness : 0);
           const normal = [-station.lx * facing, 0, -station.lz * facing];
-          const u = (facing > 0 ? s - zone.start : zone.to - s) / wrapLength;
+          const u = panelU(zone, s, facing);
           for (const height of [0, barrierHeight])
             builder.vertex(place(station, run.sign * wall, height), normal, [
               [u, wrapV(zone.row, height / barrierHeight)],
+              [s, height],
             ]);
         }
         builder.grid(rows.length, 2, first, facing < 0);
       }
     }
-  return builder.part("wall wraps", "track wall wraps");
+  return builder.part("wall wraps", material);
 }
 
 export function facing(
@@ -476,6 +474,20 @@ export function beam(
   box(builder, centre, [size / 2, length / 2, size / 2], [side, axis, other]);
 }
 
+function fenceUpright(builder: Builder, station: Station, side: number) {
+  const across = [station.lx, 0, station.lz];
+  const axes = [across, up, [-station.lz, 0, station.lx]];
+  const at = (rise: number, offset = 0) => place(station, side + offset, rise);
+  const centre = (barrierHeight + fenceKnee) / 2;
+  const height = (fenceKnee - barrierHeight) / 2;
+  box(builder, at(barrierHeight + 0.024), [0.18, 0.024, 0.166], axes);
+  box(builder, at(centre), [0.073, height, 0.017], axes);
+  for (const edge of [-1, 1])
+    box(builder, at(centre, edge * 0.078), [0.012, height, 0.072], axes);
+  for (const rise of [1.9, 3.5])
+    box(builder, at(rise), [0.103, 0.043, 0.095], axes);
+}
+
 export function fencePosts(
   list: Station[],
   track: TrainingTrack,
@@ -495,10 +507,10 @@ export function fencePosts(
         run.from + (k * span) / count,
       );
       const wall = run.lateral(station) + fenceInset;
-      const foot = place(station, sign * wall, barrierHeight);
+      fenceUpright(builder, station, sign * wall);
       const knee = place(station, sign * wall, fenceKnee);
       const tip = place(station, sign * (wall - fenceLean), fenceTop);
-      beam(builder, foot, knee, postSize);
+
       beam(builder, knee, tip, postSize);
       if (previousTip) beam(builder, previousTip, tip, railSize);
       previousTip = tip;
@@ -553,6 +565,7 @@ function streetPoles(list: Station[], track: StreetTrack): StreetPole[] {
   for (const sign of [1, -1])
     for (let k = 0; k < count; k++) {
       const s = ((k + (sign > 0 ? 0 : 0.5)) * track.length) / count;
+      if (onRig(s)) continue;
       const station = stationAt(list, track.length, s);
       const lateral = poleLateral(station, sign, track);
       const reach = Math.min(poleArm, lateral - station.half + 1.5);
@@ -569,24 +582,45 @@ function streetPoles(list: Station[], track: StreetTrack): StreetPole[] {
   return poles;
 }
 
-function poleSteel(poles: StreetPole[]): Part {
-  const builder = new Builder(1);
-  for (const pole of poles) {
-    beam(builder, pole.base, pole.arm, poleSize);
-    beam(builder, pole.arm, pole.head, poleSize * 0.55);
-    const dx = (pole.head[0] ?? 0) - (pole.arm[0] ?? 0);
-    const dz = (pole.head[2] ?? 0) - (pole.arm[2] ?? 0);
-    const l = Math.hypot(dx, dz) || 1;
-    const across = [dx / l, 0, dz / l];
-    const along = [-(across[2] ?? 0), 0, across[0] ?? 0];
-    box(
-      builder,
-      pole.head,
-      [headWidth / 2, headDepth / 2, headLength / 2],
-      [across, up, along],
+function lightColumn(builder: Builder, pole: StreetPole) {
+  const lift = (p: number[], by: number) =>
+    p.map((v, i) => (i === 1 ? v + by : v));
+  const base = lift(pole.base, -2);
+  beam(builder, base, pole.arm, poleSize);
+  beam(builder, base, lift(pole.base, 0.74), 0.37);
+  beam(builder, lift(pole.base, 0.71), lift(pole.base, 0.82), 0.42);
+  beam(builder, lift(pole.arm, -0.29), lift(pole.arm, 0.1), 0.3);
+  beam(builder, pole.arm, pole.head, poleSize * 0.55);
+  const brace = pole.arm.map((v, i) => v * 0.4 + (pole.head[i] ?? v) * 0.6);
+  beam(builder, lift(pole.arm, -1.18), brace, 0.086);
+}
+
+function lampCasing(builder: Builder, pole: StreetPole) {
+  const head = vec3Of(pole.head),
+    arm = vec3Of(pole.arm);
+  const across = unit([head[0] - arm[0], 0, head[2] - arm[2]]);
+  const along: Vec3 = [-across[2], 0, across[0]];
+  for (const offset of [-0.58, -0.24, 0.24, 0.58]) {
+    const fin = head.map(
+      (v, i) => v + offset * (along[i] ?? 0) + 0.117 * (up[i] ?? 0),
     );
+    box(builder, fin, [headWidth * 0.47, 0.053, 0.025], [across, up, along]);
   }
-  return builder.part("pole steel", "track pole steel");
+  box(
+    builder,
+    head,
+    [headWidth / 2, headDepth / 2, headLength / 2],
+    [across, up, along],
+  );
+}
+
+function streetLighting(list: Station[], track: StreetTrack) {
+  const poles = streetPoles(list, track);
+  const builder = new Builder(1);
+  for (const pole of poles) lightColumn(builder, pole);
+  lightingTrusses(list, track.length, poles, builder);
+  for (const pole of poles) lampCasing(builder, pole);
+  return { poles, steel: builder.part("pole steel", "track pole steel") };
 }
 
 const lampCorners = [
@@ -652,6 +686,7 @@ export function pitMarkings(
   list: Station[],
   track: StreetTrack,
   diagonals = true,
+  rectangles = true,
 ): Part {
   const builder = new Builder(1);
   const pit = track.pitLane;
@@ -687,6 +722,7 @@ export function pitMarkings(
     () => sign * (workingLane + pitLine / 2),
     0.004,
   );
+  if (!rectangles) return builder.part("pit markings", "track lane road paint");
   const bays = Math.round(garageSpan / pit.baySpacing);
   const near = sign * (pit.boxLateral - boxWidth / 2);
   const far = sign * (pit.boxLateral + boxWidth / 2);
@@ -746,7 +782,7 @@ export function streetParts(
   const side = venue.paddock
     ? { ...venue.paddock, wall: track.pitLane.pitWall }
     : null;
-  const poles = streetPoles(list, track);
+  const { poles, steel } = streetLighting(list, track);
   const over = overheads(list, track, bridges);
   const runs = wallRuns(track);
   return {
@@ -755,24 +791,26 @@ export function streetParts(
       edgeLines(list, track),
       markings(list, track),
       laneDashes(list, track),
-      pitMarkings(list, track),
+      pitMarkings(list, track, true, false),
       kerbs(list, track),
       runoff(list, track),
-      barrierFaces(list, track, runs, dressing.boards),
+      barrierFaces(list, track, runs, dressing.boards, "track barrier print"),
       barrierBody(list, track, runs),
       fenceMesh(list, track, runs),
       fencePosts(list, track, runs),
-      poleSteel(poles),
+      brakingBoards(list, track.length, track.turns ?? []),
+      steel,
       poleLamps(poles),
       ...over,
       gantry(list, track),
+      startBanner(list, track),
       lamps(list, track),
       trackProps(list, track.length, track.props ?? []),
       ...venueParts(list, track, venue, track.pitLane),
       ...hospitality(list, track.length),
     ],
     poles,
-    crew: side ? crewSpots(list, track.length, side) : [],
+    crew: [],
     cars: side ? garageCars(side, track.length) : [],
   };
 }

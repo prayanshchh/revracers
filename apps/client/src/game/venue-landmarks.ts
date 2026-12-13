@@ -3,6 +3,7 @@ import {
   cameraViewMatrix,
   cos,
   float,
+  attribute,
   materialColor,
   mix,
   normalLocal,
@@ -79,8 +80,10 @@ function dressed(
   if (flagPart.test(mesh.name)) waving(material);
   if (fabricLook.test(source.name)) translucent(material, fabricLift);
   if (glassLook.test(source.name)) curtain(material);
+  if (source.name === "landmark paint")
+    material.emissiveNode = attribute("color", "vec3").mul(0.083);
   if (lampLook.test(source.name))
-    material.emissiveNode = materialColor.mul(lampGlow);
+    material.emissiveNode = attribute("color", "vec3").mul(lampGlow);
   made.set(source, material);
   return material;
 }

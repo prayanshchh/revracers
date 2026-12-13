@@ -13,6 +13,7 @@ import cockpit
 import design
 import details
 import running
+import race_trim
 from cockpit import WHEEL_X, WHEEL_Z
 from shapes import PARTS, material, to_blender
 
@@ -332,6 +333,9 @@ def lod_materials(mesh):
 
 def lod():
     for obj in list(bpy.data.objects):
+        if obj.type == "MESH" and obj.name.startswith("links-"):
+            for name in ("Joint", "Reach"):
+                obj.data.uv_layers.remove(obj.data.uv_layers[name])
         if obj.type == "MESH" and (obj.name == "steering-wheel" or obj.name.startswith("steering-wheel")):
             bpy.data.objects.remove(obj)
     flap = bpy.data.objects.get(aero.FLAP_GROUP)
@@ -398,6 +402,7 @@ def main():
     (work / "atlas.json").write_text(json.dumps({"size": ATLAS, "pixelsPerMetre": scale * ATLAS, "islands": rects}))
     if should_bake:
         bake(atlas, work)
+    race_trim.fit()
     assemble()
     export(out / "car.glb")
     full = triangles()

@@ -1,3 +1,4 @@
+import { type Ground, pavementHeight } from "./street-roads.ts";
 import * as THREE from "three/webgpu";
 import {
   clamp,
@@ -97,8 +98,8 @@ const plinthLedge = 0.55;
 const plinthBand = 0.7;
 const pierWidth = 0.8;
 const pierDepth = 0.42;
-const warm: Rgb = [1, 0.8, 0.54];
-const soft: Rgb = [1, 0.9, 0.74];
+const warm: Rgb = [1, 0.57, 0.23];
+const soft: Rgb = [1, 0.78, 0.52];
 const cool: Rgb = [0.78, 0.87, 1];
 const none: Rgb = [0, 0, 0];
 
@@ -109,12 +110,12 @@ function scaled(colour: Rgb, by: number): Rgb {
 const stone: FacadeStyle = {
   wall: [0.6, 0.5, 0.36],
   glass: 0,
-  wash: scaled(warm, 0.56),
-  lit: 0.05,
+  wash: scaled(warm, 1.02),
+  lit: 0.32,
   crown: scaled(warm, 0.69),
   pier: 0.7,
   accent: none,
-  warmth: 0.8,
+  warmth: 0.85,
   bay: 3.4,
   storey: 3.1,
   wide: 0.42,
@@ -122,7 +123,7 @@ const stone: FacadeStyle = {
   arch: 0,
   shop: 0,
   drift: 0,
-  level: 0.55,
+  level: 1.7,
   cornice: 0.8,
   tier: 12,
   roof: slateRoof,
@@ -133,7 +134,7 @@ const curtain: FacadeStyle = {
   wall: [0.02, 0.028, 0.038],
   glass: 1,
   wash: none,
-  lit: 0.012,
+  lit: 0.16,
   crown: scaled(cool, 0.24),
   pier: 0,
   accent: scaled(cool, 0.4),
@@ -147,7 +148,276 @@ const curtain: FacadeStyle = {
   roof: flatRoof,
 };
 
+const venetian: FacadeStyle = {
+  ...stone,
+  wall: [0.78, 0.71, 0.57],
+  wash: [1.06, 0.82, 0.55],
+  crown: [2, 1.8, 1.49],
+  accent: [0.88, 0.67, 0.36],
+  pier: 1,
+  bay: 4,
+  storey: 3.56,
+  wide: 0.75,
+  tall: 0.8,
+  lit: 0.18,
+  tier: 0,
+  roof: flatRoof,
+  cornice: 1.35,
+};
+const bronzeGlass: FacadeStyle = {
+  ...curtain,
+  wall: [0.14, 0.066, 0.031],
+  wash: [0.5, 0.26, 0.17],
+  crown: [1.56, 1, 0.67],
+  accent: [0.96, 0.6, 0.32],
+  warmth: 0.94,
+  lit: 0.097,
+  storey: 3.55,
+  bay: 3.7,
+  tall: 0.73,
+};
+const chateau: FacadeStyle = {
+  ...stone,
+  wall: [0.74, 0.53, 0.34],
+  wash: [1.67, 0.77, 0.25],
+  crown: [1.6, 1, 0.45],
+  accent: [0.77, 0.4, 0.13],
+  pier: 1,
+  bay: 3.83,
+  storey: 3.2,
+  wide: 0.56,
+  tall: 0.69,
+  tier: 9,
+};
+const hotelStyles: Record<string, FacadeStyle> = {
+  palazzo: {
+    ...venetian,
+    wall: [0.7, 0.56, 0.45],
+    wash: [1.19, 0.64, 0.29],
+    tier: 14,
+    bay: 4.25,
+  },
+  lagoon: venetian,
+  canal: { ...venetian, wash: [0.56, 0.79, 1], lit: 0.28, tier: 7 },
+  campanile: {
+    ...stone,
+    wall: [0.52, 0.145, 0.058],
+    wide: 0,
+    tall: 0,
+    lit: 0,
+    bay: 4.2,
+    pier: 1,
+    tier: 0,
+    roof: flatRoof,
+  },
+  nocturne: bronzeGlass,
+  encore: {
+    ...bronzeGlass,
+    accent: [1, 0.85, 0.68],
+    lit: 0.12,
+    wall: [0.11, 0.045, 0.023],
+  },
+  island: {
+    ...stone,
+    wall: [0.68, 0.49, 0.32],
+    wash: [1.15, 0.5, 0.22],
+    accent: [1, 0.09, 0.035],
+    tier: 6,
+    wide: 0.72,
+    bay: 4.4,
+  },
+  mirage: {
+    ...bronzeGlass,
+    wall: [0.22, 0.135, 0.065],
+    accent: [1, 0.73, 0.22],
+    storey: 3.36,
+  },
+  carnival: {
+    ...stone,
+    wall: [0.75, 0.65, 0.74],
+    wash: [0.66, 0.34, 1.05],
+    crown: [1.16, 0.63, 1.42],
+    accent: [1, 0.28, 0.08],
+    bay: 3.94,
+    wide: 0.6,
+    tier: 9,
+    roof: flatRoof,
+  },
+  link: {
+    ...curtain,
+    wall: [0.065, 0.085, 0.145],
+    crown: [0.09, 0.64, 1],
+    accent: [0.01, 0.51, 1.4],
+    drift: 1,
+    lit: 0.2,
+    storey: 3.26,
+  },
+  plume: {
+    ...curtain,
+    wall: [0.48, 0.13, 0.22],
+    wash: [1, 0.14, 0.31],
+    lit: 0.23,
+    crown: [1.45, 0.14, 0.44],
+    accent: [1.15, 0.074, 0.27],
+    tall: 0.68,
+    wide: 0.96,
+    storey: 3.12,
+    bay: 3.6,
+    warmth: 0.67,
+    tier: 6,
+    cornice: 0.93,
+  },
+  forum: {
+    ...venetian,
+    wall: [0.72, 0.68, 0.58],
+    wash: [1.07, 0.89, 0.65],
+    crown: [1.65, 1.26, 0.63],
+    accent: [0.8, 0.54, 0.35],
+    bay: 4.35,
+    wide: 0.6,
+    tier: 10,
+    storey: 3.35,
+  },
+  club: {
+    ...stone,
+    wall: [0.32, 0.105, 0.047],
+    wash: [1.3, 0.6, 0.2],
+    accent: [1, 0.17, 0.02],
+    arch: 1,
+    storey: 4.8,
+    shop: 1,
+    bay: 5.2,
+  },
+  horseshoe: {
+    ...curtain,
+    wall: [0.27, 0.29, 0.34],
+    lit: 0.25,
+    accent: [0.08, 0.16, 1],
+    crown: [0.35, 0.41, 1],
+    wide: 0.74,
+    storey: 3.25,
+  },
+  chateau,
+  versailles: {
+    ...chateau,
+    wall: [0.69, 0.57, 0.48],
+    crown: soft,
+    storey: 3.1,
+    tier: 7,
+    bay: 4.2,
+    wash: [1.08, 0.62, 0.36],
+  },
+  lake: {
+    ...stone,
+    wall: [0.87, 0.63, 0.4],
+    wash: [1.21, 0.75, 0.42],
+    crown: [1.6, 1.09, 0.49],
+    bay: 4.01,
+    storey: 3.49,
+    wide: 0.71,
+    tall: 0.76,
+    lit: 0.19,
+    pier: 1,
+    tier: 11,
+    roof: tileRoof,
+  },
+  cupola: {
+    ...venetian,
+    wall: [0.7, 0.43, 0.18],
+    bay: 4.2,
+    lit: 0.25,
+    wide: 0.53,
+  },
+  studio: {
+    ...stone,
+    wall: [0.6, 0.54, 0.48],
+    wash: [0.17, 0.34, 1.22],
+    crown: [1, 0.48, 0.27],
+    accent: [0.1, 0.55, 1],
+    pier: 0.9,
+    wide: 0.66,
+    tall: 0.77,
+    bay: 3.37,
+    tier: 10,
+    roof: flatRoof,
+  },
+  terraces: {
+    ...curtain,
+    lit: 0.26,
+    drift: 1,
+    bay: 3.82,
+    storey: 3.35,
+    tall: 0.82,
+    accent: [0.028, 0.24, 2.1],
+    crown: [0.24, 0.58, 1.2],
+  },
+  skyline: {
+    ...curtain,
+    accent: [0.11, 0.79, 1.48],
+    lit: 0.26,
+    wide: 0.8,
+    bay: 3.2,
+    storey: 3.48,
+  },
+  aria: {
+    ...curtain,
+    accent: [0.31, 0.53, 0.95],
+    lit: 0.24,
+    bay: 2.67,
+    storey: 3.83,
+    crown: [0.05, 0.51, 0.82],
+  },
+  crystal: {
+    ...curtain,
+    accent: [0.96, 0.74, 0.48],
+    lit: 0.2,
+    wide: 0.93,
+    bay: 2.36,
+    storey: 3.2,
+  },
+  signature: {
+    ...bronzeGlass,
+    wall: [0.34, 0.168, 0.032],
+    accent: [1, 0.72, 0.25],
+    storey: 3.43,
+    lit: 0.26,
+  },
+  suites: {
+    ...stone,
+    roof: flatRoof,
+    wall: [0.62, 0.55, 0.48],
+    bay: 3.89,
+    wide: 0.65,
+    crown: [1, 0.64, 0.34],
+    wash: [0.75, 0.47, 0.35],
+    tier: 6,
+    storey: 3.52,
+    lit: 0.28,
+  },
+  courtyard: {
+    ...stone,
+    wall: [0.83, 0.68, 0.51],
+    bay: 4.2,
+    wide: 0.59,
+    storey: 3,
+    lit: 0.42,
+    roof: tileRoof,
+    tier: 0,
+  },
+  villas: {
+    ...stone,
+    wall: [0.63, 0.57, 0.49],
+    bay: 4.67,
+    storey: 3.06,
+    wide: 0.53,
+    lit: 0.36,
+    roof: tileRoof,
+    tier: 0,
+  },
+};
+
 const styles: Record<string, FacadeStyle> = {
+  ...hotelStyles,
   cream: stone,
   ivory: {
     ...stone,
@@ -165,7 +435,7 @@ const styles: Record<string, FacadeStyle> = {
   sand: {
     ...stone,
     wall: [0.52, 0.4, 0.26],
-    wash: scaled(warm, 0.59),
+    wash: scaled([1, 0.44, 0.12], 1.48),
     crown: scaled(warm, 0.63),
     wide: 0.4,
     tall: 0.58,
@@ -182,7 +452,7 @@ const styles: Record<string, FacadeStyle> = {
   rose: {
     ...stone,
     wall: [0.6, 0.4, 0.42],
-    wash: scaled([1, 0.5, 0.62], 0.5),
+    wash: scaled([1, 0.075, 0.29], 1.1),
     crown: scaled([1, 0.25, 0.5], 0.69),
     accent: scaled([1, 0.15, 0.45], 0.9),
     pier: 0.4,
@@ -231,7 +501,7 @@ const styles: Record<string, FacadeStyle> = {
     bay: 3.2,
     wide: 0.36,
     tall: 0.36,
-    level: 0.42,
+    level: 1.25,
     cornice: 0,
     tier: 0,
     roof: flatRoof,
@@ -247,7 +517,7 @@ const styles: Record<string, FacadeStyle> = {
     bay: 3,
     wide: 0.5,
     tall: 0.45,
-    level: 0.6,
+    level: 1.25,
     cornice: 0,
     tier: 0,
     roof: flatRoof,
@@ -255,7 +525,7 @@ const styles: Record<string, FacadeStyle> = {
   glass: curtain,
   azure: {
     ...curtain,
-    lit: 0.008,
+    lit: 0.105,
     crown: scaled([0.2, 0.45, 1], 0.9),
     accent: scaled([0.12, 0.32, 1], 0.9),
     drift: 1,
@@ -263,7 +533,7 @@ const styles: Record<string, FacadeStyle> = {
   bronze: {
     ...curtain,
     wall: [0.09, 0.05, 0.025],
-    lit: 0.006,
+    lit: 0.08,
     crown: scaled([1, 0.95, 0.86], 1.5),
     accent: scaled([1, 0.9, 0.76], 0.3),
     warmth: 0.8,
@@ -272,7 +542,7 @@ const styles: Record<string, FacadeStyle> = {
   gold: {
     ...curtain,
     wall: [0.12, 0.08, 0.02],
-    lit: 0.008,
+    lit: 0.105,
     crown: scaled([1, 0.86, 0.5], 1.2),
     accent: scaled([1, 0.8, 0.4], 0.3),
     warmth: 0.9,
@@ -280,7 +550,7 @@ const styles: Record<string, FacadeStyle> = {
   crimson: {
     ...curtain,
     wall: [0.1, 0.015, 0.02],
-    lit: 0.008,
+    lit: 0.105,
     crown: scaled([1, 0.15, 0.1], 1.2),
     accent: scaled([1, 0.1, 0.1], 0.8),
     warmth: 0.9,
@@ -288,7 +558,7 @@ const styles: Record<string, FacadeStyle> = {
   emerald: {
     ...curtain,
     wall: [0.01, 0.07, 0.04],
-    lit: 0.01,
+    lit: 0.1,
     crown: scaled([0.3, 1, 0.55], 1),
     accent: scaled([0.2, 1, 0.5], 0.6),
   },
@@ -305,7 +575,7 @@ const styles: Record<string, FacadeStyle> = {
     wide: 0.5,
     tall: 0.6,
     shop: 0.85,
-    level: 0.8,
+    level: 1.25,
     cornice: 1,
     tier: 0,
     roof: tileRoof,
@@ -323,7 +593,7 @@ const styles: Record<string, FacadeStyle> = {
     tall: 0.66,
     arch: 1,
     shop: 0.7,
-    level: 0.8,
+    level: 1.25,
     cornice: 1.1,
     tier: 0,
   },
@@ -341,7 +611,7 @@ const styles: Record<string, FacadeStyle> = {
     wide: 0.8,
     tall: 0.45,
     shop: 1,
-    level: 0.8,
+    level: 1.25,
     cornice: 0.5,
     tier: 0,
     roof: flatRoof,
@@ -410,6 +680,16 @@ const styles: Record<string, FacadeStyle> = {
 };
 
 const classical = [
+  "palazzo",
+  "lagoon",
+  "lake",
+  "chateau",
+  "carnival",
+  "island",
+  "studio",
+  "forum",
+  "versailles",
+  "canal",
   "cream",
   "ivory",
   "sand",
@@ -435,7 +715,7 @@ for (const name of classical) {
       tall: 0.7,
       arch: 1,
       shop: 0.8,
-      level: 0.8,
+      level: 1.25,
       tier: 0,
     };
 }
@@ -453,18 +733,18 @@ const penthouseShare = 0.5;
 const penthouseLow = 3.5;
 const penthouseHigh = 8;
 const penthouseArea = 500;
-const fill = 0.055;
-const washStoreys = 2.2;
+const fill = 0.022;
+const washStoreys = 3.2;
 const crownFade = 1.7;
 const floodReach = 9;
 const floodFade = 34;
 const floodHigh = 0.32;
 const glassRough = 0.035;
 const wallRough = 0.88;
-const untiered = 1e5;
+const untiered = 4096;
 const weathering = 0.22;
 const coursing = 0.1;
-const floodShare = 0.6;
+const floodShare = 0.36;
 const mansardLimit = 34;
 const awningLimit = 12;
 const awningGap = 0.2;
@@ -489,20 +769,20 @@ const blockLength = 1.3;
 const jointWidth = 0.012;
 const jointShade = 0.2;
 const curtainShare = 0.55;
-const curtainLight = 0.3;
-const roomDim = 0.16;
+const curtainLight = 0.76;
+const roomDim = 0.36;
 const lampReach = 0.55;
-const lampGain = 1.6;
+const lampGain = 3.3;
 const shopModule = 2.2;
 const shopBack = 0.34;
 const shopStock = 0.5;
 const shopSpots = 2.4;
 const shelfColumns = 1.4;
-const farWindows = 0.22;
+const farWindows = 0.45;
 const blindShare = 0.4;
 const blindTone: Rgb = [0.2, 0.19, 0.17];
 const slatRows = 9;
-const glassSheen: Rgb = [0.006, 0.008, 0.012];
+const glassSheen: Rgb = [0.009, 0.017, 0.034];
 const coneSpread = 0.5;
 const coneNeck = 0.07;
 const coneGain = 0.3;
@@ -684,11 +964,17 @@ function addFlatRoof(
       parapetLight,
     );
   }
-  if (kind === "tower") addPenthouse(mesh, shell, top);
+  if (kind === "tower" && style.roof === flatRoof && style.glass === 1)
+    addPenthouse(mesh, shell, top);
   addClutter(mesh, shell, top);
 }
 
-function addBuilding(mesh: Mesh, building: Building, seed: number): void {
+function addBuilding(
+  mesh: Mesh,
+  building: Building,
+  seed: number,
+  ground: Ground,
+): void {
   const ring = ringOf(building.ring);
   if (ring.length < 3) return;
   const name = building.style in styles ? building.style : "cream";
@@ -702,6 +988,11 @@ function addBuilding(mesh: Mesh, building: Building, seed: number): void {
     bay: style.bay,
   };
   const top = building.base + building.height;
+  const foot = ring.reduce(
+    (y, p) => Math.min(y, pavementHeight(ground, p.x, p.y, y)),
+    building.base,
+  );
+  addWalls(mesh, shell, foot - 0.42, building.base, 0.012);
   addBody(mesh, shell, style, building);
   if (!addSlopedRoof(mesh, shell, style, building.kind === "tower", top))
     addFlatRoof(mesh, shell, style, building.kind, top);
@@ -806,7 +1097,7 @@ function facadeMaterial(
   const cell = floor(coord);
   const within = fract(coord);
   const spread = max(fwidth(coord.x), fwidth(coord.y));
-  const edge = spread.mul(1.2).add(0.012);
+  const edge = spread.mul(0.56).add(0.012);
   const side = float(1).sub(wide).mul(0.5);
   const sill = float(shopSill);
   const head = sill.add(tall);
@@ -854,7 +1145,7 @@ function facadeMaterial(
       .abs()
       .mul(storey),
   );
-  const line = fwidth(inner.x).mul(bay).add(frameWidth);
+  const line = spread.mul(bay).mul(0.18).add(frameWidth);
   const frame = float(1)
     .sub(smoothstep(line, line.mul(1.5), min(rim, bars.add(frameWidth * 0.5))))
     .mul(seen)
@@ -881,7 +1172,7 @@ function facadeMaterial(
   const street = step(cell.y, 0.5).mul(shop);
   const busy = step(hashNode(vec2(cell.y.mul(1.7), seed.mul(57.3))), 0.12)
     .mul(glass)
-    .mul(5)
+    .mul(2.5)
     .add(1);
   const share = lit.mul(busy).add(street).min(1);
   const on = step(chance, share);
@@ -997,7 +1288,68 @@ function facadeMaterial(
     .mul(mix(float(1), chosen.mul(dash).mul(2.2), step(0.5, drift)))
     .mul(glass);
   const roofline = smoothstep(1.4, 0.2, top);
-  const neon = accent.mul(lines.add(roofline)).mul(isWall);
+  const tower = smoothstep(36, 65, total);
+  const pinnacle = exp(top.abs().mul(-0.34));
+  const courseLight = exp(h.mod(tier).mul(-1.3)).mul(near);
+  const pilaster = smoothstep(0.11, 0.02, fromPier)
+    .mul(smoothstep(0.38, 0.5, fract(coord.x.mul(0.125)).sub(0.5).abs()))
+    .mul(near)
+    .mul(pier);
+  const tracery = courseLight
+    .mul(0.32)
+    .add(pilaster.mul(0.66))
+    .add(pinnacle.mul(1.7));
+  const neon = accent
+    .mul(lines.mul(0.68).add(roofline.mul(3.8)))
+    .add(crown.mul(tracery).mul(tower))
+    .mul(isWall);
+  const stripe = u.mul(0.34).add(slide.x.mul(3.7)).add(seed.mul(27));
+  const horizon = h.div(total.max(1));
+  const glint = sin(stripe.add(h.mul(0.008)))
+    .mul(0.5)
+    .add(0.5)
+    .pow(6)
+    .mul(sin(stripe.mul(0.177)).mul(0.5).add(0.5))
+    .mul(0.65)
+    .add(0.14)
+    .mul(glass)
+    .mul(near)
+    .mul(smoothstep(0.88, 0.16, horizon));
+  const skyline = mix(accent, vec3(0.32, 0.45, 0.86), 0.42)
+    .mul(glint)
+    .mul(0.5);
+  const reflection = mx_noise_float(
+    vec3(u.mul(0.023), h.mul(0.009), seed.mul(5)),
+  )
+    .add(0.38)
+    .max(0)
+    .pow(3)
+    .mul(glass)
+    .mul(pane);
+  const reflected = mix(
+    vec3(0.065, 0.13, 0.3),
+    vec3(0.32, 0.085, 0.042),
+    seed,
+  ).mul(reflection);
+
+  const streetLevel = smoothstep(19, 2, h).mul(near);
+  const rimlight = smoothstep(0.25, 1.63, slide.x.abs());
+  const beacon = u.add(slide.x.mul(4.8)).add(seed.mul(32));
+  const echoes = sin(beacon.mul(0.83)).mul(0.5).add(0.5).pow(8);
+  const signReflection = mix(
+    vec3(0.088, 0.18, 0.37),
+    vec3(0.48, 0.11, 0.042),
+    seed,
+  )
+    .mul(echoes.add(rimlight.mul(0.42)))
+    .mul(streetLevel)
+    .mul(pane)
+    .mul(ceiling);
+  const apron = smoothstep(0, 1.7, h).mul(0.54).add(0.46);
+  const splash = smoothstep(0.68, 1, fract(coord.x.mul(0.33).add(seed)))
+    .mul(streetLevel)
+    .mul(0.19);
+  const stoneLight = mix(float(1), apron.sub(splash), isWall);
   const grain = mx_noise_float(vec3(u.mul(0.11), h.mul(0.5), seed.mul(40)))
     .mul(0.5)
     .add(mx_noise_float(vec3(u.mul(1.3), h.mul(2.1), seed.mul(17))).mul(0.2))
@@ -1017,6 +1369,7 @@ function facadeMaterial(
   const tinted = mix(
     wall
       .mul(grain)
+      .mul(stoneLight)
       .mul(course)
       .mul(float(1).sub(blocks.mul(jointShade))),
     vec3(...frameTone),
@@ -1046,7 +1399,15 @@ function facadeMaterial(
   material.metalnessNode = glass.mul(pane).mul(0.4);
   material.emissiveNode = mix(
     mix(
-      tinted.mul(light).mul(solid).add(lamps).add(sheen).add(neon),
+      tinted
+        .mul(light)
+        .mul(solid)
+        .add(lamps)
+        .add(sheen)
+        .add(neon)
+        .add(reflected)
+        .add(skyline)
+        .add(signReflection),
       wall.mul(trimLight),
       isTrim,
     ),
@@ -1067,10 +1428,11 @@ function facadeMaterial(
 export function buildingMesh(
   buildings: Building[],
   glow: THREE.Node<"float">,
+  ground: Ground,
 ): THREE.Mesh {
   const mesh = new Mesh();
   buildings.forEach((building, index) => {
-    addBuilding(mesh, building, hash(index + 0.5));
+    addBuilding(mesh, building, hash(index + 0.5), ground);
   });
   const result = new THREE.Mesh(mesh.geometry(), facadeMaterial(glow));
   result.name = "city_buildings";

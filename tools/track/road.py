@@ -9,7 +9,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import billboards
 from materials import flat_material, material
-from palette import BRAND_ROWS
+from palette import BRAND_ROWS, word_key
 import pitlane
 import props
 import trackside
@@ -684,9 +684,9 @@ def runoff_words(track, root, derived, mat):
     for design in json.loads(plan.read_text())["designs"]:
         if design["kind"] != "word":
             continue
-        entry = layout["|".join(str(design.get(k, "")) for k in ("style", "emblem", "tracking", "slant", "colour"))]
+        entry = layout[word_key(design)]
         height = design["height"]
-        length = height * entry["aspect"]
+        length = height * entry["aspect"] * design.get("alongScale", 1)
         turn = np.radians(design.get("turn", 0.0))
         along = np.array([np.cos(turn), np.sin(turn)])
         up = np.array([-np.sin(turn), np.cos(turn)])

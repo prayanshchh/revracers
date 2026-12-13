@@ -3,6 +3,7 @@ import {
   float,
   instancedBufferAttribute,
   length,
+  mx_noise_float,
   smoothstep,
   uv,
   vec3,
@@ -69,6 +70,8 @@ const clippingTones = [
   [0.3, 0.26, 0.14],
 ] as const;
 const gravelDust = new THREE.Color(0.66, 0.6, 0.5);
+const sandGrade = new THREE.Color(0.96, 0.815, 0.695);
+const desertDust = new THREE.Color(0.56, 0.37, 0.219);
 const grassDust = new THREE.Color(0.42, 0.39, 0.3);
 
 export interface WheelContact {
@@ -263,7 +266,7 @@ export class GravelSpray {
   private dustCursor = 0;
   private lastTime: number | null = null;
 
-  constructor() {
+  constructor(private readonly desert = false) {
     this.stones = new THREE.InstancedMesh(
       pebble,
       rockMaterial(),
@@ -306,7 +309,14 @@ export class GravelSpray {
     material.positionNode = vec3(centre.x, centre.y, centre.z);
     material.scaleNode = centre.w;
     material.colorNode = vec4(tint, 1);
-    material.opacityNode = fade.mul(soft);
+    const opacity = fade.mul(soft);
+    if (desert) {
+      const billow = mx_noise_float(uv().mul(3.2));
+      const wisps = mx_noise_float(uv().mul(11.7));
+      material.opacityNode = opacity.mul(
+        billow.mul(0.59).add(wisps.mul(0.2)).add(0.93).clamp(0.26, 1.6),
+      );
+    } else material.opacityNode = opacity;
     this.dust = new THREE.InstancedMesh(
       new THREE.PlaneGeometry(1, 1),
       material,
@@ -363,7 +373,9 @@ export class GravelSpray {
     });
     stone.axis.randomDirection();
     const [r = 0.6, g = 0.56, b = 0.5] = throw_.tone;
-    this.stones.setColorAt(i, this.colour.setRGB(r, g, b));
+    this.colour.setRGB(r, g, b);
+    if (this.desert) this.colour.multiply(sandGrade);
+    this.stones.setColorAt(i, this.colour);
     if (this.stones.instanceColor) this.stones.instanceColor.needsUpdate = true;
   }
 
@@ -416,7 +428,13 @@ export class GravelSpray {
       vy: motion.vy * dustCarry + random(-dustDrift, dustDrift),
       vz: dustRise * random(0.5, 1.5),
     });
-    const tint = gravel ? gravelDust : grassDust;
+    if (this.desert && gravel) {
+      puff.life *= 1.21;
+      puff.peak *= 1.34;
+      puff.alpha *= 0.79;
+      puff.vz *= 0.78;
+    }
+    const tint = gravel ? (this.desert ? desertDust : gravelDust) : grassDust;
     this.dustTint.setXYZ(i, tint.r, tint.g, tint.b);
     this.dustTint.needsUpdate = true;
   }
@@ -457,6 +475,12 @@ export class GravelSpray {
       }
       alive += 1;
       const t = Math.min(1, puff.age / puff.life);
+      if (this.desert) {
+        const drag = Math.exp(-1.62 * dt);
+        puff.vx *= drag;
+        puff.vy *= drag;
+        puff.vz -= dt * 0.18;
+      }
       const size = dustStart + (puff.peak - dustStart) * Math.sqrt(t);
       centre.set([puff.x, puff.y, puff.z, size], i * 4);
       fade[i] = puff.alpha * (1 - t) * Math.min(1, t * 10);

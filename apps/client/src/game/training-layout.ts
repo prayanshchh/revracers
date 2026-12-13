@@ -620,17 +620,24 @@ export function box(
   }
 }
 
-function gantryFrame(list: Station[], track: TrainingTrack) {
+export function gantryFrame(list: Station[], track: TrainingTrack) {
   const station = stationAt(list, track.length, track.startLine);
   const forward = [-station.lz, 0, station.lx];
   const left = [station.lx, 0, station.lz];
-  return { station, forward, left, axes: [left, up, forward] };
+  return {
+    station,
+    forward,
+    left,
+    axes: [left, up, forward],
+    reach: station.half + track.runoff + gantryReach,
+    beam: gantryBeam,
+    clear: gantryClear,
+  };
 }
 
 export function gantry(list: Station[], track: TrainingTrack): Part {
   const builder = new Builder(1);
-  const { station, axes } = gantryFrame(list, track);
-  const reach = station.half + track.runoff + gantryReach;
+  const { station, axes, forward, reach } = gantryFrame(list, track);
   const top = gantryClear + gantryBeam / 2;
   for (const sign of [1, -1])
     box(
@@ -648,7 +655,9 @@ export function gantry(list: Station[], track: TrainingTrack): Part {
   const width = lampPods * lampGap * 1.6;
   box(
     builder,
-    place(station, 0, gantryClear - lampRows * lampGap * 0.5),
+    place(station, 0, gantryClear - lampRows * lampGap * 0.5).map(
+      (v, i) => v - ((forward[i] ?? 0) * gantryBeam) / 2,
+    ),
     [width / 2, (lampRows * lampGap) / 2 + 0.08, 0.12],
     axes,
   );
@@ -665,7 +674,7 @@ export function lamps(list: Station[], track: TrainingTrack): Part {
     for (let row = 0; row < lampRows; row++) {
       const y = centreY + ((lampRows - 1) / 2 - row) * lampGap;
       const centre = place(station, -lateral, y).map(
-        (v, i) => v + (back[i] ?? 0) * 0.13,
+        (v, i) => v + (back[i] ?? 0) * (gantryBeam / 2 + 0.13),
       );
       const first = builder.count;
       const uv = [pod + 0.5, 0.5 - row];

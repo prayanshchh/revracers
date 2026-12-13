@@ -3,35 +3,34 @@ import math
 import numpy as np
 
 from body import FRONT_AXLE, REAR_AXLE
-from shapes import lathe, loft, open_curve, superellipse, sweep, tube
+from shapes import PARTS, lathe, loft, open_curve, superellipse, sweep, tube
 
 FRONT = {"x": FRONT_AXLE, "y": 0.780, "radius": 0.3525, "width": 0.340, "name": "f"}
 REAR = {"x": REAR_AXLE, "y": 0.750, "radius": 0.355, "width": 0.400, "name": "r"}
 RIM_RADIUS = 0.2286
-RIBS = 5
 
 
 def tyre_profile(radius, width):
     half = width / 2
-    return [
+    # Round the shoulders progressively into a faintly crowned slick. Keep
+    # the radius at the centre and the widest point on the sidewall.
+    shoulder = [
         (half * 0.74, RIM_RADIUS + 0.002),
-        (half * 0.93, RIM_RADIUS + 0.012),
-        (half * 0.985, RIM_RADIUS + 0.040),
-        (half * 1.0, (RIM_RADIUS + radius) / 2),
-        (half * 0.995, radius - 0.042),
-        (half * 0.97, radius - 0.016),
-        (half * 0.91, radius - 0.004),
-        (half * 0.80, radius - 0.001),
-        (0.0, radius),
-        (-half * 0.80, radius - 0.001),
-        (-half * 0.91, radius - 0.004),
-        (-half * 0.97, radius - 0.016),
-        (-half * 0.995, radius - 0.042),
-        (-half * 1.0, (RIM_RADIUS + radius) / 2),
-        (-half * 0.985, RIM_RADIUS + 0.040),
-        (-half * 0.93, RIM_RADIUS + 0.012),
-        (-half * 0.74, RIM_RADIUS + 0.002),
+        (half * 0.85, RIM_RADIUS + 0.008),
+        (half * 0.89, RIM_RADIUS + 0.010),
+        (half * 0.93, RIM_RADIUS + 0.017),
+        (half * 0.978, RIM_RADIUS + 0.036),
+        (half, radius - 0.060),
+        (half * 0.995, radius - 0.043),
+        (half * 0.977, radius - 0.028),
+        (half * 0.951, radius - 0.017),
+        (half * 0.91, radius - 0.009),
+        (half * 0.855, radius - 0.004),
+        (half * 0.745, radius - 0.0019),
+        (half * 0.51, radius - 0.0008),
+        (half * 0.25, radius - 0.0002),
     ]
+    return shoulder + [(0, radius)] + [(-x, r) for x, r in reversed(shoulder)]
 
 
 def smooth_profile(points, count):
@@ -47,6 +46,37 @@ def normalise_uv(obj, side):
     if side < 0:
         uv[:, 0] = 1 - uv[:, 0]
     layer.foreach_set("uv", uv.ravel())
+
+
+def wheel_face(name, group, centre, side):
+    def turn(label, material, profile, count=72):
+        lathe(f"{name}-{label}", profile, centre, segments=count, sign=side, material_name=material,
+              group=group, atlas=False, caps=(False, False), sharp_angle=math.radians(36))
+
+    turn("cover", "carbon-part", [(0.015, 0.052), (0.019, 0.063), (0.024, 0.069), (0.019, 0.076),
+          (0.011, 0.126), (0.010, 0.153), (0.014, 0.175), (0.025, 0.188),
+          (0.042, 0.196), (0.048, 0.205), (0.049, 0.220), (0.046, 0.225)], 96)
+    turn("lip-trim", "rim-dark", [(0.045, 0.198), (0.049, 0.202), (0.050, 0.207), (0.049, 0.210)], 96)
+    turn("hub", "rim", [(0.017, 0.064), (0.025, 0.064), (0.027, 0.061),
+                         (0.025, 0.056), (0.014, 0.050), (0.014, 0.028)])
+    turn("rim-scribe", "titanium", [(0.023, 0.067), (0.025, 0.068), (0.025, 0.0695), (0.023, 0.071)])
+    turn("boss", "rim-dark", [(0.013, 0.044), (0.023, 0.042), (0.031, 0.038),
+                               (0.042, 0.035), (0.046, 0.029), (0.047, 0.019)], 40)
+    turn("retainer", "titanium", [(0.035, 0.033), (0.039, 0.036), (0.041, 0.036), (0.043, 0.029)], 40)
+    turn("nut", "wheel-nut", [(0.040, 0.026), (0.046, 0.029), (0.062, 0.029),
+                              (0.065, 0.025), (0.065, 0.019), (0.061, 0.016)], 12)
+    turn("spindle", "titanium", [(0.055, 0.017), (0.067, 0.017), (0.069, 0.015),
+                                 (0.069, 0.011), (0.058, 0.010)], 32)
+    turn("socket", "rim-dark", [(0.057, 0.012), (0.056, 0.0001)], 24)
+    for k in range(12):
+        angle = k * math.pi / 6
+        x, z = centre[0] + 0.059 * math.cos(angle), centre[2] + 0.059 * math.sin(angle)
+        tube(f"{name}-pin-{k}", [(x, centre[1] + side * depth, z) for depth in (0.023, 0.027)],
+             0.0022, samples=2, points=6, material_name="titanium", group=group, atlas=False)
+    for label, r, start, end, mat in (("valve", 0.005, 0.013, 0.023, "rim-dark"),
+                                       ("valve-cap", 0.003, 0.022, 0.026, "titanium")):
+        tube(f"{name}-{label}", [(centre[0] + 0.155, centre[1] + side * depth, centre[2] + 0.080)
+             for depth in (start, end)], r, samples=2, points=10, material_name=mat, group=group, atlas=False)
 
 
 def wheel(spec, side, corner):
@@ -88,61 +118,7 @@ def wheel(spec, side, corner):
     )
     outward = side
     face = centre[1] + outward * half * 0.42
-    hub_profile = [
-        (0.000, 0.052),
-        (0.012, 0.050),
-        (0.018, 0.040),
-        (0.020, 0.028),
-        (0.040, 0.026),
-        (0.042, 0.016),
-        (0.042, 0.0),
-    ]
-    lathe(
-        f"{name}-hub",
-        hub_profile,
-        (centre[0], face, centre[2]),
-        segments=36,
-        sign=outward,
-        material_name="rim-dark",
-        group=group,
-        atlas=False,
-        caps=(True, False),
-    )
-    lathe(
-        f"{name}-nut",
-        [(0.044, 0.0), (0.044, 0.018), (0.070, 0.018), (0.070, 0.0)],
-        (centre[0], face, centre[2]),
-        segments=6,
-        sign=outward,
-        material_name="wheel-nut",
-        group=group,
-        atlas=False,
-        sharp_angle=math.radians(20),
-    )
-    cover = [(0.010, 0.066), (0.016, 0.100), (0.026, 0.150), (0.038, 0.192), (0.046, 0.214), (0.049, 0.224), (0.046, 0.226), (0.043, 0.214), (0.035, 0.192), (0.023, 0.150), (0.013, 0.100), (0.007, 0.066), (0.010, 0.066)]
-    lathe(
-        f"{name}-cover",
-        cover,
-        (centre[0], face, centre[2]),
-        segments=120,
-        sign=outward,
-        material_name="carbon-part",
-        group=group,
-        atlas=False,
-        caps=(False, False),
-        sharp_angle=math.radians(60),
-    )
-    for k in range(RIBS):
-        angle = 2 * math.pi * k / RIBS
-        path = []
-        for t in np.linspace(0, 1, 10):
-            radius = 0.090 + 0.112 * t
-            depth = float(np.interp(radius, [0.066, 0.100, 0.150, 0.192, 0.214], [0.010, 0.016, 0.026, 0.038, 0.046])) + 0.0015
-            spin = angle + 0.35 * t * t
-            path.append((centre[0] + math.cos(spin) * radius, face + outward * depth, centre[2] + math.sin(spin) * radius))
-        tube(f"{name}-rib-{k}", path, 0.0065, 0.0018, power=3.0, samples=14, points=10, material_name="rim", group=group, atlas=False, up=(0, 1, 0))
-    valve = (centre[0] + 0.17 * math.cos(0.4), face + outward * 0.032, centre[2] + 0.17 * math.sin(0.4))
-    tube(f"{name}-valve", [valve, (valve[0], valve[1] + outward * 0.006, valve[2])], 0.0045, samples=4, points=10, material_name="titanium", group=group, atlas=False, up=(1, 0, 0))
+    wheel_face(name, group, (centre[0], face, centre[2]), outward)
     lathe(
         f"{name}-lip",
         [(0.046, RIM_RADIUS + 0.004), (0.054, RIM_RADIUS + 0.008), (0.056, RIM_RADIUS - 0.006), (0.044, RIM_RADIUS - 0.012)],
@@ -234,7 +210,30 @@ def wheel(spec, side, corner):
     )
 
 
+def bind_link(part, corner, root, joint):
+    # All sections of a link share one moving ball joint. Encode its offset
+    # from the hub in glTF axes and how far along the link each vertex lies.
+    # The Blender exporter flips V, so pre-flip the second channel of each UV.
+    spec = FRONT if corner[0] == "f" else REAR
+    hub = np.array([spec["x"], spec["y"] * np.sign(joint[1]), spec["radius"]])
+    dx, dy, dz = joint - hub
+    part["group"] = f"links-{corner}"
+    mesh = part["object"].data
+    axis = (joint - root) / np.dot(joint - root, joint - root)
+    mesh.uv_layers.new(name="Joint")
+    reach_uv = mesh.uv_layers.new(name="Reach")
+    # Adding a UV layer can invalidate earlier references.
+    joint_uv = mesh.uv_layers["Joint"]
+    for loop in mesh.loops:
+        y, neg_x, z = mesh.vertices[loop.vertex_index].co
+        weight = np.clip(np.dot(np.array([-neg_x, y, z]) - root, axis), 0, 1)
+        joint_uv.data[loop.index].uv = (0.5 + dy, 0.5 - dz)
+        reach_uv.data[loop.index].uv = (0.5 + dx, 1 - weight)
+    mesh.uv_layers.active_index = 0
+
+
 def arm(name, start, end, chord=0.026, thick=0.0065, density=0.6):
+    first = len(PARTS)
     tube(name, [start, end], chord, thick, power=3.5, samples=8, points=16, density=density)
     start = np.asarray(start, np.float64)
     end = np.asarray(end, np.float64)
@@ -242,6 +241,51 @@ def arm(name, start, end, chord=0.026, thick=0.0065, density=0.6):
     for k, (point, inward) in enumerate(((end, -along), (start, along))):
         tube(f"{name}-clevis-{k}", [point + inward * 0.034, point + inward * 0.004], 0.0085, samples=4, points=12, material_name="titanium", atlas=False)
         tube(f"{name}-bolt-{k}", [point + inward * 0.012 + np.array([0, 0, 0.014]), point + inward * 0.012 - np.array([0, 0, 0.014])], 0.0042, samples=3, points=10, material_name="titanium", atlas=False, up=(1, 0, 0))
+
+    root, joint = sorted((start, end), key=lambda p: abs(p[1]))
+    for part in PARTS[first:]:
+        bind_link(part, name[-2:], root, joint)
+    pickup(name, root, joint, chord)
+
+
+def pickup(name, root, joint, chord):
+    side = np.sign(joint[1])
+    pivot = "wheel-" + name[-2:]
+    x, y, z = root
+    # Enclose the inboard pin in a tapered composite boot set into the tub.
+    rings = []
+    for inset, scale in ((0.069, 1.15), (0.009, 1.10), (-0.004, 0.97), (-0.016, 0.69)):
+        edge = superellipse((chord + 0.009) * scale, 0.020 * scale, 2.6, 16)
+        rings.append(np.column_stack([x + edge[:, 0], np.full(16, y - side * inset), z + edge[:, 1]]))
+    loft(f"{name}-mount", rings, material_name="carbon-part", atlas=False)
+    # These bosses steer with the upright but do not rotate with the tyre.
+    if "upper-b" in name or "lower-b" in name:
+        return
+    x, y, z = joint
+    lathe(f"{name}-joint", [(-0.028, 0.021), (-0.020, 0.025), (0.0, 0.020), (0.009, 0.014)],
+          (x, y, z), sign=-side, segments=16, material_name="rim-dark", group=pivot, atlas=False)
+    tube(f"{name}-axis", [(x, y, z - 0.017), (x, y, z + 0.017)], 0.0075, samples=2, points=8,
+         up=(1, 0, 0), material_name="titanium", group=pivot, atlas=False)
+
+
+def upright(spec, side, corner):
+    pivot = f"wheel-{spec['name']}{corner}"
+    x = spec["x"]
+    y = spec["y"] - spec["width"] / 2 - 0.024
+    z = spec["radius"]
+    # A forged web ties the wishbones, steering arm and pushrod to the hub.
+    for k, (tip, lift, depth) in enumerate(((0, 0.525, 0), (0, 0.201, 0), (0.13, 0.300, 0.010))):
+        if spec is REAR and k == 2:
+            tip, lift = -0.13, 0.26
+        path = [(x, side * (y + 0.018), z), (x + tip, side * (y - depth), lift)]
+        tube(f"{pivot}-web-{k}", path, 0.025, 0.020, power=2.6, samples=3, points=12, up=(0, 1, 0),
+             material_name="rim-dark", group=pivot, atlas=False)
+    lathe(f"{pivot}-bearing", [(0.07, 0.09), (0.016, 0.090), (0.001, 0.073),
+          (-0.006, 0.046), (-0.007, 0.027)], (x, side * y, z), sign=side, segments=40,
+          material_name="rim-dark", group=pivot, atlas=False)
+    lathe(f"{pivot}-bearing-trim", [(0.003, 0.076), (-0.001, 0.074), (-0.002, 0.071)],
+          (x, side * y, z), sign=side, segments=40, material_name="titanium", group=pivot, atlas=False,
+          caps=(False, False))
 
 
 def suspension(spec, side):
@@ -274,6 +318,14 @@ def duct_vanes(spec, side, corner):
     x = spec["x"]
     z = spec["radius"]
     plane = spec["y"] - spec["width"] / 2 - 0.052
+    # Carbon fence linking the front cascade to the brake drum.
+    carbon = dict(material_name="carbon-part", group=name, atlas=False)
+    spine = [(x + reach, side * (plane - 0.017), z + 0.023) for reach in (0.11, 0.16, 0.21)]
+    loft(f"{name}-fence", sweep(spine, 0.003, [0.048, 0.067, 0.056], 3.6, 12), **carbon)
+    for h in (0.038, 0.002):
+        tube(f"{name}-bridge-{h}", [(x + 0.166, side * (plane - 0.017), z + h),
+                                    (x + 0.168, side * (plane + 0.069), z + h)],
+             0.024, 0.004, samples=3, points=10, **carbon)
     for i, height in enumerate((0.060, 0.022, -0.016)):
         y0 = plane - 0.008
         y1 = plane - 0.092
@@ -293,7 +345,7 @@ def wake_fin(spec, side, corner):
     rings = []
     for angle in np.radians(np.linspace(48, 104, 24)):
         t = (angle - np.radians(48)) / np.radians(56)
-        inner = RIM_RADIUS + 0.004
+        inner = RIM_RADIUS - 0.038
         outer = RIM_RADIUS + 0.040 + 0.012 * math.sin(math.pi * t)
         c, s_ = math.cos(angle), math.sin(angle)
         lean = -0.006 * t
@@ -305,9 +357,14 @@ def wake_fin(spec, side, corner):
 
 
 def driveshaft(side):
+    first = len(PARTS)
     tube(f"driveshaft.{side}", [(REAR["x"], side * 0.13, 0.330), (REAR["x"], side * 0.40, 0.350), (REAR["x"], side * 0.56, REAR["radius"])], 0.021, samples=10, points=14, material_name="carbon-part", atlas=False)
     for y in (0.15, 0.53):
         tube(f"cv-boot-{y}.{side}", [(REAR["x"], side * (y - 0.025), 0.33 + 0.02 * (y - 0.15)), (REAR["x"], side * (y + 0.025), 0.33 + 0.02 * (y - 0.15))], 0.032, samples=6, points=16, material_name="rim-dark", atlas=False)
+
+    for part in PARTS[first:]:
+        bind_link(part, "rl" if side > 0 else "rr", np.array([REAR["x"], side * 0.13, 0.33]),
+                  np.array([REAR["x"], side * 0.56, REAR["radius"]]))
 
 
 def build_running():
@@ -315,6 +372,7 @@ def build_running():
         for side, corner in ((1, "l"), (-1, "r")):
             wheel(spec, side, corner)
             suspension(spec, side)
+            upright(spec, side, corner)
             if spec["name"] == "f":
                 duct_vanes(spec, side, corner)
                 wake_fin(spec, side, corner)

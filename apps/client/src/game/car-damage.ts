@@ -1,4 +1,5 @@
 import * as THREE from "three/webgpu";
+import { tyreField } from "./frame-layout.ts";
 import {
   Fn,
   If,
@@ -40,7 +41,7 @@ export const partIndex = {
   suspension: 7,
 } as const;
 export const partCount = 11;
-export const tyreState = 3;
+export const tyreState = tyreField.stride;
 export const carState = partCount + 4 * tyreState;
 
 type Point = [number, number, number];

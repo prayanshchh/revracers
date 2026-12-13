@@ -27,6 +27,7 @@ import {
   vertexStage,
 } from "three/tsl";
 
+import { paintedFinish } from "./pavement.ts";
 import { turfDryness, turfTint } from "./scenery-look.ts";
 
 type FloatNode = THREE.Node<"float">;
@@ -35,23 +36,21 @@ type ColourNode = THREE.Node<"vec3">;
 const asphaltTile = 2;
 const patchCell = 46;
 const patchShare = 0.4;
-const patchTone = 0.82;
+const patchTone = 0.918;
 const patchSeam = 0.05;
 const seamSpacing = 4.6;
-const seamWidth = 0.014;
+const seamWidth = 0.009;
 const seamWander = 0.011;
 const seamDrift = 0.5;
 const seamBreak = 0.02;
-const seamTone = 0.74;
-const seamRoughness = 0.55;
+const seamTone = 0.895;
+const seamRoughness = 0.71;
 const slabLength = 64;
 const slabShare = 0.55;
 const blotchScale = 0.045;
-const blotchStrength = 0.11;
+const blotchStrength = 0.062;
 const mottleScale = 0.6;
-const mottleStrength = 0.07;
-const coarseScale = 0.27;
-const coarseContrast = 0.35;
+const mottleStrength = 0.042;
 const kerbBlock = 0.5;
 const kerbRed = vec3(0.52, 0.07, 0.068);
 const kerbWhite = vec3(0.74, 0.74, 0.71);
@@ -188,7 +187,9 @@ function seams(lateral: FloatNode, along: FloatNode) {
       mx_noise_float(vec2(along.mul(seamBreak), floor(lane).mul(7.3))),
     ),
   );
-  const span = along.div(slabLength);
+  const span = along
+    .div(slabLength)
+    .add(vertexStage(mx_noise_float(vec2(along.mul(0.006), 13.7))).mul(0.39));
   const across = fract(span).sub(0.5).abs().mul(slabLength);
   const edge = fwidth(along).mul(0.75).add(seamWidth);
   const slab = float(1)
@@ -318,10 +319,7 @@ export function screenBump(
   return det.abs().mul(normalView).sub(gradient).normalize();
 }
 
-export function asphaltDetail(
-  grain: THREE.Texture,
-  patched = true,
-): AsphaltDetail {
+export function asphaltDetail(patched: boolean): AsphaltDetail {
   const lateral = uv().x.mul(asphaltTile);
   const along = uv().y.mul(asphaltTile);
   const world = positionWorld.xy;
@@ -329,9 +327,6 @@ export function asphaltDetail(
     mx_noise_float(world.mul(blotchScale).add(0.5)),
   ).mul(blotchStrength);
   const mottle = mx_noise_float(world.mul(mottleScale).add(3.3));
-  const coarse = texture(grain, vec2(uv().y, uv().x.negate()).mul(coarseScale))
-    .rgb.dot(vec3(1 / 3))
-    .div(0.0152);
   const { inside, seam } = patched
     ? patches(lateral, along)
     : { inside: float(0), seam: float(0) };
@@ -339,9 +334,8 @@ export function asphaltDetail(
   const tone = float(1)
     .add(blotch)
     .add(mottle.mul(mottleStrength))
-    .mul(mix(float(1), coarse, coarseContrast))
     .mul(mix(float(1), float(patchTone), inside))
-    .mul(float(1).sub(seam.mul(0.35)))
+    .mul(float(1).sub(seam.mul(0.15)))
     .mul(mix(float(1), float(seamTone), crack));
   return {
     tone,
@@ -386,6 +380,7 @@ function weathered(
 export function shadeKerb(
   material: THREE.MeshStandardNodeMaterial,
   grain: THREE.Texture,
+  pavement: THREE.Texture,
   colours: KerbPaint | null = null,
 ): void {
   const red = colours ? vec3(...colours.red) : kerbRed;
@@ -430,11 +425,19 @@ export function shadeKerb(
       : blocks
   ).mul(speck);
   const rubbed = mix(paint, paint.mul(1 - kerbRubber), rubber);
-  const marked = colours?.edge
-    ? weathered(rubbed, across, along, speck)
-    : rubbed;
+  const finish = paintedFinish(pavement);
+  const marked = finish.paint(weathered(rubbed, across, along, speck));
+  const ribs = along.mul(10);
+  const ridge = fract(ribs);
+  const near = float(1).sub(smoothstep(0.08, 0.42, fwidth(ribs)));
+  const recess = smoothstep(0.16, 0, ridge)
+    .mul(near)
+    .mul(smoothstep(0.02, 0.24, across));
+  const lip = smoothstep(0.83, 0.99, ridge).mul(near);
+  const bevel = float(1).add(lip.mul(0.135)).sub(recess.mul(0.34));
   const top = marked
-    .mul(float(1).sub(seam.mul(0.35)))
+    .mul(bevel)
+    .mul(float(1).sub(seam.mul(0.15)))
     .mul(float(1).sub(groove.mul(0.4)))
     .mul(float(1).sub(foot.mul(kerbFootShade)))
     .mul(float(1).sub(joint.mul(1 - kerbJointShade)));
@@ -451,7 +454,10 @@ export function shadeKerb(
   const height = groove
     .mul(kerbGrooveDepth)
     .negate()
-    .add(concrete.mul(kerbGrainDepth));
+    .add(concrete.mul(kerbGrainDepth))
+    .add(finish.relief)
+    .sub(recess.mul(0.16))
+    .add(lip.mul(0.045));
   material.normalNode = screenBump(height, 1);
 }
 
@@ -504,13 +510,23 @@ export function turf(
     .div(dot(photo, vec3(0.2126, 0.7152, 0.0722)).max(1e-4))
     .div(photoHue)
     .clamp(photoHueRange, photoHueReach);
+  const clumps = texture(map, world.div(7.63))
+    .rgb.dot(vec3(1 / 3))
+    .div(turfMean);
+  const grass = mix(
+    vec3(0.46, 0.79, 0.38),
+    vec3(1.12, 1, 0.85),
+    smoothstep(0.47, 1.34, clumps.add(dry.mul(0.46))),
+  );
   const colour = blades
+    .mul(grass)
+    .mul(clumps.sub(1).mul(0.26).add(1))
     .mul(mix(vec3(1), hue, photoHueShare))
     .mul(turfTint)
     .mul(mix(vec3(1), dryTint, dry))
     .mul(mix(float(1), ground, photoShare))
     .mul(mix(float(1 - turfCrevice), float(1), lift.clamp(0, 1.4)));
-  return { colour, relief: lift.mul(turfRelief) };
+  return { colour, relief: lift.mul(turfRelief * 18) };
 }
 
 function stripes(coordinate: FloatNode): FloatNode {
@@ -565,5 +581,5 @@ export function meadow(map: THREE.Texture, photo: ColourNode): Turf {
     .mul(turfTint)
     .mul(mix(vec3(1), dryTint, dry))
     .mul(detail);
-  return { colour, relief: lift.mul(turfRelief) };
+  return { colour, relief: lift.mul(turfRelief * 18) };
 }

@@ -20,13 +20,13 @@ BUILDING_HEIGHT = 7.0
 STAND_HEIGHT = 16.0
 ROUND = 1
 TURNS = [
-    (1, 656), (2, 908), (3, 1164), (4, 1252), (5, 1342), (6, 1432), (7, 1584),
-    (8, 1714), (9, 1862), (10, 1976), (11, 2578), (12, 3764), (13, 3982),
-    (14, 4080), (15, 4270), (16, 4490), (17, 4622), (18, 4794), (19, 5018),
+    (1, 656), (2, 908), (3, 1164), (4, 1252), (5, 1342), (6, 1550), (7, 1714),
+    (8, 1910), (9, 1980), (10, 2180), (11, 2578), (12, 3764), (13, 3982),
+    (14, 4080), (15, 4270), (16, 4490), (17, 4622), (18, 4680), (19, 5018),
     (20, 5318),
 ]
 STRAIGHT_MODE_ZONES = [(20, 120.0, 1, 60.0), (11, 110.0, 12, 70.0)]
-SPEED_TRAP = 3640.0
+TRAP_BEFORE_TWELVE = 180.0
 
 
 def track_frame(osm, nodes):
@@ -144,7 +144,7 @@ def main():
         "turns": turns,
         "sectors": track["sectors"],
         "straights": straight_mode_zones(turns, track["length"]),
-        "speedTrap": SPEED_TRAP,
+        "speedTrap": round(turns[11]["distance"] - TRAP_BEFORE_TWELVE, 1),
     }
     (root / "circuit-map.json").write_text(json.dumps(output, separators=(",", ":")) + "\n")
 

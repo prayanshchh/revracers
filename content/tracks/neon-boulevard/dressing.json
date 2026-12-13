@@ -2,8 +2,8 @@
   "boards": [
     {
       "from": 0,
-      "left": "nimbara",
-      "right": "nimbara"
+      "left": "verdale",
+      "right": "verdale"
     },
     {
       "from": 400,
@@ -12,8 +12,8 @@
     },
     {
       "from": 700,
-      "left": "nimbara",
-      "right": "boulevard tag"
+      "left": "northwind",
+      "right": "northwind"
     },
     {
       "from": 880,
@@ -37,8 +37,8 @@
     },
     {
       "from": 1900,
-      "left": "verdale",
-      "right": "verdale"
+      "left": "cordave",
+      "right": "cordave"
     },
     {
       "from": 2200,
@@ -47,13 +47,13 @@
     },
     {
       "from": 2450,
-      "left": "torqua",
-      "right": "torqua"
+      "left": "marlowe",
+      "right": "marlowe"
     },
     {
       "from": 2750,
-      "left": "albaren",
-      "right": "albaren"
+      "left": "torqua",
+      "right": "torqua"
     },
     {
       "from": 3200,
@@ -62,13 +62,23 @@
     },
     {
       "from": 3750,
-      "left": "revracers",
-      "right": "revracers"
+      "left": "kestrel",
+      "right": "kestrel"
+    },
+    {
+      "left": "cordave",
+      "right": "cordave",
+      "from": 4130
     },
     {
       "from": 4300,
-      "left": "albaren",
-      "right": "albaren"
+      "left": "maison",
+      "right": "maison"
+    },
+    {
+      "left": "northwind",
+      "right": "northwind",
+      "from": 4740
     },
     {
       "from": 4950,
@@ -82,8 +92,8 @@
     },
     {
       "from": 5750,
-      "left": "nimbara",
-      "right": "nimbara"
+      "left": "verdale",
+      "right": "verdale"
     }
   ],
   "gantries": [
@@ -124,14 +134,14 @@
     },
     {
       "at": 4800,
-      "board": "halden",
+      "board": "boulevard prix",
       "kind": "truss",
       "margin": 7.5,
       "height": 4.2
     },
     {
       "at": 5650,
-      "board": "albaren",
+      "board": "verdale",
       "kind": "truss",
       "margin": 7.5,
       "height": 4.2
@@ -177,13 +187,13 @@
   "flags": [
     {
       "from": 500,
-      "to": 1700,
+      "to": 1555,
       "side": 1,
       "every": 30
     },
     {
       "from": 760,
-      "to": 1700,
+      "to": 1555,
       "side": -1,
       "every": 30
     },
@@ -206,7 +216,7 @@
       "every": 36
     },
     {
-      "from": 4600,
+      "from": 4880,
       "to": 5080,
       "side": -1,
       "every": 30

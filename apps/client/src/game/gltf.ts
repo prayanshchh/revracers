@@ -10,6 +10,9 @@ import {
   showFrontWing,
   type DamageLook,
   newLook,
+  partCount,
+  partIndex,
+  tyreState,
   setLookSpeed,
   tagDamageZones,
   type WheelSlump,
@@ -43,6 +46,7 @@ import { compounds, type WheelTyre } from "./tyres.ts";
 import {
   deflatedSag,
   markTyres,
+  setTreadFinish,
   spinBlur,
   type TyreLook,
   treadOf,
@@ -144,6 +148,7 @@ interface Wheel {
   spin: THREE.Object3D;
   tyre: THREE.Object3D | null;
   rest: THREE.Vector3;
+  suspension: THREE.Matrix4;
   restZ: number | null;
   look: TyreLook;
   flatSpin: number;
@@ -431,7 +436,10 @@ export class GltfCar {
         this.cockpitParts.push(object);
         object.visible = this.onboard;
       }
-      object.material = materials.build(source);
+      object.material = materials.build(
+        source,
+        object.parent?.name.startsWith("links-"),
+      );
     });
   }
 
@@ -492,15 +500,24 @@ export class GltfCar {
       const pivot = model.getObjectByName(name);
       const spin = model.getObjectByName(`${name}-spin`);
       if (!pivot || !spin) throw new Error(`car model has no ${name}`);
-      const look = { ...tyreLook(), compound: this.compoundColour };
+      const look = {
+        ...tyreLook(this.wheels.length),
+        compound: this.compoundColour,
+      };
       let tyre: THREE.Object3D | null = null;
       spin.traverse((part) => {
         if ((part as THREE.Mesh).material !== tyres) return;
         part.userData = { ...part.userData, tyre: look };
         tyre ??= part;
       });
+      const suspension = new THREE.Matrix4();
+      const links = model.getObjectByName(name.replace("wheel-", "links-"));
+      links?.traverse((part) => {
+        part.userData = { ...part.userData, suspension, damage: this.damage };
+      });
       this.wheels.push({
         pivot,
+        suspension,
         spin,
         tyre,
         rest: pivot.position.clone(),
@@ -701,10 +718,12 @@ export class GltfCar {
     renderer.setRenderTarget(previous);
   }
 
-  setSuspension(bends: ArrayLike<number>): void {
+  setDamageState(state: ArrayLike<number>): void {
     this.wheels.forEach((wheel, i) => {
-      wheel.slump = wheelSlump(bends[i] ?? 0, i % 2 === 1, i < 2);
-      wheel.pivot.visible = !wheelGone(bends[i] ?? 0);
+      const bend = state[partIndex.suspension + i] ?? 0;
+      wheel.slump = wheelSlump(bend, i % 2 === 1, i < 2);
+      wheel.pivot.visible = !wheelGone(bend);
+      setTreadFinish(wheel.look, state, partCount + i * tyreState);
     });
   }
 
@@ -811,6 +830,14 @@ export class GltfCar {
       w.pivot.rotation.set(0, 0, 0);
       w.pivot.rotateY(wheel(i, 5) + slump.toe);
       w.pivot.rotateZ(wheel(i, 3) + slump.camber);
+      const centre = w.pivot.position;
+      w.suspension
+        .makeRotationFromQuaternion(w.pivot.quaternion)
+        .setPosition(
+          centre.x - w.rest.x,
+          centre.y - w.rest.y,
+          centre.z - w.rest.z,
+        );
       w.spin.rotation.set(wheel(i, 4), 0, 0);
       w.look.blur = spinBlur(wheel(i, 6), seconds);
       w.spin.visible = !this.wheelsOff[i];

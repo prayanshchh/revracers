@@ -1,4 +1,7 @@
+import { fitStartGrid } from "./start-grid.ts";
+import { clubGuests } from "./desert-architecture.ts";
 import * as THREE from "three/webgpu";
+import { setCircuitRain } from "./circuit-materials.ts";
 import { type Circuit, circuitFiles, type NightLook } from "./circuits.ts";
 import { liteCarFiles } from "./teams.ts";
 import { buildTrainingGround } from "./training-ground.ts";
@@ -14,6 +17,7 @@ import {
   type CityData,
   cityGlow,
   cityTrees,
+  sidewalkCrowd,
   type Clear,
 } from "./street-city.ts";
 import {
@@ -41,7 +45,6 @@ import {
   carState,
   type LookChange,
   partCount,
-  partIndex,
   tyreState,
   updateLook,
 } from "./car-damage.ts";
@@ -81,6 +84,9 @@ import {
   uploadLater,
   warmLater,
 } from "./preload.ts";
+import type { PitFeed } from "./pit-feed.ts";
+import { furnishPits } from "./pit-environment.ts";
+import type { PitTrack } from "./pit-layout.ts";
 import { PitGate } from "./pit-gate.ts";
 import type { PitControl, PitLayout } from "./pitstop.ts";
 import { SkidMarks } from "./skidmarks.ts";
@@ -147,26 +153,26 @@ const cinematicFar = 41000;
 const upAxis = new THREE.Vector3(0, 0, 1);
 const clearVisibility = 3000;
 const nightLift = 0.35;
-const rainVisibility = 150;
-const rainFogCurve = 1.5;
+const rainVisibility = 190;
+const rainFogCurve = 2.1;
 const overcastSun = 0.86;
 const overcastExposure = 0.3;
 const overcastAmbient = 0.4;
-const rainDarkening = 0.65;
+const rainDarkening = 0.42;
 const overcastHaze = 0.96;
-const chaseLens = 0.75;
-const rainMist = 0.1;
+const chaseLens = 0.28;
+const rainMist = 0.072;
 const lensSpeed = 65;
-const sprayLight = 0.75;
-const streakLight = 0.6;
+const sprayLight = 0.88;
+const streakLight = 0.69;
 const forecastShare = 0.7;
 const cloudsFromWater = 1.6;
 const cloudSeconds = 25;
 const rainLightHertz = 4;
 const rainLightWater = 0.12;
-const mirrorWater = 0.05;
-const tyreWater = 0.12;
-const bodyRain = 0.25;
+const mirrorWater = 0.46;
+const tyreWater = 0.56;
+const bodyRain = 0.8;
 const bodySeconds = 20;
 const floodColour = new THREE.Color(1, 0.97, 0.92);
 const floodIntensity = 2.4;
@@ -174,9 +180,9 @@ const floodElevation = (66 * Math.PI) / 180;
 const floodAmbientUp = new THREE.Color(0.05, 0.05, 0.05);
 const floodAmbientDown = new THREE.Color(0.1, 0.1, 0.095);
 const nightGlare = 2.8;
-const nightAir = 0.06;
-const nightGlowMirror = 8;
-const roadSheen = 2.5;
+const nightAir = 0.285;
+const nightGlowMirror = 1.9;
+const roadSheen = 1.17;
 const cloudCover: Record<string, number> = {
   "no cloud": 0,
   "few clouds": 0.3,
@@ -245,11 +251,12 @@ function buildFloodlights(
   const track = data.centerline.map((p) =>
     new THREE.Vector3(p.x, p.y, p.z).applyMatrix4(toWorld),
   );
+  const lamps = inWorld([...poles, ...extra], toWorld);
   const lights = new Floodlights(
     poles,
     floodMap(
       track,
-      inWorld([...poles, ...extra], toWorld),
+      lamps,
       style.brightest,
       style.spill,
       style.floor,
@@ -262,6 +269,7 @@ function buildFloodlights(
         : null,
     ),
     style,
+    lamps.map((lamp) => lamp.head),
   );
   holder.add(lights.root);
   lights.placed = placed;
@@ -291,7 +299,13 @@ function buildStreetLights(
   const track = data.centerline.map((p) =>
     new THREE.Vector3(p.x, p.y, p.z).applyMatrix4(toWorld),
   );
-  return new Floodlights([], floodMap(track, inWorld(lamps, toWorld)));
+  const placedLamps = inWorld(lamps, toWorld);
+  return new Floodlights(
+    [],
+    floodMap(track, placedLamps),
+    parkMasts,
+    placedLamps.map((lamp) => lamp.head),
+  );
 }
 
 function circuitLights(
@@ -560,7 +574,7 @@ async function streetCrowd(
   const list = stations(track, line);
   const seats = standSeats(list, track.length, city.venue.stands.map(dressed));
   const clear = clearOf({ list, length: track.length });
-  return placedCrowd(clear(city.spectators, 3), seats);
+  return placedCrowd(sidewalkCrowd(city, clear), seats);
 }
 
 async function desertCrowd(
@@ -575,7 +589,12 @@ async function desertCrowd(
   const track = data as unknown as TrainingTrack;
   const list = stations(track, line);
   const seats = standSeats(list, track.length, plan.stands.map(dressed));
-  return placedCrowd([], seats, [], plainSprites);
+  return placedCrowd(
+    clubGuests(list, track.length, plan.paddock),
+    seats,
+    [],
+    plainSprites,
+  );
 }
 
 async function venueExtras(
@@ -651,7 +670,11 @@ export function primeGround(
 }
 
 interface PitFrame extends TrackFrame {
-  pit?: { shift: number; boxDistance: number } | null;
+  pit?: {
+    shift: number;
+    boxDistance: number;
+    garageDistances?: number[];
+  } | null;
 }
 
 async function garagedCars(
@@ -676,7 +699,7 @@ async function garagedCars(
   };
   const slots = garageCarsOf(ground)
     .map((car) => ({
-      distance: car.s * scale,
+      distance: sd.pit?.garageDistances?.[2 * car.bay + 1] ?? car.s * scale,
       offset: car.lateral - shift,
       team: car.team,
     }))
@@ -733,7 +756,6 @@ export class Scene {
   private shockPeak = 0;
   private shockAt = -Infinity;
   private pastShown = false;
-  private readonly gravel = new GravelSpray();
   private readonly tyreStones: TyreStones;
   private readonly gravelMatrix = new THREE.Matrix4();
   private readonly gravelPoint = new THREE.Vector3();
@@ -749,6 +771,7 @@ export class Scene {
   private irisTurn = 0;
   private cars: Float64Array | null = null;
   private pits: Float64Array | null = null;
+  private pitFeed: PitFeed | null = null;
   private crewGuest = -1;
   private readonly baseHaze = new THREE.Color();
   private readonly greyHaze = new THREE.Color();
@@ -801,6 +824,8 @@ export class Scene {
     exposure: 1,
     visibility: clearVisibility,
     lensWater: 0,
+    rain: 0,
+    lampHeads: [],
     reflections: 0,
     mist: 0,
     airflow: 0,
@@ -839,6 +864,7 @@ export class Scene {
     private readonly fieldCrews: FieldCrews | null,
     private readonly lapScale: number,
     private readonly field: FieldCars | null,
+    private readonly gravel: GravelSpray,
     private lights: StartLights,
     light: SessionLight,
     floodlights: Floodlights | null,
@@ -930,6 +956,7 @@ export class Scene {
     floodlights.glow.value = lamps;
     if (floodlights.placed) track.add(floodlights.placed);
     if (!night) return;
+    this.atmosphere.lampHeads = floodlights.heads;
     this.sunlight.floodlit(floodlights.cover);
     useFloodAmbient(floodlights.cover, floodAmbientUp, floodAmbientDown);
   }
@@ -1002,6 +1029,8 @@ export class Scene {
     ]);
     const racingLine = new RacingLineView(data, data.profile, lineMode);
     const start = engine.trackPoint(0, 0);
+    const feed = furnishPits(road, gridData as unknown as PitTrack, anisotropy);
+    fitStartGrid(road);
     const placed = placeOnTrack(road, frame, start);
     placed.updateMatrixWorld(true);
     const culler = new WorldCuller(road, cascadeLayers, casterCascades);
@@ -1034,12 +1063,14 @@ export class Scene {
       fieldCrewsFor(crews, field),
       data.length / engine.trackLength(),
       field,
+      new GravelSpray(circuit.ground === "desert"),
       lights,
       light,
       floodlights,
       cover,
       circuit.night,
     );
+    scene.pitFeed = feed;
     scene.atmosphere.layerBase = start[2];
     scene.useGround(
       (x, y) => engine.groundHeight(x, y),
@@ -1195,11 +1226,7 @@ export class Scene {
     const look = index === 0 ? this.car.damage : this.field?.damageOf(index);
     if (!look) return [];
     const changes = updateLook(look, state, 0);
-    const bends = Array.from(
-      { length: 4 },
-      (_, k) => state[partIndex.suspension + k] ?? 0,
-    );
-    if (index === 0) this.car.setSuspension(bends);
+    if (index === 0) this.car.setDamageState(state);
     else this.field?.setDamageState(index, state);
     return changes;
   }
@@ -1408,11 +1435,11 @@ export class Scene {
         (1 / rainVisibility - 1 / this.clearSight) *
           Math.pow(rain, rainFogCurve));
     const speed = Math.abs(frame[frameIndex.speed] ?? 0);
-    this.atmosphere.lensWater = rain * (onboard ? 1 : chaseLens);
-    this.atmosphere.mist = rainMist * Math.sqrt(rain);
+    this.atmosphere.rain = rain;
     this.atmosphere.airflow = Math.min(1, speed / lensSpeed);
     this.atmosphere.time = time;
     setWetness(w.lineWater, w.offWater);
+    setCircuitRain(w.offWater, rain, time);
     tyreWetness.value = Math.min(1, Math.max(w.carWater, rain) / tyreWater);
     const soaked = Math.min(1, rain / bodyRain);
     this.bodyWater = eased(
@@ -1433,12 +1460,16 @@ export class Scene {
     this.farRain.update(rain, this.eye, time, this.streakColour);
     this.spray.update(
       time,
-      { rain, water: (w.lineWater + w.offWater) / 2 },
+      { lamp: rainLight.value, water: (w.lineWater + w.offWater) / 2 },
       frame,
       this.cars,
       this.eye,
       this.sprayColour,
     );
+    const wake = this.spray.immersion;
+    this.atmosphere.lensWater =
+      Math.min(1.26, rain + wake * 0.72) * (onboard ? 1 : chaseLens);
+    this.atmosphere.mist = rainMist * rain * rain + wake * 0.38;
   }
 
   feel(
@@ -1462,6 +1493,7 @@ export class Scene {
   updatePit(control: PitControl, frame: Float64Array, fresh: number): void {
     const phase =
       control.penalty.kind === "drive-through" ? "track" : control.phase;
+    this.updatePitFeed(frame, phase);
     this.gate.update(control.countdown);
     if (!this.crew) {
       this.crewOut = phase !== "track";
@@ -1484,6 +1516,12 @@ export class Scene {
     } else this.servePlayer(phase, control, frame, fresh);
     this.crewOut = this.crew.out;
     this.parked?.show(this.playerBox, !this.crewOut);
+  }
+
+  private updatePitFeed(frame: Float64Array, phase: PitControl["phase"]) {
+    if (!this.pitFeed) return;
+    this.pitFeed.update(frame);
+    this.pitFeed.setStop(this.playerBox, phase);
   }
 
   private servePlayer(

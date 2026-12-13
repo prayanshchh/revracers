@@ -12,7 +12,11 @@ import {
 } from "./scenery-trees.ts";
 import { streetFiles } from "./street-ground.ts";
 import { carFile, teams } from "./teams.ts";
-import { trainingTextures, trainingUpgrades } from "./training-files.ts";
+import {
+  streetUpgrades,
+  trainingTextures,
+  trainingUpgrades,
+} from "./training-files.ts";
 import { venueFiles } from "./venue-dressing.ts";
 import { landmarkFiles } from "./venue-landmarks.ts";
 
@@ -88,6 +92,10 @@ export function raceFiles(
     ...engineDownloads(circuit),
     ...sceneFiles(circuit, team, rivals),
     ...fleetOf(team, rivals).map((each) => carFile(each, "crew.jpg")),
-    ...(builtFiles(circuit) ? Object.values(trainingUpgrades) : []),
+    ...(builtFiles(circuit)
+      ? Object.values(
+          circuit.ground === "street" ? streetUpgrades : trainingUpgrades,
+        )
+      : []),
   ];
 }

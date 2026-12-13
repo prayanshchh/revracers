@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { describe, expect, test } from "vitest";
 import {
   type LookChange,
+  carState,
   newLook,
   partCount,
   partIndex,
@@ -10,6 +11,7 @@ import {
   zoneId,
 } from "../../apps/client/src/game/car-damage.ts";
 import { DamageLog } from "../../apps/client/src/game/damage-log.ts";
+import { tyreField } from "../../apps/client/src/game/frame-layout.ts";
 
 function wingStrip(): THREE.BufferGeometry {
   const columns = 40;
@@ -120,6 +122,22 @@ describe("visible car damage", () => {
     expect(wing(again, "break")).toEqual([]);
     expect(updateLook(look, damageOf({}), 0)).toEqual([]);
     expect(Array.from(look)).toEqual(new Array(look.length).fill(0));
+  });
+
+  test("replay keeps each wheel's finish across a pit stop and rewind", () => {
+    const log = new DamageLog();
+    const state = new Float64Array(carState);
+    const grain = partCount + 2 * tyreField.stride + tyreField.grain;
+    state[partCount + tyreField.scrub] = 1;
+    state[grain] = 0.25;
+    log.record(30, state, carState);
+    state.fill(0);
+    log.record(60, state, carState);
+    expect(log.partsAt(0, 55)?.[grain]).toBe(0.25);
+    expect(log.partsAt(0, 60)?.[grain]).toBe(0);
+    log.cut(50);
+    expect(log.partsAt(0, 60)?.[grain]).toBe(0.25);
+    expect(log.partsAt(0, 60)?.[partCount + tyreField.scrub]).toBe(1);
   });
 
   test("the replay shows each car's damage as it was at that moment, and a flashback forgets the crash", () => {

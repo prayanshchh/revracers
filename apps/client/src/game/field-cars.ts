@@ -13,7 +13,7 @@ import {
   setLamps,
 } from "./lamps.ts";
 import { detailFor, detailLevels } from "./detail-level.ts";
-import { carField, carStride, carWheel } from "./frame-layout.ts";
+import { carField, carStride, carWheel, tyreField } from "./frame-layout.ts";
 import {
   armMaterial,
   contactShadow,
@@ -46,6 +46,7 @@ import type { TyreMount } from "./tyre-stones.ts";
 import { compounds } from "./tyres.ts";
 import {
   deflatedSag,
+  setTreadFinish,
   spinBlur,
   treadOf,
   type TyreLook,
@@ -404,7 +405,7 @@ export class FieldCars {
       });
     model.add(body, ...levels, contact);
     root.add(model);
-    const looks = template.wheels.map(() => tyreLook());
+    const looks = template.wheels.map((_, i) => tyreLook(i));
     const wheels = template.wheels.map((shape, i) =>
       this.buildWheel(shape, root, looks[i] ?? look),
     );
@@ -546,10 +547,12 @@ export class FieldCars {
     this.showWheels(car);
     car.looks.forEach((look, i) => {
       const at = partCount + i * tyreState;
-      look.sag = deflatedSag(state[at] ?? 0);
-      look.shred = Math.min(1, Math.max(0, state[at + 1] ?? 0));
-      look.flat = Math.min(1, Math.max(0, state[at + 2] ?? 0));
+      setTreadFinish(look, state, at);
+      look.sag = deflatedSag(state[at + tyreField.leak] ?? 0);
+      look.shred = Math.min(1, Math.max(0, state[at + tyreField.shred] ?? 0));
+      look.flat = Math.min(1, Math.max(0, state[at + tyreField.flat] ?? 0));
     });
+    car.look.scrub = car.looks[0]?.scrub ?? 0;
   }
 
   private setShadow(car: FieldCar, on: boolean): void {
