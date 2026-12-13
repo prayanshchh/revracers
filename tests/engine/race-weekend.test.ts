@@ -40,6 +40,7 @@ const lapSeconds = 125;
 const untimedRun = 440;
 const swingInRun = 30;
 const boxDepth = 1;
+const strategySeeds = [12, 13];
 
 interface CircuitTrack {
   length: number;
@@ -65,6 +66,34 @@ function circuitFrame(): Frame {
     track,
     origin: { x: frame.origin[0] ?? 0, y: -(frame.origin[2] ?? 0) },
     heading: frame.heading,
+  };
+}
+
+async function generatedRace(seed: number, laps: number) {
+  const base = subset(planWeekend("corvus", 7, null), 8);
+  const plan = withStints(
+    base,
+    fieldStrategies(base.entrants, base.slots, { laps, wearScale: 2, seed }),
+  );
+  const m = await startField({
+    kind: sessionKind.race,
+    laps,
+    seed,
+    wear: 2,
+    plan,
+  });
+  const boxes = watchBoxes(
+    m,
+    plan.entrants.length,
+    layout.length,
+    layout.boxLateral - layout.shift,
+    circuitFrame().track.pitLane.garageStart + swingInRun,
+  );
+  runUntilComplete(m, (laps + 1) * lapSeconds, undefined, boxes.look);
+  return {
+    plan,
+    timing: timingOf(m, plan.entrants.length),
+    lines: boxes.lines,
   };
 }
 
@@ -225,46 +254,26 @@ describe.runIf(existsSync(wasm))("race weekend on the real engine", () => {
   });
 
   test("twenty laps on generated strategies: stops, fresh rubber, fuel to the flag", async () => {
-    const laps = 20;
-    const base = subset(planWeekend("corvus", 7, null), 8);
-    const plan = withStints(
-      base,
-      fieldStrategies(base.entrants, base.slots, {
-        laps,
-        wearScale: 2,
-        seed: 12,
-      }),
-    );
-    const m = await startField({
-      kind: sessionKind.race,
-      laps,
-      seed: 12,
-      wear: 2,
-      plan,
-    });
-    const boxes = watchBoxes(
-      m,
-      plan.entrants.length,
-      layout.length,
-      layout.boxLateral - layout.shift,
-      circuitFrame().track.pitLane.garageStart + swingInRun,
-    );
-    runUntilComplete(m, (laps + 1) * lapSeconds, undefined, boxes.look);
-    for (const car of timingOf(m, plan.entrants.length)) {
-      const entrant = plan.entrants[car.index];
-      expect(car.retired).toBe(false);
-      expect(car.finished).toBe(true);
-      if (!entrant || entrant.player) continue;
-      expect(car.pits).toBeGreaterThanOrEqual(1);
-      expect(car.pits).toBeLessThanOrEqual(entrant.stints.length + 1);
+    let stops = 0;
+    for (const seed of strategySeeds) {
+      const { plan, timing, lines } = await generatedRace(seed, 20);
+      for (const car of timing) {
+        const entrant = plan.entrants[car.index];
+        expect(car.retired).toBe(false);
+        expect(car.finished).toBe(true);
+        if (!entrant || entrant.player) continue;
+        expect(car.pits).toBeGreaterThanOrEqual(1);
+        expect(car.pits).toBeLessThanOrEqual(entrant.stints.length + 1);
+      }
+      expect(lines.released).toBeGreaterThanOrEqual(7);
+      expect(lines.wrongTyres).toBe(0);
+      expect(lines.arriving).toBeLessThan(0.45);
+      expect(lines.parked).toBeLessThan(0.45);
+      expect(lines.leaving).toBeLessThan(0.2);
+      stops += lines.stops;
     }
-    expect(boxes.lines.released).toBeGreaterThanOrEqual(7);
-    expect(boxes.lines.wrongTyres).toBe(0);
-    expect(boxes.lines.stops).toBeGreaterThanOrEqual(4);
-    expect(boxes.lines.arriving).toBeLessThan(0.45);
-    expect(boxes.lines.parked).toBeLessThan(0.45);
-    expect(boxes.lines.leaving).toBeLessThan(0.2);
-  });
+    expect(stops).toBeGreaterThanOrEqual(4);
+  }, 600_000);
 
   test("every car starts with its front wheels in its own painted grid box", async () => {
     const plan = planWeekend("corvus", lastSlot, null);

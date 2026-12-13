@@ -20,6 +20,7 @@ export interface Duelling extends Weekend, Stewarded {
   _sdInputSteerDirect: (on: number) => void;
   _sdEnergyMode: (mode: number) => void;
   _sdEnergyStraight: (assisted: number, armed: number) => void;
+  _sdWakeInfo: (car: number, out: number) => void;
 }
 
 interface Pose {
@@ -67,6 +68,9 @@ const resetScale = 0.75;
 const resetCap = 0.85;
 const resetFloor = 15;
 const playerPower = 1.2;
+const wakeFields = 8;
+const frontIndex = 1;
+const cleanAir = 0.95;
 const boostMode = 3;
 
 function frameOf(m: Duelling): Float64Array {
@@ -247,11 +251,21 @@ class Duel {
     };
   }
 
+  private inCleanAir(): boolean {
+    const out = this.m._malloc(wakeFields * 8);
+    this.m._sdWakeInfo(0, out);
+    const front =
+      new Float64Array(this.m.HEAPF64.buffer, out, wakeFields)[frontIndex] ?? 1;
+    this.m._free(out);
+    return front > cleanAir;
+  }
+
   private dive(gap: number, now: number): void {
     const d = this.driver;
+    const clean = this.inCleanAir();
     d.cap = Infinity;
-    d.brakeLook = diveBrakeLook;
-    d.scale = d.baseScale * diveScale;
+    d.brakeLook = clean ? diveBrakeLook : 1;
+    d.scale = d.baseScale * (clean ? diveScale : 1);
     d.ease(this.side * diveOffset, diveRate);
     if (gap < alongsideGap && this.current) {
       this.current.alongside = true;
@@ -483,9 +497,12 @@ class Cut {
       (x) => x.car === 0 && x.stage === stage.instruction,
     );
     const yielding = this.giveBack && owed && gap < 0;
+    const behind = this.giveBack && gap > 0 && gap < 80;
     this.driver.cap = yielding
       ? Math.max(resetFloor, Math.abs(ai.speed) - yieldDrop)
-      : Infinity;
+      : behind
+        ? Math.abs(ai.speed) + (gap - followGap) * 0.8
+        : Infinity;
     this.driver.ease(yielding ? yieldAside : 0, diveRate);
   }
 

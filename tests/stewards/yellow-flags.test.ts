@@ -8,7 +8,7 @@ import {
 } from "../../apps/client/src/game/stewards.ts";
 import { planWeekend } from "../../apps/client/src/game/weekend.ts";
 import { Pilot } from "../support/pilot.ts";
-import { chase, duel } from "../support/ram.ts";
+import { duel, punt } from "../support/ram.ts";
 import type { RaceSystems } from "../support/race-systems.ts";
 import {
   sessionKind,
@@ -106,7 +106,7 @@ async function stopUntilYellow() {
 describe.runIf(existsSync(wasm))("yellow flags", () => {
   test("a car knocked into a spin by the player gets a yellow naming the spin and the contact with the player", async () => {
     const m = await duel();
-    chase(m, 30);
+    punt(m, 30);
     expect(flags(m).find((message) => message.car === 1)).toMatchObject({
       other: 0,
       points: flagCause.spun,
