@@ -61,6 +61,13 @@ const int laneWindow = 25;
 const double edgeMargin = 1.15;
 const double kerbUse = 0.8;
 const double topSpeed = 105.0;
+const double wakeWindow = 400.0;
+const double wakeStep = 4.0;
+const int wakeSamples = (int)(wakeWindow / wakeStep) + 1;
+const double wakeEase = 0.25;
+const double wakeIgnore = 0.995;
+const double wakeEvery = 0.1;
+const double wakeReplan = 0.02;
 const int speedPasses = 3;
 const int lineSmoothing = 3;
 const double planPeriod = 0.06;
@@ -352,6 +359,12 @@ struct Driver
     double deficit = 0;
     bool deficitKnown = false;
     double deficitAge = 0;
+    double wakeAero = 1.0;
+    double wakeFrom = 0.0;
+    bool wakeActive = false;
+    double wakeClock = 0.0;
+    double wakePlanned = 1.0;
+    double wakeRatio[wakeSamples] = {};
 };
 
 enum HumanPhase
@@ -504,33 +517,33 @@ double curvatureOf(double ax, double ay, double bx, double by, double cx, double
     return denom > 1e-6 ? 2.0 * cross / denom : 0.0;
 }
 
-double lateralLimit(double v)
+double lateralLimit(double v, double aero = 1.0)
 {
-    return gripFloor + gripAero * v * v;
+    return gripFloor + gripAero * aero * v * v;
 }
 
-double cornerGrip(double v, double boost)
+double cornerGrip(double v, double boost, double aero = 1.0)
 {
-    return lateralLimit(v) + boost * std::max(0.0, 1.0 - v / slowGripFade);
+    return lateralLimit(v, aero) + boost * std::max(0.0, 1.0 - v / slowGripFade);
 }
 
-double remainingGrip(double v, double k, double limit, double boost)
+double remainingGrip(double v, double k, double limit, double boost, double aero = 1.0)
 {
-    double used = std::min(1.0, pow(k * v * v / cornerGrip(v, boost), 2.0));
+    double used = std::min(1.0, pow(k * v * v / cornerGrip(v, boost, aero), 2.0));
     return limit * sqrt(1.0 - used);
 }
 
-double brakeLimit(double v, double k, double boost = slowGrip)
+double brakeLimit(double v, double k, double boost = slowGrip, double aero = 1.0)
 {
-    return remainingGrip(v, k, brakeFloor + brakeAero * v * v, boost);
+    return remainingGrip(v, k, brakeFloor + brakeAero * aero * v * v, boost, aero);
 }
 
-double cornerSpeed(double k, double boost)
+double cornerSpeed(double k, double boost, double aero = 1.0)
 {
     double size = std::max(fabs(k), 1e-6);
     double v = topSpeed;
     for (int i = 0; i < 30; i++)
-        v = std::min(topSpeed, sqrt(cornerGrip(v, boost) / size));
+        v = std::min(topSpeed, sqrt(cornerGrip(v, boost, aero) / size));
     return v;
 }
 
@@ -911,10 +924,73 @@ double taskSpeedFactor(const Driver &driver, double s)
     return 1.0;
 }
 
+double wakeScale(const Driver &driver, double s)
+{
+    if (!driver.wakeActive)
+        return 1.0;
+    double along = wrap(s - driver.wakeFrom) / wakeStep;
+    if (along >= wakeSamples - 1)
+        return 1.0;
+    int i = (int)along;
+    double t = along - i;
+    return driver.wakeRatio[i] + (driver.wakeRatio[i + 1] - driver.wakeRatio[i]) * t;
+}
+
+double cornerSpeedAt(double k, double aero)
+{
+    double room = std::max(fabs(k), 1e-6) - gripAero * aero;
+    if (room <= 0.0)
+        return topSpeed;
+    double fast = sqrt(gripFloor / room);
+    if (fast >= slowGripFade)
+        return std::min(topSpeed, fast);
+    double lean = slowGrip / slowGripFade;
+    return std::min(topSpeed, (-lean + sqrt(lean * lean + 4.0 * room * (gripFloor + slowGrip))) / (2.0 * room));
+}
+
+void planWake(Driver &driver, double pos, double d)
+{
+    double aero = driver.wakeAero;
+    double clean[wakeSamples];
+    double dirty[wakeSamples];
+    double k[wakeSamples];
+    for (int i = 0; i < wakeSamples; i++)
+    {
+        double s = pos + i * wakeStep;
+        k[i] = sampled(model.kappa, s);
+        clean[i] = laneSpeedAt(s, d);
+        dirty[i] = clean[i] * cornerSpeedAt(k[i], aero) / cornerSpeedAt(k[i], 1.0);
+    }
+    for (int i = wakeSamples - 2; i >= 0; i--)
+    {
+        double vc = clean[i + 1];
+        double vd = dirty[i + 1];
+        clean[i] = std::min(clean[i], sqrt(vc * vc + 2.0 * wakeStep * brakeLimit(vc, k[i + 1])));
+        dirty[i] = std::min(dirty[i], sqrt(vd * vd + 2.0 * wakeStep * brakeLimit(vd, k[i + 1], slowGrip, aero)));
+    }
+    driver.wakeFrom = pos;
+    for (int i = 0; i < wakeSamples; i++)
+        driver.wakeRatio[i] = clean[i] > 0.1 ? std::min(1.0, dirty[i] / clean[i]) : 1.0;
+}
+
+void updateWake(int index, Driver &driver, tCarElt *car, double dt)
+{
+    driver.wakeAero += (sdWakeDownforce(index) - driver.wakeAero) * std::min(1.0, dt / wakeEase);
+    bool wanted = !driver.opening && driver.wakeAero < wakeIgnore;
+    driver.wakeClock -= dt;
+    if (wanted && (!driver.wakeActive || driver.wakeClock <= 0.0 || fabs(driver.wakeAero - driver.wakePlanned) > wakeReplan))
+    {
+        planWake(driver, car->_distFromStartLine, driver.lane);
+        driver.wakePlanned = driver.wakeAero;
+        driver.wakeClock = wakeEvery;
+    }
+    driver.wakeActive = wanted;
+}
+
 double targetSpeedAt(const Driver &driver, double s, double d)
 {
     double lane = laneSpeedAt(s, d);
-    return lane * wetScale(driver, lane, d) * damageScale(driver, lane, s) * driverScale(driver) * taskSpeedFactor(driver, s);
+    return lane * wetScale(driver, lane, d) * damageScale(driver, lane, s) * wakeScale(driver, s) * driverScale(driver) * taskSpeedFactor(driver, s);
 }
 
 bool human(int i)
@@ -1904,7 +1980,7 @@ void applyPedals(Driver &driver, tCarElt *car, double target, double upcoming, d
     double spinSlip = tcSlip + overdriveTc * edge;
     double error = target - v;
     double decelNeeded = std::max(0.0, (v * v - upcoming * upcoming) / (2.0 * std::max(4.0, v * 0.25)));
-    double capacity = std::max(5.0, brakeLimit(std::max(v, 1.0), 0.0));
+    double capacity = std::max(5.0, brakeLimit(std::max(v, 1.0), 0.0, slowGrip, driver.wakeAero));
     double brake = 0;
     double accel = 0;
     if (error < -0.25 || decelNeeded > capacity * 0.2)
@@ -3054,6 +3130,7 @@ void sdAiDrive(int index, tCarElt *car, tSituation *s)
         double fuelShare = (double)car->_fuel / std::max(1.0f, car->_tank);
         driver.weight = 1.0 - 0.09 * fuelShare;
     }
+    updateWake(index, driver, car, dt);
     updateForecasts(s);
     double sinceSignal = sdRaceControlSinceSignal(s);
     if (sdRaceControlHolding(s) || sinceSignal < driver.reaction)

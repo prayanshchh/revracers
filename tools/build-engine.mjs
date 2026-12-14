@@ -88,6 +88,7 @@ const sources = [
   path.join(glue, "weather.cpp"),
   path.join(glue, "gravel.cpp"),
   path.join(glue, "car-state.cpp"),
+  path.join(glue, "wake.cpp"),
   path.join(root, "engine/third_party/OpenSceneGraph/src/osg/Matrixd.cpp"),
   path.join(root, "engine/third_party/OpenSceneGraph/src/osg/Quat.cpp"),
 ];
@@ -441,6 +442,7 @@ const exported = [
   "_sdCarsTyres",
   "_sdCarsGravel",
   "_sdCarPlace",
+  "_sdWakeInfo",
   "_sdViewResize",
   "_sdCarStateSize",
   "_sdCarStateRead",
@@ -466,6 +468,8 @@ const wraps = [
   `-Wl,--wrap=${trackLookup}`,
   "-Wl,--wrap=gmtime",
   "-Wl,--wrap=gmtime_r",
+  "-Wl,--wrap=_Z13SimAeroUpdateP4tCarP9Situation",
+  "-Wl,--wrap=_Z13SimWingUpdateP4tCariP9Situation",
 ];
 function link(objectList, target, name, extra) {
   process.stdout.write(`link ${path.relative(root, target)}\n`);

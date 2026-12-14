@@ -542,6 +542,7 @@ static void runOneStep(double deltaTimeIncrement)
         sdCarStatusPrepare(s->cars[i]);
     }
     sdObstaclesStep(s);
+    sdWakeStep(s, deltaTimeIncrement);
     SimUpdate(s, deltaTimeIncrement);
     for (int i = 0; i < s->_ncars; i++)
     {
@@ -955,6 +956,7 @@ EMSCRIPTEN_KEEPALIVE int sdInit(const char *trackCategory, const char *trackName
         else
             sdInitStartingGrid();
     }
+    sdWakeReset(ReInfo->track, carCount);
     startRace();
     sdWeatherReset();
     for (int i = 0; i < carCount; i++)
