@@ -53,12 +53,6 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `node tests/support/race-worker.ts ${String(raceRoomPort)}`,
-      port: raceRoomPort,
-      reuseExistingServer: false,
-      timeout: 120_000,
-    },
-    {
       command:
         "pnpm run build && pnpm --filter ./apps/client run preview --host 127.0.0.1 --port 4173 --strictPort",
       url: "http://127.0.0.1:4173",
@@ -71,6 +65,12 @@ export default defineConfig({
         ),
         REVRACERS_RACE_ROOMS: `http://127.0.0.1:${String(raceRoomPort)}`,
       },
+    },
+    {
+      command: `node tests/support/race-worker.ts ${String(raceRoomPort)}`,
+      port: raceRoomPort,
+      reuseExistingServer: false,
+      timeout: 120_000,
     },
   ],
 });

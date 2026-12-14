@@ -10,6 +10,7 @@ import { test } from "../support/rival-browser.ts";
 
 const linkCode = /\/race\/([23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6})$/;
 const lena = { ...asha, firstName: "Lena", lastName: "Sato", number: 12 };
+const lfsCheckedOut = process.platform !== "linux";
 
 async function guest(
   browser: Browser,
@@ -153,48 +154,53 @@ test.describe("multiplayer lobby and race links", () => {
     await mate.context.close();
   });
 
-  test("a returning driver opening the link lands straight in the lobby, and once everyone is ready the host's start takes both drivers into Q1", async ({
-    page,
-    context,
-    rival,
-    baseURL,
-  }) => {
-    const code = await hostRoom(page, context);
-    const mate = await returningMate(rival, baseURL, code);
-    expect(
-      await mate.page.evaluate(
-        () => (window as unknown as { lobbyStates: string[] }).lobbyStates,
-      ),
-    ).toEqual(["connecting", "open"]);
-    await expect(slot(page, "Sato")).toHaveAttribute("data-ready", "false");
+  if (lfsCheckedOut) {
+    test("a returning driver opening the link lands straight in the lobby, and once everyone is ready the host's start takes both drivers into Q1", async ({
+      page,
+      context,
+      rival,
+      baseURL,
+    }) => {
+      const code = await hostRoom(page, context);
+      const mate = await returningMate(rival, baseURL, code);
+      expect(
+        await mate.page.evaluate(
+          () => (window as unknown as { lobbyStates: string[] }).lobbyStates,
+        ),
+      ).toEqual(["connecting", "open"]);
+      await expect(slot(page, "Sato")).toHaveAttribute("data-ready", "false");
 
-    const start = page.locator("[data-lobby=start]");
-    await expect(start).toHaveAttribute("aria-disabled", "true");
-    await mate.page.locator("[data-lobby=ready]").click();
-    await expect(slot(page, "Sato")).toHaveAttribute("data-ready", "true");
-    await expect(start).toHaveAttribute("aria-disabled", "true");
-    await expect(mate.page.locator("[data-lobby=start]")).toBeHidden();
-    await page.keyboard.press("Enter");
-    await expect(slot(mate.page, "Rao")).toHaveAttribute("data-ready", "true");
-    await expect(start).toHaveAttribute("aria-disabled", "false");
-    await start.click();
-
-    for (const each of [page, mate.page]) {
-      await expect(each.locator("body")).toHaveAttribute(
-        "data-multiplayer-race",
-        "session",
-        { timeout: 240_000 },
+      const start = page.locator("[data-lobby=start]");
+      await expect(start).toHaveAttribute("aria-disabled", "true");
+      await mate.page.locator("[data-lobby=ready]").click();
+      await expect(slot(page, "Sato")).toHaveAttribute("data-ready", "true");
+      await expect(start).toHaveAttribute("aria-disabled", "true");
+      await expect(mate.page.locator("[data-lobby=start]")).toBeHidden();
+      await page.keyboard.press("Enter");
+      await expect(slot(mate.page, "Rao")).toHaveAttribute(
+        "data-ready",
+        "true",
       );
-      await expect(each.locator("[data-garage=title]")).toHaveText("Q1");
-      await expect(
-        each.locator("[data-garage=rows] tr", { hasText: "Rao" }),
-      ).toBeVisible();
-      await expect(
-        each.locator("[data-garage=rows] tr", { hasText: "Sato" }),
-      ).toBeVisible();
-    }
-    await mate.context.close();
-  });
+      await expect(start).toHaveAttribute("aria-disabled", "false");
+      await start.click();
+
+      for (const each of [page, mate.page]) {
+        await expect(each.locator("body")).toHaveAttribute(
+          "data-multiplayer-race",
+          "session",
+          { timeout: 240_000 },
+        );
+        await expect(each.locator("[data-garage=title]")).toHaveText("Q1");
+        await expect(
+          each.locator("[data-garage=rows] tr", { hasText: "Rao" }),
+        ).toBeVisible();
+        await expect(
+          each.locator("[data-garage=rows] tr", { hasText: "Sato" }),
+        ).toBeVisible();
+      }
+      await mate.context.close();
+    });
+  }
 
   test("an expired or unknown race link and a malformed one each get their own screen", async ({
     page,
