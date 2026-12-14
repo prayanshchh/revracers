@@ -143,27 +143,43 @@
         </div>
       </section>
 
-      <section class="toast" data-hud="toast" data-kind="">
-        <div class="toast-icon">
-          <svg data-hud="toast-icon"><use href="#stopwatch" /></svg>
-        </div>
-        <div class="toast-body">
-          <b data-hud="toast-title"></b><span data-hud="toast-detail"></span>
-        </div>
-      </section>
+      <div class="notices">
+        <section class="pit-strip" data-hud="pit-panel" hidden>
+          <div class="pit-times" data-hud="pit-times">
+            <span><small>Pit Lane</small><b data-hud="pit-time">0.0</b></span>
+            <span><small>Stop</small><b data-hud="pit-stop">-.-</b></span>
+          </div>
+          <p class="pit-wait" data-hud="pit-wait" hidden>
+            Teammate in your box - wait
+          </p>
+          <div class="pit-tyres" data-hud="pit-tyres" hidden>
+            <div class="pit-tyre-options" data-hud="pit-tyre-options"></div>
+            <kbd data-key="tyreSoft tyreMedium tyreHard tyreInter tyreWet"
+              >1 2 3 4 5</kbd
+            ><kbd data-key="tyreNext">T</kbd>
+          </div>
+        </section>
+        <section class="toast" data-hud="toast" data-kind="">
+          <div class="toast-icon">
+            <svg data-hud="toast-icon"><use href="#stopwatch" /></svg>
+          </div>
+          <div class="toast-body">
+            <b data-hud="toast-title"></b><span data-hud="toast-detail"></span>
+          </div>
+        </section>
+        <section class="steward" data-hud="steward" data-kind="">
+          <div class="steward-logo" data-hud="steward-logo"></div>
+          <div class="steward-label">Race Control</div>
+          <div class="steward-body">
+            <b data-hud="steward-title"></b
+            ><span data-hud="steward-detail"></span>
+          </div>
+        </section>
+      </div>
 
       <section class="streak" data-hud="streak">
         <i class="streak-mark"></i>
         <div><b>Clean Lap</b><span data-hud="streak-count"></span></div>
-      </section>
-
-      <section class="steward" data-hud="steward" data-kind="">
-        <div class="steward-logo" data-hud="steward-logo"></div>
-        <div class="steward-label">Race Control</div>
-        <div class="steward-body">
-          <b data-hud="steward-title"></b
-          ><span data-hud="steward-detail"></span>
-        </div>
       </section>
 
       <section class="flag-panel" data-hud="flag" data-flag="" hidden>
@@ -228,33 +244,6 @@
         <path class="map-car" d="M9 0L-6 -7L-2.5 0L-6 7Z" data-hud="map-car" />
       </svg>
 
-      <section class="pit-banner" data-hud="pit-banner" hidden>
-        <b data-hud="pit-limit">80</b>
-        <div>
-          <span>Current speed - <i data-hud="pit-speed">0</i> KPH</span>
-          <small data-hud="pit-distance"></small>
-        </div>
-      </section>
-      <section class="pit-panel" data-hud="pit-panel" hidden>
-        <header>Pit Lane</header>
-        <div>
-          <span><small>Pit</small><b data-hud="pit-time">0.0</b></span>
-          <span
-            ><small>Stop<br />Time</small><b data-hud="pit-stop">-.-</b></span
-          >
-        </div>
-      </section>
-      <section class="pit-tyres" data-hud="pit-tyres" hidden>
-        <header>Choose Tyres</header>
-        <div data-hud="pit-tyre-options"></div>
-        <small
-          >Press
-          <span data-key="tyreSoft tyreMedium tyreHard tyreInter tyreWet"
-            >1 2 3 4 5</span
-          >
-          or <span data-key="tyreNext">T</span>, or Tyres on the pad</small
-        >
-      </section>
       <section class="pit-turn" data-hud="pit-turn" hidden>
         <small>Turn-In</small>
         <b data-hud="pit-turn-value">0.0</b>

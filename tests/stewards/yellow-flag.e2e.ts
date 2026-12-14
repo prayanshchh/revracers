@@ -1,5 +1,6 @@
 import { expect, type Locator, test } from "@playwright/test";
 import { PNG } from "pngjs";
+import { rearMirrorBox } from "../../apps/client/src/game/rear-mirror.ts";
 
 function race(): void {
   localStorage.setItem(
@@ -24,7 +25,7 @@ async function brightnessSpread(view: Locator): Promise<number> {
 }
 
 if (process.platform !== "linux") {
-  test("a yellow flag says why it is out and replays the incident beside the race", async ({
+  test("a yellow flag says why it is out below the rear-view mirror and replays the incident beside the race", async ({
     page,
   }) => {
     test.setTimeout(420_000);
@@ -41,6 +42,16 @@ if (process.platform !== "linux") {
     );
     await expect(page.locator("[data-hud=steward-detail]")).toContainText(
       "You stopped on track",
+    );
+    const notice = page.locator("[data-hud=steward]");
+    await expect(notice).toBeVisible();
+    const { width, height } = page.viewportSize() ?? {
+      width: 1280,
+      height: 720,
+    };
+    const shown = await notice.boundingBox();
+    expect(shown?.y).toBeGreaterThanOrEqual(
+      rearMirrorBox(width, height).bottom,
     );
     const inset = page.locator("[data-hud=incident]");
     await expect(inset).toBeVisible();

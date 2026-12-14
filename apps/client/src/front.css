@@ -314,11 +314,6 @@
   margin: 10px 0 0;
 }
 
-.front-team-details div {
-  padding-left: 10px;
-  border-left: 2px solid #ff8b2b;
-}
-
 .front-team-details dt {
   color: rgb(255 255 255 / 82%);
   font-size: 15px;
@@ -476,7 +471,6 @@
   width: 620px;
   padding: 30px 34px;
   overflow: hidden;
-  border-left: 6px solid var(--brand);
   border-radius: 6px;
   background: rgb(14 10 14 / 70%);
   backdrop-filter: blur(16px);
@@ -536,7 +530,6 @@
   top: 84px;
   width: 620px;
   padding: 20px 26px;
-  border-left: 6px solid var(--brand);
   border-radius: 6px;
   background: rgb(14 10 14 / 70%);
   backdrop-filter: blur(16px);
@@ -655,7 +648,6 @@
   gap: 30px;
   align-items: center;
   padding: 18px 24px;
-  border-left: 6px solid var(--brand);
   border-radius: 6px;
   background: rgb(255 255 255 / 7%);
 }
@@ -729,7 +721,6 @@
   margin-bottom: 8px;
   padding: 12px 22px;
   border: 1px solid transparent;
-  border-left: 4px solid var(--brand);
   border-radius: 4px;
   background: rgb(255 255 255 / 6%);
   color: #fff;
@@ -871,7 +862,6 @@
   display: grid;
   gap: 8px;
   padding: 22px 28px;
-  border-left: 6px solid #d91a42;
   border-radius: 6px;
   background: rgb(255 255 255 / 9%);
 }

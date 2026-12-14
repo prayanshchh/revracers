@@ -1,5 +1,6 @@
 import * as THREE from "three/webgpu";
 import { RainLens } from "./rain-lens.ts";
+import { rearCentre, rearHigh, rearWide } from "./rear-mirror.ts";
 import { ReflectedLights, waterSurface } from "./rain-film.ts";
 import { bloom } from "three/examples/jsm/tsl/display/BloomNode.js";
 import {
@@ -84,10 +85,7 @@ const shoulderKnee = 0.72;
 const shoulderEase = 0.45;
 const filmLift = 0.086;
 const liftPivot = 1.6;
-const rearCentre = [0.5154, 0.0782] as const;
-const rearHigh = 0.0329;
 const rearTop = 0.1042;
-const rearWide = 0.1148;
 const rearBase = 0.101;
 const rearShoulder = -0.32;
 const rearBand = 0.64;

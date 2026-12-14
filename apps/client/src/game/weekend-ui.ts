@@ -90,11 +90,9 @@ function garageRow(
   tr.classList.toggle("me", row.index === 0);
   tr.classList.toggle("out", row.eliminated);
   tr.classList.toggle("danger", !row.eliminated && row.position > danger);
-  const nameCell = cell(entrant ? surname(entrant) : "", "name");
-  nameCell.style.setProperty("--team", entrant?.colour ?? "#888");
   tr.append(
     cell(String(row.position), "pos"),
-    nameCell,
+    cell(entrant ? surname(entrant) : "", "name"),
     cell(statusLabels[row.status] ?? "", "state"),
     cell(garageTime(row), "time"),
     cell(qualifyingGap(row, leaderBest), "gap"),
@@ -273,9 +271,7 @@ function raceGap(row: CarTiming, winner: CarTiming | undefined): string {
 
 function driverCells(entrant: Entrant | undefined): HTMLTableCellElement[] {
   if (!entrant) return [cell(""), cell("", "team-cell")];
-  const team = cell(entrant.team, "team-cell");
-  team.style.setProperty("--team", entrant.colour);
-  return [cell(entrant.name), team];
+  return [cell(entrant.name), cell(entrant.team, "team-cell")];
 }
 
 function fastestCell(best: number): HTMLTableCellElement {
@@ -439,13 +435,11 @@ export function showGrid(
       slot.classList.toggle("me", entrant?.player === true);
       const pos = document.createElement("span");
       pos.textContent = String(index + 1);
-      const bar = document.createElement("i");
-      bar.style.background = entrant?.colour ?? "#888";
       const name = document.createElement("b");
       name.textContent = entrant ? surname(entrant) : code;
       const time = document.createElement("small");
       time.textContent = lapText(times.get(code) ?? 0);
-      slot.append(pos, bar, name, time);
+      slot.append(pos, name, time);
       return slot;
     }),
   );

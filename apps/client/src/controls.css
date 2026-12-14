@@ -188,12 +188,10 @@ span[data-key][hidden] {
 }
 
 .ctl-status {
-  border-left: 4px solid var(--green);
   background: rgb(30 215 96 / 14%);
 }
 
 .ctl-warning {
-  border-left: 4px solid var(--red);
   background: rgb(225 6 60 / 18%);
 }
 
