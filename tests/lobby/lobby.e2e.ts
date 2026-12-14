@@ -98,13 +98,14 @@ test.describe("multiplayer lobby and race links", () => {
     page,
     context,
     browser,
+    rival,
     baseURL,
   }) => {
     const code = await hostRoom(page, context);
     const mate = await returningMate(browser, baseURL, code);
     await expect(slot(page, "Sato")).toBeVisible();
 
-    const visitor = await guest(browser, baseURL);
+    const visitor = await guest(rival, baseURL);
     const fresh = visitor.page;
     await fresh.goto(`/race/${code.toLowerCase()}`);
     await expect(fresh.locator("[data-front=room-banner]")).toContainText(
