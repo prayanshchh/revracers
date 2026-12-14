@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { offence, stage } from "../../apps/client/src/game/stewards.ts";
-import { chase, duel, type Rammer } from "../support/ram.ts";
+import { chase, duel, punt, type Rammer } from "../support/ram.ts";
 import { wasm } from "../support/speed-dreams.ts";
 import { frameOf, stewardMessages } from "../support/stewards.ts";
 
@@ -35,7 +35,7 @@ describe.runIf(existsSync(wasm))("collisions", () => {
 
   test("driving into the back of the car ahead until it spins is penalised, and the car that was hit is not", async () => {
     const m = await duel();
-    expect(chase(m, 30)).toBeLessThan(contact);
+    expect(punt(m, 30)).toBeLessThan(contact);
     const decisions = stewardMessages(m).filter(
       (message) =>
         message.stage === stage.decision &&

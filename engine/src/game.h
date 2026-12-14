@@ -95,6 +95,9 @@ double sdWeatherFutureLine(double seconds);
 bool sdWeatherLowGrip();
 bool sdWeatherWetCompound(int compound);
 int sdWeatherIdealCompound(double water, int dryChoice);
+void sdWakeReset(tTrack *track, int cars);
+void sdWakeStep(tSituation *s, double dt);
+double sdWakeDownforce(int index);
 
 const int SD_CAR_STRIDE = 51;
 
