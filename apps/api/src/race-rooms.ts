@@ -3,7 +3,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Peer, RaceRooms } from "./lobby-room.ts";
 import { MemoryPort } from "./memory-port.ts";
-import type { RacePlan } from "./race-plan.ts";
+import { type DriveModule, type RaceDrive, startDrive } from "./race-drive.ts";
+import type { Launch, RacePlan } from "./race-plan.ts";
 import {
   type RaceFiles,
   raceFilesFor,
@@ -11,6 +12,7 @@ import {
 } from "./race-replay.ts";
 import { RaceReplay } from "./race-verifier.ts";
 import {
+  raceLobby,
   type RaceOpen,
   RaceRoom,
   type RacePort,
@@ -25,6 +27,7 @@ import {
 export interface RaceEngine {
   fingerprint: string;
   verifier(plan: RacePlan): Promise<Verifier>;
+  racer(plan: RacePlan, launch: Launch): Promise<RaceDrive>;
 }
 
 const kept = 3;
@@ -64,6 +67,15 @@ export function nodeRaceEngine(directory: string): RaceEngine {
         raceFilesFor(files, plan.track),
       );
     },
+    racer: async (plan, launch) => {
+      if (!files) throw new Error("the race engine has not been built");
+      return startDrive(
+        (await nodeRaceModule(directory)) as DriveModule,
+        plan,
+        launch,
+        raceFilesFor(files, plan.track),
+      );
+    },
   };
 }
 
@@ -76,6 +88,7 @@ class MemoryRace extends MemoryPort<RaceState, RaceRoom> implements RacePort {
     now: () => number,
     times: RaceTimes,
     readonly log: (line: string) => void,
+    readonly ended: (id: string) => void,
   ) {
     super(now);
     this.room = new RaceRoom(this, now, times);
@@ -89,10 +102,23 @@ class MemoryRace extends MemoryPort<RaceState, RaceRoom> implements RacePort {
     this.booted ??= this.engine.verifier(plan);
     return this.booted;
   }
+
+  racer(plan: RacePlan, launch: Launch): Promise<RaceDrive> {
+    this.booted = null;
+    return this.engine.racer(plan, launch);
+  }
+
+  every(ms: number, work: () => void): () => void {
+    const timer = setInterval(work, ms);
+    return () => {
+      clearInterval(timer);
+    };
+  }
 }
 
 export class MemoryRaceRooms implements RaceRooms {
   private readonly races = new Map<string, MemoryRace>();
+  ended: (lobby: string) => void = () => undefined;
 
   constructor(
     private readonly engine: () => RaceEngine,
@@ -104,7 +130,15 @@ export class MemoryRaceRooms implements RaceRooms {
   async open(setup: RaceOpen): Promise<{ socket: string | null }> {
     let race = this.races.get(setup.id);
     if (!race) {
-      race = new MemoryRace(this.engine(), this.now, this.times, this.log);
+      race = new MemoryRace(
+        this.engine(),
+        this.now,
+        this.times,
+        this.log,
+        (id) => {
+          this.ended(raceLobby(id));
+        },
+      );
       this.races.set(setup.id, race);
       for (const old of [...this.races.keys()].slice(0, -kept))
         this.races.delete(old);

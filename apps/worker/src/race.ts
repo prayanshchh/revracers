@@ -1,5 +1,10 @@
 import { DurableObject } from "cloudflare:workers";
-import type { RacePlan } from "../../api/src/race-plan.ts";
+import {
+  type DriveModule,
+  type RaceDrive,
+  startDrive,
+} from "../../api/src/race-drive.ts";
+import type { Launch, RacePlan } from "../../api/src/race-plan.ts";
 import {
   type RaceFiles,
   raceFilesFor,
@@ -7,6 +12,7 @@ import {
 } from "../../api/src/race-replay.ts";
 import { RaceReplay } from "../../api/src/race-verifier.ts";
 import {
+  raceLobby,
   type RaceOpen,
   RaceRoom as Room,
   raceSocket,
@@ -16,6 +22,7 @@ import {
 import createRaceEngine from "../../api/wasm/race-engine.js";
 import raceCode from "../../api/wasm/race-engine.wasm";
 import raceFiles from "../../api/wasm/race-files.json";
+import { lobbyOf } from "./lobby.ts";
 import {
   acceptSocket,
   SocketPeer,
@@ -50,6 +57,15 @@ async function keepLine(
   await storage.put(logKey, [...lines.slice(1 - logLines), line]);
 }
 
+async function bootDrive(plan: RacePlan, launch: Launch): Promise<RaceDrive> {
+  return startDrive(
+    (await raceEngine()) as DriveModule,
+    plan,
+    launch,
+    raceFilesFor(files, plan.track),
+  );
+}
+
 async function bootVerifier(plan: RacePlan): Promise<Verifier> {
   return RaceReplay.boot(
     await raceEngine(),
@@ -68,6 +84,20 @@ export class RaceRoom extends DurableObject {
       ...storedPort<RaceState>(ctx, stateKey),
       fingerprint: files.fingerprint,
       verifier: (plan) => (this.booted ??= bootVerifier(plan)),
+      racer: (plan, launch) => {
+        this.booted = null;
+        return bootDrive(plan, launch);
+      },
+      every: (ms, work) => {
+        const timer = setInterval(work, ms);
+        return () => {
+          clearInterval(timer);
+        };
+      },
+      ended: (id) => {
+        const { LOBBIES } = env as Partial<Env>;
+        if (LOBBIES) void lobbyOf(LOBBIES, raceLobby(id)).finish();
+      },
       log: (line) => {
         void keepLine(ctx.storage, line);
       },

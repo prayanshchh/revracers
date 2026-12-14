@@ -76,6 +76,23 @@ declare module "*/wasm/speed-dreams.js" {
     _sdCarStateRead(index: number, out: number): number;
     _sdCarStateWrite(index: number, data: number): number;
     _sdCarStateHash(index: number, out: number): void;
+    _sdCarPhysicsHash(index: number, out: number): void;
+    _sdAiFuel(index: number, litres: number): void;
+    _sdSessionShared(on: number): void;
+    _sdCarStateAdopt(index: number, state: number): number;
+    _sdCarsNet(out: number): number;
+    _sdCarsPose(values: number, count: number): void;
+    _sdFieldPuppet(index: number, on: number): void;
+    _sdRaceClock(out: number): void;
+    _sdCarResimBegin(currentTime: number, lastRobot: number): void;
+    _sdCarResimStep(index: number): void;
+    _sdCarResimEnd(): void;
+    _sdCarPitService(
+      index: number,
+      fuel: number,
+      frontWing: number,
+      compound: number,
+    ): void;
     _sdAiCarPit(index: number, phase: number, serviceLeft: number): void;
     _sdSessionCarRun(index: number): number;
     _sdSessionCarStartTyres(index: number, compound: number): number;

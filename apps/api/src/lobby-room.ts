@@ -21,6 +21,7 @@ export interface Peer {
   readonly driverId: string | null;
   identify(driverId: string): void;
   send(text: string): void;
+  sendBytes?(data: ArrayBuffer): void;
   close(code: number, reason: string): void;
 }
 
@@ -356,6 +357,10 @@ export class MemoryLobbies implements Lobbies {
   closed(code: string, peer: Peer): Promise<void> {
     this.rooms.get(code)?.sockets.delete(peer);
     return this.on(code, (room) => room.closed(peer), undefined);
+  }
+
+  finish(code: string): Promise<void> {
+    return this.on(code, (room) => room.finish(), undefined);
   }
 
   private on<T>(

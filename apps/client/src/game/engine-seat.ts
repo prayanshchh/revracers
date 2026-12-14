@@ -17,18 +17,25 @@ export interface Steering {
   brake: number;
 }
 
+export type Serve = (fuel: number, wing: boolean, compound: number) => void;
+
 export class EngineSeat {
   log = new InputLog();
   live = false;
+  compound = 0;
+  serve: Serve | null = null;
   private readonly input: number;
-  private readonly start: Uint8Array;
+  private readonly start: Uint8Array | null;
 
   constructor(
     private readonly module: SpeedDreamsModule,
     readonly index: number,
+    rewindable: boolean,
   ) {
     this.input = module._malloc(inputSize * 8);
-    this.start = new Uint8Array(module.HEAPF64.buffer).slice();
+    this.start = rewindable
+      ? new Uint8Array(module.HEAPF64.buffer).slice()
+      : null;
     module._sdFieldView(index);
   }
 
@@ -91,6 +98,7 @@ export class EngineSeat {
   }
 
   rewind(): void {
+    if (!this.start) throw new Error("this seat cannot rewind");
     restoreHeap(new Uint8Array(this.module.HEAPF64.buffer), this.start);
   }
 

@@ -6,6 +6,7 @@ import { backoff, beatingSocket } from "./lobby-line.ts";
 export interface RaceEvents {
   message(message: RaceMessage): void;
   lost(): void;
+  bytes?(data: ArrayBuffer): void;
 }
 
 const firstRetry = 1000;
@@ -49,6 +50,9 @@ export class RaceLine {
           this.open();
         }, this.retry);
         this.retry = backoff(this.retry);
+      },
+      (data) => {
+        this.events.bytes?.(data);
       },
     );
     this.socket = socket;

@@ -59,6 +59,7 @@ static std::vector<FieldEntry> fieldEntries;
 static FieldEntry playerEntry = {"You", "YOU", "", 0, 1, 0, 1.0, 1.0, 1.0};
 static std::vector<char> humanSeats(1, 1);
 static std::vector<char> autopilots;
+static std::vector<char> puppets;
 static int viewCar = 0;
 static tRobotItf humanRobot;
 static int humansLoaded = 0;
@@ -83,6 +84,11 @@ bool sdCarHumanSeat(int index)
 bool sdCarAutopilot(int index)
 {
     return flagOf(autopilots, index);
+}
+
+bool sdCarPuppet(int index)
+{
+    return flagOf(puppets, index);
 }
 
 bool sdCarHuman(int index)
@@ -510,6 +516,8 @@ static void runOneStep(double deltaTimeIncrement)
         sdSessionTick(s);
         for (int i = 0; i < s->_ncars; i++)
         {
+            if (sdCarPuppet(i))
+                continue;
             if (humanDriven(i))
                 sdInputDrive(s->cars[i], s, s->deltaTime);
             else if ((s->cars[i]->_state & RM_CAR_STATE_NO_SIMU) == 0)
@@ -518,7 +526,7 @@ static void runOneStep(double deltaTimeIncrement)
         if (sdRaceControlHolding(s))
             for (int i = 0; i < s->_ncars; i++)
             {
-                if (humanDriven(i))
+                if (humanDriven(i) || sdCarPuppet(i))
                     continue;
                 s->cars[i]->_brakeCmd = 1.0f;
                 s->cars[i]->_clutchCmd = 1.0f;
@@ -553,6 +561,33 @@ static void runOneStep(double deltaTimeIncrement)
     sdStewardsStep(s);
     sdSessionAfterStep(s);
 }
+
+static void runCarStep(int index)
+{
+    tSituation *s = ReInfo->s;
+    tCarElt *car = s->cars[index];
+    s->currentTime += simuTick;
+    s->accelTime = s->currentTime;
+    bool fresh = sdInputFresh(index);
+    if ((s->currentTime - ReInfo->_reLastRobTime) >= RCM_MAX_DT_ROBOTS)
+    {
+        s->deltaTime = s->currentTime - ReInfo->_reLastRobTime;
+        if (humanDriven(index))
+            sdInputDrive(car, s, s->deltaTime);
+        sdCarStatusDriveLimit(car);
+        ReInfo->_reLastRobTime = s->currentTime;
+    }
+    else if (fresh && humanDriven(index))
+        sdInputDrive(car, s, RCM_MAX_DT_ROBOTS);
+    sdTyresStep(car, simuTick);
+    sdEnergyStep(car, simuTick);
+    sdCarStatusPrepare(car);
+    SimUpdateSingleCar(index, simuTick, s);
+    car->_engineTempWater = SimCarTable[index].engine.temp_water;
+    sdCarStatusStep(car, simuTick);
+}
+
+static double resimClock[4];
 
 static double raceCountdown = 0.0;
 
@@ -679,6 +714,7 @@ EMSCRIPTEN_KEEPALIVE void sdFieldClear()
     fieldEntries.clear();
     humanSeats.assign(1, 1);
     autopilots.clear();
+    puppets.clear();
     viewCar = 0;
     sdSessionClearPlans();
 }
@@ -705,6 +741,44 @@ EMSCRIPTEN_KEEPALIVE void sdFieldView(int index)
 {
     if (index >= 0)
         viewCar = index;
+}
+
+EMSCRIPTEN_KEEPALIVE void sdFieldPuppet(int index, int on)
+{
+    if (index >= 0)
+        setFlag(puppets, index, on != 0);
+}
+
+EMSCRIPTEN_KEEPALIVE void sdRaceClock(double *out)
+{
+    out[0] = ReInfo->s->currentTime;
+    out[1] = ReInfo->_reLastRobTime;
+}
+
+EMSCRIPTEN_KEEPALIVE void sdCarResimBegin(double currentTime, double lastRobot)
+{
+    tSituation *s = ReInfo->s;
+    resimClock[0] = s->currentTime;
+    resimClock[1] = s->accelTime;
+    resimClock[2] = s->deltaTime;
+    resimClock[3] = ReInfo->_reLastRobTime;
+    s->currentTime = currentTime;
+    ReInfo->_reLastRobTime = lastRobot;
+}
+
+EMSCRIPTEN_KEEPALIVE void sdCarResimStep(int index)
+{
+    if (ReInfo && index >= 0 && index < ReInfo->s->_ncars)
+        runCarStep(index);
+}
+
+EMSCRIPTEN_KEEPALIVE void sdCarResimEnd()
+{
+    tSituation *s = ReInfo->s;
+    s->currentTime = resimClock[0];
+    s->accelTime = resimClock[1];
+    s->deltaTime = resimClock[2];
+    ReInfo->_reLastRobTime = resimClock[3];
 }
 
 EMSCRIPTEN_KEEPALIVE void sdFieldCarAutopilot(int index, int on)
@@ -1042,21 +1116,28 @@ EMSCRIPTEN_KEEPALIVE void sdTelemetry(double *out)
     sdInputState(&out[32]);
 }
 
-EMSCRIPTEN_KEEPALIVE void sdPitService(double fuel, int frontWing)
+EMSCRIPTEN_KEEPALIVE void sdCarPitService(int index, double fuel, int frontWing, int compound)
 {
-    int view = sdViewCar();
-    tCarElt *car = ReInfo->s->cars[view];
-    double repaired = frontWing ? sdCarStatusReplaceWing(view) : 0.0;
+    if (!ReInfo || index < 0 || index >= ReInfo->s->_ncars)
+        return;
+    tCarElt *car = ReInfo->s->cars[index];
+    double repaired = frontWing ? sdCarStatusReplaceWing(index) : 0.0;
     car->pitcmd.fuel = (tdble)std::max(0.0, fuel - car->_fuel);
     car->pitcmd.repair = (tdble)(car->_dammage * repaired);
     car->pitcmd.tireChange = tCarPitCmd::ALL;
     car->pitcmd.tiresetChange = tCarPitCmd::NON_CHANGE;
     SimReConfig(car);
-    sdStewardsNoteService(view);
-    sdTyresService(view, sdPitCompound(view));
+    sdStewardsNoteService(index);
+    sdTyresService(index, compound);
     car->pitcmd.fuel = 0;
     car->pitcmd.repair = 0;
     car->pitcmd.tireChange = tCarPitCmd::NONE;
+}
+
+EMSCRIPTEN_KEEPALIVE void sdPitService(double fuel, int frontWing)
+{
+    int view = sdViewCar();
+    sdCarPitService(view, fuel, frontWing, sdPitCompound(view));
 }
 
 EMSCRIPTEN_KEEPALIVE void sdAudio(double *out)

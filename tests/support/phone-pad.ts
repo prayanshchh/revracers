@@ -750,5 +750,9 @@ export class Game {
 }
 
 export async function launchPhoneBrowser(kind: PhoneKind): Promise<Browser> {
-  return kind.engine.launch({ channel: kind.channel ?? "", args: [] });
+  return kind.engine.launch({
+    channel: kind.channel ?? "",
+    args:
+      kind.engine === chromium ? ["--mute-audio", "--disable-speech-api"] : [],
+  });
 }

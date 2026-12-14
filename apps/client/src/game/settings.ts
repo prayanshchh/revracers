@@ -1,4 +1,4 @@
-import { nominalFuelPerLap } from "./energy.ts";
+import { lapFuelFor, raceFuelLaps } from "./energy.ts";
 import { ParamDoc, type ParamFs } from "./params.ts";
 import { teams } from "./teams.ts";
 import { defaultTeam } from "./car-files.ts";
@@ -269,7 +269,6 @@ export const hudParts = {
 export type HudPart = keyof typeof hudParts;
 
 const practiceFuelLaps = 10;
-const raceBurnShare = 1.2;
 
 export const defaults: Settings = {
   track: "hill-country",
@@ -410,9 +409,7 @@ export function stageOf(
 }
 
 export function autoFuelLaps(settings: Settings, stage: Stage | null): number {
-  return stage === "race"
-    ? Math.ceil(settings.laps * raceBurnShare) + 1
-    : practiceFuelLaps + 1;
+  return stage === "race" ? raceFuelLaps(settings.laps) : practiceFuelLaps + 1;
 }
 
 function startFuel(settings: Settings, stage: Stage | null): number {
@@ -422,9 +419,7 @@ function startFuel(settings: Settings, stage: Stage | null): number {
 }
 
 export function lapFuel(settings: Settings): number {
-  return (
-    nominalFuelPerLap * Math.max(1, trackOf(settings).length / tracks[0].length)
-  );
+  return lapFuelFor(trackOf(settings).length);
 }
 
 export function saveSettings(settings: Settings): void {

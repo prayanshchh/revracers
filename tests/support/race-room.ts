@@ -178,6 +178,32 @@ function botDriver(m: BotModule, track: string, pace: number) {
   };
 }
 
+export function raceBot(m: BotModule, track: string, pace: number) {
+  const layout = { ...layoutOf(track), boxDistance: m._sdFieldPlayerBox() };
+  const pilot = new LinePilot(linePoints(m), layout, pace, false);
+  const out = m._malloc(12);
+  const point = (d: number, l: number) => {
+    m._sdTrackLocal2Global(d, l, out);
+    return Array.from(new Float32Array(m.HEAPF32.buffer, out, 3));
+  };
+  return (log: InputLog) => {
+    const car = carState(m);
+    const raceTime = new Float64Array(m.HEAPF64.buffer, m._sdFrame(), 1)[0];
+    const drive = pilot.drive(car.distance, car.speed, 0);
+    const command = steerCommand(
+      car,
+      point(car.distance + drive.lookahead, drive.lateral),
+      drive.speed,
+    );
+    const waiting = (raceTime ?? 0) < 0;
+    log.set(inputSlot.analog, 1);
+    log.set(inputSlot.steer, waiting ? 0 : command.steer);
+    log.set(inputSlot.throttle, waiting ? 0 : command.throttle);
+    log.set(inputSlot.brake, waiting ? 1 : command.brake);
+    log.set(inputSlot.steerDirect, 1);
+  };
+}
+
 export function botRun(
   m: BotModule,
   setup: RunSetup,

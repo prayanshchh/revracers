@@ -92,6 +92,7 @@ void sdCarTumblePose(int index, tCarElt *car, double *out);
 bool sdCarHumanSeat(int index);
 bool sdCarAutopilot(int index);
 bool sdCarHuman(int index);
+bool sdCarPuppet(int index);
 int sdViewCar();
 double sdDamageDrag(int index);
 double sdCarDamageShare(int index);

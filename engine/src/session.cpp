@@ -96,6 +96,7 @@ const double lapPerSpeed = 0.47;
 const double lapPerPower = 0.25;
 const double simulatedNoise = 0.0018;
 const double retireStuckSeconds = 45.0;
+const double closeAfterLaps = 1.5;
 const double weatherPatienceLow = 4.0;
 const double weatherPatienceHigh = 40.0;
 const double weatherLookLow = 30.0;
@@ -222,6 +223,7 @@ std::vector<char> queued;
 std::vector<int> runOrder;
 bool chequered = false;
 double chequeredAt = 0;
+bool sharedRace = false;
 std::vector<int> startCompounds;
 std::vector<int> startSlots;
 std::vector<int> carBays;
@@ -462,6 +464,28 @@ void retireStuckCars(tSituation *s)
         t.retired = true;
         t.status = STATUS_RETIRED;
         car->_state |= RM_CAR_STATE_ELIMINATED;
+    }
+}
+
+void closeSharedRace(tSituation *s)
+{
+    if (!sharedRace)
+        return;
+    bool over = chequered && s->currentTime - chequeredAt >= closeAfterLaps * referenceLap;
+    for (int i = 0; i < s->_ncars; i++)
+    {
+        tCarElt *car = s->cars[i];
+        Timing &t = timing[i];
+        if (t.finished || t.retired)
+            continue;
+        bool player = playerDriven(car);
+        bool stopped = player && (car->_state & (RM_CAR_STATE_BROKEN | RM_CAR_STATE_OUTOFGAS));
+        if (!over && !stopped)
+            continue;
+        t.retired = true;
+        t.status = STATUS_RETIRED;
+        if (!player)
+            car->_state |= RM_CAR_STATE_ELIMINATED;
     }
 }
 
@@ -1190,6 +1214,7 @@ void sdSessionTick(tSituation *s)
     armOvertakes(s, length);
     raceStrategy(s);
     retireStuckCars(s);
+    closeSharedRace(s);
     raceFinish(s);
 }
 
@@ -1311,6 +1336,7 @@ extern "C" {
 EMSCRIPTEN_KEEPALIVE void sdSessionConfigure(int sessionKind, int laps, double difficulty, int randomSeed)
 {
     kind = (Kind)sessionKind;
+    sharedRace = false;
     totalLaps = laps;
     difficultyScale = difficulty;
     seed = (unsigned)randomSeed;
@@ -1321,6 +1347,11 @@ EMSCRIPTEN_KEEPALIVE void sdSessionConfigure(int sessionKind, int laps, double d
 EMSCRIPTEN_KEEPALIVE void sdSessionReference(double lap)
 {
     referenceLap = lap;
+}
+
+EMSCRIPTEN_KEEPALIVE void sdSessionShared(int on)
+{
+    sharedRace = on != 0;
 }
 
 EMSCRIPTEN_KEEPALIVE void sdFieldPlan(int index, double speed, double raceSpeed, double power)

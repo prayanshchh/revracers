@@ -79,7 +79,10 @@ export class RaceLobby extends DurableObject {
   }
 }
 
-function lobbyOf(lobbies: DurableObjectNamespace<RaceLobby>, code: string) {
+export function lobbyOf(
+  lobbies: DurableObjectNamespace<RaceLobby>,
+  code: string,
+) {
   return lobbies.get(lobbies.idFromName(code));
 }
 

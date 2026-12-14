@@ -1,3 +1,7 @@
+import { fieldStrategies } from "../../client/src/game/ai-strategy.ts";
+import { lapFuelFor, raceFuelLaps } from "../../client/src/game/energy.ts";
+import { StartLights } from "../../client/src/game/start-lights.ts";
+import { compoundIndex, wearScale } from "../../client/src/game/tyres.ts";
 import {
   difficultyScale,
   planSharedField,
@@ -5,6 +9,7 @@ import {
 } from "../../client/src/game/weekend.ts";
 import {
   sessionSeconds,
+  type WeatherPlan,
   weatherPlan,
 } from "../../client/src/game/weather-plan.ts";
 import { seeded } from "../../client/src/game/random.ts";
@@ -28,13 +33,27 @@ interface Conditions extends QuickRace {
   dynamic: boolean;
 }
 
+interface RaceDay {
+  laps: number;
+  fuel: number;
+  compound: number;
+  wearScale: number;
+  weather: WeatherPlan | null;
+  lights: number;
+  seed: number;
+  qualifying: boolean;
+}
+
+export type Launch = Omit<EngineLaunch, "now">;
+
 export interface RacePlan {
   track: string;
-  launch: Omit<EngineLaunch, "now">;
+  launch: Launch;
   conditions: Conditions;
   field: WeekendPlan;
   humans: { id: string; index: number }[];
   window: number;
+  race: RaceDay;
 }
 
 const circuits: Record<string, { length: number; utcHours: number }> = {
@@ -68,6 +87,13 @@ const standardSafetyCar = 2;
 const referenceSpeed = 56.7;
 const outLapShare = 1.6;
 const windowMargin = 90;
+const wearShortestRace = 28;
+const raceRules = {
+  safetyCar: 0,
+  redFlags: false,
+  rollingStart: false,
+  interventions: false,
+};
 
 function nearestSlot(hour: number): string {
   let best = namedHours[0]?.[0] ?? "noon";
@@ -178,8 +204,28 @@ export function planRace(
       interventions: false,
     },
   };
+  const raceDay: RaceDay = {
+    laps: settings.laps,
+    fuel: raceFuelLaps(settings.laps) * lapFuelFor(length),
+    compound: compoundIndex(settings.compound),
+    wearScale: wearScale(
+      settings.tyreWear,
+      "race",
+      Math.max(settings.laps, wearShortestRace),
+    ),
+    weather: conditions.dynamic
+      ? weatherPlan(
+          settings.weatherSeed,
+          sessionSeconds("race", settings.laps, length),
+        )
+      : null,
+    lights: random(),
+    seed: Math.floor(random() * 1_000_000) + 1,
+    qualifying: settings.qualifying === "run",
+  };
   return {
     track: settings.track,
+    race: raceDay,
     launch: {
       category: "circuit",
       track: settings.track,
@@ -202,6 +248,60 @@ export function planRace(
     humans: drivers.map((driver, index) => ({ id: driver.id, index })),
     window: sessionWindow(settings.track),
   };
+}
+
+export function startLights(plan: RacePlan): StartLights {
+  return StartLights.race(plan.race.lights);
+}
+
+export function raceLaunch(plan: RacePlan, grid: number[]): Launch {
+  const { launch, race, field } = plan;
+  const session = launch.session;
+  if (!session) throw new Error("the race plan has no field");
+  const slots = field.entrants.map((_, index) => grid.indexOf(index));
+  if (slots.some((slot) => slot < 0)) throw new Error("the grid misses a car");
+  const stints = fieldStrategies(field.entrants, slots, {
+    laps: race.laps,
+    wearScale: race.wearScale,
+    seed: race.seed,
+  });
+  const lights = startLights(plan);
+  return {
+    ...launch,
+    race: {
+      ...launch.race,
+      weather: race.weather,
+      compound: race.compound,
+      wearScale: race.wearScale,
+      isRace: true,
+      countdown: lights.countdown,
+      lightInterval: lights.interval,
+      rules: raceRules,
+    },
+    session: {
+      ...session,
+      kind: sessionKinds.race,
+      laps: race.laps,
+      seed: race.seed,
+      field: {
+        entrants: field.entrants.map((entrant, index) => ({
+          ...entrant,
+          stints: stints[index] ?? [],
+        })),
+        slots,
+      },
+    },
+  };
+}
+
+export function backOfGrid(plan: RacePlan): number[] {
+  const humans = plan.humans.map((human) => human.index);
+  const rivals = plan.field.entrants
+    .map((entrant, index) => ({ index, speed: entrant.speed }))
+    .filter((row) => !humans.includes(row.index))
+    .sort((a, b) => b.speed - a.speed || a.index - b.index)
+    .map((row) => row.index);
+  return [...rivals, ...humans];
 }
 
 function setAttribute(section: string, name: string, value: string): string {

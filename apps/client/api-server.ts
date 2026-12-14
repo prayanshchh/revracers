@@ -82,6 +82,10 @@ async function serveApi(server: Served): Promise<void> {
   const rooms = new PadRooms();
   const races = raceRooms();
   const lobbies = new MemoryLobbies(Date.now, lobbyLimits, races.rooms);
+  if (races.local)
+    races.local.ended = (code) => {
+      void lobbies.finish(code);
+    };
   if (server.httpServer) {
     listenForPhones(server.httpServer, rooms);
     listenForDrivers(server.httpServer, lobbies);

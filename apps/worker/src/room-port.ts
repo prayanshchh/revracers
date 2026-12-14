@@ -19,6 +19,10 @@ export class SocketPeer implements Peer {
     if (this.key.readyState === WebSocket.READY_STATE_OPEN) this.key.send(text);
   }
 
+  sendBytes(data: ArrayBuffer): void {
+    if (this.key.readyState === WebSocket.READY_STATE_OPEN) this.key.send(data);
+  }
+
   close(code: number, reason: string): void {
     this.key.close(code, reason);
   }

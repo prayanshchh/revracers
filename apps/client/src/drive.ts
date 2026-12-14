@@ -161,23 +161,28 @@ import {
   weatherPlan,
 } from "./game/weather-plan.ts";
 import { WeekendFlow } from "./game/weekend-flow.ts";
-import { writeQuickRace } from "../../api/src/race-plan.ts";
-import type { EngineSeat } from "./game/engine-seat.ts";
-import { LinePilot } from "./game/line-pilot.ts";
+import { seatHumans } from "../../api/src/race-drive.ts";
+import type { Driving } from "../../api/src/race-replay.ts";
 import {
-  type SharedRace,
-  startMultiplayerRace,
-} from "./game/multiplayer-race.ts";
+  type Launch,
+  raceLaunch,
+  startLights,
+  writeQuickRace,
+} from "../../api/src/race-plan.ts";
+import type { EngineSeat } from "./game/engine-seat.ts";
+import { LinePilot, type Traffic, traffic } from "./game/line-pilot.ts";
+import type { SharedRace } from "./game/multiplayer-race.ts";
 import { type SharedBot, SharedQualifying } from "./game/shared-qualifying.ts";
 import {
   drivingOf,
-  gridIds,
   joinShared,
   localField,
+  racingView,
   sharedBot,
   type SharedSeat,
   useConditions,
 } from "./game/shared-race.ts";
+import { SharedRaceFlow } from "./game/shared-race-flow.ts";
 import { LoadBar } from "./game/load-bar.ts";
 import { type Circuit, circuitOf } from "./game/circuits.ts";
 import { headed } from "./game/map-heading.ts";
@@ -638,10 +643,12 @@ interface SessionSetup {
   weekend: WeekendState | null;
 }
 
-function sharedSetup(shared: SharedSeat): SessionSetup {
+function sharedSetup(shared: SharedSeat, race: Launch | null): SessionSetup {
+  const { entrants, slots } = shared.plan.field;
+  const field = { entrants, slots: race?.session?.field.slots ?? slots };
   return {
-    stage: "qualifying",
-    field: localField(shared.plan.field, shared.index),
+    stage: race ? "race" : "qualifying",
+    field: localField(field, shared.index),
     plan: null,
     weekend: null,
   };
@@ -650,6 +657,7 @@ function sharedSetup(shared: SharedSeat): SessionSetup {
 interface Joined {
   shared: SharedSeat | null;
   bot: SharedBot | null;
+  race: Launch | null;
 }
 
 async function joinedRace(
@@ -657,17 +665,23 @@ async function joinedRace(
   params: URLSearchParams,
   settings: Settings,
 ): Promise<Joined> {
-  if (!entry.shared) return { shared: null, bot: null };
+  if (!entry.shared) return { shared: null, bot: null, race: null };
   const shared = await joinShared(entry.shared);
   useConditions(settings, shared.plan);
-  return { shared, bot: sharedBot(params) };
+  const grid = racingView(shared.view) ? shared.view.grid : null;
+  return {
+    shared,
+    bot: sharedBot(params),
+    race: grid ? raceLaunch(shared.plan, grid) : null,
+  };
 }
 
 function sessionSetupFor(
   shared: SharedSeat | null,
+  race: Launch | null,
   settings: Settings,
 ): SessionSetup {
-  return shared ? sharedSetup(shared) : prepareSession(settings);
+  return shared ? sharedSetup(shared, race) : prepareSession(settings);
 }
 
 type SpeedDreams = Awaited<ReturnType<typeof loadSpeedDreams>>;
@@ -683,16 +697,33 @@ function writeRaceFiles(
 
 function startEngine(
   module: SpeedDreams,
-  shared: SharedSeat | null,
+  joined: Joined,
+  driving: Driving,
   solo: () => EngineLaunch,
 ): { engine: Engine; sharedSeat: EngineSeat | null } {
+  const { shared, race } = joined;
   if (!shared)
     return { engine: Engine.start(module, solo()), sharedSeat: null };
   const engine = Engine.start(module, {
-    ...shared.plan.launch,
+    ...(race ?? shared.plan.launch),
     now: performance.now() / 1000,
   });
-  return { engine, sharedSeat: engine.share(shared.index) };
+  const seat = engine.share(shared.index, race === null);
+  if (race) {
+    seatHumans(module, shared.plan);
+    module._sdCarDriving(
+      shared.index,
+      driving.assist ? 1 : 0,
+      driving.antiLock ? 1 : 0,
+      driving.sequential ? 1 : 0,
+    );
+  }
+  return { engine, sharedSeat: seat };
+}
+
+function ceiling(limit: number, cap: number): number {
+  const lowest = Math.min(limit > 0 ? limit : Infinity, cap);
+  return Number.isFinite(lowest) ? lowest : 0;
 }
 
 type BotDrive = (
@@ -705,29 +736,43 @@ function botDriver(
   engine: Engine,
   layout: PitLayout,
   runOf: () => number | null,
+  racing: boolean,
 ): BotDrive | null {
   if (!bot) return null;
   let pilot: { run: number; driver: LinePilot } | null = null;
   return (frame, limit) => {
     const run = runOf();
     if (run === null) return null;
+    if (racing && (frame[frameIndex.time] ?? 0) < 0)
+      return { steer: 0, throttle: 0, brake: 1 };
     if (pilot?.run !== run)
       pilot = {
         run,
-        driver: new LinePilot(engine.racingLine(), layout, bot.pace),
+        driver: new LinePilot(engine.racingLine(), layout, bot.pace, !racing),
       };
-    const along = frame[frameIndex.distFromStart] ?? 0;
-    const drive = pilot.driver.drive(
-      along,
-      Math.abs(frame[frameIndex.speed] ?? 0),
-      limit,
-    );
-    return steerCommand(
-      poseOf(frame),
-      engine.trackPoint(along + drive.lookahead, drive.lateral),
-      drive.speed,
-    );
+    const near = racing ? traffic(engine.cars()) : null;
+    return botSteer(engine, pilot.driver, frame, limit, near);
   };
+}
+
+function botSteer(
+  engine: Engine,
+  driver: LinePilot,
+  frame: Float64Array,
+  limit: number,
+  near: Traffic | null,
+): ReturnType<typeof steerCommand> {
+  const along = frame[frameIndex.distFromStart] ?? 0;
+  const drive = driver.drive(
+    along,
+    Math.abs(frame[frameIndex.speed] ?? 0),
+    ceiling(limit, near?.speed ?? Infinity),
+  );
+  return steerCommand(
+    poseOf(frame),
+    engine.trackPoint(along + drive.lookahead, near?.lateral ?? drive.lateral),
+    drive.speed,
+  );
 }
 
 function prepareSession(settings: Settings): SessionSetup {
@@ -970,6 +1015,16 @@ function chooseLights(
   return tutorial || (stage === "race" && !params.has("autostart"))
     ? StartLights.race(Math.random())
     : StartLights.quick();
+}
+
+function lightsFor(
+  joined: Joined,
+  stage: Stage | null,
+  params: URLSearchParams,
+  tutorial: boolean,
+): StartLights {
+  if (joined.shared && joined.race) return startLights(joined.shared.plan);
+  return chooseLights(stage, params, tutorial);
 }
 
 function compoundId(index: number): string {
@@ -1462,7 +1517,8 @@ async function main(): Promise<void> {
   scoreLoadShow(music);
 
   const entry = await enter(params, renderer, settings, music);
-  const { shared, bot } = await joinedRace(entry, params, settings);
+  const joined = await joinedRace(entry, params, settings);
+  const { shared, bot } = joined;
   const { autostart } = entry;
   const event = structuredClone(settings);
   showRaceLoading(entry.tutorial, settings);
@@ -1474,14 +1530,14 @@ async function main(): Promise<void> {
   const track = trackOf(settings);
   const circuit = circuitOf(track.id);
   useSeason(seasonOf(settings.season, circuit.season));
-  const setup = sessionSetupFor(shared, settings);
+  const setup = sessionSetupFor(shared, joined.race, settings);
   demand(
     neededFiles(settings, circuit, carOf(settings).id, rivalCars(setup.field)),
   );
   const seek = params.get("buildup");
   if (wantsBuildUp(settings, setup, autostart, seek)) music.preload("buildup");
   const { stage, field, plan } = setup;
-  const lights = chooseLights(stage, params, entry.tutorial);
+  const lights = lightsFor(joined, stage, params, entry.tutorial);
   const car = carOf(settings);
   writeRaceFiles(module, source, { settings, stage, shared });
   const referenceLoad = entry.driver.then((known) =>
@@ -1491,16 +1547,21 @@ async function main(): Promise<void> {
   );
   await installTrack(module, circuit.engineFiles);
   showLoading(entry.tutorial, track.label);
-  const { engine, sharedSeat } = startEngine(module, shared, () => ({
-    category: track.category,
-    track: track.id,
-    car: car.car,
-    assist: settings.assist,
-    antiLock: settings.antiLock,
-    now: performance.now() / 1000,
-    race: raceSystems(settings, stage, lights, interventions),
-    session: plan,
-  }));
+  const { engine, sharedSeat } = startEngine(
+    module,
+    joined,
+    drivingOf(settings),
+    () => ({
+      category: track.category,
+      track: track.id,
+      car: car.car,
+      assist: settings.assist,
+      antiLock: settings.antiLock,
+      now: performance.now() / 1000,
+      race: raceSystems(settings, stage, lights, interventions),
+      session: plan,
+    }),
+  );
   const sceneLoad = Scene.load(
     engine,
     car.id,
@@ -1618,7 +1679,7 @@ async function main(): Promise<void> {
   let paused = false;
   let waiting = false;
   let ended = false;
-  let flow: WeekendFlow | SharedQualifying | null = null;
+  let flow: WeekendFlow | SharedQualifying | SharedRaceFlow | null = null;
   let coach: TutorialRun | null = null;
   const finished = () => ended || flow?.finished === true;
   const again = (auto: boolean) => {
@@ -1961,9 +2022,43 @@ async function main(): Promise<void> {
     } else if (control.phase !== "service") servedTyre = null;
     return control;
   };
-  const botDrive = botDriver(bot, engine, layout, () =>
-    flow instanceof SharedQualifying ? flow.runId : null,
-  );
+  const botRun = () => {
+    if (flow instanceof SharedQualifying) return flow.runId;
+    return flow instanceof SharedRaceFlow && flow.racing ? 1 : null;
+  };
+  const botDrive = botDriver(bot, engine, layout, botRun, joined.race !== null);
+  const reload = () => {
+    leavePage(() => {
+      location.reload();
+    });
+  };
+  const openRace = (seated: SharedSeat, mine: EngineSeat) => {
+    const raceFlow = new SharedRaceFlow({
+      module,
+      engine,
+      seat: mine,
+      scene,
+      hud,
+      sound,
+      music,
+      hudRoot,
+      trackLabel: track.label,
+      field: setup.field ?? seated.plan.field,
+      plan: seated.plan,
+      line: seated.line,
+      driving: drivingOf(settings),
+      view: seated.view,
+      backToLobby: reload,
+    });
+    flow = raceFlow;
+    seated.listen((message) => {
+      raceFlow.heard(message);
+    });
+    seated.listenBytes((data) => {
+      raceFlow.bytes(data);
+    });
+    raceFlow.start();
+  };
   const openShared = (joined: SharedSeat, mine: EngineSeat) => {
     const sharedFlow = new SharedQualifying({
       engine,
@@ -1979,17 +2074,9 @@ async function main(): Promise<void> {
       line: joined.line,
       driving: drivingOf(settings),
       bot,
-      finished: (grid) => {
+      finished: () => {
         hudRoot.hidden = true;
-        const codes = (index: number) =>
-          joined.plan.field.entrants[index]?.code ?? "";
-        startMultiplayerRace(
-          joined.race.settings,
-          joined.race.drivers,
-          joined.race.me,
-          { status: setStatus },
-          gridIds(grid, joined.plan, codes),
-        );
+        reload();
       },
     });
     flow = sharedFlow;
@@ -2000,7 +2087,8 @@ async function main(): Promise<void> {
   };
   const openFlow = () => {
     if (shared && sharedSeat) {
-      openShared(shared, sharedSeat);
+      if (joined.race) openRace(shared, sharedSeat);
+      else openShared(shared, sharedSeat);
       return;
     }
     if (!field || !stage) return;

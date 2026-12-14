@@ -4,12 +4,11 @@ import {
   type Locator,
   type Page,
 } from "@playwright/test";
-import { asha, seedPlayer } from "../support/player.ts";
+import { seedPlayer } from "../support/player.ts";
 import { startEvent } from "../support/race-event.ts";
-import { test } from "../support/rival-browser.ts";
+import { startWithGuest, test } from "../support/rival-browser.ts";
 
 const linkCode = /\/race\/([23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6})$/;
-const lena = { ...asha, firstName: "Lena", lastName: "Sato", number: 12 };
 const fast = "bot=4&botpace=0.85";
 const slow = "bot=4&botpace=0.6";
 const loadTime = 240_000;
@@ -30,7 +29,7 @@ async function hostRace(page: Page, context: BrowserContext): Promise<string> {
   await page.mouse.move(1, 1);
   await expect(page.locator(".front-hub")).toBeVisible({ timeout: 60_000 });
   await page.getByRole("button", { name: /Multiplayer/ }).click();
-  await startEvent(page);
+  await startEvent(page, { Qualifying: "Q1 Q2 Q3" });
   await expect(body(page)).toHaveAttribute("data-lobby", "open", {
     timeout: 30_000,
   });
@@ -83,18 +82,12 @@ if (lfsCheckedOut) {
     }) => {
       const code = await hostRace(page, context);
       if (!baseURL) throw new Error("the qualifying test needs a baseURL");
-      const guestContext = await rival.newContext({ baseURL });
-      await seedPlayer(guestContext, lena);
-      const mate = await guestContext.newPage();
-      await mate.goto(`/race/${code}?${slow}`);
-      await expect(body(mate)).toHaveAttribute("data-lobby", "open", {
-        timeout: 60_000,
-      });
-      await mate.locator("[data-lobby=ready]").click();
-      await page.keyboard.press("Enter");
-      const start = page.locator("[data-lobby=start]");
-      await expect(start).toHaveAttribute("aria-disabled", "false");
-      await start.click();
+      const { mate, guest } = await startWithGuest(
+        page,
+        rival,
+        baseURL,
+        `/race/${code}?${slow}`,
+      );
 
       const both = [page, mate];
       for (const each of both)
@@ -143,19 +136,14 @@ if (lfsCheckedOut) {
       expect(hostGrid.indexOf("RAO")).toBeLessThan(16);
       expect(hostGrid.indexOf("SATO")).toBeGreaterThanOrEqual(16);
 
-      for (const each of both) {
-        await each.locator("[data-grid=go]").click();
-        await expect(each.getByTestId("drive-status")).toContainText(
-          "Race server not built yet",
+      for (const each of both) await each.locator("[data-grid=go]").click();
+      for (const each of both)
+        await expect(body(each)).toHaveAttribute(
+          "data-multiplayer-race",
+          "racing",
+          { timeout: loadTime },
         );
-      }
-      const order = await page
-        .locator("body")
-        .getAttribute("data-multiplayer-grid");
-      expect(order).toBe(
-        await mate.locator("body").getAttribute("data-multiplayer-grid"),
-      );
-      await guestContext.close();
+      await guest.close();
     });
   });
 }

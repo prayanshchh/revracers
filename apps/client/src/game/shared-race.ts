@@ -1,6 +1,6 @@
 import type { RacePlan } from "../../../api/src/race-plan.ts";
 import type { Driving } from "../../../api/src/race-replay.ts";
-import type { RaceMessage } from "../../../api/src/race-room.ts";
+import type { RaceMessage, RaceView } from "../../../api/src/race-room.ts";
 import type { SharedRace } from "./multiplayer-race.ts";
 import { PlayerError } from "./player-error.ts";
 import { RaceLine } from "./race-line.ts";
@@ -13,8 +13,12 @@ export interface SharedSeat {
   line: RaceLine;
   index: number;
   plan: RacePlan;
+  view: RaceView;
   listen(handler: (message: RaceMessage) => void): void;
+  listenBytes(handler: (data: ArrayBuffer) => void): void;
 }
+
+const lateJoin = 30_000;
 
 const botPace = 0.85;
 
@@ -23,38 +27,71 @@ const refusedText: Record<string, string> = {
   replaced: "This race is open in another window.",
 };
 
+export function racingView(view: RaceView): boolean {
+  return (
+    view.grid !== null &&
+    (view.phase === "grid" ||
+      view.phase === "racing" ||
+      view.phase === "finished")
+  );
+}
+
+function tooLate(view: RaceView): boolean {
+  return (
+    view.phase === "racing" &&
+    view.startAt !== null &&
+    view.now - view.startAt > lateJoin
+  );
+}
+
 export function joinShared(race: SharedRace): Promise<SharedSeat> {
   const waiting: RaceMessage[] = [];
   let handler: ((message: RaceMessage) => void) | null = null;
+  let bytes: ((data: ArrayBuffer) => void) | null = null;
   return new Promise((joined, failed) => {
-    let welcomed = false;
+    let welcome: Extract<RaceMessage, { type: "welcome" }> | null = null;
+    let seated = false;
+    const refuse = (text: string) => {
+      line.close();
+      failed(new PlayerError(text));
+    };
     const line = new RaceLine(race.ticket, {
       message: (message) => {
-        if (!welcomed && message.type === "refused") {
-          line.close();
-          failed(
-            new PlayerError(
-              refusedText[message.reason] ?? "This race has already ended.",
-            ),
-          );
+        if (!seated && message.type === "refused") {
+          refuse(refusedText[message.reason] ?? "This race has already ended.");
           return;
         }
         if (handler) handler(message);
         else waiting.push(message);
-        if (welcomed || message.type !== "welcome") return;
-        welcomed = true;
+        if (seated) return;
+        if (message.type === "welcome") welcome = message;
+        if (!welcome || message.type !== "state") return;
+        if (tooLate(message.race)) {
+          refuse(
+            "This race is already under way, and joining part-way is not possible yet. Your car drives itself to the flag; reload after the race to go back to the lobby.",
+          );
+          return;
+        }
+        seated = true;
         joined({
           race,
           line,
-          index: message.index,
-          plan: message.plan,
+          index: welcome.index,
+          plan: welcome.plan,
+          view: message.race,
           listen: (next) => {
             handler = next;
             for (const queued of waiting.splice(0)) next(queued);
           },
+          listenBytes: (next) => {
+            bytes = next;
+          },
         });
       },
       lost: () => undefined,
+      bytes: (data) => {
+        bytes?.(data);
+      },
     });
     line.open();
   });
@@ -64,10 +101,10 @@ export function useConditions(settings: Settings, plan: RacePlan): void {
   const { conditions } = plan;
   Object.assign(settings, {
     track: plan.track,
+    laps: plan.race.laps,
     session: "weekend",
     qualifying: "run",
     rivalLaps: "simulate",
-    laps: conditions.laps,
     timeOfDay: conditions.timeOfDay,
     clouds: conditions.clouds,
     rain: conditions.dynamic ? "dynamic" : conditions.rain,
@@ -103,15 +140,4 @@ export function sharedBot(params: URLSearchParams): SharedBot | null {
     speed: Math.max(1, Number(asked) || 1),
     pace: Math.min(1, Number(params.get("botpace")) || botPace),
   };
-}
-
-export function gridIds(
-  grid: number[],
-  plan: RacePlan,
-  codes: (index: number) => string,
-): string[] {
-  return grid.map(
-    (index) =>
-      plan.humans.find((human) => human.index === index)?.id ?? codes(index),
-  );
 }

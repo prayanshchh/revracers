@@ -204,6 +204,35 @@ void load(int index, SdStateIn &in)
     sdInputLoad(index, in);
 }
 
+void physicsSave(int index, SdStateOut &out)
+{
+    const tCar &car = SimCarTable[index];
+    carScratch = car;
+    keepCarLinks(carScratch, blankCar);
+    __builtin_clear_padding(&carScratch);
+    out.put(&carScratch, sizeof(tCar));
+    if (car.engine.curve.nbPts > 0)
+        out.put(car.engine.curve.data, car.engine.curve.nbPts * sizeof(tEngineCurveElem));
+    sdTyresSave(index, out);
+    sdEnergySave(index, out);
+    sdCarStatusSave(index, out);
+    sdInputSave(index, out);
+}
+
+uint64_t hashBytes(const std::vector<unsigned char> &bytes)
+{
+    uint64_t hash = hashSeed;
+    for (unsigned char b : bytes)
+        hash = (hash ^ b) * hashPrime;
+    return hash;
+}
+
+void putHash(uint64_t hash, double *out)
+{
+    out[0] = (double)(uint32_t)hash;
+    out[1] = (double)(uint32_t)(hash >> 32);
+}
+
 size_t stateSize(int index)
 {
     SdStateOut out = {nullptr, 0};
@@ -246,11 +275,35 @@ EMSCRIPTEN_KEEPALIVE void sdCarStateHash(int index, double *out)
     std::vector<unsigned char> bytes(stateSize(index));
     SdStateOut state = {bytes.data(), 0};
     save(index, state);
-    uint64_t hash = hashSeed;
-    for (unsigned char b : bytes)
-        hash = (hash ^ b) * hashPrime;
-    out[0] = (double)(uint32_t)hash;
-    out[1] = (double)(uint32_t)(hash >> 32);
+    putHash(hashBytes(bytes), out);
+}
+
+EMSCRIPTEN_KEEPALIVE void sdCarPhysicsHash(int index, double *out)
+{
+    out[0] = out[1] = 0;
+    if (!validCar(index))
+        return;
+    SdStateOut sized = {nullptr, 0};
+    physicsSave(index, sized);
+    std::vector<unsigned char> bytes(sized.size);
+    SdStateOut state = {bytes.data(), 0};
+    physicsSave(index, state);
+    putHash(hashBytes(bytes), out);
+}
+
+EMSCRIPTEN_KEEPALIVE int sdCarStateAdopt(int index, const unsigned char *in)
+{
+    if (!validCar(index))
+        return -1;
+    tCarElt *elt = &ReInfo->carList[index];
+    tCarElt kept = *elt;
+    tReCarInfo info = ReInfo->_reCarInfo[index];
+    SdStateIn state = {in, 0};
+    load(index, state);
+    elt->race = kept.race;
+    elt->_state = kept._state;
+    ReInfo->_reCarInfo[index] = info;
+    return (int)state.size;
 }
 
 }

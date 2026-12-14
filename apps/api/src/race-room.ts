@@ -1,8 +1,23 @@
 import type { Entrant } from "./lobby.ts";
 import type { Peer } from "./lobby-room.ts";
 import type { RaceSettings } from "./lobby-settings.ts";
+import type { RaceDrive, Standing } from "./race-drive.ts";
+import type { LiveMessage } from "./race-live.ts";
 import { hashEntries, type InputEntry, wellFormed } from "./race-inputs.ts";
-import { planRace, type RacePlan } from "./race-plan.ts";
+import {
+  type LiveCommand,
+  liveCommand,
+  LiveRace,
+  type LiveTimes,
+  liveTimes,
+} from "./race-live.ts";
+import {
+  backOfGrid,
+  type Launch,
+  planRace,
+  type RacePlan,
+  raceLaunch,
+} from "./race-plan.ts";
 import {
   type Driving,
   knockedMask,
@@ -37,6 +52,9 @@ export interface RacePort {
   peers(): Peer[];
   wake(at: number | null): Promise<void>;
   verifier(plan: RacePlan): Promise<Verifier>;
+  racer(plan: RacePlan, launch: Launch): Promise<RaceDrive>;
+  every(ms: number, work: () => void): () => void;
+  ended(id: string): void;
   log(line: string): void;
 }
 
@@ -47,6 +65,10 @@ export interface RaceTimes {
   slack: number;
   keep: number;
   window: number | null;
+  startLead: number;
+  pumpEvery: number;
+  watch: number;
+  live: LiveTimes;
 }
 
 export const raceTimes: RaceTimes = {
@@ -56,9 +78,20 @@ export const raceTimes: RaceTimes = {
   slack: 20_000,
   keep: 600_000,
   window: null,
+  startLead: 4000,
+  pumpEvery: 4,
+  watch: 60_000,
+  live: liveTimes,
 };
 
-type RacePhase = "loading" | "countdown" | "session" | "results" | "grid";
+type RacePhase =
+  | "loading"
+  | "countdown"
+  | "session"
+  | "results"
+  | "grid"
+  | "racing"
+  | "finished";
 
 type Outcome = "running" | "claimed" | "verified" | "deleted" | "abandoned";
 
@@ -112,6 +145,10 @@ export interface RaceState {
   sessions: SessionState[];
   queue: string[];
   grid: number[] | null;
+  starters: Record<string, Driving>;
+  startAt: number | null;
+  results: Standing[] | null;
+  ended: string | null;
 }
 
 type RowStatus =
@@ -140,6 +177,9 @@ export interface RaceView {
   grid: number[] | null;
   laps: Record<number, number>;
   connected: number[];
+  startAt: number | null;
+  results: Standing[] | null;
+  ended: string | null;
 }
 
 export interface YourRun {
@@ -165,10 +205,12 @@ export type RaceMessage =
       reason: string | null;
     }
   | { type: "ack"; run: number; seq: number }
-  | { type: "refused"; reason: string };
+  | { type: "refused"; reason: string }
+  | LiveMessage;
 
 export type RaceCommand =
-  | { type: "ready" }
+  | { type: "ready"; driving?: Driving }
+  | LiveCommand
   | { type: "go"; run: number; compound: number; driving: Driving }
   | { type: "inputs"; run: number; seq: number; entries: InputEntry[] }
   | { type: "sector"; run: number; sector: number; time: number }
@@ -317,7 +359,12 @@ function fields(text: string): Fields | null {
 function parse(text: string): RaceCommand | null {
   const value = fields(text);
   if (!value) return null;
-  if (value["type"] === "ready") return { type: "ready" };
+  const live = liveCommand(value);
+  if (live) return live;
+  if (value["type"] === "ready") {
+    const driving = drivingOf(value["driving"]);
+    return driving ? { type: "ready", driving } : { type: "ready" };
+  }
   const read = runCommands.get(value["type"]);
   const run = value["run"];
   return read && Number.isInteger(run) ? read(value, run as number) : null;
@@ -383,8 +430,33 @@ export function newToken(): string {
     .replaceAll("/", "_");
 }
 
+const racePhases = new Set<RacePhase>(["racing", "finished"]);
+
+function ready(
+  state: RaceState,
+  driver: string,
+  driving: Driving | undefined,
+): boolean {
+  if (driving && state.phase === "grid") {
+    if (state.starters[driver]) return false;
+    state.starters[driver] = driving;
+    return true;
+  }
+  if (state.ready.includes(driver)) return false;
+  state.ready.push(driver);
+  return true;
+}
+
+export function raceLobby(id: string): string {
+  const cut = id.lastIndexOf("-");
+  return cut > 0 ? id.slice(0, cut) : id;
+}
+
 export class RaceRoom {
   private readonly live = new Map<string, Live>();
+  private race: LiveRace | null = null;
+  private stopPump: (() => void) | null = null;
+  private starting = false;
 
   constructor(
     private readonly port: RacePort,
@@ -405,11 +477,12 @@ export class RaceRoom {
     const tokens = Object.fromEntries(
       Object.entries(setup.tokens).map(([driver, token]) => [token, driver]),
     );
+    const qualifying = plan.race.qualifying;
     const state: RaceState = {
       id: setup.id,
       plan,
       tokens,
-      phase: "loading",
+      phase: qualifying ? "loading" : "grid",
       session: 0,
       createdAt: created,
       until: created + this.times.loadWait,
@@ -417,7 +490,11 @@ export class RaceRoom {
       eliminated: [],
       sessions: [],
       queue: [],
-      grid: null,
+      grid: qualifying ? null : backOfGrid(plan),
+      starters: {},
+      startAt: null,
+      results: null,
+      ended: null,
     };
     await this.port.save(state);
     await this.port.wake(state.until);
@@ -448,6 +525,14 @@ export class RaceRoom {
     const driver = peer.driverId;
     const asked = parse(text);
     if (!driver || !asked) return;
+    if (
+      asked.type === "drive" ||
+      asked.type === "ping" ||
+      asked.type === "sync"
+    ) {
+      this.race?.heard(peer, driver, asked, this.now());
+      return;
+    }
     const state = await this.port.load();
     if (!state) {
       turnAway(peer, "gone");
@@ -465,9 +550,13 @@ export class RaceRoom {
   async alarm(): Promise<void> {
     const state = await this.port.load();
     if (!state) return;
-    if (state.phase === "grid" && this.now() >= (state.until ?? 0)) {
+    if (state.phase === "finished" && this.now() >= (state.until ?? 0)) {
       await this.port.erase();
       for (const peer of this.port.peers()) turnAway(peer, "gone");
+      return;
+    }
+    if (state.phase === "racing" && !this.race) {
+      await this.finish(state, null, "the race server restarted");
       return;
     }
     const checked = await this.verifyNext(state);
@@ -480,11 +569,8 @@ export class RaceRoom {
     asked: RaceCommand,
     peer: Peer,
   ): Promise<boolean> {
-    if (asked.type === "ready") {
-      if (state.ready.includes(driver)) return false;
-      state.ready.push(driver);
-      return true;
-    }
+    if (asked.type === "ready") return ready(state, driver, asked.driving);
+    if (!("run" in asked)) return false;
     if (asked.type === "go") return this.go(state, driver, asked, peer);
     const record = this.current(state, driver);
     const live = this.live.get(driver);
@@ -712,7 +798,8 @@ export class RaceRoom {
       return true;
     }
     if (state.phase === "session") return this.closeSession(state, now);
-    if (state.phase === "grid" || !due) return false;
+    if (state.phase === "grid") return this.startRace(state, due);
+    if (racePhases.has(state.phase) || !due) return false;
     if (state.phase === "results") state.session += 1;
     await this.openSession(state, now);
     return true;
@@ -781,7 +868,7 @@ export class RaceRoom {
     state.eliminated.push(...session.knocked);
     if (state.session + 1 >= sessionCount) {
       state.phase = "grid";
-      state.until = now + this.times.keep;
+      state.until = now + this.times.loadWait;
       state.grid = finalGrid(state.sessions.map((each) => each.order ?? []));
     } else {
       state.phase = "results";
@@ -807,7 +894,79 @@ export class RaceRoom {
 
   private wakeAt(state: RaceState): number | null {
     if (state.queue.length > 0) return this.now();
+    if (state.phase === "racing") return this.now() + this.times.watch;
     return state.until;
+  }
+
+  private async startRace(state: RaceState, due: boolean): Promise<boolean> {
+    const grid = state.grid;
+    const humans = state.plan.humans;
+    const everyone = humans.every((human) => state.starters[human.id]);
+    if (!grid || (!everyone && !due) || this.race || this.starting)
+      return false;
+    this.starting = true;
+    const drive = await this.port
+      .racer(state.plan, raceLaunch(state.plan, grid))
+      .finally(() => {
+        this.starting = false;
+      });
+    const startAt = this.now() + this.times.startLead;
+    for (const human of humans) {
+      const driving = state.starters[human.id];
+      if (driving) drive.drive(human.index, driving);
+    }
+    this.race = new LiveRace(
+      drive,
+      startAt,
+      humans.map((human) => ({
+        ...human,
+        ready: state.starters[human.id] !== undefined,
+      })),
+      this.port,
+      this.times.live,
+    );
+    state.phase = "racing";
+    state.startAt = startAt;
+    state.until = null;
+    this.stopPump = this.port.every(this.times.pumpEvery, () => {
+      this.pump();
+    });
+    return true;
+  }
+
+  private pump(): void {
+    const race = this.race;
+    if (!race) return;
+    const now = this.now();
+    race.pump(now);
+    const results = race.check(now);
+    if (!results) return;
+    this.stopRace();
+    void this.port.load().then(async (state) => {
+      if (state) await this.finish(state, results, null);
+    });
+  }
+
+  private stopRace(): void {
+    this.stopPump?.();
+    this.stopPump = null;
+    this.race = null;
+  }
+
+  private async finish(
+    state: RaceState,
+    results: Standing[] | null,
+    ended: string | null,
+  ): Promise<void> {
+    this.stopRace();
+    state.phase = "finished";
+    state.results = results;
+    state.ended = ended;
+    state.until = this.now() + this.times.keep;
+    await this.port.save(state);
+    this.broadcast(state);
+    await this.port.wake(state.until);
+    this.port.ended(state.id);
   }
 
   private session(state: RaceState): SessionState | undefined {
@@ -900,6 +1059,9 @@ export class RaceRoom {
       connected: state.plan.humans
         .filter((human) => peers.has(human.id))
         .map((human) => human.index),
+      startAt: this.race?.startAt ?? state.startAt,
+      results: state.results,
+      ended: state.ended,
     };
   }
 

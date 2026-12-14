@@ -37,17 +37,20 @@ export function beatingSocket(
   url: string,
   heard: (text: string) => void,
   closed: (event: CloseEvent) => void,
+  bytes?: (data: ArrayBuffer) => void,
 ): WebSocket {
   const socket = new WebSocket(url);
+  socket.binaryType = "arraybuffer";
   let answered = true;
   const beat = window.setInterval(() => {
     if (!answered) socket.close();
     else socket.send(ping);
     answered = false;
   }, heartbeat);
-  socket.addEventListener("message", (event) => {
+  socket.addEventListener("message", (event: MessageEvent<unknown>) => {
     answered = true;
-    if (event.data !== pong) heard(String(event.data));
+    if (event.data instanceof ArrayBuffer) bytes?.(event.data);
+    else if (event.data !== pong) heard(String(event.data));
   });
   socket.addEventListener("close", (event) => {
     window.clearInterval(beat);

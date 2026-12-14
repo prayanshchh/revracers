@@ -1,11 +1,18 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
+import {
+  type DriveModule,
+  netFields,
+  startDrive,
+} from "../../apps/api/src/race-drive.ts";
 import {
   hashEntries,
   idleInput,
   type InputEntry,
 } from "../../apps/api/src/race-inputs.ts";
 import { type LapResult, runState } from "../../apps/api/src/race-replay.ts";
-import type { Verifier } from "../../apps/api/src/race-room.ts";
+import { raceTimes, type Verifier } from "../../apps/api/src/race-room.ts";
+import { readSnapshot } from "../../apps/client/src/game/race-net.ts";
+import { serverEngine, serverFiles } from "../support/race-room.ts";
 import { type TestPeer, TestRace } from "../support/test-race.ts";
 
 const field = 22;
@@ -223,4 +230,93 @@ describe("race room qualifying", () => {
     expect(order.slice(-2)).toEqual([0, 1]);
     expect(returned.view().knocked).toEqual(expect.arrayContaining([0, 1]));
   });
+});
+
+function noQualifying(): Verifier {
+  throw new Error("this race skips qualifying");
+}
+
+function speedOf(peer: TestPeer, index: number): number {
+  const sent = peer.lastSnapshot;
+  if (!sent) return Number.NaN;
+  const { cars } = readSnapshot(sent);
+  const at = index * netFields;
+  return Math.hypot(cars[at + 6] ?? 0, cars[at + 7] ?? 0);
+}
+
+async function runRace(race: TestRace, pinging: TestPeer, startAt: number) {
+  const lookAt = 18_000;
+  const speeds = { quiet: Number.NaN, pinging: Number.NaN };
+  for (let k = 0; k < 6000 && race.pumping; k++) {
+    race.clock += 100;
+    race.pump();
+    const elapsed = race.clock - startAt;
+    if (k % 2 === 0)
+      await pinging.say({
+        type: "ping",
+        at: k,
+        tick: Math.max(0, Math.floor(elapsed / 2)),
+      });
+    if (elapsed === lookAt) {
+      speeds.quiet = speedOf(pinging, 0);
+      speeds.pinging = speedOf(pinging, 1);
+    }
+  }
+  return speeds;
+}
+
+describe("race room race", () => {
+  test("starts once every human is on the grid, hands a silent driver to the autopilot, and ends the race after the flag even with a parked human", async () => {
+    const track = "hill-country";
+    const module = (await serverEngine()) as unknown as DriveModule;
+    const race = new TestRace(noQualifying, {}, (plan, launch) =>
+      startDrive(module, plan, launch, serverFiles(track)),
+    );
+    const tokens = await race.open(track, 2, { qualifying: "skip", laps: 1 });
+    const quiet = await race.connect(tokens[human(0)] ?? "");
+    const pinging = await race.connect(tokens[human(1)] ?? "");
+    expect(quiet.view().phase).toBe("grid");
+    expect(quiet.view().grid?.slice(-2)).toEqual([0, 1]);
+
+    await quiet.say({ type: "ready", driving });
+    expect(quiet.view().phase).toBe("grid");
+    await pinging.say({ type: "ready", driving });
+    const racing = pinging.view();
+    expect(racing.phase).toBe("racing");
+    const startAt = racing.startAt ?? 0;
+    expect(startAt).toBe(race.clock + raceTimes.startLead);
+
+    const restarted = new TestRace(noQualifying);
+    const saved = race.saved;
+    if (!saved) throw new Error("the race was not saved");
+    await restarted.save(saved);
+    await restarted.room.alarm();
+    expect(restarted.saved).toMatchObject({
+      phase: "finished",
+      ended: "the race server restarted",
+    });
+    expect(restarted.endings).toEqual(["race-test"]);
+
+    const speeds = await runRace(race, pinging, startAt);
+    expect(speeds.quiet).toBeGreaterThan(20);
+    expect(speeds.pinging).toBeLessThan(0.5);
+    expect(pinging.last("pong")).toMatchObject({ start: startAt });
+    await vi.waitFor(() => {
+      expect(quiet.view().phase).toBe("finished");
+    });
+    const results = quiet.view().results ?? [];
+    expect(results).toHaveLength(22);
+    const parked = results.find((row) => row.index === 1);
+    expect(parked).toMatchObject({
+      finished: false,
+      retired: true,
+      position: 22,
+    });
+    expect(results.filter((row) => row.finished)).toHaveLength(21);
+    expect(results.map((row) => row.position).sort((a, b) => a - b)).toEqual(
+      Array.from({ length: 22 }, (_, k) => k + 1),
+    );
+    expect(race.endings).toEqual(["race-test"]);
+    expect(quiet.snapshots).toBeGreaterThan(1000);
+  }, 300_000);
 });

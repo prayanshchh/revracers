@@ -1,5 +1,7 @@
 import type { Peer } from "../../apps/api/src/lobby-room.ts";
-import type { RacePlan } from "../../apps/api/src/race-plan.ts";
+import type { RaceSettings } from "../../apps/api/src/lobby-settings.ts";
+import type { RaceDrive } from "../../apps/api/src/race-drive.ts";
+import type { Launch, RacePlan } from "../../apps/api/src/race-plan.ts";
 import {
   type RaceCommand,
   type RaceMessage,
@@ -16,6 +18,8 @@ import { lobbyDrivers, raceSettings } from "./race-room.ts";
 export class TestPeer implements Peer {
   driverId: string | null = null;
   readonly heard: RaceMessage[] = [];
+  snapshots = 0;
+  lastSnapshot: ArrayBuffer | null = null;
   closed = false;
 
   constructor(private readonly race: TestRace) {}
@@ -30,6 +34,11 @@ export class TestPeer implements Peer {
 
   send(text: string): void {
     this.heard.push(JSON.parse(text) as RaceMessage);
+  }
+
+  sendBytes(data: ArrayBuffer): void {
+    this.snapshots += 1;
+    this.lastSnapshot = data;
   }
 
   close(): void {
@@ -64,12 +73,20 @@ export class TestRace implements RacePort {
   clock = 1_800_000_000_000;
   wakeAt: number | null = null;
   private state: RaceState | null = null;
+  readonly endings: string[] = [];
   private readonly connected: TestPeer[] = [];
+  private readonly pumps = new Set<() => void>();
   private booted: Verifier | null = null;
 
   constructor(
     private readonly boot: (plan: RacePlan) => Verifier | Promise<Verifier>,
     times: Partial<RaceTimes> = {},
+    private readonly drive: (
+      plan: RacePlan,
+      launch: Launch,
+    ) => RaceDrive | Promise<RaceDrive> = () => {
+      throw new Error("this test has no race engine");
+    },
   ) {
     this.room = new RaceRoom(this, () => this.clock, {
       ...raceTimes,
@@ -110,6 +127,29 @@ export class TestRace implements RacePort {
     return this.booted;
   }
 
+  async racer(plan: RacePlan, launch: Launch): Promise<RaceDrive> {
+    return this.drive(plan, launch);
+  }
+
+  every(_ms: number, work: () => void): () => void {
+    this.pumps.add(work);
+    return () => {
+      this.pumps.delete(work);
+    };
+  }
+
+  ended(id: string): void {
+    this.endings.push(id);
+  }
+
+  pump(): void {
+    for (const work of [...this.pumps]) work();
+  }
+
+  get pumping(): boolean {
+    return this.pumps.size > 0;
+  }
+
   log(line: string): void {
     this.lines.push(line);
   }
@@ -118,14 +158,18 @@ export class TestRace implements RacePort {
     return this.state;
   }
 
-  async open(track: string, humans: number): Promise<Record<string, string>> {
+  async open(
+    track: string,
+    humans: number,
+    settings: Partial<RaceSettings> = {},
+  ): Promise<Record<string, string>> {
     const drivers = lobbyDrivers(humans);
     const tokens = Object.fromEntries(
       drivers.map((driver) => [driver.id, `token-${driver.id}`]),
     );
     await this.room.open({
       id: "race-test",
-      settings: raceSettings(track),
+      settings: { ...raceSettings(track), ...settings },
       drivers,
       tokens,
     });

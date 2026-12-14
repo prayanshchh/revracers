@@ -199,7 +199,7 @@ export class SharedQualifying {
       this.react();
     } else if (message.type === "go") this.started(message);
     else if (message.type === "ack") this.acked(message.run, message.seq);
-    else {
+    else if (message.type === "refused") {
       this.refusal = refusals[message.reason] ?? "This race has ended.";
       this.paintGarage();
     }

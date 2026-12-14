@@ -7,7 +7,10 @@ const width = 2592;
 const height = 1080;
 const quality = 0.8;
 
-const browser = await chromium.launch({ channel: "chrome" });
+const browser = await chromium.launch({
+  channel: "chrome",
+  args: ["--mute-audio", "--disable-speech-api"],
+});
 const page = await browser.newPage({
   viewport: { width, height },
   deviceScaleFactor: 1,

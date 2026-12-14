@@ -222,6 +222,7 @@ export class Engine {
   private readonly scratch = new Map<Scratch, number>();
   private readonly sizes: Record<Scratch, number>;
   private seat: EngineSeat | null = null;
+  private stepper: ((now: number) => void) | null = null;
 
   private constructor(
     private readonly module: SpeedDreamsModule,
@@ -247,10 +248,14 @@ export class Engine {
     );
   }
 
-  share(index: number): EngineSeat {
+  share(index: number, rewindable = true): EngineSeat {
     for (const name of Object.keys(this.sizes) as Scratch[]) this.memory(name);
-    this.seat = new EngineSeat(this.module, index);
+    this.seat = new EngineSeat(this.module, index, rewindable);
     return this.seat;
+  }
+
+  stepWith(stepper: (now: number) => void): void {
+    this.stepper = stepper;
   }
 
   private local(index: number): number {
@@ -459,7 +464,10 @@ export class Engine {
   }
 
   setPitCompound(compound: number): void {
-    if (this.seat) return;
+    if (this.seat) {
+      this.seat.compound = compound;
+      return;
+    }
     this.module._sdSessionPitCompound(compound);
   }
 
@@ -489,7 +497,10 @@ export class Engine {
   }
 
   pitService(fuel: number, frontWing: boolean): void {
-    if (this.seat) return;
+    if (this.seat) {
+      this.seat.serve?.(fuel, frontWing, this.seat.compound);
+      return;
+    }
     this.module._sdPitService(fuel, frontWing ? 1 : 0);
   }
 
@@ -626,6 +637,10 @@ export class Engine {
   }
 
   update(now: number): Float64Array {
+    if (this.stepper) {
+      this.stepper(now);
+      return this.frame();
+    }
     this.seat?.flush();
     const steps = this.module._sdUpdate(now);
     this.seat?.advance(steps);

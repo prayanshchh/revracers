@@ -1,0 +1,44 @@
+id: muted-chrome-typescript
+language: TypeScript
+severity: error
+message: Launch Chrome with --mute-audio and --disable-speech-api (or the Playwright config's launchOptions). The race engineer speaks through the system speech engine, which --mute-audio alone does not silence
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: 'chromium\.launch$'
+  any:
+    - not:
+        regex: "--mute-audio|launchOptions"
+    - not:
+        regex: "--disable-speech-api|launchOptions"
+---
+id: muted-chrome-javascript
+language: JavaScript
+severity: error
+message: Launch Chrome with --mute-audio and --disable-speech-api. The race engineer speaks through the system speech engine, which --mute-audio alone does not silence
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: 'chromium\.launch$'
+  any:
+    - not:
+        regex: "--mute-audio"
+    - not:
+        regex: "--disable-speech-api"
+---
+id: muted-playwright-launch-options
+language: TypeScript
+severity: error
+message: Playwright launchOptions must pass --mute-audio and --disable-speech-api so every test browser stays silent
+rule:
+  kind: pair
+  has:
+    field: key
+    regex: "^launchOptions$"
+  any:
+    - not:
+        regex: "--mute-audio"
+    - not:
+        regex: "--disable-speech-api"

@@ -33,13 +33,17 @@ async function guest(
   return { context, page: await context.newPage() };
 }
 
-async function hostRoom(page: Page, context: BrowserContext): Promise<string> {
+async function hostRoom(
+  page: Page,
+  context: BrowserContext,
+  settings: Record<string, string> = {},
+): Promise<string> {
   await seedPlayer(context);
   await page.goto("/?intro=off");
   await page.mouse.move(1, 1);
   await expect(page.locator(".front-hub")).toBeVisible({ timeout: 60_000 });
   await page.getByRole("button", { name: /Multiplayer/ }).click();
-  await startEvent(page);
+  await startEvent(page, settings);
   await expect(page.locator("body")).toHaveAttribute("data-lobby", "open", {
     timeout: 30_000,
   });
@@ -162,7 +166,7 @@ test.describe("multiplayer lobby and race links", () => {
       rival,
       baseURL,
     }) => {
-      const code = await hostRoom(page, context);
+      const code = await hostRoom(page, context, { Qualifying: "Q1 Q2 Q3" });
       const mate = await returningMate(rival, baseURL, code);
       expect(
         await mate.page.evaluate(
