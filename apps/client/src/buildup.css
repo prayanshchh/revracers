@@ -37,7 +37,6 @@
   align-content: center;
   gap: 22px;
   padding: 150px 70px;
-  border: 1px solid rgb(225 6 30 / 60%);
   border-radius: 12px;
   outline: 12px solid rgb(230 232 240 / 34%);
   background: #17171d;
@@ -175,7 +174,6 @@
   gap: 18px;
   width: 564px;
   height: 56px;
-  border-top: 4px solid #e10600;
   background: linear-gradient(90deg, #14141c, rgb(20 20 28 / 70%));
   color: #fff;
   font-size: 32px;
@@ -422,7 +420,6 @@
   align-items: center;
   gap: 16px;
   padding: 12px 18px 12px 14px;
-  border-bottom: 4px solid var(--brand, #888);
   border-radius: 6px;
   background: linear-gradient(90deg, rgb(10 12 20 / 92%), rgb(10 12 20 / 78%));
   color: #fff;
@@ -456,10 +453,6 @@
 .bu-car-tag.lean::after {
   left: auto;
   right: 35px;
-}
-
-.bu-car-tag.player {
-  outline: 3px solid #ffd21f;
 }
 
 .bu-car-tag-place {
@@ -527,7 +520,6 @@
   gap: 2px;
   min-width: 840px;
   padding: 16px 30px;
-  border-bottom: 2px solid rgb(255 255 255 / 40%);
   background: linear-gradient(90deg, rgb(10 16 30 / 86%), rgb(10 16 30 / 54%));
   color: #fff;
   opacity: 0;
@@ -563,7 +555,6 @@
   min-width: 0;
   gap: 6px;
   padding: 14px 24px;
-  border: 6px solid #e10600;
   border-radius: 20px;
   background: rgb(0 0 0 / 70%);
 }

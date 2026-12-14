@@ -151,7 +151,6 @@ button {
   height: 76px;
   padding: 0 18px;
   border-radius: 8px 8px 0 0;
-  border-top: 2px solid rgb(255 255 255 / 16%);
   border-bottom: 1px solid var(--line);
 }
 
@@ -304,7 +303,6 @@ button {
   border-radius: 8px;
   overflow: hidden;
   background: var(--panel);
-  border-top: 2px solid rgb(255 255 255 / 16%);
   box-shadow:
     0 0 0 5px rgb(214 219 232 / 22%),
     0 0 0 6px rgb(255 255 255 / 26%),
@@ -393,44 +391,12 @@ button {
   padding: 0 24px 0 18px;
 }
 
-.timer-main::after {
-  content: "";
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  bottom: 0;
-  height: 4px;
-  background: transparent;
-  transition: background 0.3s;
-}
-
-.timer-main[data-state="pb"]::after {
-  background: var(--purple);
-}
-
-.timer-main[data-state="slower"]::after {
-  background: var(--yellow);
-}
-
 .timer-main[data-state="pb"] b {
   color: #e2b8ff;
 }
 
 .timer-main.flash b {
   animation: time-flash 0.6s var(--ease);
-}
-
-.timer-main::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    to top,
-    color-mix(in srgb, var(--team, transparent) 85%, transparent) 0,
-    color-mix(in srgb, var(--team, transparent) 30%, transparent) 22%,
-    transparent 48%
-  );
-  pointer-events: none;
 }
 
 .timer-pos {
@@ -579,7 +545,6 @@ button {
   align-items: center;
   padding: 9px 0 9px 10px;
   background: var(--panel);
-  border-top: 3px solid var(--accent);
   box-shadow: 0 2px 14px rgb(0 0 0 / 30%);
   opacity: 0;
   visibility: hidden;
@@ -619,7 +584,6 @@ button {
     var(--accent) 45%,
     color-mix(in srgb, var(--accent) 70%, #000) 100%
   );
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 35%);
 }
 
 .toast-icon svg {
@@ -779,7 +743,6 @@ button {
   place-items: center;
   width: 74px;
   background: #3b3d4c;
-  border-top: 2px solid rgb(255 255 255 / 30%);
   font-size: 19px;
   font-weight: 800;
   letter-spacing: 0.04em;
@@ -791,7 +754,6 @@ button {
   align-items: center;
   padding: 0 24px;
   background: #eef0f4;
-  border-top: 2px solid #fff;
   color: #171822;
   font-size: 22px;
   font-weight: 800;
@@ -806,7 +768,6 @@ button {
   min-width: 380px;
   padding: 0 24px;
   background: var(--panel);
-  border-top: 2px solid rgb(255 255 255 / 16%);
   white-space: nowrap;
 }
 
@@ -871,7 +832,6 @@ button {
   min-width: 300px;
   padding: 12px 20px 12px 12px;
   background: var(--panel);
-  border-top: 2px solid rgb(255 255 255 / 16%);
   border-radius: 8px;
   animation: fade-in 0.3s both;
 }
@@ -899,7 +859,6 @@ button {
   width: 480px;
   overflow: hidden;
   background: var(--panel);
-  border-top: 3px solid var(--yellow);
   border-radius: 8px;
   animation: fade-in 0.3s both;
 }
@@ -2414,14 +2373,6 @@ kbd,
     linear-gradient(180deg, #17120f, #08080b 60%);
 }
 
-.menu[data-setup="1"]::after {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto;
-  height: 6px;
-  background: linear-gradient(90deg, #ff6a00, #ffa31a, #ff6a00);
-}
-
 .menu.open,
 .results.open {
   opacity: 1;
@@ -2762,12 +2713,6 @@ kbd,
   text-transform: uppercase;
 }
 
-.info-head h3 {
-  display: inline-block;
-  padding-bottom: 6px;
-  border-bottom: 3px solid var(--red);
-}
-
 .info-head p,
 .info-row p {
   margin: 8px 0 0;
@@ -2790,8 +2735,6 @@ kbd,
   align-items: center;
   justify-content: space-between;
   padding: 0 40px;
-  border-top: 1px solid rgb(255 255 255 / 14%);
-  border-bottom: 1px solid rgb(255 255 255 / 14%);
   background: rgb(0 0 0 / 22%);
 }
 
@@ -3033,7 +2976,6 @@ kbd,
   transform: translate(-50%, -50%);
   padding: 26px 32px 22px;
   background: rgb(21 22 33 / 94%);
-  border-top: 3px solid var(--red);
   border-radius: 8px;
   text-align: center;
 }
@@ -3668,7 +3610,6 @@ kbd,
   align-items: center;
   gap: 12px;
   width: 330px;
-  border-bottom: 2px solid rgb(255 255 255 / 25%);
   font-size: 26px;
   animation: row-in 0.4s calc(var(--i) * 40ms) var(--ease) both;
 }
@@ -3926,7 +3867,6 @@ kbd,
   gap: calc(2px * var(--s));
   min-width: calc(520px * var(--s));
   padding: calc(14px * var(--s)) calc(26px * var(--s));
-  border-bottom: calc(3px * var(--s)) solid var(--red);
   background: linear-gradient(90deg, rgb(12 12 18 / 88%), rgb(12 12 18 / 56%));
   opacity: 0;
   translate: calc(-24px * var(--s)) 0;
@@ -4024,7 +3964,6 @@ kbd,
   padding: 30px 40px 28px;
   box-sizing: border-box;
   background: var(--panel);
-  border-top: 3px solid var(--red);
   border-radius: 8px;
   text-align: center;
 }
@@ -4489,7 +4428,6 @@ kbd,
   gap: 2px;
   padding: 10px 22px 12px;
   background: var(--panel);
-  border-top: 2px solid rgb(255 255 255 / 16%);
 }
 
 .radio-body small {
@@ -4773,7 +4711,6 @@ kbd,
   width: 400px;
   padding: 18px 20px;
   background: var(--panel);
-  border-top: 3px solid var(--red);
   border-radius: 8px;
   cursor: default;
 }

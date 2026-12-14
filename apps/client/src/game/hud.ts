@@ -413,7 +413,6 @@ export class Hud {
 
   private paintTeam(colour: string | undefined): void {
     if (!colour) return;
-    this.find("timer").style.setProperty("--team", colour);
     this.find("map").style.setProperty("--me", colour);
   }
 
