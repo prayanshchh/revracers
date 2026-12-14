@@ -290,14 +290,9 @@ function fuelState(
 
 function estimateText(estimate: PitControl["estimate"]): string {
   const [low, high] = estimate ?? [0, 0];
-  return `${low.toFixed(1)}s - ${high.toFixed(1)}s`;
-}
-
-function boxText(control: PitControl): string {
-  if (control.queued) return "Teammate in your box - wait";
-  return control.distanceToBox === null
-    ? ""
-    : `Your box - ${String(Math.round(control.distanceToBox))}m`;
+  const from = low.toFixed(1);
+  const to = high.toFixed(1);
+  return from === to ? `${from}s` : `${from}s - ${to}s`;
 }
 
 function turnInGrade(control: PitControl): PitControl["grade"] {
@@ -418,7 +413,6 @@ export class Hud {
 
   private paintTeam(colour: string | undefined): void {
     if (!colour) return;
-    this.find("timer").style.setProperty("--team", colour);
     this.find("map").style.setProperty("--me", colour);
   }
 
@@ -674,11 +668,16 @@ export class Hud {
       ...pitTyres.map((index) => {
         const tyre = compounds[index] ?? compounds[0];
         const option = document.createElement("span");
-        option.classList.toggle("active", index === compound);
         const badge = document.createElement("i");
         badge.textContent = tyre.letter;
         badge.style.setProperty("--tyre", tyre.colour);
-        option.append(badge, tyre.label);
+        option.append(badge);
+        if (index === compound) {
+          option.className = "active";
+          const name = document.createElement("em");
+          name.textContent = tyre.label;
+          option.append(name);
+        }
         return option;
       }),
     );
@@ -687,29 +686,24 @@ export class Hud {
   updatePit(control: PitControl): void {
     const active = control.phase !== "track";
     this.inPit = active;
-    putHidden(this.find("pit-tyres"), !control.choosingTyres);
     this.updatePitPanel(control, active);
-    this.updatePitBanner(control, active);
     this.updatePitTurn(control);
   }
 
   private updatePitPanel(control: PitControl, active: boolean): void {
-    putHidden(this.find("pit-panel"), !active || control.pitTime === null);
+    const timed = control.pitTime !== null;
+    putHidden(
+      this.find("pit-panel"),
+      !active || !(timed || control.choosingTyres || control.queued),
+    );
+    putHidden(this.find("pit-times"), !timed);
+    putHidden(this.find("pit-wait"), !control.queued);
+    putHidden(this.find("pit-tyres"), !control.choosingTyres);
     putText(this.find("pit-time"), (control.pitTime ?? 0).toFixed(1));
     const stop =
       control.stopTime ??
       (control.phase === "service" ? control.serviceTime : null);
     putText(this.find("pit-stop"), stop === null ? "-.-" : stop.toFixed(1));
-  }
-
-  private updatePitBanner(control: PitControl, active: boolean): void {
-    const banner = this.find("pit-banner");
-    putHidden(banner, !active || control.limit <= 0);
-    const limitKph = Math.round(control.limit * 3.6);
-    putData(banner, "over", String(control.speedKph > limitKph + 1));
-    putText(this.find("pit-limit"), String(limitKph));
-    putText(this.find("pit-speed"), String(Math.round(control.speedKph)));
-    putText(this.find("pit-distance"), boxText(control));
   }
 
   private showPenaltyHold(control: PitControl, left: number): void {

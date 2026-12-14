@@ -193,8 +193,6 @@ function isOn(node: HTMLElement): boolean {
 function fillTag(tag: HTMLElement, entry: GridEntry | undefined): void {
   tag.hidden = !entry;
   if (!entry) return;
-  tag.style.setProperty("--brand", entry.team.brand);
-  tag.classList.toggle("player", entry.player);
   const place = el("div", "bu-car-tag-place");
   place.append(
     el("b", "", String(entry.position)),

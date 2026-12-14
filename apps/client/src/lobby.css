@@ -61,8 +61,7 @@
     "pos num flag team badges state";
   align-items: center;
   column-gap: 10px;
-  padding: 0 14px 0 10px;
-  border-left: 5px solid var(--brand, transparent);
+  padding: 0 14px;
   border-radius: 6px;
   background: rgb(20 14 18 / 80%);
   color: #fff;
@@ -75,11 +74,9 @@
     rgb(120 112 118 / 62%),
     rgb(46 40 44 / 82%)
   );
-  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 55%);
 }
 
 .lobby-slot.ai {
-  border-left-color: rgb(255 255 255 / 10%);
   background: rgb(20 14 18 / 42%);
   color: rgb(255 255 255 / 38%);
 }

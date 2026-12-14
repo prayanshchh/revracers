@@ -55,7 +55,7 @@ export class ReplayView {
     this.cars = new Float64Array(tape.carCount * carStride);
     this.view = new ReplayCamera(stations, trackLength);
     root.innerHTML = `
-      <div class="replay-badge"><i></i>Replay</div>
+      <div class="replay-badge">Replay</div>
       <div class="replay-tag"><b data-replay="lap"></b><span data-replay="ago"></span></div>
       <div class="replay-bar">
         <div class="replay-track" data-replay="track">

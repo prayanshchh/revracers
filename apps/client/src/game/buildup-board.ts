@@ -103,7 +103,6 @@ export class GridBoard {
     this.rows = grid.map((entry, k) => {
       const row = el("div", `bu-board-row${k % 2 ? " even" : ""}`);
       row.style.top = `${String(k * rowPitch)}px`;
-      row.style.setProperty("--brand", entry.team.brand);
       row.append(
         el("small", "", String(entry.position)),
         el("b", "", entry.code),

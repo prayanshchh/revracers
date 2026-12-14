@@ -282,7 +282,6 @@ export class LobbyScreen {
   private slot(driver: LobbyDriver, index: number, view: LobbyView) {
     const team = teamOf(driver.team);
     const row = el("li", "lobby-slot");
-    row.style.setProperty("--brand", team.brand);
     row.dataset["driver"] = driver.id;
     row.dataset["ready"] = String(driver.ready);
     row.dataset["connected"] = String(driver.connected);

@@ -63,7 +63,6 @@ export interface PitControl {
   choosingTyres: boolean;
   distanceToBox: number | null;
   queued: boolean;
-  speedKph: number;
   penalty: PitPenalty;
   penaltyLeft: number | null;
 }
@@ -451,7 +450,6 @@ export class PitStop {
         (this.phase === "lane" || this.phase === "boxing") && !this.serviced,
       distanceToBox: this.boxRemaining(car),
       queued: this.phase === "boxing" && this.queued,
-      speedKph: Math.abs(car.speed) * 3.6,
       penalty: this.phase === "track" ? this.owed : this.serving,
       penaltyLeft: this.penaltyLeft(now),
     };
