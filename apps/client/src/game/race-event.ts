@@ -48,6 +48,8 @@ import { lastSlot, raceLapOptions, raceLaps, type Stage } from "./weekend.ts";
 
 export type EventPick = "start" | "back";
 
+export type EventMode = "solo" | "multiplayer";
+
 type Keys = Record<string, () => void>;
 
 type Dir = "next" | "back";
@@ -270,6 +272,7 @@ function fact(label: string, value: string): HTMLElement {
 
 export class RaceEvent {
   private done: ((pick: EventPick) => void) | null = null;
+  private mode: EventMode = "solo";
   private readonly bests = new Map<string, number>();
   private readonly profile: Promise<void>;
 
@@ -290,7 +293,8 @@ export class RaceEvent {
     );
   }
 
-  run(): Promise<EventPick> {
+  run(mode: EventMode = "solo"): Promise<EventPick> {
+    this.mode = mode;
     this.settings.weatherSeed = newWeatherSeed();
     this.keep("circuits");
     return new Promise((resolve) => {
@@ -828,7 +832,7 @@ export class RaceEvent {
         set: (id) => {
           s.startSlot = Number(id);
         },
-        shown: () => s.session === "race",
+        shown: () => s.session === "race" && this.mode === "solo",
       },
       {
         id: "laps",
@@ -1062,6 +1066,13 @@ export class RaceEvent {
     };
   }
 
+  card(): HTMLElement {
+    const summary = this.summary(this.track());
+    summary.paint();
+    void this.profile.then(summary.paint);
+    return summary.root;
+  }
+
   private raceSettings(dir: Dir): void {
     this.screen.picked("settings");
     const track = this.track();
@@ -1173,7 +1184,12 @@ export class RaceEvent {
             shift(1);
           },
         ],
-        ["↵", "Start Session", start, true],
+        [
+          "↵",
+          this.mode === "solo" ? "Start Session" : "Open Lobby",
+          start,
+          true,
+        ],
         ["Esc", "Back", back],
       ),
     );

@@ -215,7 +215,7 @@ EMSCRIPTEN_KEEPALIVE void sdWeatherInfo(double *out)
     out[0] = rain;
     out[1] = lineWater;
     out[2] = offWater;
-    out[3] = sdWeatherCarWater(ReInfo->s->cars[0]);
+    out[3] = sdWeatherCarWater(ReInfo->s->cars[sdViewCar()]);
     out[4] = weatherClock;
     out[5] = slickLimit;
     out[6] = interLimit;

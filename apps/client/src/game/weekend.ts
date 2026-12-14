@@ -1,5 +1,5 @@
-import season from "../../../../content/season/austin-2026.json";
-import liveries from "../../../../content/cars/teams.json";
+import season from "../../../../content/season/austin-2026.json" with { type: "json" };
+import liveries from "../../../../content/cars/teams.json" with { type: "json" };
 
 interface SeasonDriver {
   teamIndex: number;
@@ -203,6 +203,38 @@ export function planWeekend(
     ...seatPlayer(team.index).map(toEntrant),
   ];
   return { entrants, slots: gridSlots(entrants, gridCodes, playerSlot) };
+}
+
+export interface SharedRacer {
+  name: string;
+  code: string;
+  team: string;
+}
+
+export function planSharedField(racers: SharedRacer[]): WeekendPlan {
+  const seats = new Map<number, number>();
+  const humans = racers.map((racer, order) => {
+    const team = teams.find((t) => t.car === racer.team) ?? teams[0];
+    if (!team) throw new Error("no teams defined");
+    const taken = seats.get(team.index) ?? 0;
+    if (taken >= 2) throw new Error(`team ${team.car} has no free seat`);
+    seats.set(team.index, taken + 1);
+    return {
+      ...playerEntrant(team),
+      seat: 1 - taken,
+      player: order === 0,
+      name: racer.name,
+      code: racer.code,
+    };
+  });
+  const rivals = drivers
+    .filter((driver) => {
+      const taken = seats.get(driver.teamIndex) ?? 0;
+      return taken === 0 || (taken === 1 && driver.seat === 0);
+    })
+    .map(toEntrant);
+  const entrants = [...humans, ...rivals];
+  return { entrants, slots: entrants.map((_, slot) => slot) };
 }
 
 export const playerRun = {

@@ -1,8 +1,68 @@
 #ifndef SD_WEB_GAME_H
 #define SD_WEB_GAME_H
 
+#include <cstddef>
+#include <cstring>
 #include <car.h>
 #include <raceman.h>
+
+struct SdStateOut
+{
+    unsigned char *data;
+    size_t size;
+    void put(const void *value, size_t bytes)
+    {
+        if (data)
+            memcpy(data + size, value, bytes);
+        size += bytes;
+    }
+};
+
+struct SdStateIn
+{
+    const unsigned char *data;
+    size_t size;
+    void get(void *value, size_t bytes)
+    {
+        memcpy(value, data + size, bytes);
+        size += bytes;
+    }
+};
+
+void sdTyresSave(int index, SdStateOut &out);
+void sdTyresLoad(int index, SdStateIn &in);
+void sdEnergySave(int index, SdStateOut &out);
+void sdEnergyLoad(int index, SdStateIn &in);
+void sdCarStatusSave(int index, SdStateOut &out);
+void sdCarStatusLoad(int index, SdStateIn &in);
+void sdInputSave(int index, SdStateOut &out);
+void sdInputLoad(int index, SdStateIn &in);
+
+enum SdInputIndex
+{
+    SD_INPUT_ANALOG,
+    SD_INPUT_STEER,
+    SD_INPUT_THROTTLE,
+    SD_INPUT_BRAKE,
+    SD_INPUT_CLUTCH,
+    SD_INPUT_LEFT,
+    SD_INPUT_RIGHT,
+    SD_INPUT_ACCELERATE,
+    SD_INPUT_DECELERATE,
+    SD_INPUT_GEAR_UP,
+    SD_INPUT_GEAR_DOWN,
+    SD_INPUT_STEER_DIRECT,
+    SD_INPUT_SPEED_LIMIT,
+    SD_INPUT_PIT_HOLD,
+    SD_INPUT_ENERGY_MODE,
+    SD_INPUT_FUEL_MIX,
+    SD_INPUT_OVERTAKE,
+    SD_INPUT_STRAIGHT_ASSIST,
+    SD_INPUT_STRAIGHT_ARMED,
+    SD_INPUT_BRAKE_BIAS,
+    SD_INPUT_DIFFERENTIAL,
+    SD_INPUT_SIZE
+};
 
 struct SdPhysicsEngine
 {
@@ -17,20 +77,22 @@ void sdInitWeather();
 void sdInitStartingGrid();
 void sdCameraReset();
 void sdCameraUpdate(tCarElt *car, tSituation *s, double *out);
-void sdKeyEvent(int key, int state);
-void sdInputConfigure();
+void sdInputSetup(int index, void *setup);
+void sdInputNewRace(tCarElt *car, int robotIndex);
+void sdInputDrive(tCarElt *car, tSituation *s, double limit);
 void sdInputKey(int key, int state);
-void sdInputApplyHold(tCarElt *car);
-void sdInputLaunch(tCarElt *car, tSituation *s);
+void sdInputDriving(tCarElt *car, int robotIndex, bool assist, bool antiLock, bool sequential);
 void sdInputRelaunch();
-bool sdInputFresh();
-void sdInputUpdate(tCarElt *car, double dt);
+bool sdInputFresh(int index);
 void sdInputState(double *out);
 void sdCarStatusReset(tCarElt *car);
 void sdCarStatusStep(tCarElt *car, double dt);
 void sdCarsTumbleStep(tSituation *s, double dt);
 void sdCarTumblePose(int index, tCarElt *car, double *out);
-bool sdPlayerAutopilot();
+bool sdCarHumanSeat(int index);
+bool sdCarAutopilot(int index);
+bool sdCarHuman(int index);
+int sdViewCar();
 double sdDamageDrag(int index);
 double sdCarDamageShare(int index);
 double sdCarWreckage(int index);
@@ -42,7 +104,7 @@ double sdDamagePower(int index);
 bool sdDamageStraightAllowed(int index);
 void sdDamageScrape(int index, double amount);
 int sdDamageLimit();
-double sdCarStatusReplaceWing();
+double sdCarStatusReplaceWing(int index);
 void sdCarStatusDriveLimit(tCarElt *car);
 void sdCarStatusPrepare(tCarElt *car);
 void sdObstaclesStep(tSituation *s);
@@ -66,13 +128,19 @@ int sdTyresAge(int index);
 void sdTyreContact(int index, int wheel, double amount);
 void sdTyreCrush(int index, int wheel, double amount);
 void sdTyreDetach(int index, int wheel);
-bool sdTyreFlat(int wheel);
+bool sdTyreFlat(int index, int wheel);
 double sdTyresFrontLift(int index);
 double sdTyresRearLift(int index);
 void sdEnergyReset(tCarElt *car);
 void sdEnergyStep(tCarElt *car, double dt);
 void sdEnergyRestore(int index);
 void sdEnergySetMode(int index, int value);
+void sdEnergyPickMode(int index, int value);
+void sdEnergyPickFuelMix(int index, int value);
+void sdEnergyPickOvertake(int index, bool armed);
+void sdEnergyPickBrakeBias(int index, double share);
+void sdEnergyPickDifferential(int index, double percent);
+void sdEnergyPickStraight(int index, int assisted, int armed);
 double sdEnergyBatteryShare(int index);
 void sdEnergyArmOvertake(int index);
 bool sdEnergyOvertakeActive(int index);

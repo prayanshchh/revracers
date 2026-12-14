@@ -216,16 +216,16 @@ std::vector<int> previousOrder;
 Stats stats;
 std::vector<PassEvent> passLog;
 int finishers = 0;
-int playerPitCompound = -1;
+std::vector<int> pitCompounds;
 int onTrack = -1;
-bool playerQueued = false;
+std::vector<char> queued;
 std::vector<int> runOrder;
 bool chequered = false;
 double chequeredAt = 0;
-int playerStartCompound = -1;
+std::vector<int> startCompounds;
 std::vector<int> startSlots;
 std::vector<int> carBays;
-bool playerChangedCompound = false;
+std::vector<char> changedCompounds;
 double sessionSectors[maxSectors] = {0, 0, 0, 0};
 int sessionSectorCars[maxSectors] = {-1, -1, -1, -1};
 double fastestLap = 0;
@@ -262,9 +262,37 @@ double carProgress(tCarElt *car, double length)
     return (car->_laps - 1) + car->_distFromStartLine / length;
 }
 
+template <class T>
+T &entryOf(std::vector<T> &list, int index, T blank)
+{
+    if ((int)list.size() <= index)
+        list.resize(index + 1, blank);
+    return list[index];
+}
+
+int &pitCompoundOf(int index)
+{
+    return entryOf(pitCompounds, index, -1);
+}
+
+char &queuedOf(int index)
+{
+    return entryOf(queued, index, (char)0);
+}
+
+int &startCompoundOf(int index)
+{
+    return entryOf(startCompounds, index, -1);
+}
+
+char &changedCompoundOf(int index)
+{
+    return entryOf(changedCompounds, index, (char)0);
+}
+
 bool playerDriven(tCarElt *car)
 {
-    return car->index == 0 && !sdPlayerAutopilot();
+    return sdCarHuman(car->index);
 }
 
 int tyreFamily(int compound)
@@ -459,7 +487,7 @@ void raceFinish(tSituation *s)
             t.finishOrder = ++finishers;
             t.finishLaps = car->_laps;
             t.status = STATUS_FINISHED;
-            if (playerDriven(car) && totalLaps >= shortRaceLaps && !playerChangedCompound)
+            if (playerDriven(car) && totalLaps >= shortRaceLaps && !changedCompoundOf(i))
                 t.penalties += missedCompoundPenalty;
             if (!chequered)
             {
@@ -514,7 +542,7 @@ static bool teammateStopping(tSituation *s, int i)
         const Timing &mate = timing[j];
         if (j == i || mate.retired || mate.finished || mate.disqualified)
             continue;
-        bool pitting = sdAiInPitLane(j) || sdAiPitPending(j) || (playerDriven(s->cars[j]) && sdAiHumanPitting());
+        bool pitting = sdAiInPitLane(j) || sdAiPitPending(j) || (playerDriven(s->cars[j]) && sdAiHumanPitting(j));
         if ((sdAiBayOf(j) - firstTeamBay) / 2 == team && pitting)
             return true;
     }
@@ -523,9 +551,14 @@ static bool teammateStopping(tSituation *s, int i)
 
 void raceStrategy(tSituation *s)
 {
-    int playerTyre = sdTyresCompound(0);
-    if (playerTyre != playerStartCompound || sdWeatherWetCompound(playerTyre))
-        playerChangedCompound = true;
+    for (int i = 0; i < s->_ncars; i++)
+    {
+        if (!sdCarHumanSeat(i))
+            continue;
+        int tyre = sdTyresCompound(i);
+        if (tyre != startCompoundOf(i) || sdWeatherWetCompound(tyre))
+            changedCompoundOf(i) = 1;
+    }
     for (int i = 0; i < s->_ncars; i++)
     {
         tCarElt *car = s->cars[i];
@@ -835,13 +868,13 @@ void launchRun(tSituation *s, int i)
 {
     tCarElt *car = s->cars[i];
     Timing &t = timing[i];
-    int compound = humanPlayer(s, i) && playerPitCompound >= 0 ? playerPitCompound : pushCompound();
+    int compound = humanPlayer(s, i) && pitCompoundOf(i) >= 0 ? pitCompoundOf(i) : pushCompound();
     sdServiceCar(i, compound);
     sdCarSetFuel(i, qualifyingFuel);
     if (humanPlayer(s, i))
     {
         car->_laps = 0;
-        playerQueued = false;
+        queuedOf(i) = 0;
     }
     else
     {
@@ -886,8 +919,9 @@ void followRun(tSituation *s, int i)
 
 int nextRunner(tSituation *s)
 {
-    if (playerQueued && !timing[0].eliminated && timing[0].run == RUN_WAITING)
-        return 0;
+    for (int i = 0; i < (int)queued.size() && i < (int)timing.size(); i++)
+        if (queued[i] && !timing[i].eliminated && timing[i].run == RUN_WAITING)
+            return i;
     for (int i : runOrder)
         if (!timing[i].eliminated && timing[i].run == RUN_WAITING && !humanPlayer(s, i))
             return i;
@@ -920,7 +954,7 @@ void startSegment(tSituation *s, int number)
     segment = number;
     phase = PHASE_RUNNING;
     onTrack = -1;
-    playerQueued = false;
+    std::fill(queued.begin(), queued.end(), (char)0);
     sdTyresSetTrackGrip(trackGripStart + (1.0 - trackGripStart) * (segment + 0.5) / segments);
     for (int i = 0; i < s->_ncars; i++)
     {
@@ -990,7 +1024,7 @@ void trackContacts(tSituation *s)
             {
                 t.contacts++;
                 stats.contactEvents++;
-                if (i == 0)
+                if (i == sdViewCar())
                     stats.playerContacts++;
             }
             t.lastContact = now;
@@ -1013,8 +1047,11 @@ void beginRace(tSituation *s)
 {
     int n = s->_ncars;
     sdTyresSetTrackGrip(raceTrackGrip);
-    playerStartCompound = sdTyresCompound(0);
-    playerChangedCompound = false;
+    for (int i = 0; i < n; i++)
+    {
+        startCompoundOf(i) = sdTyresCompound(i);
+        changedCompoundOf(i) = 0;
+    }
     for (int i = 0; i < n; i++)
     {
         if (playerDriven(s->cars[i]))
@@ -1058,9 +1095,9 @@ double sdFieldStopBox(int garage, int seat)
     return sdAiSharedBox(sdFieldBay(garage, 0));
 }
 
-int sdPitCompound()
+int sdPitCompound(int index)
 {
-    return playerPitCompound;
+    return pitCompoundOf(index);
 }
 
 double sdSessionStartClock()
@@ -1316,11 +1353,12 @@ EMSCRIPTEN_KEEPALIVE void sdSessionInfo(double *out)
     out[5] = startDelay;
     out[6] = chequered ? 1 : 0;
     out[7] = timing.empty() || order.empty() ? 0 : timing[order[0]].laps;
-    out[8] = sdStewardsLapInvalid(0) ? 1 : 0;
-    out[9] = sdStewardsOffTracks(0);
-    out[10] = timing.empty() ? 0 : playerQueued ? -1 : timing[0].run;
+    int view = sdViewCar();
+    out[8] = sdStewardsLapInvalid(view) ? 1 : 0;
+    out[9] = sdStewardsOffTracks(view);
+    out[10] = view >= (int)timing.size() ? 0 : queuedOf(view) ? -1 : timing[view].run;
     out[11] = onTrack;
-    out[12] = playerChangedCompound ? 1 : 0;
+    out[12] = changedCompoundOf(view) ? 1 : 0;
 }
 
 EMSCRIPTEN_KEEPALIVE void sdTiming(double *out)
@@ -1349,7 +1387,7 @@ EMSCRIPTEN_KEEPALIVE void sdTiming(double *out)
         c[16] = t.progress;
         c[17] = sdEnergyOvertakeActive(i) ? 1 : 0;
         c[18] = sdAiInPitLane(i) ? 1 : 0;
-        c[19] = i == 0 ? 0 : (int)sdAiTask(i);
+        c[19] = sdCarHumanSeat(i) ? 0 : (int)sdAiTask(i);
     }
 }
 
@@ -1422,17 +1460,50 @@ EMSCRIPTEN_KEEPALIVE void sdSessionStats(double *out)
     out[6] = stats.pitWallHits;
 }
 
+EMSCRIPTEN_KEEPALIVE int sdSessionCarRun(int index)
+{
+    if (kind != KIND_QUALIFYING || phase != PHASE_RUNNING || index < 0 || index >= (int)timing.size())
+        return 0;
+    Timing &t = timing[index];
+    if (t.eliminated || t.run != RUN_WAITING || queuedOf(index))
+        return 0;
+    queuedOf(index) = 1;
+    t.status = STATUS_QUEUED;
+    if (onTrack >= 0 && onTrack != index && !humanPlayer(ReInfo->s, onTrack))
+        simulateRun(ReInfo->s, onTrack);
+    return 1;
+}
+
 EMSCRIPTEN_KEEPALIVE int sdSessionPlayerRun()
 {
-    if (kind != KIND_QUALIFYING || phase != PHASE_RUNNING || timing.empty())
+    return sdSessionCarRun(sdViewCar());
+}
+
+EMSCRIPTEN_KEEPALIVE int sdSessionLoneRun(int number, int runner, int compound, int knocked)
+{
+    tSituation *s = ReInfo->s;
+    if (kind != KIND_QUALIFYING || number < 0 || number >= segments || runner >= s->_ncars)
         return 0;
-    Timing &t = timing[0];
-    if (t.eliminated || t.run != RUN_WAITING || playerQueued)
-        return 0;
-    playerQueued = true;
-    t.status = STATUS_QUEUED;
-    if (onTrack > 0)
-        simulateRun(ReInfo->s, onTrack);
+    rng.seed(seed + 7919u * (unsigned)(number + 1));
+    for (int i = 0; i < s->_ncars; i++)
+        timing[i].eliminated = i < 31 && ((knocked >> i) & 1);
+    startSegment(s, number);
+    if (runner < 0)
+    {
+        simulateRemaining(s);
+        return 1;
+    }
+    for (int i = 0; i < s->_ncars; i++)
+    {
+        if (i == runner)
+            continue;
+        timing[i].run = RUN_DONE;
+        s->cars[i]->_state |= RM_CAR_STATE_PIT;
+    }
+    timing[runner].eliminated = false;
+    pitCompoundOf(runner) = compound;
+    queuedOf(runner) = 1;
+    timing[runner].status = STATUS_QUEUED;
     return 1;
 }
 
@@ -1475,19 +1546,30 @@ EMSCRIPTEN_KEEPALIVE void sdSessionSimulate()
         simulateRemaining(ReInfo->s);
 }
 
+EMSCRIPTEN_KEEPALIVE int sdSessionCarStartTyres(int index, int compound)
+{
+    if (kind == KIND_QUALIFYING || ReInfo->s->currentTime > 0 || index < 0 || index >= ReInfo->s->_ncars)
+        return 0;
+    sdTyresService(index, compound);
+    startCompoundOf(index) = sdTyresCompound(index);
+    changedCompoundOf(index) = 0;
+    return 1;
+}
+
 EMSCRIPTEN_KEEPALIVE int sdSessionStartTyres(int compound)
 {
-    if (kind == KIND_QUALIFYING || ReInfo->s->currentTime > 0)
-        return 0;
-    sdTyresService(0, compound);
-    playerStartCompound = sdTyresCompound(0);
-    playerChangedCompound = false;
-    return 1;
+    return sdSessionCarStartTyres(sdViewCar(), compound);
+}
+
+EMSCRIPTEN_KEEPALIVE void sdSessionCarPitCompound(int index, int compound)
+{
+    if (index >= 0)
+        pitCompoundOf(index) = compound;
 }
 
 EMSCRIPTEN_KEEPALIVE void sdSessionPitCompound(int compound)
 {
-    playerPitCompound = compound;
+    sdSessionCarPitCompound(sdViewCar(), compound);
 }
 
 EMSCRIPTEN_KEEPALIVE int sdSessionGrid(int *out)

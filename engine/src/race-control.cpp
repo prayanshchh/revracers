@@ -179,7 +179,7 @@ bool inLane(tCarElt *car)
 
 bool aiDriven(int i)
 {
-    return i != 0 || sdPlayerAutopilot();
+    return !sdCarHuman(i);
 }
 
 double lineLap = 1;
@@ -904,12 +904,13 @@ EMSCRIPTEN_KEEPALIVE void sdRaceControlInfo(double *out)
     out[11] = scLightsOn ? 1 : 0;
     out[12] = state == RC_VSC_ENDING ? std::max(0.0, vscEndingTime - (now - since)) : 0.0;
     out[14] = restarts;
-    if (cars.empty())
+    int view = sdViewCar();
+    if (view >= (int)cars.size())
         return;
-    out[6] = cars[0].delta;
-    out[7] = cars[0].redSectors;
-    out[13] = cars[0].aheadGap;
-    out[15] = cars[0].caught ? 1 : 0;
+    out[6] = cars[view].delta;
+    out[7] = cars[view].redSectors;
+    out[13] = cars[view].aheadGap;
+    out[15] = cars[view].caught ? 1 : 0;
 }
 
 EMSCRIPTEN_KEEPALIVE int sdSafetyCarPose(double *out)

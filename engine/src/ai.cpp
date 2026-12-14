@@ -382,9 +382,9 @@ struct Forecast
 std::vector<Driver> drivers;
 std::vector<Forecast> forecasts;
 double forecastClock = -1;
-double strickenUntil = -1;
-bool playerStricken = false;
-HumanPit humanPit;
+std::vector<double> strickenUntil;
+std::vector<char> stricken;
+std::vector<HumanPit> humanPits;
 double paceScale = 1.0;
 double dryShare = 1.0;
 bool wetLines = false;
@@ -909,14 +909,21 @@ double targetSpeedAt(const Driver &driver, double s, double d)
     return lane * wetScale(driver, lane, d) * damageScale(driver, lane, s) * driverScale(driver) * taskSpeedFactor(driver, s);
 }
 
-bool sdFieldPlayerOnAi()
-{
-    return sdPlayerAutopilot();
-}
-
 bool human(int i)
 {
-    return i == 0 && !sdFieldPlayerOnAi();
+    return sdCarHuman(i);
+}
+
+HumanPit &pitOf(int i)
+{
+    if ((int)humanPits.size() <= i)
+        humanPits.resize(i + 1);
+    return humanPits[i];
+}
+
+bool strickenCar(int i)
+{
+    return i < (int)stricken.size() && stricken[i];
 }
 
 bool activeCar(tSituation *s, int i)
@@ -980,7 +987,6 @@ void updateMarks(tSituation *s)
         lastMarks.assign(s->_ncars, -1);
     }
     double now = s->currentTime;
-    bool watching = human(0) && activeCar(s, 0);
     for (int c = 0; c < s->_ncars; c++)
     {
         int mark = std::min(count - 1, (int)(wrap(s->cars[c]->_distFromStartLine) / markStep));
@@ -988,13 +994,16 @@ void updateMarks(tSituation *s)
             continue;
         lastMarks[c] = mark;
         markTimes[c][mark] = now;
-        if (!watching)
-            continue;
-        if (c != 0 && now - markTimes[0][mark] < gapWindow)
-            noteDeficit(drivers[c], now - markTimes[0][mark]);
-        for (int i = 1; c == 0 && i < s->_ncars; i++)
-            if (now - markTimes[i][mark] < gapWindow)
-                noteDeficit(drivers[i], markTimes[i][mark] - now);
+        for (int h = 0; h < s->_ncars; h++)
+        {
+            if (!human(h) || !activeCar(s, h))
+                continue;
+            if (c != h && now - markTimes[h][mark] < gapWindow)
+                noteDeficit(drivers[c], now - markTimes[h][mark]);
+            for (int i = 0; c == h && i < s->_ncars; i++)
+                if (i != h && now - markTimes[i][mark] < gapWindow)
+                    noteDeficit(drivers[i], markTimes[i][mark] - now);
+        }
     }
 }
 
@@ -1003,7 +1012,7 @@ bool turningIn(int i, tCarElt *car)
     if (!human(i))
         return false;
     double toBox = wrap(stopBox(drivers[i]) - car->_distFromStartLine);
-    return humanPit.phase == HUMAN_BOXING || (humanPit.phase == HUMAN_ENTERING && toBox < turnWarning);
+    return pitOf(i).phase == HUMAN_BOXING || (pitOf(i).phase == HUMAN_ENTERING && toBox < turnWarning);
 }
 
 void coverTurn(Forecast &f, double box)
@@ -1226,7 +1235,7 @@ double offTrackBy(tCarElt *car)
 bool racingHuman(tSituation *s, int index, int i)
 {
     tCarElt *car = s->cars[i];
-    return human(i) && !drivers[index].opening && !playerStricken && car->_speed_x > racerSpeed && fabs(relativeYaw(car)) < racerYaw && offTrackBy(car) < racerBeyond;
+    return human(i) && !drivers[index].opening && !strickenCar(i) && car->_speed_x > racerSpeed && fabs(relativeYaw(car)) < racerYaw && offTrackBy(car) < racerBeyond;
 }
 
 bool owesPlace(int i, int index)
@@ -1396,13 +1405,18 @@ bool slowCornerAhead(const Driver &driver, double pos, double v)
 
 void updateStricken(tSituation *s)
 {
-    tCarElt *car = s->cars[0];
-    double speed = hypot(car->_speed_x, car->_speed_y);
-    bool watched = human(0) && activeCar(s, 0) && speed < strickenSpeed && !sdRaceControlRacingHeld() && !sdAiInPitLaneAt(car->_distFromStartLine, car->_trkPos.toMiddle);
-    bool halted = speed < crawlSpeed && sdRaceControlSinceSignal(s) > strickenGrace;
-    if (watched && (halted || sdStewardsTrouble(0) > 0))
-        strickenUntil = s->currentTime + strickenHold;
-    playerStricken = watched && s->currentTime < strickenUntil;
+    strickenUntil.resize(s->_ncars, -1);
+    stricken.resize(s->_ncars, 0);
+    for (int i = 0; i < s->_ncars; i++)
+    {
+        tCarElt *car = s->cars[i];
+        double speed = hypot(car->_speed_x, car->_speed_y);
+        bool watched = human(i) && activeCar(s, i) && speed < strickenSpeed && !sdRaceControlRacingHeld() && !sdAiInPitLaneAt(car->_distFromStartLine, car->_trkPos.toMiddle);
+        bool halted = speed < crawlSpeed && sdRaceControlSinceSignal(s) > strickenGrace;
+        if (watched && (halted || sdStewardsTrouble(i) > 0))
+            strickenUntil[i] = s->currentTime + strickenHold;
+        stricken[i] = watched && s->currentTime < strickenUntil[i];
+    }
 }
 
 bool planPass(int index, int h, Driver &driver, tCarElt *car, tSituation *s, double wanted, double *goal, double *cap)
@@ -1461,12 +1475,16 @@ double passStricken(int index, Driver &driver, tCarElt *car, tSituation *s, doub
 {
     double goal = wanted;
     driver.passing = -1;
-    if (index != 0 && playerStricken && planPass(index, 0, driver, car, s, wanted, &goal, cap))
+    int victim = -1;
+    for (int h = 0; h < (int)stricken.size() && victim < 0; h++)
+        if (h != index && stricken[h] && planPass(index, h, driver, car, s, wanted, &goal, cap))
+            victim = h;
+    if (victim >= 0)
     {
         if (!driver.passOn)
             driver.passLateral = car->_trkPos.toMiddle;
         driver.passOn = true;
-        driver.passing = 0;
+        driver.passing = victim;
     }
     else
         driver.passSide = 0;
@@ -1560,7 +1578,7 @@ bool inBoxRow(tCarElt *car)
 bool crewOutFor(int i, tSituation *s)
 {
     tCarElt *car = s->cars[i];
-    if (i == 0 && !sdPlayerAutopilot())
+    if (human(i))
         return sdAiInPitLaneAt(car->_distFromStartLine, car->_trkPos.toMiddle);
     return drivers[i].pit >= PIT_LANE && drivers[i].pit <= PIT_RELEASE && !drivers[i].driveThrough;
 }
@@ -1604,9 +1622,10 @@ bool releasing(int j, tSituation *s, double *box, double *left)
     *left = 0;
     if (human(j))
     {
-        if (humanPit.phase == HUMAN_SERVICE)
-            *left = humanPit.left;
-        return (humanPit.phase == HUMAN_SERVICE && humanPit.left < 1e8) || (humanPit.phase == HUMAN_RELEASE && !merged(s->cars[j], *box));
+        const HumanPit &pit = pitOf(j);
+        if (pit.phase == HUMAN_SERVICE)
+            *left = pit.left;
+        return (pit.phase == HUMAN_SERVICE && pit.left < 1e8) || (pit.phase == HUMAN_RELEASE && !merged(s->cars[j], *box));
     }
     if (d.pit == PIT_STOPPED && d.autoRelease)
     {
@@ -1621,7 +1640,7 @@ double headingTo(int i)
     const Driver &d = drivers[i];
     if (human(i))
     {
-        int phase = humanPit.phase;
+        int phase = pitOf(i).phase;
         if (phase == HUMAN_ENTERING || phase == HUMAN_BOXING)
             return stopBox(d);
         return phase == HUMAN_RELEASE || phase == HUMAN_LEAVING ? model.pit.exit : -1.0;
@@ -1704,7 +1723,7 @@ bool holds(int j, tSituation *s, double box, double mine)
 {
     double left = -delta(s->cars[j]->_distFromStartLine, box);
     if (human(j))
-        return humanPit.phase == HUMAN_SERVICE || (humanPit.phase == HUMAN_BOXING && -left < mine + contestMargin) || (humanPit.phase == HUMAN_RELEASE && left < boxLeft);
+        return pitOf(j).phase == HUMAN_SERVICE || (pitOf(j).phase == HUMAN_BOXING && -left < mine + contestMargin) || (pitOf(j).phase == HUMAN_RELEASE && left < boxLeft);
     const Driver &d = drivers[j];
     return d.pit == PIT_STOPPED || (d.pit == PIT_BOXING && !d.stacked) || (d.pit == PIT_RELEASE && left < boxLeft);
 }
@@ -1715,7 +1734,7 @@ bool claims(int j, tSituation *s, double box, double mine)
         return true;
     double toBox = delta(s->cars[j]->_distFromStartLine, box);
     if (human(j))
-        return humanPit.phase == HUMAN_ENTERING && toBox < mine + contestMargin;
+        return pitOf(j).phase == HUMAN_ENTERING && toBox < mine + contestMargin;
     const Driver &d = drivers[j];
     return d.pit == PIT_LANE && !d.driveThrough && toBox < mine;
 }
@@ -2650,9 +2669,9 @@ void sdAiReset(int cars)
     forecasts.assign(cars, Forecast());
     energyPlans.assign(cars, EnergyPlan());
     forecastClock = -1;
-    strickenUntil = -1;
-    playerStricken = false;
-    humanPit = HumanPit();
+    strickenUntil.assign(cars, -1);
+    stricken.assign(cars, 0);
+    humanPits.assign(cars, HumanPit());
     markTimes.clear();
     lastMarks.clear();
     dryShare = 1.0;
@@ -2914,19 +2933,19 @@ double sdAiSharedBox(int firstBay)
     return wrap(model.pit.garageStart + (firstBay + 1.0) * model.pit.spacing);
 }
 
-bool sdAiHumanPitting()
+bool sdAiHumanPitting(int index)
 {
-    return humanPit.phase != HUMAN_TRACK;
+    return pitOf(index).phase != HUMAN_TRACK;
 }
 
-bool sideBlocked(tSituation *s)
+bool sideBlocked(tSituation *s, int index)
 {
-    tCarElt *me = s->cars[0];
+    tCarElt *me = s->cars[index];
     double mine = me->_trkPos.toMiddle;
-    double box = boxLateralAt(stopBox(drivers[0]));
-    for (int i = 1; i < s->_ncars; i++)
+    double box = boxLateralAt(stopBox(drivers[index]));
+    for (int i = 0; i < s->_ncars; i++)
     {
-        if (!activeCar(s, i) || ghostCar(i))
+        if (i == index || !activeCar(s, i) || ghostCar(i))
             continue;
         tCarElt *other = s->cars[i];
         double gap = fabs(delta(me->_distFromStartLine, other->_distFromStartLine));
@@ -2939,21 +2958,22 @@ bool sideBlocked(tSituation *s)
     return false;
 }
 
-double sdAiHumanYield()
+double sdAiHumanYield(int index)
 {
     tSituation *s = ReInfo->s;
-    bool scripted = humanPit.phase == HUMAN_BOXING || humanPit.phase == HUMAN_RELEASE;
-    if (!model.ready || (int)drivers.size() < s->_ncars || !human(0) || !scripted)
+    const HumanPit &pit = pitOf(index);
+    bool scripted = pit.phase == HUMAN_BOXING || pit.phase == HUMAN_RELEASE;
+    if (!model.ready || (int)drivers.size() < s->_ncars || !human(index) || !scripted)
         return 1e9;
-    tCarElt *me = s->cars[0];
-    double cap = yieldCap(0, me, s);
+    tCarElt *me = s->cars[index];
+    double cap = yieldCap(index, me, s);
     double mine = me->_trkPos.toMiddle;
-    double box = humanPit.phase == HUMAN_BOXING ? boxLateralAt(stopBox(drivers[0])) : mine;
+    double box = pit.phase == HUMAN_BOXING ? boxLateralAt(stopBox(drivers[index])) : mine;
     double reach = 0.5 * me->_dimension_y + passMoving;
     double length = me->_dimension_x;
-    for (int i = 1; i < s->_ncars; i++)
+    for (int i = 0; i < s->_ncars; i++)
     {
-        if (!activeCar(s, i) || ghostCar(i))
+        if (i == index || !activeCar(s, i) || ghostCar(i))
             continue;
         tCarElt *other = s->cars[i];
         double gap = delta(me->_distFromStartLine, other->_distFromStartLine);
@@ -2962,7 +2982,7 @@ double sdAiHumanYield()
         bool moving = other->_speed_x > crawlSpeed;
         bool inLine = fabs(lateral - mine) < side;
         bool inBand = moving && lateral + side > std::min(mine, box) && lateral - side < std::max(mine, box);
-        double behind = humanPit.phase == HUMAN_RELEASE ? 0.0 : -0.5 * (length + other->_dimension_x);
+        double behind = pit.phase == HUMAN_RELEASE ? 0.0 : -0.5 * (length + other->_dimension_x);
         if (gap <= behind || gap > rejoinLook || !(inLine || inBand))
             continue;
         double room = gap - 0.5 * (length + other->_dimension_x) - longClearance;
@@ -3135,24 +3155,32 @@ extern "C" {
 
 EMSCRIPTEN_KEEPALIVE int sdAiPlayerLaneClear()
 {
-    return releaseClear(0, ReInfo->s) ? 1 : 0;
+    return releaseClear(sdViewCar(), ReInfo->s) ? 1 : 0;
 }
 
 EMSCRIPTEN_KEEPALIVE int sdAiPlayerBoxTaken()
 {
-    return boxTaken(0, ReInfo->s, false) ? 1 : 0;
+    return boxTaken(sdViewCar(), ReInfo->s, false) ? 1 : 0;
 }
 
 EMSCRIPTEN_KEEPALIVE int sdAiPlayerSideBlocked()
 {
     tSituation *s = ReInfo->s;
-    return model.ready && (int)drivers.size() >= s->_ncars && sideBlocked(s) ? 1 : 0;
+    return model.ready && (int)drivers.size() >= s->_ncars && sideBlocked(s, sdViewCar()) ? 1 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE void sdAiCarPit(int index, int phase, double serviceLeft)
+{
+    if (index < 0)
+        return;
+    HumanPit &pit = pitOf(index);
+    pit.phase = std::max((int)HUMAN_TRACK, std::min((int)HUMAN_LEAVING, phase));
+    pit.left = std::max(0.0, serviceLeft);
 }
 
 EMSCRIPTEN_KEEPALIVE void sdAiPlayerPit(int phase, double serviceLeft)
 {
-    humanPit.phase = std::max((int)HUMAN_TRACK, std::min((int)HUMAN_LEAVING, phase));
-    humanPit.left = std::max(0.0, serviceLeft);
+    sdAiCarPit(sdViewCar(), phase, serviceLeft);
 }
 
 EMSCRIPTEN_KEEPALIVE void sdAiLine(int sample, double *out)

@@ -69,3 +69,36 @@ test("a computer with a touchscreen still loads the game", async ({
     await context.close();
   }
 });
+
+test("a phone opening a race link is told to open it on a computer and can copy the link", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({
+    ...devices["Pixel 7"],
+    permissions: ["clipboard-read", "clipboard-write"],
+  });
+  const page = await context.newPage();
+  const requested: string[] = [];
+  page.on("request", (request) => requested.push(request.url()));
+  try {
+    await page.goto("/race/abc234");
+    await expect(page.getByTestId("phone-home")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      /open this link on a computer/i,
+    );
+    const address = `${baseURL ?? ""}/race/ABC234`;
+    await expect(page.getByTestId("phone-race-link")).toHaveText(
+      address.replace(/^https?:\/\//, ""),
+    );
+    await page.getByTestId("phone-copy").click();
+    await expect(page.getByTestId("phone-copy")).toHaveText("Link copied");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      address,
+    );
+    await page.waitForLoadState("networkidle");
+    expect(requested.filter((url) => gameFiles.test(url))).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});

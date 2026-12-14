@@ -14,6 +14,7 @@ import "./event.css";
 import "./buildup.css";
 import "./tutorial.css";
 import "./controls.css";
+import "./lobby.css";
 import * as THREE from "three/webgpu";
 import {
   boostMode,
@@ -31,11 +32,14 @@ import {
   frameIndex,
   installTrack,
   loadSpeedDreams,
+  setupSource,
+} from "./game/engine.ts";
+import {
+  type EngineLaunch,
   type RaceSystems,
   sessionKinds,
   type SessionPlan,
-  setupSource,
-} from "./game/engine.ts";
+} from "../../api/src/engine-start.ts";
 import {
   currentDriver,
   type Driver,
@@ -51,6 +55,8 @@ import {
 } from "./game/buildup-venues.ts";
 import type { GridSpot } from "./game/buildup-shots.ts";
 import { FrontEnd } from "./game/front-end.ts";
+import { hostRace, joinRace } from "./game/lobby-flow.ts";
+import { type RaceLink, raceLink } from "./game/race-link.ts";
 import { Hud, type HudOptions, lapTime, signed } from "./game/hud.ts";
 import type { TrackMap } from "./game/minimap.ts";
 import { cameraKey, engineKey, viewOnlyKey } from "./game/keys.ts";
@@ -118,6 +124,7 @@ import {
   loadSettings,
   saveSettings,
   type Settings,
+  type SetupSource,
   stageOf,
   trackOf,
   weatherOf,
@@ -148,8 +155,29 @@ import {
   type WeekendPlan,
   type WeekendState,
 } from "./game/weekend.ts";
-import { sessionSeconds, weatherPlan } from "./game/weather-plan.ts";
+import {
+  sessionSeconds,
+  type WeatherPlan,
+  weatherPlan,
+} from "./game/weather-plan.ts";
 import { WeekendFlow } from "./game/weekend-flow.ts";
+import { writeQuickRace } from "../../api/src/race-plan.ts";
+import type { EngineSeat } from "./game/engine-seat.ts";
+import { LinePilot } from "./game/line-pilot.ts";
+import {
+  type SharedRace,
+  startMultiplayerRace,
+} from "./game/multiplayer-race.ts";
+import { type SharedBot, SharedQualifying } from "./game/shared-qualifying.ts";
+import {
+  drivingOf,
+  gridIds,
+  joinShared,
+  localField,
+  sharedBot,
+  type SharedSeat,
+  useConditions,
+} from "./game/shared-race.ts";
 import { LoadBar } from "./game/load-bar.ts";
 import { type Circuit, circuitOf } from "./game/circuits.ts";
 import { headed } from "./game/map-heading.ts";
@@ -528,7 +556,7 @@ function raceSystems(
   stage: Stage | null,
   lights: StartLights,
   interventions: boolean,
-): RaceSystems {
+): RaceSystems<WeatherPlan> {
   return {
     countdown: lights.countdown,
     lightInterval: lights.interval,
@@ -608,6 +636,98 @@ interface SessionSetup {
   field: WeekendPlan | null;
   plan: SessionPlan | null;
   weekend: WeekendState | null;
+}
+
+function sharedSetup(shared: SharedSeat): SessionSetup {
+  return {
+    stage: "qualifying",
+    field: localField(shared.plan.field, shared.index),
+    plan: null,
+    weekend: null,
+  };
+}
+
+interface Joined {
+  shared: SharedSeat | null;
+  bot: SharedBot | null;
+}
+
+async function joinedRace(
+  entry: Started,
+  params: URLSearchParams,
+  settings: Settings,
+): Promise<Joined> {
+  if (!entry.shared) return { shared: null, bot: null };
+  const shared = await joinShared(entry.shared);
+  useConditions(settings, shared.plan);
+  return { shared, bot: sharedBot(params) };
+}
+
+function sessionSetupFor(
+  shared: SharedSeat | null,
+  settings: Settings,
+): SessionSetup {
+  return shared ? sharedSetup(shared) : prepareSession(settings);
+}
+
+type SpeedDreams = Awaited<ReturnType<typeof loadSpeedDreams>>;
+
+function writeRaceFiles(
+  module: SpeedDreams,
+  source: SetupSource,
+  race: { settings: Settings; stage: Stage | null; shared: SharedSeat | null },
+): void {
+  if (race.shared) writeQuickRace(module.FS, race.shared.plan.conditions);
+  else applySettings(source, race.settings, race.stage);
+}
+
+function startEngine(
+  module: SpeedDreams,
+  shared: SharedSeat | null,
+  solo: () => EngineLaunch,
+): { engine: Engine; sharedSeat: EngineSeat | null } {
+  if (!shared)
+    return { engine: Engine.start(module, solo()), sharedSeat: null };
+  const engine = Engine.start(module, {
+    ...shared.plan.launch,
+    now: performance.now() / 1000,
+  });
+  return { engine, sharedSeat: engine.share(shared.index) };
+}
+
+type BotDrive = (
+  frame: Float64Array,
+  limit: number,
+) => ReturnType<typeof steerCommand> | null;
+
+function botDriver(
+  bot: SharedBot | null,
+  engine: Engine,
+  layout: PitLayout,
+  runOf: () => number | null,
+): BotDrive | null {
+  if (!bot) return null;
+  let pilot: { run: number; driver: LinePilot } | null = null;
+  return (frame, limit) => {
+    const run = runOf();
+    if (run === null) return null;
+    if (pilot?.run !== run)
+      pilot = {
+        run,
+        driver: new LinePilot(engine.racingLine(), layout, bot.pace),
+      };
+    const along = frame[frameIndex.distFromStart] ?? 0;
+    const drive = pilot.driver.drive(
+      along,
+      Math.abs(frame[frameIndex.speed] ?? 0),
+      limit,
+    );
+    return steerCommand(
+      poseOf(frame),
+      engine.trackPoint(along + drive.lookahead, drive.lateral),
+      drive.speed,
+    );
+  };
 }
 
 function prepareSession(settings: Settings): SessionSetup {
@@ -982,8 +1102,9 @@ function raceLog(
   driver: Driver | null,
   settings: Settings,
   stage: Stage | null,
+  shared: boolean,
 ): RaceLog | null {
-  if (!driver) return null;
+  if (!driver || shared) return null;
   return new RaceLog(driverOutbox(driver.id), {
     id: crypto.randomUUID(),
     track: settings.track,
@@ -1030,24 +1151,24 @@ function weatherFor(
 interface Entry {
   driver: Driver | null;
   tutorial: boolean;
+  shared?: SharedRace;
 }
 
 interface Started {
   driver: Promise<Driver | null>;
   tutorial: boolean;
   autostart: boolean;
+  shared: SharedRace | null;
 }
 
 function newcomer(driver: Driver | null): boolean {
   return tutorialStatus() === null && driver?.onboarded !== true;
 }
 
-async function enterGame(
+function frontEnd(
   renderer: THREE.WebGPURenderer,
   settings: Settings,
-  music: Music,
-  known: Driver | null,
-): Promise<Entry> {
+): { front: FrontEnd; studio: Studio } {
   const studio = new Studio(renderer);
   const front = new FrontEnd(
     element("[data-front=root]"),
@@ -1058,6 +1179,40 @@ async function enterGame(
       primeEvent(renderer, settings, step);
     },
   );
+  return { front, studio };
+}
+
+async function enterRaceLink(
+  link: RaceLink,
+  renderer: THREE.WebGPURenderer,
+  settings: Settings,
+  music: Music,
+): Promise<Started> {
+  const { front, studio } = frontEnd(renderer, settings);
+  front.open();
+  menuMusic(music);
+  const shared = await joinRace(
+    link,
+    { front, settings, status: setStatus },
+    currentDriver(),
+  );
+  front.close();
+  studio.dispose();
+  return {
+    driver: Promise.resolve(shared.driver),
+    tutorial: false,
+    autostart: true,
+    shared: shared.race,
+  };
+}
+
+async function enterGame(
+  renderer: THREE.WebGPURenderer,
+  settings: Settings,
+  music: Music,
+  known: Driver | null,
+): Promise<Entry> {
+  const { front, studio } = frontEnd(renderer, settings);
   front.open();
   music.opening();
   setStatus("");
@@ -1079,7 +1234,16 @@ async function enterGame(
     settings.car = driver.team ?? settings.car;
     if (choice.action === "tutorial") return leave(true);
     menuMusic(music);
-    if ((await front.raceEvent()) === "start") return leave(false);
+    const multiplayer = choice.action === "multiplayer";
+    const pick = await front.raceEvent(multiplayer ? "multiplayer" : "solo");
+    if (pick === "start" && multiplayer) {
+      const shared = await hostRace(
+        { front, settings, status: setStatus },
+        driver,
+      );
+      return { ...leave(false), shared: shared.race };
+    }
+    if (pick === "start") return leave(false);
     dropPrimes();
   }
 }
@@ -1115,7 +1279,7 @@ function schoolEntry(early: Promise<Driver | null>, asked: boolean): Started {
     if (await redeployed(true, live)) return never<Driver | null>();
     return known;
   });
-  return { driver, tutorial: true, autostart: true };
+  return { driver, tutorial: true, autostart: true, shared: null };
 }
 
 async function enter(
@@ -1124,6 +1288,8 @@ async function enter(
   settings: Settings,
   music: Music,
 ): Promise<Started> {
+  const link = raceLink(location.pathname);
+  if (link) return enterRaceLink(link, renderer, settings, music);
   const autostart = consumeAutostart(params);
   const asked = consumeTutorial(params);
   const early = schoolDriver();
@@ -1135,7 +1301,8 @@ async function enter(
   return {
     driver: Promise.resolve(entry.driver),
     tutorial: entry.tutorial,
-    autostart: autostart || entry.tutorial,
+    autostart: autostart || entry.tutorial || entry.shared !== undefined,
+    shared: entry.shared ?? null,
   };
 }
 
@@ -1172,8 +1339,12 @@ function gridSlot(setup: SessionSetup, scene: Scene): number {
   return setup.field ? (setup.field.slots[0] ?? 0) : scene.playerSlot;
 }
 
-function readyFirst(params: URLSearchParams, coach: TutorialRun | null) {
-  return !params.has("autostart") && !coach;
+function readyFirst(
+  params: URLSearchParams,
+  coach: TutorialRun | null,
+  shared: boolean,
+) {
+  return !shared && !params.has("autostart") && !coach;
 }
 
 function schoolHud(options: HudOptions, tutorial: boolean): HudOptions {
@@ -1242,7 +1413,7 @@ function pitWallFor(
   parts: Pick<PitWallContext, "engine" | "hud" | "trace" | "radio" | "fastest">,
   settings: Settings,
   setup: SessionSetup,
-  systems: Pick<RaceSystems, "wearScale" | "weather">,
+  systems: Pick<RaceSystems<WeatherPlan>, "wearScale" | "weather">,
 ): PitWall {
   const race = setup.stage === "race";
   return new PitWall({
@@ -1291,6 +1462,7 @@ async function main(): Promise<void> {
   scoreLoadShow(music);
 
   const entry = await enter(params, renderer, settings, music);
+  const { shared, bot } = await joinedRace(entry, params, settings);
   const { autostart } = entry;
   const event = structuredClone(settings);
   showRaceLoading(entry.tutorial, settings);
@@ -1302,7 +1474,7 @@ async function main(): Promise<void> {
   const track = trackOf(settings);
   const circuit = circuitOf(track.id);
   useSeason(seasonOf(settings.season, circuit.season));
-  const setup = prepareSession(settings);
+  const setup = sessionSetupFor(shared, settings);
   demand(
     neededFiles(settings, circuit, carOf(settings).id, rivalCars(setup.field)),
   );
@@ -1311,7 +1483,7 @@ async function main(): Promise<void> {
   const { stage, field, plan } = setup;
   const lights = chooseLights(stage, params, entry.tutorial);
   const car = carOf(settings);
-  applySettings(source, settings, stage);
+  writeRaceFiles(module, source, { settings, stage, shared });
   const referenceLoad = entry.driver.then((known) =>
     entry.tutorial && freshPlayer()
       ? null
@@ -1319,17 +1491,16 @@ async function main(): Promise<void> {
   );
   await installTrack(module, circuit.engineFiles);
   showLoading(entry.tutorial, track.label);
-  const engine = Engine.start(
-    module,
-    track.category,
-    track.id,
-    car.car,
-    settings.assist,
-    settings.antiLock,
-    performance.now() / 1000,
-    raceSystems(settings, stage, lights, interventions),
-    plan,
-  );
+  const { engine, sharedSeat } = startEngine(module, shared, () => ({
+    category: track.category,
+    track: track.id,
+    car: car.car,
+    assist: settings.assist,
+    antiLock: settings.antiLock,
+    now: performance.now() / 1000,
+    race: raceSystems(settings, stage, lights, interventions),
+    session: plan,
+  }));
   const sceneLoad = Scene.load(
     engine,
     car.id,
@@ -1344,7 +1515,7 @@ async function main(): Promise<void> {
   const scene = await sceneLoad;
   dropPrimes();
   const driver = await entry.driver;
-  const log = raceLog(driver, settings, stage);
+  const log = raceLog(driver, settings, stage, shared !== null);
   const seat = playerSeat(driver, car.id);
   const draw = drawer(renderer, scene);
   debugHooks(params, engine, scene, renderer);
@@ -1435,17 +1606,19 @@ async function main(): Promise<void> {
     school.rewound();
     return true;
   };
-  const openReplay = () => {
-    if (finished() || coach?.busy === true) return;
+  const showReplay = () => {
     if (coach && jumpBack(coach)) return;
     replay?.open(performance.now() / 1000);
     if (replay?.active) coach?.replayed();
+  };
+  const openReplay = () => {
+    if (!finished() && !shared && coach?.busy !== true) showReplay();
   };
   let buildingUp = false;
   let paused = false;
   let waiting = false;
   let ended = false;
-  let flow: WeekendFlow | null = null;
+  let flow: WeekendFlow | SharedQualifying | null = null;
   let coach: TutorialRun | null = null;
   const finished = () => ended || flow?.finished === true;
   const again = (auto: boolean) => {
@@ -1458,7 +1631,7 @@ async function main(): Promise<void> {
     else restart(false);
   };
   const pause = () => {
-    if (paused || finished()) return;
+    if (paused || finished() || shared) return;
     paused = true;
     releaseKeys();
     sound.mute(true);
@@ -1547,7 +1720,7 @@ async function main(): Promise<void> {
       );
       return;
     }
-    if (finished() || replay?.active) return;
+    if (finished() || replay?.active || shared) return;
     photoFrom = "live";
     hudRoot.hidden = true;
     sound.mute(true);
@@ -1771,10 +1944,10 @@ async function main(): Promise<void> {
     engine.playerPit(...pitReport(control));
     engine.speedLimit(control.limit);
     engine.pitHold(control.hold);
-    engine.analog(
-      control.drive ? steerToward(frame, control.drive) : padInput,
-      control.drive !== null,
-    );
+    const steering = control.drive
+      ? steerToward(frame, control.drive)
+      : (botDrive?.(frame, control.limit) ?? padInput);
+    engine.analog(steering, control.drive !== null || botDrive !== null);
     if (control.serviceNow) {
       servedTyre = tyre;
       replay.pitStop(
@@ -1788,7 +1961,48 @@ async function main(): Promise<void> {
     } else if (control.phase !== "service") servedTyre = null;
     return control;
   };
-  const openWeekend = () => {
+  const botDrive = botDriver(bot, engine, layout, () =>
+    flow instanceof SharedQualifying ? flow.runId : null,
+  );
+  const openShared = (joined: SharedSeat, mine: EngineSeat) => {
+    const sharedFlow = new SharedQualifying({
+      engine,
+      seat: mine,
+      scene,
+      hud,
+      pit,
+      sound,
+      music,
+      hudRoot,
+      trackLabel: track.label,
+      field: setup.field ?? joined.plan.field,
+      line: joined.line,
+      driving: drivingOf(settings),
+      bot,
+      finished: (grid) => {
+        hudRoot.hidden = true;
+        const codes = (index: number) =>
+          joined.plan.field.entrants[index]?.code ?? "";
+        startMultiplayerRace(
+          joined.race.settings,
+          joined.race.drivers,
+          joined.race.me,
+          { status: setStatus },
+          gridIds(grid, joined.plan, codes),
+        );
+      },
+    });
+    flow = sharedFlow;
+    sharedFlow.start();
+    joined.listen((message) => {
+      sharedFlow.heard(message);
+    });
+  };
+  const openFlow = () => {
+    if (shared && sharedSeat) {
+      openShared(shared, sharedSeat);
+      return;
+    }
     if (!field || !stage) return;
     flow = new WeekendFlow({
       engine,
@@ -1871,9 +2085,12 @@ async function main(): Promise<void> {
     coach?.idle(now);
     return frameStale;
   };
-  const step = (now: number) => {
+  const padInput = (now: number) => {
     controls.pad(pad.pressed());
-    if (!pitDriving) engine.analog(pad.current(now));
+    if (!pitDriving && !bot) engine.analog(pad.current(now));
+  };
+  const step = (now: number) => {
+    padInput(now);
     const frame = engine.update(clock(now));
     const steward = engine.stewardCar(0);
     const control = applyPit(frame, now, steward);
@@ -2010,7 +2227,7 @@ async function main(): Promise<void> {
     },
   );
   leaveStill(coach);
-  waiting = readyFirst(params, coach);
+  waiting = readyFirst(params, coach, shared !== null);
   if (waiting)
     void readyCard(
       element("[data-ready=root]"),
@@ -2019,7 +2236,7 @@ async function main(): Promise<void> {
     ).then(() => {
       waiting = false;
     });
-  openWeekend();
+  openFlow();
   const holdForReady = () => {
     if (frameStale) draw();
     frameStale = false;

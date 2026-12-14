@@ -432,8 +432,9 @@ export class Hud {
     timing: CarTiming[],
     info: SessionInfo,
     penalties: string[],
+    danger = Infinity,
   ): void {
-    this.tower?.update(timing, penalties, this.fastestCar);
+    this.tower?.update(timing, penalties, this.fastestCar, danger);
     const total = timing.length;
     const mine = timing[0];
     const position = this.find("position");

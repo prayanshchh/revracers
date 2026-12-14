@@ -2,6 +2,8 @@ import { type Context, Hono } from "hono";
 import { createMiddleware } from "hono/factory";
 import { keyHash } from "./auth.ts";
 import type { Db } from "./server-db.ts";
+import { type Lobbies, MemoryLobbies } from "./lobby-room.ts";
+import { lobbyRoutes } from "./lobby-routes.ts";
 import { padRoutes } from "./pad.ts";
 import { PadRooms, RoomsFull } from "./pad-rooms.ts";
 import {
@@ -19,7 +21,6 @@ import {
   updateProfile,
 } from "./store.ts";
 import {
-  type Body,
   checkDate,
   checkId,
   checkInteger,
@@ -29,8 +30,8 @@ import {
   checkReference,
   checkSession,
   checkSlug,
-  Invalid,
   invalidAnswer,
+  readBody,
 } from "./validate.ts";
 
 const bearer = /^Bearer ([A-Za-z0-9_-]{43})$/;
@@ -42,15 +43,7 @@ type Env = { Variables: { driver: Driver } };
 export interface ApiOptions {
   padRooms?: PadRooms;
   padWait?: number;
-}
-
-async function readBody(c: Context): Promise<Body> {
-  if (!c.req.header("content-type")?.startsWith("application/json"))
-    throw new Invalid("Send JSON.", "body");
-  const body: unknown = await c.req.json().catch(() => null);
-  if (typeof body !== "object" || body === null || Array.isArray(body))
-    throw new Invalid("Send a JSON object.", "body");
-  return body as Body;
+  lobbies?: Lobbies;
 }
 
 function pageSize(value: string | undefined): number {
@@ -82,6 +75,8 @@ export function createApi(db: Db, options: ApiOptions = {}): Hono<Env> {
     await next();
     return undefined;
   });
+
+  lobbyRoutes(app, options.lobbies ?? new MemoryLobbies(), knownPlayer);
 
   app.post("/api/players", async (c) => {
     const key = checkKey((await readBody(c))["key"]);

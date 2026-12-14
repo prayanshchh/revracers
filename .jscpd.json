@@ -4,6 +4,7 @@
   "minTokens": 70,
   "ignore": [
     "apps/client/wasm/**",
+    "apps/api/wasm/**",
     "engine/speed-dreams/**",
     "engine/third_party/**",
     "engine/data/**",

@@ -1,0 +1,224 @@
+import {
+  type Browser,
+  type BrowserContext,
+  expect,
+  type Page,
+} from "@playwright/test";
+import { asha, seedPlayer } from "../support/player.ts";
+import { startEvent } from "../support/race-event.ts";
+import { test } from "../support/rival-browser.ts";
+
+const linkCode = /\/race\/([23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6})$/;
+const lena = { ...asha, firstName: "Lena", lastName: "Sato", number: 12 };
+
+async function guest(
+  browser: Browser,
+  baseURL: string | undefined,
+): Promise<{ context: BrowserContext; page: Page }> {
+  if (!baseURL) throw new Error("the lobby tests need a baseURL");
+  const context = await browser.newContext({ baseURL });
+  await context.addInitScript(() => {
+    const states: string[] = [];
+    Object.assign(window, { lobbyStates: states });
+    new MutationObserver(() => {
+      const state = document.body.dataset["lobby"];
+      if (state && states.at(-1) !== state) states.push(state);
+    }).observe(document, {
+      attributes: true,
+      subtree: true,
+      attributeFilter: ["data-lobby"],
+    });
+  });
+  return { context, page: await context.newPage() };
+}
+
+async function hostRoom(page: Page, context: BrowserContext): Promise<string> {
+  await seedPlayer(context);
+  await page.goto("/?intro=off");
+  await page.mouse.move(1, 1);
+  await expect(page.locator(".front-hub")).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("button", { name: /Multiplayer/ }).click();
+  await startEvent(page);
+  await expect(page.locator("body")).toHaveAttribute("data-lobby", "open", {
+    timeout: 30_000,
+  });
+  const code = linkCode.exec(new URL(page.url()).pathname)?.[1];
+  if (!code) throw new Error(`the host is not on a race link: ${page.url()}`);
+  return code;
+}
+
+function slot(page: Page, name: string) {
+  return page.locator(".lobby-slot[data-driver]", { hasText: name });
+}
+
+async function returningMate(
+  browser: Browser,
+  baseURL: string | undefined,
+  code: string,
+): Promise<{ context: BrowserContext; page: Page }> {
+  const mate = await guest(browser, baseURL);
+  await seedPlayer(mate.context, lena);
+  await mate.page.goto(`/race/${code}`);
+  await expect(mate.page.locator("body")).toHaveAttribute(
+    "data-lobby",
+    "open",
+    { timeout: 60_000 },
+  );
+  return mate;
+}
+
+test.describe("multiplayer lobby and race links", () => {
+  test.setTimeout(240_000);
+
+  test("a host sets up a race from Multiplayer and gets a lobby with a link, a copy button and a QR code", async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const code = await hostRoom(page, context);
+    await expect(page.locator("[data-lobby=link]")).toHaveText(
+      `${new URL(baseURL ?? "").host}/race/${code}`,
+    );
+    await expect(page.locator("[data-lobby=copy]")).toBeVisible();
+    await expect(page.locator(".lobby-qr svg")).toBeVisible();
+    const me = slot(page, "Rao");
+    await expect(me).toHaveAttribute("data-host", "true");
+    await expect(me).toHaveAttribute("data-connected", "true");
+    await expect(me.locator(".lobby-badges")).toContainText("Host");
+    await expect(page.locator(".lobby-slot.ai")).toHaveCount(21);
+    await expect(page.locator(".lobby-card")).toContainText("Starting on");
+    const summary = await page.request.get(`/api/rooms/${code}`);
+    expect(await summary.json()).toMatchObject({
+      room: { drivers: 1, host: { firstName: "Asha", lastName: "Rao" } },
+    });
+  });
+
+  test("a new visitor opening the link goes through onboarding for this race, sees taken seats and numbers greyed out, and appears in the host's lobby", async ({
+    page,
+    context,
+    browser,
+    baseURL,
+  }) => {
+    const code = await hostRoom(page, context);
+    const mate = await returningMate(browser, baseURL, code);
+    await expect(slot(page, "Sato")).toBeVisible();
+
+    const visitor = await guest(browser, baseURL);
+    const fresh = visitor.page;
+    await fresh.goto(`/race/${code.toLowerCase()}`);
+    await expect(fresh.locator("[data-front=room-banner]")).toContainText(
+      "Joining Asha Rao's race",
+      { timeout: 60_000 },
+    );
+    const name = fresh.locator("[data-front=name]");
+    await name.fill("Noor");
+    await fresh.keyboard.press("Enter");
+    await name.fill("Haddad");
+    await fresh.keyboard.press("Enter");
+    await fresh.locator(".front-search").fill("Egypt");
+    await fresh.locator('.front-country[data-code="EG"]').click();
+    await expect(fresh.locator(".front-numbers")).toBeVisible();
+    await expect(fresh.locator("[data-front=room-banner]")).toBeVisible();
+    for (const taken of ["44", "12"])
+      await expect(
+        fresh.getByRole("button", { name: taken, exact: true }),
+      ).toBeDisabled();
+    await fresh.getByRole("button", { name: "7", exact: true }).click();
+    await fresh.keyboard.press("Enter");
+    const corvus = fresh.locator('.front-team-tile[data-team="corvus"]');
+    await expect(corvus).toBeDisabled();
+    await expect(corvus).toHaveClass(/taken/);
+    await expect(
+      fresh.locator(".front-team-tile:not(.taken)").first(),
+    ).toHaveClass(/active/);
+    await fresh.keyboard.press("Enter");
+    await expect(fresh.locator(".front-driver-card")).toContainText("Haddad");
+    await fresh.keyboard.press("Enter");
+
+    await expect(fresh.locator("body")).toHaveAttribute("data-lobby", "open", {
+      timeout: 30_000,
+    });
+    await expect(slot(page, "Haddad")).toBeVisible();
+    await expect(slot(page, "Haddad")).toHaveAttribute("data-host", "false");
+    await expect(page.locator(".lobby-slot[data-driver]")).toHaveCount(3);
+    await expect(slot(fresh, "Rao")).toHaveAttribute("data-host", "true");
+    expect(
+      await fresh.evaluate(() => localStorage.getItem("revracers.player")),
+    ).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(fresh.url()).not.toContain(
+      (await fresh.evaluate(() => localStorage.getItem("revracers.player"))) ??
+        "no key",
+    );
+    await visitor.context.close();
+    await mate.context.close();
+  });
+
+  test("a returning driver opening the link lands straight in the lobby, and once everyone is ready the host's start takes both drivers into Q1", async ({
+    page,
+    context,
+    rival,
+    baseURL,
+  }) => {
+    const code = await hostRoom(page, context);
+    const mate = await returningMate(rival, baseURL, code);
+    expect(
+      await mate.page.evaluate(
+        () => (window as unknown as { lobbyStates: string[] }).lobbyStates,
+      ),
+    ).toEqual(["connecting", "open"]);
+    await expect(slot(page, "Sato")).toHaveAttribute("data-ready", "false");
+
+    const start = page.locator("[data-lobby=start]");
+    await expect(start).toHaveAttribute("aria-disabled", "true");
+    await mate.page.locator("[data-lobby=ready]").click();
+    await expect(slot(page, "Sato")).toHaveAttribute("data-ready", "true");
+    await expect(start).toHaveAttribute("aria-disabled", "true");
+    await expect(mate.page.locator("[data-lobby=start]")).toBeHidden();
+    await page.keyboard.press("Enter");
+    await expect(slot(mate.page, "Rao")).toHaveAttribute("data-ready", "true");
+    await expect(start).toHaveAttribute("aria-disabled", "false");
+    await start.click();
+
+    for (const each of [page, mate.page]) {
+      await expect(each.locator("body")).toHaveAttribute(
+        "data-multiplayer-race",
+        "session",
+        { timeout: 240_000 },
+      );
+      await expect(each.locator("[data-garage=title]")).toHaveText("Q1");
+      await expect(
+        each.locator("[data-garage=rows] tr", { hasText: "Rao" }),
+      ).toBeVisible();
+      await expect(
+        each.locator("[data-garage=rows] tr", { hasText: "Sato" }),
+      ).toBeVisible();
+    }
+    await mate.context.close();
+  });
+
+  test("an expired or unknown race link and a malformed one each get their own screen", async ({
+    page,
+  }) => {
+    await page.goto("/race/ZZZZZZ");
+    await expect(page.locator("body")).toHaveAttribute(
+      "data-lobby",
+      "expired",
+      { timeout: 60_000 },
+    );
+    await expect(page.locator(".front-heading h1")).toHaveText(
+      "This race link has expired",
+    );
+    await expect(page.locator("[data-lobby=menu]")).toBeVisible();
+    await expect(page.locator("[data-front=name]")).toHaveCount(0);
+
+    await page.goto("/race/not-a-code");
+    await expect(page.locator("body")).toHaveAttribute(
+      "data-lobby",
+      "invalid",
+      { timeout: 60_000 },
+    );
+    await expect(page.locator(".front-heading h1")).toHaveText(
+      "That race link isn't right",
+    );
+  });
+});

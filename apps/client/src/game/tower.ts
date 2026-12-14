@@ -170,7 +170,22 @@ export class Tower {
       if (move.until < now) this.moved.delete(car);
   }
 
-  update(timing: CarTiming[], penalties: string[], fastestCar = -1): void {
+  private gapText(
+    data: CarTiming,
+    player: CarTiming | undefined,
+    leaderBest: number,
+  ): string {
+    return this.qualifying
+      ? qualifyingGapText(data, leaderBest)
+      : raceGapText(data, player, data.index === 0);
+  }
+
+  update(
+    timing: CarTiming[],
+    penalties: string[],
+    fastestCar = -1,
+    danger = Infinity,
+  ): void {
     this.moves(timing);
     this.showFastest(timing, fastestCar);
     const ranked = [...timing].sort((a, b) => a.position - b.position);
@@ -187,16 +202,16 @@ export class Tower {
       const entrant = this.entrants[data.index];
       if (!entrant) return;
       const isPlayer = data.index === 0;
-      const gap = this.qualifying
-        ? qualifyingGapText(data, leaderBest)
-        : raceGapText(data, player, isPlayer);
+      const gap = this.gapText(data, player, leaderBest);
       const compound = compounds[data.compound] ?? compounds[1];
       const pen = penalties[data.index] ?? "";
       const fastest = data.index === fastestCar;
       const move = this.moved.get(data.index)?.way ?? "";
-      const key = `${String(data.position)}|${entrant.code}|${gap}|${compound.letter}|${pen}|${String(fastest)}|${move}`;
+      const below = !data.eliminated && data.position > danger;
+      const key = `${String(data.position)}|${entrant.code}|${gap}|${compound.letter}|${pen}|${String(fastest)}|${move}|${String(below)}`;
       if (key === row.shown) return;
       row.shown = key;
+      row.root.classList.toggle("danger", below);
       row.root.classList.toggle("fl", fastest);
       row.root.dataset["move"] = move;
       row.pos.textContent = String(data.position);

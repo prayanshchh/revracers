@@ -287,6 +287,11 @@ button {
   background: var(--purple);
 }
 
+.tower-rows li.danger::before,
+.tower-rows li.danger::after {
+  background: rgb(140 18 14 / 86%);
+}
+
 .row-flag {
   position: absolute;
   left: 100%;
@@ -3560,6 +3565,22 @@ kbd,
 
 .garage-table tr.out td {
   opacity: 0.45;
+}
+
+.garage-table .sectors {
+  font-size: 15px;
+  color: var(--dim);
+}
+
+.garage-table .sectors i {
+  display: inline-block;
+  width: 58px;
+  font-style: normal;
+  text-align: right;
+}
+
+.garage-table tr.me .sectors {
+  color: inherit;
 }
 
 .garage-panel {

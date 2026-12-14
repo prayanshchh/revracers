@@ -589,7 +589,7 @@ void apply(const Decision &d)
     {
         c.owed += penalty == P_TIME5 ? 5 : 10;
         c.owedSince = now;
-        if (d.car != 0 || sdPlayerAutopilot())
+        if (!sdCarHuman(d.car))
             sdAiExtendStop(d.car, penalty == P_TIME5 ? 5 : 10);
     }
     else if (penalty == P_DRIVE_THROUGH || penalty == P_STOP_GO)
@@ -1278,14 +1278,14 @@ void yellowPass(tSituation *s, int i, int o, int k)
     bool open = c.giveBackTo < 0 && kind == KIND_RACE;
     if (c.trouble > 0 || fairGame(o))
         return;
-    if (o == 0)
+    if (sdCarHumanSeat(o) && !sdCarHumanSeat(i))
     {
         if (open)
-            orderGiveBack(i, 0, O_YELLOW_OVERTAKE, yellowGiveBack, true, at);
+            orderGiveBack(i, o, O_YELLOW_OVERTAKE, yellowGiveBack, true, at);
         return;
     }
-    if (i == 0 && open)
-        orderGiveBack(0, o, O_YELLOW_OVERTAKE, giveBackWindow, false, at);
+    if (sdCarHumanSeat(i) && open)
+        orderGiveBack(i, o, O_YELLOW_OVERTAKE, giveBackWindow, false, at);
     else
         c.passes.push_back({o, k});
 }
@@ -1424,7 +1424,7 @@ void updateVisit(tSituation *s, int i, double dt)
 void requestAiPenalty(tSituation *s, int i)
 {
     Car &c = cars[i];
-    if (i == 0 && !sdPlayerAutopilot())
+    if (sdCarHuman(i))
         return;
     if (c.queue.empty() || c.penaltyRequested || c.visit.inLane)
         return;
@@ -1499,6 +1499,15 @@ int lastTouched(int i)
     return best;
 }
 
+int humanToucher(int i)
+{
+    int best = -1;
+    for (int h = 0; h < (int)cars.size(); h++)
+        if (h != i && sdCarHumanSeat(h) && now - touchedAt(h, i) < playerContactWindow && (best < 0 || touchedAt(h, i) > touchedAt(best, i)))
+            best = h;
+    return best;
+}
+
 void noteTrouble(int i, int was)
 {
     Car &c = cars[i];
@@ -1512,8 +1521,8 @@ void noteTrouble(int i, int was)
         c.troubleSince = now - std::max(c.slowClock, c.stoppedClock);
     if (c.playerTrouble || c.cause == CAUSE_SLOW)
         return;
-    int touched = i == 0 ? lastTouched(0) : now - touchedAt(0, i) < playerContactWindow ? 0 : -1;
-    if (i != 0 && touched != 0)
+    int touched = sdCarHumanSeat(i) ? lastTouched(i) : humanToucher(i);
+    if (!sdCarHumanSeat(i) && touched < 0)
         return;
     c.playerTrouble = true;
     c.with = touched;
@@ -1612,7 +1621,7 @@ void yellowCompliance(tSituation *s, int i)
     if (!racing(i) || sdRaceControlNeutralised())
     {
         c.sector = -1;
-        if (i != 0 || sdPlayerAutopilot())
+        if (!sdCarHuman(i))
             sdAiSetCaution(i, 1.0);
         return;
     }
@@ -1620,7 +1629,7 @@ void yellowCompliance(tSituation *s, int i)
     int there = sectorOf(ahead);
     int caution = std::max(std::max(flags[k], flags[there]), std::max(hazard[k], hazard[there]));
     double mine = progress(car);
-    if (i != 0 || sdPlayerAutopilot())
+    if (!sdCarHuman(i))
     {
         double factor = c.trouble > 0 ? 1.0 : caution == 2 ? cautionDouble : caution == 1 ? cautionSingle : 1.0;
         for (int o = 0; o < s->_ncars && caution > 0 && c.trouble == 0; o++)
@@ -1696,21 +1705,21 @@ void yellowCompliance(tSituation *s, int i)
         decide(i, offence, P_GRID, flag == 2 ? doubleYellowGrid : yellowGrid, -1, distance, decisionDelay, 0);
 }
 
-void blueFlags(tSituation *s, double dt)
+void blueFlags(tSituation *s, double dt, int i)
 {
-    Car &c = cars[0];
-    tCarElt *car = s->cars[0];
+    Car &c = cars[i];
+    tCarElt *car = s->cars[i];
     double travelled = wrap(car->_distFromStartLine - c.lastDistance);
     c.lastDistance = car->_distFromStartLine;
-    if (kind != KIND_RACE || sdPlayerAutopilot() || !racing(0) || now <= 0 || sdRaceControlNeutralised())
+    if (kind != KIND_RACE || !sdCarHuman(i) || !racing(i) || now <= 0 || sdRaceControlNeutralised())
     {
         c.blue = false;
         return;
     }
     int lapper = -1;
-    for (int k = 1; k < s->_ncars; k++)
+    for (int k = 0; k < s->_ncars; k++)
     {
-        if (!racing(k) || inLaneAt(s->cars[k]))
+        if (k == i || !racing(k) || inLaneAt(s->cars[k]))
             continue;
         double behind = wrap(car->_distFromStartLine - s->cars[k]->_distFromStartLine);
         double lead = progress(s->cars[k]) - progress(car);
@@ -1732,25 +1741,25 @@ void blueFlags(tSituation *s, double dt)
     if (c.blueDistance >= blueSectors * length / marshalSectors)
     {
         c.blueDistance = -1e9;
-        decide(0, O_BLUE_FLAGS, P_TIME5, 0, lapper, car->_distFromStartLine, decisionDelay, 0);
+        decide(i, O_BLUE_FLAGS, P_TIME5, 0, lapper, car->_distFromStartLine, decisionDelay, 0);
     }
 }
 
-void impeding(tSituation *s, double dt)
+void impeding(tSituation *s, double dt, int i)
 {
-    Car &c = cars[0];
-    tCarElt *car = s->cars[0];
+    Car &c = cars[i];
+    tCarElt *car = s->cars[i];
     c.impedeQuiet = std::max(0.0, c.impedeQuiet - dt);
-    if (kind != KIND_QUALIFYING || sdPlayerAutopilot() || !racing(0) || c.visit.inLane || c.impedeQuiet > 0)
+    if (kind != KIND_QUALIFYING || !sdCarHuman(i) || !racing(i) || c.visit.inLane || c.impedeQuiet > 0)
     {
         c.impedeClock = 0;
         return;
     }
     bool impeded = false;
     int victim = -1;
-    for (int k = 1; k < s->_ncars; k++)
+    for (int k = 0; k < s->_ncars; k++)
     {
-        if (!racing(k) || sdAiTask(k) != AI_PUSH_LAP)
+        if (k == i || !racing(k) || sdAiTask(k) != AI_PUSH_LAP)
             continue;
         double behind = signedGap(s->cars[k]->_distFromStartLine, car->_distFromStartLine);
         if (behind <= 0 || behind > impedeBehind)
@@ -1772,7 +1781,7 @@ void impeding(tSituation *s, double dt)
         return;
     c.impedeClock = 0;
     c.impedeQuiet = impedeCooldown;
-    decide(0, O_IMPEDING, P_GRID, impedingGrid, victim, car->_distFromStartLine, decisionDelay, 0);
+    decide(i, O_IMPEDING, P_GRID, impedingGrid, victim, car->_distFromStartLine, decisionDelay, 0);
 }
 
 int attackerOf(tSituation *s, int d, double range)
@@ -1945,8 +1954,13 @@ void sdStewardsTick(tSituation *s, double dt)
     }
     if (kind == KIND_SOLO)
         return;
-    blueFlags(s, dt);
-    impeding(s, dt);
+    for (int i = 0; i < s->_ncars; i++)
+    {
+        if (!sdCarHumanSeat(i))
+            continue;
+        blueFlags(s, dt, i);
+        impeding(s, dt, i);
+    }
     resolveIncidents(s);
     resolveDecisions();
 }

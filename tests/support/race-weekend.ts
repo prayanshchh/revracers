@@ -47,6 +47,8 @@ export interface Weekend extends SpeedDreams {
   ) => void;
   _sdFieldStint: (index: number, compound: number, from: number) => void;
   _sdFieldAutopilot: (on: number) => void;
+  _sdFieldHuman: (index: number, on: number) => void;
+  _sdFieldCarAutopilot: (index: number, on: number) => void;
   _sdSessionConfigure: (
     kind: number,
     laps: number,
@@ -120,6 +122,7 @@ export interface FieldOptions {
   track?: string;
   difficulty?: number;
   compound?: number;
+  humans?: number[];
 }
 
 export interface Rules {
@@ -151,6 +154,10 @@ function configureSession(m: Weekend, options: FieldOptions): void {
     options.seed,
   );
   if (options.autopilot ?? true) m._sdFieldAutopilot(1);
+  for (const index of options.humans ?? []) {
+    m._sdFieldHuman(index, 1);
+    if (options.autopilot ?? true) m._sdFieldCarAutopilot(index, 1);
+  }
   if (options.weather) planWeather(m, options.weather);
 }
 

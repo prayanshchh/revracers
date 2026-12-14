@@ -6,6 +6,7 @@ import { readRepoFile } from "../support/repo.ts";
 import { wasm } from "../support/speed-dreams.ts";
 
 const declarations = "apps/client/src/game/speed-dreams.d.ts";
+const launchCalls = "apps/api/src/engine-start.ts";
 
 interface Contract {
   functions: string[];
@@ -30,21 +31,31 @@ function isCallable(member: ts.TypeElement): boolean {
   );
 }
 
-function moduleInterface(node: ts.Node): ts.InterfaceDeclaration | undefined {
-  if (ts.isInterfaceDeclaration(node) && node.name.text === "SpeedDreamsModule")
-    return node;
-  return ts.forEachChild(node, moduleInterface);
+function namedInterface(
+  node: ts.Node,
+  name: string,
+): ts.InterfaceDeclaration | undefined {
+  if (ts.isInterfaceDeclaration(node) && node.name.text === name) return node;
+  return ts.forEachChild(node, (child) => namedInterface(child, name));
+}
+
+function interfaceMembers(file: string, name: string): ts.TypeElement[] {
+  const source = ts.createSourceFile(
+    file,
+    readRepoFile(file),
+    ts.ScriptTarget.Latest,
+  );
+  return [...(namedInterface(source, name)?.members ?? [])];
 }
 
 function clientContract(): Contract {
-  const source = ts.createSourceFile(
-    declarations,
-    readRepoFile(declarations),
-    ts.ScriptTarget.Latest,
-  );
   const functions = new Set<string>();
   const objects = new Set<string>();
-  for (const member of moduleInterface(source)?.members ?? []) {
+  const members = [
+    ...interfaceMembers(declarations, "SpeedDreamsModule"),
+    ...interfaceMembers(launchCalls, "EngineStart"),
+  ];
+  for (const member of members) {
     if (!member.name || !ts.isIdentifier(member.name)) continue;
     const name = member.name.text;
     if (!isCallable(member)) objects.add(name);

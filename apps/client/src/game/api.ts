@@ -1,3 +1,5 @@
+import type { RoomSummary, TicketAnswer } from "../../../api/src/lobby.ts";
+import type { RaceSettings } from "../../../api/src/lobby-settings.ts";
 import { PlayerError } from "./player-error.ts";
 import { type Deliver, Outbox } from "./race-log.ts";
 
@@ -78,6 +80,8 @@ export class ApiError extends PlayerError {
 }
 
 const unreachable = "The server could not be reached.";
+const gone = 404;
+const refused = 409;
 const requestTimeoutMs = 10_000;
 const playerKeyName = "revracers.player";
 
@@ -109,6 +113,7 @@ async function request<T>(
   method: string,
   path: string,
   body?: unknown,
+  answered: number[] = [],
 ): Promise<T> {
   const signal = AbortSignal.timeout(requestTimeoutMs);
   const init: RequestInit =
@@ -125,7 +130,8 @@ async function request<T>(
   });
   const payload = (await response.json().catch(() => null)) as
     (T & { error?: string; field?: string }) | null;
-  if (!response.ok || payload === null)
+  const fine = response.ok || answered.includes(response.status);
+  if (!fine || payload === null)
     throw new ApiError(
       payload?.error ?? unreachable,
       response.status,
@@ -133,6 +139,31 @@ async function request<T>(
     );
   return payload;
 }
+
+export const roomApi = {
+  async create(settings: RaceSettings): Promise<string> {
+    return (await request<{ code: string }>("POST", "/api/rooms", settings))
+      .code;
+  },
+  async summary(code: string): Promise<RoomSummary | null> {
+    const answer = await request<{ room?: RoomSummary }>(
+      "GET",
+      `/api/rooms/${code}`,
+      undefined,
+      [gone],
+    );
+    return answer.room ?? null;
+  },
+  async ticket(code: string): Promise<TicketAnswer | null> {
+    const answer = await request<TicketAnswer | { error: string }>(
+      "POST",
+      `/api/rooms/${code}/tickets`,
+      undefined,
+      [gone, refused],
+    );
+    return "ticket" in answer || "refused" in answer ? answer : null;
+  },
+};
 
 export const api = {
   async join(): Promise<Driver> {
