@@ -65,6 +65,10 @@ const double spinStart = 0.25;
 const double spinSpan = 1.00;
 const double contactSpeed = 5.0;
 const double contactLoad = 150.0;
+const double scrubDistance = 850.0;
+const double grainCleanDistance = 12500.0;
+const double grainForceLimit = 1800.0;
+const int tyreFields = 5; // Matches tyreField.stride in frame-layout.ts.
 const double slipEffectResponse = 25.0;
 const double flatSpotRate = 5.0e-3;
 const double flatGripLoss = 0.08;
@@ -133,6 +137,7 @@ struct Tyre
 {
     double surface, carcass, wear, flat, lock, spin, grip, baseMu, cut, leak, dirt, peakSlip, baseSpring;
     double flatSin, flatCos, shred, gravel, gone, stones;
+    double scrub, grain;
 };
 
 struct CarTyres
@@ -293,6 +298,25 @@ void updateWear(Tyre &tyre, const tWheel &wheel, const Compound &c, double axle,
     tyre.wear = std::min(1.0, tyre.wear + rate * axle * power * dt * wearScale + flatTreadShare * added);
 }
 
+// Appearance only. Losing the mould finish is permanent, rolled-up rubber
+// can clean off again when the tyre warms up and rolls without much shear.
+void updateTread(Tyre &tyre, const tWheel &wheel, const Compound &c, double power, double water, double dt)
+{
+    double rolling = fabs(wheel.spinVel * wheel.radius);
+    if (rolling < 0.5 || wheel.forces.z < contactLoad || (wheel.state & SIM_WH_INAIR) || tyre.gone > 0)
+        return;
+    double distance = rolling * dt;
+    double dry = 1.0 - clamp01(water);
+    tyre.scrub = clamp01(tyre.scrub + distance * (0.4 + 0.6 * dry) / scrubDistance);
+
+    double cold = clamp01((c.low + 5.0 - tyre.carcass) / 22.0);
+    double shear = clamp01(wheel.tireSlip / tyre.peakSlip);
+    double workMJ = std::min(power, rolling * grainForceLimit) * dt * 1e-6;
+    double pickup = workMJ * (0.52 + 0.9 * cold) * c.wearFresh * shear * dry * tyre.scrub;
+    double cleaning = distance * (1.0 - cold) * (1.0 - shear) / grainCleanDistance;
+    tyre.grain = clamp01(tyre.grain + pickup * (1.0 - tyre.grain) - cleaning * tyre.grain);
+}
+
 void updateLeak(Tyre &tyre, double dt)
 {
     if (tyre.wear >= 1.0 || tyre.flat >= 1.0 || tyre.cut >= 1.0 || tyre.leak >= 1.0)
@@ -301,9 +325,8 @@ void updateLeak(Tyre &tyre, double dt)
         tyre.leak = std::min(1.0, tyre.leak + (tyre.cut - cutLeak) * slowLeakRate * dt);
 }
 
-void updateDirt(Tyre &tyre, const tWheel &wheel, double speed, double dt)
+void updateDirt(Tyre &tyre, int surface, double speed, double dt)
 {
-    int surface = sdSurfaceClass(wheel.trkPos.seg);
     if (surface >= grassSurface)
     {
         double added = std::min(1.0 - tyre.dirt, dirtRate * std::min(1.0, speed / contactSpeed) * dt);
@@ -326,9 +349,9 @@ void updateShred(Tyre &tyre, double speed, double dt)
         tyre.shred = std::min(1.0, tyre.shred + tyre.leak * tyre.leak * speed * dt / shredDistance);
 }
 
-void updateStones(Tyre &tyre, const tWheel &wheel, double speed, double dt)
+void updateStones(Tyre &tyre, int surface, double speed, double dt)
 {
-    if (sdSurfaceClass(wheel.trkPos.seg) == gravelSurface)
+    if (surface == gravelSurface)
         tyre.stones = std::min(1.0, tyre.stones + stonesRate * std::min(1.0, speed / contactSpeed) * dt);
     else
         tyre.stones = std::max(0.0, tyre.stones - speed * dt / stonesDistance);
@@ -387,6 +410,8 @@ void fit(CarTyres &car, int compound, double temperature, double wear)
     {
         tyre.surface = tyre.carcass = start;
         tyre.wear = wear;
+        tyre.scrub = clamp01(wear / 0.004);
+        tyre.grain = 0;
         tyre.flat = tyre.lock = tyre.spin = tyre.cut = tyre.leak = tyre.dirt = 0;
         tyre.flatSin = tyre.flatCos = tyre.shred = tyre.gravel = tyre.gone = tyre.stones = 0;
     }
@@ -580,11 +605,14 @@ void sdTyresStep(tCarElt *elt, double dt)
         updateThermal(tyre, wheel, c, i < 2 ? frontHeatGain : 1.0, power, pressure, target, speed, water, dt);
         double temperature = surfaceShare * tyre.surface + (1.0 - surfaceShare) * tyre.carcass;
         updateWear(tyre, wheel, c, i < 2 ? frontWearGain : rearWearGain, power, temperature, pressure, target, speed, dt);
-        updateStones(tyre, wheel, speed, dt);
+        int surface = sdSurfaceClass(wheel.trkPos.seg);
+        if (surface < grassSurface)
+            updateTread(tyre, wheel, c, power, water, dt);
+        updateStones(tyre, surface, speed, dt);
         if (player)
         {
             updateLeak(tyre, dt);
-            updateDirt(tyre, wheel, speed, dt);
+            updateDirt(tyre, surface, speed, dt);
             applyFlat(elt->index, state.flailClock, car, tyre, wheel, i < 2, speed, dt);
         }
         updateShred(tyre, speed, dt);
@@ -620,10 +648,12 @@ EMSCRIPTEN_KEEPALIVE int sdCarsTyres(double *out)
         for (int i = 0; i < 4; i++)
         {
             const Tyre &tyre = field[c].tyres[i];
-            double *w = &out[(c * 4 + i) * 3];
+            double *w = &out[(c * 4 + i) * tyreFields];
             w[0] = tyre.leak;
             w[1] = tyre.shred;
             w[2] = tyre.flat;
+            w[3] = tyre.scrub;
+            w[4] = tyre.grain;
         }
     return cars;
 }

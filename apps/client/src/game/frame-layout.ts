@@ -1,3 +1,12 @@
+export const tyreField = {
+  leak: 0,
+  shred: 1,
+  flat: 2,
+  scrub: 3,
+  grain: 4,
+  stride: 5,
+} as const;
+
 export const frameIndex = {
   time: 0,
   posMat: 1,

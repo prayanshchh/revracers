@@ -42,3 +42,27 @@ test("a flashback clears the flying stones, so only stones thrown after it show"
   spray.update(4.05, []);
   expect(shownStones(spray)).toBe(1);
 });
+
+test("desert gravel throws dust on contact, which settles after the car returns to asphalt", () => {
+  const spray = new GravelSpray(true);
+  const source = {
+    key: "car",
+    motion: { vx: 37, vy: 0, vz: 0, fx: 1, fy: 0 },
+    wheels: [{ x: 0, y: 0, z: 0, surface: 0, slip: 1 }],
+  };
+  const cloud = spray.root.children.find(
+    (child) =>
+      child instanceof THREE.InstancedMesh &&
+      child.material instanceof THREE.SpriteNodeMaterial,
+  );
+  if (!cloud) throw new Error("missing dust cloud");
+  spray.update(0, [source]);
+  spray.update(0.1, [source]);
+  expect(cloud.visible).toBe(false);
+  spray.update(0.2, [
+    { ...source, wheels: source.wheels.map((w) => ({ ...w, surface: 3 })) },
+  ]);
+  expect(cloud.visible).toBe(true);
+  for (let i = 3; i <= 42; i++) spray.update(i / 10, [source]);
+  expect(cloud.visible).toBe(false);
+});

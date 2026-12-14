@@ -4,11 +4,8 @@ import {
   floor,
   fract,
   fwidth,
-  length,
-  max,
   mix,
-  mx_fractal_noise_float,
-  mx_noise_float,
+  positionLocal,
   positionWorld,
   sin,
   smoothstep,
@@ -18,21 +15,26 @@ import {
   vec2,
   vec3,
 } from "three/tsl";
+import sandUrl from "../../../../content/tracks/dune-bay/textures/sand.png?url";
 import gravelUrl from "../../../../content/tracks/hill-country/textures/baked/gravel_base_color.jpg?url";
 import gravelHeightUrl from "../../../../content/tracks/hill-country/textures/source/gravel_floor_height.jpg?url";
+import { cityGlow } from "./street-city.ts";
 import { releaseOnceUploaded } from "./preload.ts";
-import { gravelBed, type GravelMaps } from "./track-surface.ts";
+import { paintedFinish } from "./pavement.ts";
+import { gravelBed, screenBump, type GravelMaps } from "./track-surface.ts";
 
 type Node = THREE.Node<"float">;
 type Node3 = THREE.Node<"vec3">;
 type Rgb = [number, number, number];
 
-export const surfaceFiles = [gravelUrl, gravelHeightUrl];
+export const surfaceFiles = [gravelUrl, gravelHeightUrl, sandUrl];
 
 export interface GroundMaps {
+  soil: THREE.Texture;
   a: THREE.Texture;
   b: THREE.Texture;
   grain: THREE.Texture;
+  pavement: THREE.Texture;
   streaks: THREE.Texture;
 }
 
@@ -76,21 +78,9 @@ const asphaltGrain = 0.6;
 const lineGrain = 0.18;
 const rubberReach = 10;
 const rubberShade = 0.82;
-const gravelGrade: Rgb = [0.74, 0.74, 0.72];
-const sandLight: Rgb = [0.84, 0.82, 0.67];
-const sandDark: Rgb = [0.7, 0.68, 0.54];
-const sandPatch = 0.03;
-const sandGrain = 2.3;
-const sandRipple = 0.07;
-const scrubDense = 0.012;
-const scrubLayers: [number, number, number][] = [
-  [1.6, 0.55, 0.0],
-  [2.9, 0.45, 7.7],
-  [5.3, 0.35, 3.1],
-];
-const scrubDry: Rgb = [0.21, 0.165, 0.1];
-const scrubDeep: Rgb = [0.1, 0.085, 0.055];
-const scrubShare = 0.16;
+const gravelGrade: Rgb = [0.8, 0.63, 0.48];
+const limestone: Rgb = [0.62, 0.45, 0.285];
+const hardpan: Rgb = [0.256, 0.152, 0.084];
 
 function crisp(mask: Node): Node {
   const edge = fwidth(mask).max(apronEdge);
@@ -122,62 +112,48 @@ function mosaic(lateral: Node, s: Node): Node3 {
   return mix(holed, vec3(...padTeal), dash);
 }
 
-function scrub(world: THREE.Node<"vec2">): Node {
-  const clump = mx_fractal_noise_float(vec3(world.mul(scrubDense), 4.1), 3)
-    .mul(0.5)
-    .add(0.5);
-  let cover: Node = float(0);
-  for (const [size, keep, seed] of scrubLayers) {
-    const at = world.div(size).add(seed);
-    const cell = floor(at);
-    const local = fract(at).sub(0.5);
-    const jitter = vec2(
-      hash(cell.x, cell.y.add(17)),
-      hash(cell.x.add(31), cell.y),
-    )
-      .sub(0.5)
-      .mul(0.55);
-    const reach = mix(float(0.12), float(0.3), hash(cell.x.add(5), cell.y));
-    const ragged = reach.mul(
-      mx_noise_float(world.mul(4.2).add(seed)).mul(0.6).add(1),
-    );
-    const stretch = vec2(
-      mix(float(0.7), float(1.3), hash(cell.x.add(9), cell.y.add(3))),
-      1,
-    );
-    const near = length(local.sub(jitter).mul(stretch));
-    const tuft = smoothstep(ragged, ragged.mul(0.55), near);
-    const odds = clump.mul(keep).add(0.12);
-    const present = step(hash(cell.x.add(53), cell.y.add(seed)), odds);
-    const blur = fwidth(at.x).mul(2.2).clamp(0, 1);
-    cover = max(cover, mix(tuft.mul(present), odds.mul(scrubShare), blur));
-  }
-  return cover;
-}
-
-function sand(): { colour: Node3; roughness: Node } {
+function sand(map: THREE.Texture) {
   const world = positionWorld.xy;
-  const patch = mx_fractal_noise_float(vec3(world.mul(sandPatch), 1.3), 3)
-    .mul(0.5)
-    .add(0.5);
-  const grain = mx_noise_float(world.mul(sandGrain)).mul(0.06).add(1);
-  const ripple = mx_noise_float(vec2(world.x.mul(0.08), world.y.mul(0.35)))
-    .mul(sandRipple)
-    .add(1);
-  const base = mix(
-    vec3(...sandDark),
-    vec3(...sandLight),
-    smoothstep(0.2, 0.8, patch),
-  )
-    .mul(grain)
-    .mul(ripple);
-  const tufts = scrub(world);
-  const brush = mix(
-    vec3(...scrubDry),
-    vec3(...scrubDeep),
-    mx_noise_float(world.mul(5.3)).mul(0.5).add(0.5),
+  const wind = vec2(
+    world.x.mul(0.8).sub(world.y.mul(0.6)),
+    world.x.mul(0.6).add(world.y.mul(0.8)),
   );
-  return { colour: mix(base, brush, tufts), roughness: float(0.96) };
+  const flats = texture(map, world.div(287)).toVar();
+  const field = texture(map, wind.div(67.1)).toVar();
+  const ripples = texture(map, wind.div(5.83).add(field.rg.mul(0.105))).toVar();
+  const chips = texture(map, world.div(1.84)).toVar();
+  const mineral = flats.r
+    .mul(0.5)
+    .add(field.r.mul(0.32))
+    .add(ripples.r.mul(0.18));
+  const packed = smoothstep(
+    0.47,
+    0.89,
+    flats.a.mul(0.78).add(field.a.mul(0.22)),
+  );
+  const soft = float(1).sub(packed.mul(0.72));
+  const base = mix(
+    vec3(...hardpan),
+    vec3(...limestone),
+    smoothstep(0.27, 0.75, mineral),
+  ).mul(float(1).sub(packed.mul(0.35)));
+  const crest = ripples.g.sub(0.5).mul(soft);
+  const stone = chips.b.sub(0.5).add(ripples.b.sub(0.5).mul(0.55));
+  const fine = chips.g.sub(0.5);
+  const pigment = field.g
+    .sub(0.5)
+    .mul(0.16)
+    .add(crest.mul(0.4))
+    .add(fine.mul(0.14))
+    .add(stone.mul(1.07))
+    .add(1);
+  const colour = base.mul(pigment);
+  const relief = crest
+    .mul(0.081)
+    .add(stone.mul(0.037))
+    .add(fine.mul(0.009))
+    .sub(packed.mul(0.014));
+  return { colour, relief, roughness: soft.mul(0.17).add(0.79) };
 }
 
 function folded(maps: GroundMaps): {
@@ -208,10 +184,7 @@ function folded(maps: GroundMaps): {
   };
 }
 
-export function gravelMaps(
-  anisotropy: number,
-  streaks: THREE.Texture,
-): GravelMaps {
+export function desertMaps(anisotropy: number, streaks: THREE.Texture) {
   const load = (url: string, colour: boolean) => {
     const map = releaseOnceUploaded(new THREE.TextureLoader().load(url));
     map.flipY = false;
@@ -222,9 +195,12 @@ export function gravelMaps(
     return map;
   };
   return {
-    albedo: load(gravelUrl, true),
-    height: load(gravelHeightUrl, false),
-    streaks,
+    soil: load(sandUrl, false),
+    gravel: {
+      albedo: load(gravelUrl, true),
+      height: load(gravelHeightUrl, false),
+      streaks,
+    },
   };
 }
 
@@ -232,9 +208,9 @@ export function shadeDesertGround(
   made: THREE.MeshStandardNodeMaterial,
   maps: GroundMaps,
   gravel: GravelMaps,
-): void {
+) {
   const { a, b, lateral, s, within } = folded(maps);
-  const ground = sand();
+  const ground = sand(maps.soil);
   const tone = texture(maps.grain, positionWorld.xy.div(grainTile))
     .rgb.dot(vec3(1 / 3))
     .div(grainMean)
@@ -246,15 +222,27 @@ export function shadeDesertGround(
     smoothstep(7, rubberReach, lateral.abs()),
   );
   const bed = gravelBed(gravel, b.g.mul(within), lateral, s);
+  const bedShare = bed.cover.mul(within);
+  const drift = texture(maps.soil, positionWorld.xy.div(35.3));
+  const gravelTone = drift.r
+    .sub(0.5)
+    .mul(0.47)
+    .add(drift.g.sub(0.5).mul(0.13))
+    .add(1);
+  let relief = mix(ground.relief, bed.relief, bedShare);
   let colour: Node3 = mix(
     ground.colour,
-    bed.colour.mul(vec3(...gravelGrade)),
-    bed.cover.mul(within),
+    bed.colour.mul(vec3(...gravelGrade)).mul(gravelTone),
+    bedShare,
   );
-  let roughness: Node = mix(ground.roughness, bed.roughness, bed.cover);
+  let roughness: Node = mix(ground.roughness, bed.roughness, bedShare);
+  const finish = paintedFinish(maps.pavement);
+  let sealed: Node = float(0);
   const layer = (mask: Node, paint: Node3, rough: number) => {
     const cover = crisp(mask).mul(within);
-    colour = mix(colour, paint, cover);
+    sealed = sealed.max(cover);
+    colour = mix(colour, finish.paint(paint), cover);
+    relief = mix(relief, finish.relief, cover);
     roughness = mix(roughness, float(rough), cover);
   };
   layer(a.b, vec3(...asphaltColour).mul(textured(asphaltGrain)), 0.86);
@@ -266,6 +254,16 @@ export function shadeDesertGround(
   layer(a.r, painted.mul(textured(paintGrain)).mul(rubber), 0.62);
   layer(b.r, mosaic(lateral, s).mul(textured(paintGrain)), 0.62);
   layer(a.g, vec3(...whiteColour).mul(textured(lineGrain)), 0.55);
+  const city = smoothstep(
+    1480,
+    2330,
+    positionLocal.z.max(positionLocal.x.mul(0.87)),
+  );
+  made.emissiveNode = colour
+    .mul(vec3(0.048, 0.028, 0.015))
+    .mul(city.mul(cityGlow));
   made.colorNode = colour;
+  made.normalNode = screenBump(relief, 1);
   made.roughnessNode = roughness;
+  return { sealed, gravel: bedShare };
 }

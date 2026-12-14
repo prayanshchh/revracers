@@ -54,7 +54,7 @@ const alphaCutoff = 0.42;
 const shadowCutoff = 0.5;
 const swayRate = 1.1;
 const swayReach = 0.012;
-const tintSpread = 0.16;
+const tintSpread = 0.24;
 const turnedFloor = 0.45;
 const sunGain = 19;
 const skyGain = 10;
@@ -62,7 +62,7 @@ const floodGain = 7.2;
 const sunContrast = 1.6;
 const skyFacing = 0.8;
 const sunFade = 0.2;
-const leafSaturation = 0.8;
+const leafSaturation = 0.95;
 const anisotropyLimit = 4;
 const sheetColumns = 2;
 const leafGamma = 2.2;
@@ -346,13 +346,18 @@ function foliage(
       .pow(sunContrast)
       .mul(smoothstep(0, sunFade, sunModel.y));
     const sun = sunLight.mul(cloudShade()).mul(lamps).mul(direct).mul(sunGain);
-    const hue = leaf.mul(tint);
+    const rise = varying(positionGeometry.y);
+    const shade = smoothstep(0.02, 0.68, rise).mul(0.44).add(0.59);
+    const hue = leaf.mul(tint).mul(shade);
+    const rim = smoothstep(0.72, 0.12, picture.a).mul(
+      smoothstep(0.32, 0.93, rise),
+    );
     const lit = mix(
       vec3(hue.dot(vec3(0.2126, 0.7152, 0.0722))),
       hue,
       leafSaturation,
     )
-      .mul(sun.add(sky))
+      .mul(sun.add(sky).mul(rim.mul(0.31).add(1)))
       .div(Math.PI);
     return vec4(lit, alpha);
   })();

@@ -328,6 +328,16 @@ def town(parts, ground, line, write):
         railing(trim, [posts[0], posts[2]], 0.95, srgb("#f0e8d8"), 1.2, 0.05)
         railing(trim, [posts[3], posts[-1]], 0.95, srgb("#f0e8d8"), 1.2, 0.05)
         roofing.poly([deck + UP * 3.6, deck + along * length + UP * 3.6, deck + along * length + across * 3.0 + UP * 3.2, deck + across * 3.0 + UP * 3.2], ROOF)
+        trim.beam(deck + across * 2.77 + UP * 3.03, deck + along * length + across * 2.77 + UP * 3.03, 0.23, srgb("#f6e0bd"))
+        for a, b in zip(posts, posts[1:]):
+            middle = (a + b) / 2
+            trim.beam(a + UP * 2.21, middle + UP * 3.05, 0.12, TIMBER_DARK)
+            trim.beam(b + UP * 2.21, middle + UP * 3.05, 0.12, TIMBER_DARK)
+        for x in (1.1, length - 1.1):
+            barrel = deck + along * x + across * 1.8
+            wood.tube([barrel + UP * h for h in (0, 0.45, 0.9)], [0.32, 0.4, 0.32], TIMBER_DARK, 10, caps=True)
+            for h in (0.16, 0.68):
+                trim.tube([barrel + UP * h, barrel + UP * (h + 0.09)], [0.39, 0.39], srgb("#343640"), 10)
         for post in posts[1:-1:2]:
             trim.tube([post + UP * 3.1 - across * 0.3, post + UP * 2.8 - across * 0.3], [0.12, 0.18], srgb("#2b2b2b"), 6, caps=True)
     s0, s1, gap, tall = FENCE

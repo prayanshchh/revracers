@@ -35,6 +35,45 @@ async function roadPositions(): Promise<{ rows: number; at: Accessor }> {
 }
 
 describe.skipIf(lfsPointer)("Hill Country road.glb", () => {
+  test("runoff sponsors have distinct artwork and stay outside the road", async () => {
+    const plan = JSON.parse(
+      readFileSync(path.join(directory, "source/runoff.json"), "utf8"),
+    ) as { designs: Record<string, string>[] };
+    const words = plan.designs.filter((d) => d["kind"] === "word");
+    const styles = new Set(
+      words.map((d) =>
+        ["text", "style", "emblem", "tracking", "slant", "colour"]
+          .map((key) => d[key])
+          .join("|"),
+      ),
+    );
+    const document = await readModel(roadFile);
+    const paint = document
+      .getRoot()
+      .listMeshes()
+      .find((m) => m.getName() === "runoff words")
+      ?.listPrimitives()[0];
+    const uv = paint?.getAttribute("TEXCOORD_0");
+    const positions = paint?.getAttribute("POSITION");
+    if (!uv || !positions) throw new Error("missing runoff lettering");
+    const rows = new Set<number>();
+    const point = [0, 0, 0];
+    let closest = Infinity;
+    for (let i = 0; i < positions.getCount(); i++) {
+      uv.getElement(i, point);
+      rows.add(Math.floor(Number(point[1]) * styles.size));
+      positions.getElement(i, point);
+      const [x = 0, , z = 0] = point;
+      for (const station of track.centerline) {
+        const r = station.width / 2;
+        const delta = (station.x - x) ** 2 + (station.z - z) ** 2 - r * r;
+        closest = Math.min(closest, delta);
+      }
+    }
+    expect(rows.size).toBe(styles.size);
+    expect(closest).toBeGreaterThan(0);
+  });
+
   test("is built from the current track.json and matches the physics surface", async () => {
     const { rows, at } = await roadPositions();
     const columns = at.getCount() / rows;

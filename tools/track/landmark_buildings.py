@@ -3,6 +3,7 @@ import math
 
 import numpy as np
 
+from landmark_frontages import Face, elevations
 from landmark_mesh import UP, srgb
 
 EARTH_RADIUS = 6378137.0
@@ -102,7 +103,8 @@ def bands(glass, ring, floor, height):
             glass.poly([np.array([*p, floor + z + BAND[0]]), np.array([*q, floor + z + BAND[0]]), np.array([*q, floor + z + BAND[1]]), np.array([*p, floor + z + BAND[1]])], GLASS)
 
 
-def building(parts, ground, style, height, ring, rng, label):
+def building(parts, site, style, height, ring, rng, label):
+    ground = site.ground
     look = STYLES[style]
     paint, glass = parts("buildings", "paint"), parts("buildings", "glass")
     floors = [ground(x, y) for x, y in ring]
@@ -135,6 +137,8 @@ def building(parts, ground, style, height, ring, rng, label):
         spot = centre + rng.uniform(-0.25, 0.25, 2) * np.ptp(np.asarray(ring), axis=0)
         size = rng.uniform(1.2, 2.6, 2)
         paint.box(np.array([*spot, floor + height + 0.8]), np.array([size[0], 0, 0]), np.array([0, size[1], 0]), UP * 0.8, PLANT)
+    if label != "media centre wing":
+        elevations(parts, ring, floor, height, style, trim, site.write)
     parts.footprint(label, ring)
 
 
@@ -154,10 +158,10 @@ def media(parts, site, ring, rng):
     cut = site.line.at(MEDIA_CUT[0], MEDIA_CUT[1])[:2]
     along = site.line.direction(MEDIA_CUT[0])[:2]
     normal = np.array([-along[1], along[0]])
-    building(parts, site.ground, "media", MEDIA_WING, ring, rng, "media centre wing")
+    building(parts, site, "media", MEDIA_WING, ring, rng, "media centre wing")
     upper = clip(ring, cut, normal)
     if len(upper) >= 3:
-        building(parts, site.ground, "media", MEDIA_HEIGHT, upper, rng, "media centre")
+        building(parts, site, "media", MEDIA_HEIGHT, upper, rng, "media centre")
 
 
 def box_ring(centre, axis, length, width):
@@ -190,6 +194,16 @@ def garage(parts, ground, rng):
             concrete.box(c + u * a + v * b + UP * top / 2, u * 0.3, v * 0.3, UP * top / 2, srgb("#9a978f"))
     for a in (-length / 2 + 5, length / 2 - 5):
         concrete.slab(c + u * (a - 3) + v * (width / 2 - 7) - UP * 0.5, u * 6, v * 6, top + 3.6, srgb("#8c8880"))
+    for sign in (-1, 1):
+        bays = Face(parts, "buildings", c + v * sign * (width / 2), -u * sign, v * sign)
+        for x in np.linspace(-length / 2 + 5, length / 2 - 5, 11):
+            bays.bar(x, 0.2, top / 2, 0.44, 0.61, top, srgb("#9c9996"))
+        for z in np.arange(GARAGE_TIER, top + 0.5, GARAGE_TIER):
+            bays.bar(0, 0.08, z - 0.18, length, 0.24, 0.36, srgb("#595e65"))
+        for x in [-length / 2 + 5, length / 2 - 5]:
+            bays.bar(x, 0.36, top / 2, 2.6, 0.42, top + 1.9, srgb("#b92034"))
+            for z in np.arange(GARAGE_TIER, top + 0.5, GARAGE_TIER):
+                bays.bar(x, 0.59, z - 0.11, 2.62, 0.1, 0.24, srgb("#f5ebe4"))
     for a in np.linspace(-length / 2 + 6, length / 2 - 6, 6):
         for b in (-width / 2 + 6, width / 2 - 6):
             pole = c + u * a + v * b + UP * top
@@ -204,9 +218,9 @@ def build(parts, site):
     found = outlines(site.root)
     rng = np.random.default_rng(PLANT_SEED)
     for way, (style, height) in BUILDINGS.items():
-        building(parts, site.ground, style, height, found[way], rng, f"{style} {way}")
+        building(parts, site, style, height, found[way], rng, f"{style} {way}")
     for way in CLEARED:
         parts.footprint(f"cleared {way}", found[way], solid=False)
     media(parts, site, found[MEDIA], rng)
-    building(parts, site.ground, "dining", 7.0, list(DINING), rng, "t20 dining")
+    building(parts, site, "dining", 7.0, list(DINING), rng, "t20 dining")
     garage(parts, site.ground, rng)

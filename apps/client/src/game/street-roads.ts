@@ -12,12 +12,35 @@ import {
   mix,
   mx_noise_float,
   smoothstep,
+  sin,
   step,
   time,
   uv,
   vec3,
 } from "three/tsl";
 import { geometryOf } from "./street-shell.ts";
+
+export function pavementHeight(
+  g: Ground,
+  x: number,
+  z: number,
+  fallback: number,
+): number {
+  const u = (x - g.x) / g.step,
+    v = (g.z - z) / g.step;
+  const c = Math.floor(u),
+    r = Math.floor(v);
+  if (c < 0 || r < 0 || c >= g.columns - 1 || r >= g.rows - 1) return fallback;
+  const i = r * g.columns + c;
+  const a = g.heights[i] ?? fallback;
+  const diagonal = g.heights[i + g.columns + 1] ?? fallback;
+  const dx = u - c,
+    dz = v - r;
+  const third = g.heights[i + (dx > dz ? 1 : g.columns)] ?? fallback;
+  return (
+    a + (diagonal - a) * Math.min(dx, dz) + (third - a) * Math.abs(dx - dz)
+  );
+}
 
 export interface Ground {
   x: number;
@@ -367,10 +390,22 @@ function waterMaterial(glow: THREE.Node<"float">): THREE.MeshBasicNodeMaterial {
     vec3(uv().x.mul(0.35), uv().y.mul(0.35), time.mul(0.15)),
   );
   const glint = smoothstep(0.45, 0.85, ripple);
+  const along = uv().y.add(ripple.mul(4.3));
+  const bay = sin(along.mul(0.73)).mul(0.5).add(0.5).pow(6);
+  const shimmer = smoothstep(-0.28, 0.67, ripple);
+  const broken = bay.mul(shimmer).mul(0.53).add(glint.mul(0.54));
+  const shore = smoothstep(-968, -1160, uv().x);
+  const windows = mix(
+    vec3(0.05, 0.18, 0.82),
+    vec3(1.15, 0.52, 0.16),
+    smoothstep(-352, -490, along),
+  );
+  const reflected = windows.mul(broken).mul(shore);
   material.colorNode = waterColour.add(
     lampTint
       .mul(glint.mul(waterGlint))
       .add(waterFill)
+      .add(reflected)
       .mul(clamp(glow, 0, 1)),
   );
   return material;

@@ -253,11 +253,13 @@ function biarc(p0, p1) {
 }
 
 const segments = [];
+const arcDistances = [0];
 for (let i = 0; i < n; i++) {
   const p0 = at(i);
   const p1 = at(i + 1);
   const parts = biarc(p0, p1);
   const total = parts.reduce((sum, part) => sum + part.length, 0);
+  arcDistances.push(arcDistances[i] + total);
   let travelled = 0;
   for (const part of parts) {
     const s = travelled / total;
@@ -552,6 +554,24 @@ ${body}
 
 writeFileSync(path.join(directory, `${track.id}.xml`), xml);
 
+function pitDistance(distance) {
+  if (track.id !== "neon-boulevard") return distance;
+  const index = lapDistance(distance) / spacing;
+  const i = Math.floor(index);
+  return (
+    arcDistances[i] + (arcDistances[i + 1] - arcDistances[i]) * (index - i)
+  );
+}
+
+function garageDistances() {
+  if (track.id !== "neon-boulevard") return undefined;
+  const span = lapDistance(pit.garageEnd - pit.garageStart);
+  const bays = Math.round(span / pit.baySpacing);
+  return Array.from({ length: 2 * bays + 1 }, (_, i) =>
+    pitDistance(pit.garageStart + (i * pit.baySpacing) / 2),
+  );
+}
+
 const start = at(0);
 const frame = {
   origin: [start.x, start.z, -start.y],
@@ -560,18 +580,19 @@ const frame = {
   segments: segments.length,
   pit: pit && {
     length: segments.reduce((sum, s) => sum + s.length, 0),
-    entry: pit.entry,
-    wallStart: pit.wallStart,
-    wallEnd: pit.wallEnd,
-    exit: pit.exit,
+    entry: pitDistance(pit.entry),
+    wallStart: pitDistance(pit.wallStart),
+    wallEnd: pitDistance(pit.wallEnd),
+    exit: pitDistance(pit.rejoin ?? pit.exit),
     side: pitSign,
     pitWall: pit.pitWall,
     shift: pitShift,
     ramp: pitWallRamp,
     fastLane: pit.fastLane,
     speedLimit: pit.speedLimit,
-    boxDistance: pit.boxDistance,
+    boxDistance: pitDistance(pit.boxDistance),
     boxLateral: pit.boxLateral,
+    garageDistances: garageDistances(),
   },
 };
 writeFileSync(

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { getBounds, type Document } from "@gltf-transform/core";
+import { getBounds, type Document, type Primitive } from "@gltf-transform/core";
 import { describe, expect, test } from "vitest";
 import { readModel } from "../support/gltf.ts";
 import { repoRoot } from "../support/repo.ts";
@@ -51,6 +51,21 @@ function node(document: Document, name: string) {
   return found;
 }
 
+function checkLink(part: Primitive, corner: string) {
+  const joint = part.getAttribute("TEXCOORD_1");
+  const reach = part.getAttribute("TEXCOORD_2");
+  if (!joint || !reach) throw new Error(`missing joint data at ${corner}`);
+  expect(joint.getCount()).toBe(part.getAttribute("POSITION")?.getCount());
+  expect(reach.getCount()).toBe(joint.getCount());
+  const side = corner.endsWith("l") ? 1 : -1;
+  const offset = joint.getElement(0, [0, 0])[0] ?? 0;
+  expect(side * (offset - 0.5)).toBeLessThan(-0.14);
+  if (part.getMaterial()?.getName() === "body") {
+    expect(reach.getMin([])[1]).toBeCloseTo(0, 4);
+    expect(reach.getMax([])[1]).toBeCloseTo(1, 4);
+  }
+}
+
 describe("teams", () => {
   test("fill every painted grid slot with two cars per team", () => {
     expect(teams.length * carsPerTeam).toBe(track.grid.length);
@@ -88,6 +103,44 @@ describe.each(teams)("$name car", ({ id }) => {
       node(document, "chassis"),
     );
   });
+
+  test.skipIf(isPointer(car))(
+    "keeps the mirror glass aligned to the live rear view",
+    async () => {
+      const document = await readModel(car);
+      const shell = node(document, "chassis").getMesh();
+      for (const [name, centre] of [
+        ["mirror-l", 0.584],
+        ["mirror-r", -0.584],
+      ] as const) {
+        const glass = shell
+          ?.listPrimitives()
+          .find((p) => p.getMaterial()?.getName() === name)
+          ?.getAttribute("POSITION");
+        if (!glass) throw new Error(`missing ${name} glass`);
+        const [left, bottom] = glass.getMin([]);
+        const [right, top] = glass.getMax([]);
+        expect(left).toBeCloseTo(centre - 0.125, 3);
+        expect(right).toBeCloseTo(centre + 0.125, 3);
+        expect(bottom).toBeCloseTo(0.672, 3);
+        expect(top).toBeCloseTo(0.732, 3);
+      }
+    },
+  );
+
+  test.skipIf(isPointer(car))(
+    "anchors the suspension at the chassis and each wheel upright",
+    async () => {
+      const document = await readModel(car);
+      for (const corner of corners) {
+        const links = node(document, `links-${corner}`);
+        expect(links.getParentNode()).toBe(node(document, "car"));
+        const parts = links.getMesh()?.listPrimitives();
+        if (!parts?.length) throw new Error(`missing links at ${corner}`);
+        for (const part of parts) checkLink(part, corner);
+      }
+    },
+  );
 
   test.skipIf(isPointer(car))(
     "keeps the materials the game shades by name",

@@ -118,11 +118,12 @@ export function writeTrackData(root, id, target) {
       frame.pit.fastLane,
       frame.pit.speedLimit,
       frame.pit.boxLateral,
-      pit.garageStart,
+      frame.pit.garageDistances?.[0] ?? pit.garageStart,
       spacing,
       firstFreeBay,
       frame.pit.side ?? 1,
     ]),
+    section("garage_distances", frame.pit.garageDistances ?? []),
     section(
       "grid_x",
       track.grid.map((g) => gridCar(track, g).x),

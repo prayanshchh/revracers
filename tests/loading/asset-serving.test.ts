@@ -1,13 +1,20 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { brotliCompressSync } from "node:zlib";
+import { brotliCompressSync, constants } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { repoRoot } from "../support/repo.ts";
 
 const config = path.join(repoRoot, "wrangler.jsonc");
-const partSize = 64 * 1024;
 const gamePage = "<!doctype html><title>RevRacers</title>";
+const overStaticLimit = 26 * 1024 * 1024;
 
 function bytes(length: number, seed: number): Buffer {
   const out = Buffer.alloc(length);
@@ -27,13 +34,11 @@ function noise(length: number, seed: number): Buffer {
 
 const small = bytes(200_000, 3);
 const plain = bytes(90_000, 5);
-const big = noise(300_000, 7);
+const big = noise(overStaticLimit, 7);
 const smallBrotli = brotliCompressSync(small);
-const bigBrotli = brotliCompressSync(big);
-
-interface Bucket {
-  put(key: string, value: Uint8Array): Promise<unknown>;
-}
+const bigBrotli = brotliCompressSync(big, {
+  params: { [constants.BROTLI_PARAM_QUALITY]: 1 },
+});
 
 interface DevWorker {
   fetch(path: string): Promise<{
@@ -45,10 +50,6 @@ interface DevWorker {
 }
 
 interface Wrangler {
-  getPlatformProxy(options: {
-    configPath: string;
-    persist: { path: string };
-  }): Promise<{ env: { BIG_FILES: Bucket }; dispose(): Promise<void> }>;
   unstable_dev(script: string, options: object): Promise<DevWorker>;
 }
 
@@ -57,23 +58,6 @@ const wrangler = (await import(wranglerModule)) as Wrangler;
 
 let worker: DevWorker;
 let scratch: string;
-let bigParts = 0;
-
-async function seedBucket(persist: string): Promise<void> {
-  const proxy = await wrangler.getPlatformProxy({
-    configPath: config,
-    persist: { path: path.join(persist, "v3") },
-  });
-  try {
-    for (let at = 0; at < bigBrotli.length; at += partSize, bigParts++)
-      await proxy.env.BIG_FILES.put(
-        `assets/big.glb.br/${String(bigParts).padStart(3, "0")}`,
-        bigBrotli.subarray(at, at + partSize),
-      );
-  } finally {
-    await proxy.dispose();
-  }
-}
 
 beforeAll(async () => {
   process.env["CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE"] ??=
@@ -85,14 +69,19 @@ beforeAll(async () => {
   writeFileSync(path.join(assets, "assets/small.glb"), small);
   writeFileSync(path.join(assets, "assets/small.glb.br"), smallBrotli);
   writeFileSync(path.join(assets, "assets/plain.hdr"), plain);
-  const persist = path.join(scratch, "state");
-  await seedBucket(persist);
+  writeFileSync(path.join(assets, "assets/big.glb"), big);
+  writeFileSync(path.join(assets, "assets/big.glb.br"), bigBrotli);
+  execFileSync("node", ["tools/big-files.mjs", assets], { cwd: repoRoot });
+  const ignored = readFileSync(path.join(assets, ".assetsignore"), "utf8");
+  for (const name of ["assets/big.glb", "assets/big.glb.br"])
+    if (!ignored.split("\n").includes(name))
+      throw new Error(`${name} is over the static file limit but not ignored`);
   worker = await wrangler.unstable_dev(
     path.join(repoRoot, "apps/worker/src/index.ts"),
     {
       config,
       assets,
-      persistTo: persist,
+      persistTo: path.join(scratch, "state"),
       logLevel: "error",
       experimental: { disableExperimentalWarning: true },
     },
@@ -128,8 +117,8 @@ describe("serving the big game files", () => {
     expect((await body(response)).equals(plain)).toBe(true);
   });
 
-  test("a brotli copy stored in parts in R2 is stitched and sent encoded", async () => {
-    expect(bigParts).toBeGreaterThanOrEqual(3);
+  test("a brotli copy over the static file limit is stitched from its pieces and sent encoded", async () => {
+    expect(bigBrotli.length).toBeGreaterThan(25 * 1024 * 1024);
     const response = await worker.fetch("/assets/big.glb");
     expect(response.status).toBe(200);
     expect(response.headers.get("content-encoding")).toBe("br");

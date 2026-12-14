@@ -9,6 +9,10 @@ import {
   streetMesh,
   waterMesh,
 } from "../../apps/client/src/game/street-roads.ts";
+import { Ornaments } from "../../apps/client/src/game/street-ornaments.ts";
+import { frontages } from "../../apps/client/src/game/street-frontages.ts";
+import { decorateHotels } from "../../apps/client/src/game/street-resorts.ts";
+import type { CityData } from "../../apps/client/src/game/street-city.ts";
 import { standSeats } from "../../apps/client/src/game/grandstand.ts";
 import {
   type StreetTrack,
@@ -221,6 +225,33 @@ function clothArea(part: { position: number[]; index: number[] }): number {
 }
 
 describe("street city around the circuit", () => {
+  test("the resort fronts and freestanding LED panels stay behind the barriers", () => {
+    const { signs, marquees, buildings } = read("city.json") as CityData;
+    const detail = new Ornaments();
+    decorateHotels(detail, buildings);
+    const all = frontages(detail, signs, marquees);
+    const mesh = detail.mesh("resorts", float(1));
+    const pos = mesh.geometry.getAttribute("position");
+    expect(pos.count).toBeGreaterThan(0);
+    expect(pos.array.every(Number.isFinite)).toBe(true);
+    expect(mesh.geometry.getAttribute("neonTint").count).toBe(pos.count);
+    const gaps: number[] = [];
+    for (const board of all.signs) {
+      if (board.wall) continue;
+      for (const side of [-1, 0, 1]) {
+        const span = (side * board.width) / 2;
+        const at = nearest(
+          board.x - span * Math.sin(board.facing),
+          board.z - span * Math.cos(board.facing),
+        );
+        gaps.push(Math.abs(at.lateral) - at.wall);
+      }
+    }
+    expect(Math.min(...gaps)).toBeGreaterThan(0.5);
+    mesh.geometry.dispose();
+    mesh.material.dispose();
+  });
+
   test("no grandstand seat is inside a building", () => {
     const layout = read("track.json") as TrainingTrack;
     const seats = standSeats(

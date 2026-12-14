@@ -24,7 +24,12 @@ import {
 } from "./stewards.ts";
 
 export { carField, carStride, carWheel, frameIndex } from "./frame-layout.ts";
-import { carStride, frameIndex, pitStateSize } from "./frame-layout.ts";
+import {
+  carStride,
+  frameIndex,
+  pitStateSize,
+  tyreField,
+} from "./frame-layout.ts";
 import type { Pass } from "./highlights.ts";
 import {
   type FieldSectors,
@@ -35,7 +40,7 @@ import {
 
 const telemetrySize = 40;
 const damageParts = 11;
-const tyreValues = 12;
+const tyreValues = 4 * tyreField.stride;
 const lineFields = 6;
 const barrierValues = 8;
 const weatherFields = 13;

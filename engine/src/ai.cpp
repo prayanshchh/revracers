@@ -260,6 +260,7 @@ struct TrackModel
     std::vector<double> gridY;
     std::vector<double> gridYaw;
     PitLayout pit;
+    std::vector<double> garageDistances;
     bool ready = false;
 };
 
@@ -790,9 +791,16 @@ double ease(double t)
     return c * c * (3.0 - 2.0 * c);
 }
 
+double garageDistance(int halfBay)
+{
+    if (halfBay >= 0 && halfBay < (int)model.garageDistances.size())
+        return wrap(model.garageDistances[halfBay]);
+    return wrap(model.pit.garageStart + halfBay * 0.5 * model.pit.spacing);
+}
+
 double boxDistance(int bay)
 {
-    return wrap(model.pit.garageStart + (bay + 0.5) * model.pit.spacing);
+    return garageDistance(2 * bay + 1);
 }
 
 double stopBox(const Driver &driver)
@@ -2584,6 +2592,7 @@ bool sdAiLoadTrack(tTrack *track)
         model.centreKappa[i] = curvatureOf(px[a], py[a], px[i], py[i], px[b], py[b]);
     }
 
+    model.garageDistances = data["garage_distances"];
     const auto &pitValues = data["pit"];
     model.pit = {pitValues[0], pitValues[1], pitValues[2], pitValues[3], pitValues[4], pitValues[5], pitValues[6], pitValues[7], pitValues[8], pitValues[9], pitValues[10], pitValues[11], pitValues[12], pitValues.size() > 13 ? pitValues[13] : 1.0};
 
@@ -2930,7 +2939,7 @@ void sdAiSetBox(int index, double distance)
 
 double sdAiSharedBox(int firstBay)
 {
-    return wrap(model.pit.garageStart + (firstBay + 1.0) * model.pit.spacing);
+    return garageDistance(2 * (firstBay + 1));
 }
 
 bool sdAiHumanPitting(int index)

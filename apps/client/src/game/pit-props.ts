@@ -524,6 +524,10 @@ function copyLook(into: TyreLook, from: TyreLook): void {
   into.compound.copy(from.compound);
   into.tread = from.tread;
   into.wear = from.wear;
+  into.scrub = from.scrub;
+  into.graining = from.graining;
+  into.inside = from.inside;
+  into.phase = from.phase;
   into.flat = from.flat;
   into.flatTurn = from.flatTurn;
   into.shred = from.shred;

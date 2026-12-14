@@ -157,6 +157,27 @@ synthesised by `tools/track/landmark_textures.py`; no photo or third-party image
 the OFL fonts listed above (Montserrat, Barlow Condensed, Playfair Display). Building and ride names are
 generic or fictional.
 
+The [main grandstand](https://www.mirorivera.com/cota-grandstand) and
+[observation tower](https://www.mirorivera.com/observation-tower) by Miró Rivera
+Architects informed the canopy, trusses, tower and observation deck.
+`tools/track/landmark_frontages.py` adds walls, entrances, lettering, railings and
+sunshades to the mapped buildings. The stage graphics, suite signs and hospitality
+interiors are original to the game. The [FIA Austin pit lane drawing, page 3](https://www.fia.com/system/files/decision-document/2025_united_states_grand_prix_-_event_notes_-_circuit_map_pit_lane_drawing_emergency_exits_map_quarantine_zone_map_red_zones_map.pdf#page=3)
+and the aerial photography above were used to check the exit. The uphill white
+line comes from `edge_lines` in `tools/track/road.py`. A second taper there would
+cross that line as the road widens for Turn 1.
+
+## Painted runoff
+
+The [2025 United States Grand Prix photographs](https://www.mercedesamgf1.com/news/in-pictures-the-best-images-from-austin-2025)
+and venue aerials informed the colours and locations of the sponsor areas.
+The game uses its own sponsors. Their positions in `source/runoff.json` are
+estimates. On a tight bend, the outer runoff travels farther than the same
+section of the centreline. `alongScale` shortens a design along the lap to
+compensate. When changing lettering, regenerate the texture atlas with
+`tools/track/textures.py` and the lettering mesh with `tools/track/road.py`.
+Rebuild the apron masks with `tools/track/track.py` for changes to bands or stars.
+
 ## Pit crew
 
 - Character models, hair and animations in `source/crew/` are the Standard versions of [Universal Base Characters](https://quaternius.itch.io/universal-base-characters) and [Universal Animation Library](https://quaternius.itch.io/universal-animation-library) by Quaternius, CC0 1.0. The licence files are alongside them.

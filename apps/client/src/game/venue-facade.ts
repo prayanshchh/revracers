@@ -9,6 +9,9 @@ import {
   normalWorld,
   positionWorld,
   smoothstep,
+  sin,
+  positionViewDirection,
+  normalViewGeometry,
   step,
   uv,
   vec2,
@@ -43,6 +46,31 @@ function band(
   const width = fwidth(value).max(1e-4);
   const distance = value.sub(centre).abs();
   return float(1).sub(smoothstep(float(half), width.add(half), distance));
+}
+
+function interiorGlass(
+  across: THREE.Node<"float">,
+  height: THREE.Node<"float">,
+  roll: THREE.Node<"float">,
+) {
+  const edge = smoothstep(0.49, 0.31, fract(across).sub(0.5).abs());
+  const grazing = normalViewGeometry
+    .dot(positionViewDirection)
+    .abs()
+    .oneMinus()
+    .pow(3);
+  const shade = mix(float(0.51), float(1.18), height)
+    .mul(roll.mul(0.38).add(0.8))
+    .mul(edge.mul(0.3).add(0.7));
+  const slats = sin(height.mul(69))
+    .mul(smoothstep(0.067, 0.008, fwidth(height)))
+    .mul(0.19)
+    .add(0.87);
+  return {
+    shade,
+    slats,
+    glint: vec3(0.063, 0.117, 0.183).mul(grazing.mul(1.4).add(0.11)).mul(edge),
+  };
 }
 
 export function glaze(material: THREE.MeshStandardNodeMaterial): void {
@@ -80,7 +108,12 @@ export function glaze(material: THREE.MeshStandardNodeMaterial): void {
     .reduce((a, b) => a.add(b));
   const shaded = step(float(1 - blindDrop), within).mul(blind);
   const frame = upright.max(rail);
-  const glass = mix(glassTint, blindColour, shaded);
+  const room = interiorGlass(along, within, roll);
+  const glass = mix(
+    glassTint.mul(room.shade).add(room.glint),
+    blindColour.mul(room.slats),
+    shaded,
+  );
   material.colorNode = mix(mix(glass, frameColour, frame), slabColour, slab);
   const solid = frame.max(slab);
   material.roughnessNode = mix(
@@ -104,10 +137,10 @@ const curtainPane = 1.5;
 const curtainRow = 1.9;
 const curtainFrame = 0.05;
 const curtainTransom = 0.03;
-const curtainInterior = vec3(0.05, 0.065, 0.08);
-const curtainDeep = vec3(0.02, 0.025, 0.03);
+const curtainInterior = vec3(0.058, 0.14, 0.19);
+const curtainDeep = vec3(0.022, 0.055, 0.091);
 const curtainBlind = vec3(0.42, 0.42, 0.4);
-const curtainMullion = vec3(0.16, 0.17, 0.18);
+const curtainMullion = vec3(0.24, 0.27, 0.29);
 const curtainBlinds = 0.18;
 const curtainIor = 2.2;
 const curtainLight = vec3(1.0, 0.86, 0.66);
@@ -133,7 +166,12 @@ export function curtain(material: THREE.MeshStandardNodeMaterial): void {
   const height = up.fract();
   const blind = step(roll, float(curtainBlinds)).mul(step(0.55, height));
   const depth = mix(curtainDeep, curtainInterior, hash(pane.add(7.3)));
-  const interior = mix(depth, curtainBlind, blind);
+  const room = interiorGlass(across, height, roll);
+  const interior = mix(
+    depth.mul(room.shade).add(room.glint),
+    curtainBlind.mul(room.slats),
+    blind,
+  );
   const frame = post.max(rail);
   material.colorNode = mix(interior, curtainMullion, frame);
   material.roughnessNode = mix(

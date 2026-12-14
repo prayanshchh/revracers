@@ -1,3 +1,4 @@
+import { plantVerges } from "./verge-grass.ts";
 import * as THREE from "three/webgpu";
 import dressing from "../../../../content/tracks/hill-country/dressing.json";
 import structures from "../../../../content/tracks/hill-country/structures.json";
@@ -72,7 +73,7 @@ export const venueFiles = [wrapsUrl, screensUrl, boardsFile, ...standFiles];
 const boardMeshes = /^wall_(boards|tecpro)$/;
 const bannerMeshes = /^(paddock_banner|pit_strip)$/;
 const lampMeshes = /^start_lamps$/;
-const distanceShape = { wide: 1.5, tall: 0.75, out: 4.2 };
+const distanceShape = { wide: 1.8, tall: 0.9, out: 4.2 };
 const lampLift = 0.9;
 const blockMesh = "wall_tecpro";
 const blockTile = 3;
@@ -297,6 +298,7 @@ export function dressVenue(
     const [x = 0, , z = 0] = place(station, lateral, 0);
     return height(x, z) ?? station.y;
   };
+  plantVerges(scene);
   const lines = standLines(frames);
   for (const object of meshesOf(scene, boardMeshes)) {
     rebranded(

@@ -1,5 +1,16 @@
 import * as THREE from "three/webgpu";
-import { float, positionWorld, texture, uniform, vec2, vec3 } from "three/tsl";
+import {
+  float,
+  fwidth,
+  mix,
+  smoothstep,
+  uv,
+  positionWorld,
+  texture,
+  uniform,
+  vec2,
+  vec3,
+} from "three/tsl";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 export interface TrackPoint {
@@ -465,6 +476,61 @@ function lampGeometry(style: MastStyle): THREE.BufferGeometry {
   return mergeGeometries(parts);
 }
 
+function mastGeometry() {
+  const profile = [
+    [0.43, 0],
+    [0.43, 0.21],
+    [0.32, 0.212],
+    [0.31, 0.235],
+    [0.27, 0.236],
+    [0.233, 0.57],
+    [0.267, 0.571],
+    [0.267, 0.579],
+    [0.22, 0.58],
+    [poleRadius, 0.965],
+    [0.252, 0.967],
+    [0.252, 1],
+    [0, 1],
+  ];
+  return new THREE.LatheGeometry(
+    profile.map(([r, y]) => new THREE.Vector2(r, y)),
+    12,
+  );
+}
+
+function lampRack(style: MastStyle) {
+  const { headWidth: w, headHeight: h, lampColumns: n } = style;
+  const parts: THREE.BufferGeometry[] = [
+    new THREE.BoxGeometry(w, h, headDepth),
+  ];
+  for (let i = 0; i <= n; i++) {
+    const x = (i / n - 0.5) * w;
+    parts.push(
+      new THREE.BoxGeometry(0.046, h + 0.08, 0.17).translate(x, 0, 0.18),
+    );
+    parts.push(
+      new THREE.BoxGeometry(0.065, h * 0.84, 0.31).translate(x, 0, -0.26),
+    );
+  }
+  for (const sign of [-1, 1]) {
+    parts.push(
+      new THREE.BoxGeometry(w + 0.08, 0.068, 0.57).translate(
+        0,
+        sign * h * 0.5,
+        0.068,
+      ),
+    );
+    parts.push(
+      new THREE.BoxGeometry(0.13, h * 0.58, 0.42).translate(
+        sign * w * 0.23,
+        -h * 0.28,
+        -0.37,
+      ),
+    );
+  }
+  return mergeGeometries(parts);
+}
+
 export class Floodlights {
   readonly root = new THREE.Group();
   placed: THREE.Object3D | null = null;
@@ -476,6 +542,7 @@ export class Floodlights {
     poles: Pole[],
     flood: FloodMap,
     private readonly style: MastStyle = parkMasts,
+    readonly heads: readonly THREE.Vector3[] = [],
   ) {
     const half = new Uint16Array(flood.data.length);
     for (let i = 0; i < half.length; i++)
@@ -510,13 +577,16 @@ export class Floodlights {
     lamp.colorNode = vec3(lampColour.r, lampColour.g, lampColour.b).mul(
       float(style.lampPeak).mul(this.glow).add(0.04),
     );
-    const pole = new THREE.CylinderGeometry(poleRadius, poleRadius * 1.5, 1, 8);
-    pole.translate(0, 0.5, 0);
-    const head = new THREE.BoxGeometry(
-      style.headWidth,
-      style.headHeight,
-      headDepth,
+    const cell = uv().mul(6).fract().sub(0.5).length();
+    lamp.colorNode = lamp.colorNode.mul(
+      mix(
+        float(1),
+        smoothstep(0.54, 0.25, cell).mul(0.94).add(0.47),
+        smoothstep(0.14, 0.03, fwidth(uv()).length()),
+      ),
     );
+    const pole = mastGeometry();
+    const head = lampRack(style);
     const poleMesh = new THREE.InstancedMesh(pole, metal, poles.length);
     const headMesh = new THREE.InstancedMesh(head, metal, poles.length);
     const lampMesh = new THREE.InstancedMesh(

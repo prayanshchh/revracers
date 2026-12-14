@@ -41,17 +41,17 @@ const bumpStrength = 0.5;
 const knitPitch = 1 / 0.0012;
 const screenLift = 1.15;
 const knitBump = 0.35;
-const weavePitch = 1 / 0.0021;
+const weavePitch = 1 / 0.0025;
 const weaveDepth = 0.55;
 const towRough = 1.3;
 const towSmooth = 0.72;
-const coatRoughness = 0.035;
-const beadPitch = 1 / 0.011;
+const coatRoughness = 0.095;
+const beadPitch = 1 / 0.008;
 const beadShare = 0.3;
 const beadSmall = 0.12;
 const beadLarge = 0.3;
-const beadGrey = 0.1;
-const beadLift = 1.2;
+const beadGrey = 0.037;
+const beadLift = 0.68;
 const wetSheen = 0.7;
 const screenWidth = 1024;
 const screenHeight = 644;
@@ -64,7 +64,7 @@ const helmetGain = 1.7;
 const helmetSaturation = 1.25;
 const carbonMaterials = new Set(["carbon-part", "wheel-carbon"]);
 const shadedReflection: Record<string, number> = {
-  "carbon-part": 0.2,
+  "carbon-part": 0.39,
   "wheel-carbon": 0.22,
   "wheel-face": 0.18,
   "wheel-bezel": 0.3,
@@ -76,7 +76,7 @@ const shadedReflection: Record<string, number> = {
   "btn-blue": 0.35,
   "btn-red": 0.35,
   brake: 0.15,
-  rim: 0.45,
+  rim: 0.71,
   "rim-dark": 0.45,
   glove: 0.3,
   suit: 0.3,
@@ -86,8 +86,8 @@ const shadedReflection: Record<string, number> = {
 const satinParts = /^(wheel-carbon|btn-)/;
 const satinRoughness = 0.68;
 const mirrorLayout = {
-  "mirror-l": { across: 0.525, up: 0.684, width: 0.25, tall: 0.078 },
-  "mirror-r": { across: -0.525, up: 0.684, width: 0.25, tall: 0.078 },
+  "mirror-l": { across: 0.584, up: 0.702, width: 0.25, tall: 0.078 },
+  "mirror-r": { across: -0.584, up: 0.702, width: 0.25, tall: 0.078 },
 } as const;
 type MirrorName = keyof typeof mirrorLayout;
 
@@ -317,7 +317,9 @@ function weave(): Weave {
   const along = fract(coords.y).sub(0.5).abs();
   const thread = mix(across, along, warp).mul(2);
   const shape = float(1).sub(thread.pow(2));
-  const fade = float(1).sub(smoothstep(0.25, 0.7, fwidth(coords.x)));
+  const fade = float(1).sub(
+    smoothstep(0.32, 1.1, max(fwidth(coords.x), fwidth(coords.y))),
+  );
   const tone = mix(
     float(1),
     shape.mul(weaveDepth).add(float(1).sub(weaveDepth)),
@@ -341,7 +343,7 @@ function beads() {
   const side = step(n.z, n.x);
   const coords = mix(mix(p.xy, p.zy, side), p.xz, flat).mul(beadPitch);
   const cell = floor(coords);
-  const seed = cell.x.mul(41.3).add(cell.y.mul(17.9));
+  const seed = cell.x.mul(71).add(cell.y.mul(179)).add(1048576);
   const present = step(hash(seed), float(beadShare));
   const centre = vec2(hash(seed.add(3.1)), hash(seed.add(5.7)))
     .mul(0.44)
@@ -356,7 +358,7 @@ function beads() {
   const pixel = fwidth(coords);
   const fade = smoothstep(0.6, 1.4, radius.div(pixel.x.max(pixel.y)));
   const wet = carWetness.mul(fade);
-  return smoothstep(1, 0.45, reach).mul(present).mul(wet);
+  return smoothstep(1, 0.16, reach).mul(present).mul(wet);
 }
 
 function atlasMaterial(
@@ -367,13 +369,12 @@ function atlasMaterial(
   const material = new THREE.MeshPhysicalNodeMaterial({ name });
   useEnvironment(material, env, envIntensity);
   const orm = texture(textures.orm, uv());
+  const albedo = texture(textures.albedo, uv()).rgb;
   const carbon = orm.b;
   const pattern = weave();
   const coat = float(1).sub(smoothstep(0.45, 0.6, orm.g));
   const water = beads();
-  const base = texture(textures.albedo, uv()).rgb.mul(
-    mix(float(1), pattern.tone.mul(1.6), carbon),
-  );
+  const base = albedo.mul(mix(float(1), pattern.tone.mul(1.6), carbon));
   const paint =
     name === "helmet"
       ? mix(
@@ -397,7 +398,11 @@ function atlasMaterial(
   material.metalnessNode = float(0);
   material.aoNode = orm.r;
   material.clearcoatNode = worn.coat.max(water);
-  material.clearcoatRoughnessNode = float(coatRoughness);
+  material.clearcoatRoughnessNode = mix(
+    float(coatRoughness),
+    pattern.gloss.mul(0.24),
+    carbon,
+  );
   material.clearcoatNormalNode = normalViewGeometry
     .add(skyward.mul(water.mul(beadLift)))
     .normalize();
@@ -587,12 +592,34 @@ function mirrorMaterial(view: THREE.Texture, name: MirrorName): THREE.Material {
   const up = positionGeometry.y.sub(layout.up).div(layout.tall);
   const centre = 0.5 + Math.sign(layout.across) * mirrorAside;
   const sample = vec2(across.mul(mirrorShare).add(centre), float(0.5).sub(up));
-  material.colorNode = texture(view, sample).rgb.mul(mirrorDim);
+  const edge = max(across.abs().mul(2), up.abs().mul(layout.tall / 0.03));
+  const seal = smoothstep(0.92, 1, edge);
+  const silver = texture(view, sample)
+    .rgb.mul(vec3(0.95, 0.99, 1))
+    .mul(mirrorDim);
+  material.colorNode = silver
+    .mul(float(1).sub(seal.mul(0.4)))
+    .add(vec3(0.004, 0.006, 0.008));
   return material;
 }
 
+function suspensionPosition() {
+  const motion = uniform(new THREE.Matrix4());
+  motion.onObjectUpdate(({ object }) => {
+    const data = object?.userData as { suspension?: THREE.Matrix4 } | undefined;
+    if (data?.suspension) motion.value.copy(data.suspension);
+    else motion.value.identity();
+  });
+  const joint = vec3(uv(1), uv(2).x).sub(0.5);
+  const travel = motion.mul(vec4(joint, 1)).xyz.sub(joint);
+  return positionGeometry.add(travel.mul(uv(2).y));
+}
+
 export interface CarMaterials {
-  build(source: THREE.MeshStandardMaterial): THREE.Material;
+  build(
+    source: THREE.MeshStandardMaterial,
+    suspension?: boolean,
+  ): THREE.Material;
   screen: WheelScreen;
   rev: { value: number };
   heat: { value: number };
@@ -698,6 +725,7 @@ export function carMaterials(
     void: () =>
       flatMaterial((material) => {
         material.color.setRGB(0.004, 0.004, 0.005);
+        material.side = THREE.DoubleSide;
       }),
     "wheel-screen": () =>
       flatMaterial((material) => {
@@ -711,9 +739,17 @@ export function carMaterials(
       return atlasMaterial(textures, env, source.name);
     return special[source.name]?.() ?? partMaterial(source, textures, env);
   };
-  const build = (source: THREE.MeshStandardMaterial): THREE.Material => {
-    const material = made.get(source.name) ?? create(source);
-    made.set(source.name, material);
+  const build = (
+    source: THREE.MeshStandardMaterial,
+    suspension = false,
+  ): THREE.Material => {
+    const key = suspension ? `links-${source.name}` : source.name;
+    const cached = made.get(key);
+    if (cached) return cached;
+    const material = create(source);
+    if (suspension && material instanceof THREE.NodeMaterial)
+      material.positionNode = suspensionPosition();
+    made.set(key, material);
     return material;
   };
   return { build, screen, rev, heat: brakeHeat };
