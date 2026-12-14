@@ -54,7 +54,6 @@ function qualifyingGapText(row: CarTiming, leaderBest: number): string {
 interface TowerRow {
   root: HTMLElement;
   pos: HTMLElement;
-  name: HTMLElement;
   logo: HTMLElement;
   label: HTMLElement;
   tyre: HTMLElement;
@@ -145,7 +144,7 @@ export class Tower {
     root.append(pos, name, tyre, gap, flag, pen);
     root.hidden = true;
     this.list.append(root);
-    return { root, pos, name, logo, label, tyre, gap, pen, shown: "" };
+    return { root, pos, logo, label, tyre, gap, pen, shown: "" };
   }
 
   toggleFull(): boolean {
@@ -202,7 +201,6 @@ export class Tower {
       row.pos.textContent = String(data.position);
       row.label.textContent = surname(entrant);
       row.logo.replaceChildren(teamLogo(entrant.car, entrant.colour));
-      row.name.style.setProperty("--team", entrant.colour);
       row.root.dataset["me"] = isPlayer ? "1" : "";
       row.root.classList.toggle("out", data.eliminated);
       row.tyre.textContent = compound.letter;

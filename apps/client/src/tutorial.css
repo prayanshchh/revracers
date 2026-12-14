@@ -102,7 +102,7 @@
 }
 
 .tutorial[data-mode="freeze"] .tut-stack {
-  top: calc(130px * var(--s));
+  top: calc(var(--mirror-foot) + 10px * var(--s));
 }
 
 .tutorial.low[data-mode="pause"] .tut-stack {
@@ -113,7 +113,7 @@
 }
 
 .tutorial.high[data-mode="pause"] .tut-stack {
-  top: calc(24px * var(--s));
+  top: calc(var(--mirror-foot) + 10px * var(--s));
   translate: -50% 0;
   transform-origin: top center;
 }

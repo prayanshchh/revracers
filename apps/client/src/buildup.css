@@ -1069,19 +1069,11 @@
 .bu-board-row b {
   display: flex;
   align-items: center;
-  gap: 5px;
   height: 30px;
   font-size: 25px;
   font-weight: 800;
   opacity: 0;
   transition: opacity 0.3s;
-}
-
-.bu-board-row b::before {
-  content: "";
-  width: 3px;
-  height: 22px;
-  background: var(--brand);
 }
 
 .bu-board-row.shown b {
