@@ -639,8 +639,6 @@ button {
 
 .tower-status {
   display: flex;
-  align-items: baseline;
-  gap: 12px;
   width: 302px;
   box-sizing: border-box;
   padding: 6px 14px;
@@ -652,12 +650,6 @@ button {
 .tower-status b {
   font-size: 19px;
   font-weight: 800;
-  white-space: nowrap;
-}
-
-.tower-status span {
-  font-size: 15px;
-  font-weight: 600;
   white-space: nowrap;
 }
 

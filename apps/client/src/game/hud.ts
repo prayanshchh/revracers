@@ -211,45 +211,16 @@ function flagFor(
 interface RaceStatus {
   state: string;
   label: string;
-  detail: string;
 }
 
 const raceStatuses: Record<number, RaceStatus> = {
-  [raceControlState.vsc]: {
-    state: "yellow",
-    label: "Virtual safety car",
-    detail: "Keep delta positive",
-  },
-  [raceControlState.vscEnding]: {
-    state: "yellow",
-    label: "VSC ending",
-    detail: "Green flag soon",
-  },
-  [raceControlState.safetyCar]: {
-    state: "yellow",
-    label: "Safety car",
-    detail: "No overtaking",
-  },
-  [raceControlState.safetyCarIn]: {
-    state: "yellow",
-    label: "Safety car",
-    detail: "In this lap",
-  },
-  [raceControlState.restart]: {
-    state: "green",
-    label: "Restart",
-    detail: "Overtake after the line",
-  },
-  [raceControlState.red]: {
-    state: "red",
-    label: "Red flag",
-    detail: "Slow down",
-  },
-  [raceControlState.suspended]: {
-    state: "red",
-    label: "Red flag",
-    detail: "Race suspended",
-  },
+  [raceControlState.vsc]: { state: "yellow", label: "Virtual safety car" },
+  [raceControlState.vscEnding]: { state: "yellow", label: "VSC ending" },
+  [raceControlState.safetyCar]: { state: "yellow", label: "Safety car" },
+  [raceControlState.safetyCarIn]: { state: "yellow", label: "SC in this lap" },
+  [raceControlState.restart]: { state: "green", label: "Restart" },
+  [raceControlState.red]: { state: "red", label: "Red flag" },
+  [raceControlState.suspended]: { state: "red", label: "Red flag" },
 };
 
 function raceStatus(rc: RaceControlInfo): RaceStatus | null {
@@ -987,7 +958,6 @@ export class Hud {
     if (status) {
       putData(strip, "state", status.state);
       putText(this.find("rc-label"), status.label);
-      putText(this.find("rc-detail"), status.detail);
     }
     const screen = this.find("rc-screen");
     const suspended = rc.state === raceControlState.suspended;
