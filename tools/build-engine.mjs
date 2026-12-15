@@ -409,6 +409,7 @@ const exported = [
   "_sdInputAntiLock",
   "_sdInputSpeedLimit",
   "_sdInputSteerDirect",
+  "_sdInputStick",
   "_sdInputPitHold",
   "_sdPitService",
   "_sdInputAnalog",

@@ -3,7 +3,11 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Entrant } from "../../apps/api/src/lobby.ts";
 import type { RaceSettings } from "../../apps/api/src/lobby-settings.ts";
-import { InputLog, inputSlot } from "../../apps/api/src/race-inputs.ts";
+import {
+  InputLog,
+  inputSize,
+  inputSlot,
+} from "../../apps/api/src/race-inputs.ts";
 import { planRace, type RacePlan } from "../../apps/api/src/race-plan.ts";
 import {
   LapReader,
@@ -216,12 +220,12 @@ export function botRun(
   const reader = new LapReader(m);
   const drive = botDriver(m, track, pace);
   const log = new InputLog();
-  const input = m._malloc(21 * 8);
+  const input = m._malloc(inputSize * 8);
   for (let k = 0; k < runLimit / frameSteps; k++) {
     drive(log, k * frameSteps);
     const values = log.take();
     if (values) {
-      new Float64Array(m.HEAPF64.buffer, input, 21).set(values);
+      new Float64Array(m.HEAPF64.buffer, input, inputSize).set(values);
       m._sdCarInput(setup.index, input);
     }
     m._sdStep(frameSteps);

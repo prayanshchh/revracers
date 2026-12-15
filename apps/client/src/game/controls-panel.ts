@@ -1,4 +1,7 @@
 import { el, prompt } from "./dom.ts";
+import { controllerBindings } from "./controller-bindings.ts";
+import { controller, hintLabel, pauseLabel } from "./controller.ts";
+import { ControllerPanel } from "./controller-panel.ts";
 import {
   assign,
   type Control,
@@ -14,6 +17,12 @@ import {
   unassign,
   unbound,
 } from "./key-bindings.ts";
+import {
+  nextFocus,
+  type PanelMoves,
+  panelKey,
+  type SettingsPanel,
+} from "./settings-panel.ts";
 
 const resetWindow = 4000;
 const slotNames = ["Primary", "Secondary"] as const;
@@ -40,7 +49,7 @@ function keycap(label: string): HTMLElement {
   return el("kbd", /^[←↑→↓]$/.test(label) ? "arrow" : "", label);
 }
 
-export class ControlsPanel {
+export class ControlsPanel implements SettingsPanel, PanelMoves {
   readonly list: HTMLElement;
   readonly side: HTMLElement;
   private readonly views: RowView[] = [];
@@ -72,33 +81,7 @@ export class ControlsPanel {
       this.captured(event);
       return true;
     }
-    const actions: Record<string, () => void> = {
-      ArrowUp: () => {
-        this.move(-1);
-      },
-      ArrowDown: () => {
-        this.move(1);
-      },
-      ArrowLeft: () => {
-        this.pickSlot(0);
-      },
-      ArrowRight: () => {
-        this.pickSlot(1);
-      },
-      Enter: () => {
-        this.listen();
-      },
-      Backspace: () => {
-        this.clear();
-      },
-      Delete: () => {
-        this.clear();
-      },
-    };
-    const action = actions[event.key];
-    if (!action) return false;
-    action();
-    return true;
+    return panelKey(event, this);
   }
 
   reset(): void {
@@ -182,15 +165,13 @@ export class ControlsPanel {
     this.paint();
   }
 
-  private move(delta: number): void {
-    const count = this.views.length;
-    this.focus = (this.focus + delta + count) % count;
+  move(delta: number): void {
+    this.focus = nextFocus(this.views, this.focus, delta);
     this.paint();
-    this.views[this.focus]?.node.scrollIntoView({ block: "nearest" });
   }
 
-  private pickSlot(slot: Slot): void {
-    this.slot = slot;
+  sideways(delta: number): void {
+    this.slot = delta < 0 ? 0 : 1;
     this.paint();
   }
 
@@ -198,7 +179,7 @@ export class ControlsPanel {
     return this.views[this.focus]?.control ?? controlOf("accelerate");
   }
 
-  private listen(): void {
+  listen(): void {
     this.capturing = true;
     this.message = "";
     this.paint();
@@ -206,7 +187,7 @@ export class ControlsPanel {
 
   private captured(event: KeyboardEvent): void {
     if (event.repeat || event.code === "") return;
-    if (event.key === "Escape") {
+    if (event.key === "Escape" || !event.isTrusted) {
       this.capturing = false;
       this.paint();
       return;
@@ -227,7 +208,7 @@ export class ControlsPanel {
     this.store.replace(result.bindings);
   }
 
-  private clear(): void {
+  clear(): void {
     const control = this.focused;
     if (this.store.current[control.id][this.slot] === null) return;
     this.message = `${control.label} ${slotNames[this.slot].toLowerCase()} key cleared.`;
@@ -312,39 +293,78 @@ function paintKeyHints(root: ParentNode): void {
     const actions = (node.dataset["key"] ?? "")
       .split(" ")
       .filter((id): id is ControlAction => controls.some((c) => c.id === id));
-    const labels = actions.flatMap(
-      (action) => keyBindings.labels(action)[0] ?? [],
+    const label = hintLabel(actions);
+    node.hidden = label === "";
+    node.textContent = label;
+  });
+  root.querySelectorAll<HTMLElement>("[data-pause-key]").forEach((node) => {
+    node.textContent = pauseLabel();
+  });
+  root.querySelectorAll<HTMLElement>(".help > span").forEach((span) => {
+    const keys = Array.from(span.querySelectorAll<HTMLElement>("[data-key]"));
+    span.classList.toggle(
+      "unbound",
+      keys.length > 0 && keys.every((key) => key.hidden),
     );
-    node.hidden = labels.length === 0;
-    node.textContent = labels.join(" ");
   });
 }
 
 export function watchKeyHints(root: ParentNode): void {
-  paintKeyHints(root);
-  keyBindings.subscribe(() => {
+  const paint = () => {
     paintKeyHints(root);
-  });
+  };
+  paint();
+  keyBindings.subscribe(paint);
+  controllerBindings.subscribe(paint);
+  controller.subscribe(paint);
   void keyBindings.readLayout();
 }
 
+const devices = [
+  {
+    id: "keyboard",
+    label: "Keyboard",
+    note: "Keyboard. Every change is saved straight away.",
+  },
+  {
+    id: "controller",
+    label: "Controller",
+    note: "Controller. Every change is saved straight away.",
+  },
+] as const;
+
+type Device = (typeof devices)[number]["id"];
+
 export class ControlsScreen {
   private readonly root: HTMLElement;
-  private readonly panel = new ControlsPanel();
+  private readonly panels: Record<
+    Device,
+    SettingsPanel & { dispose: () => void }
+  > = { keyboard: new ControlsPanel(), controller: new ControllerPanel() };
+  private device: Device =
+    controller.device === "controller" ? "controller" : "keyboard";
+  private readonly body = el("div", "controls-body");
+  private readonly tabs = el("div", "controls-tabs");
+  private readonly note = el("p", "");
   private close: () => void = () => undefined;
   private readonly onKey = (event: KeyboardEvent): void => {
-    if (this.panel.key(event)) {
+    const panel = this.panels[this.device];
+    if (panel.key(event)) {
       event.preventDefault();
       event.stopImmediatePropagation();
       return;
     }
+    const key = event.key.toLowerCase();
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopImmediatePropagation();
       this.close();
-    } else if (event.key.toLowerCase() === "r" && !event.repeat) {
+    } else if (key === "r" && !event.repeat) {
       event.preventDefault();
-      this.panel.reset();
+      panel.reset();
+    } else if ((key === "q" || key === "e") && !event.repeat) {
+      event.preventDefault();
+      this.show(this.device === "keyboard" ? "controller" : "keyboard");
     }
   };
 
@@ -362,22 +382,21 @@ export class ControlsScreen {
     head.append(
       el("span", "front-tag", "Settings"),
       el("h1", "", "Controls"),
-      el("p", "", "Keyboard. Every change is saved straight away."),
+      this.tabs,
     );
-    const body = el("div", "controls-body");
-    body.append(this.panel.list, this.panel.side);
     const foot = el("footer", "front-foot");
     const reset = prompt("R", "Reset to Default");
     reset.addEventListener("click", () => {
-      this.panel.reset();
+      this.panels[this.device].reset();
     });
     const back = prompt("Esc", "Back");
     back.addEventListener("click", () => {
-      this.panel.cancel();
+      this.panels[this.device].cancel();
       this.close();
     });
     foot.append(reset, back);
-    stage.append(head, body, foot);
+    stage.append(head, this.body, foot);
+    this.show(this.device);
     this.root.replaceChildren(stage);
     this.root.hidden = false;
     window.addEventListener("keydown", this.onKey, true);
@@ -385,9 +404,34 @@ export class ControlsScreen {
       this.close = () => {
         this.root.hidden = true;
         window.removeEventListener("keydown", this.onKey, true);
-        this.panel.dispose();
+        this.panels.keyboard.dispose();
+        this.panels.controller.dispose();
         resolve();
       };
     });
+  }
+
+  private show(device: Device): void {
+    this.panels[this.device].cancel();
+    this.device = device;
+    const panel = this.panels[device];
+    this.body.replaceChildren(panel.list, panel.side);
+    panel.shown?.();
+    this.tabs.replaceChildren(
+      el("i", "btn-glyph", "Q"),
+      ...devices.map((d) => {
+        const tab = el("button", "tab", d.label);
+        tab.type = "button";
+        tab.dataset["device"] = d.id;
+        tab.classList.toggle("active", d.id === device);
+        tab.addEventListener("click", () => {
+          if (d.id !== this.device) this.show(d.id);
+        });
+        return tab;
+      }),
+      el("i", "btn-glyph", "E"),
+      this.note,
+    );
+    this.note.textContent = devices.find((d) => d.id === device)?.note ?? "";
   }
 }

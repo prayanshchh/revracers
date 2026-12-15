@@ -13,16 +13,17 @@ export const inputSlot = {
   steerDirect: 11,
   speedLimit: 12,
   pitHold: 13,
-  energyMode: 14,
-  fuelMix: 15,
-  overtake: 16,
-  straightAssist: 17,
-  straightArmed: 18,
-  brakeBias: 19,
-  differential: 20,
+  stick: 14,
+  energyMode: 15,
+  fuelMix: 16,
+  overtake: 17,
+  straightAssist: 18,
+  straightArmed: 19,
+  brakeBias: 20,
+  differential: 21,
 } as const;
 
-export const inputSize = 21;
+export const inputSize = 22;
 export const entrySize = inputSize + 1;
 
 export const firstControl = inputSlot.energyMode;

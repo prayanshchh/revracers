@@ -17,7 +17,10 @@ export interface Steering {
   steer: number;
   throttle: number;
   brake: number;
+  stick?: boolean;
 }
+
+const still: Steering = { steer: 0, throttle: 0, brake: 0 };
 
 export type Serve = (fuel: number, wing: boolean, compound: number) => void;
 
@@ -73,11 +76,13 @@ export class EngineSeat {
   }
 
   analog(input: Steering | null, direct: boolean): void {
+    const held = input ?? still;
     this.log.set(inputSlot.steerDirect, direct ? 1 : 0);
+    this.log.set(inputSlot.stick, held.stick === true ? 1 : 0);
     this.log.set(inputSlot.analog, input ? 1 : 0);
-    this.log.set(inputSlot.steer, input?.steer ?? 0);
-    this.log.set(inputSlot.throttle, input?.throttle ?? 0);
-    this.log.set(inputSlot.brake, input?.brake ?? 0);
+    this.log.set(inputSlot.steer, held.steer);
+    this.log.set(inputSlot.throttle, held.throttle);
+    this.log.set(inputSlot.brake, held.brake);
   }
 
   set(slot: number, value: number): void {

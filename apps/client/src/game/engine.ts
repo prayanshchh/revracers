@@ -513,7 +513,12 @@ export class Engine {
   }
 
   analog(
-    input: { steer: number; throttle: number; brake: number } | null,
+    input: {
+      steer: number;
+      throttle: number;
+      brake: number;
+      stick?: boolean;
+    } | null,
     direct = false,
   ): void {
     if (this.seat) {
@@ -521,6 +526,7 @@ export class Engine {
       return;
     }
     this.module._sdInputSteerDirect(direct ? 1 : 0);
+    this.module._sdInputStick(input?.stick === true ? 1 : 0);
     if (input)
       this.module._sdInputAnalog(1, input.steer, input.throttle, input.brake);
     else this.module._sdInputAnalog(0, 0, 0, 0);

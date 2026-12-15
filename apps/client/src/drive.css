@@ -46,7 +46,6 @@ button {
 .menu[hidden],
 .results[hidden],
 .pad-panel[hidden],
-.hud .pad-badge[hidden],
 .hud .mfd-damage[hidden],
 .hud [hidden] {
   display: none;
@@ -2293,6 +2292,10 @@ button {
   gap: 6px;
 }
 
+.help > span.unbound {
+  display: none;
+}
+
 kbd,
 .btn-glyph {
   display: inline-grid;
@@ -2307,17 +2310,7 @@ kbd,
   font-size: 12px;
   font-weight: 700;
   font-style: normal;
-}
-
-.pad-badge {
-  right: calc(52px * var(--s));
-  top: calc(250px * var(--s));
-  transform-origin: 100% 0;
-  padding: 8px 14px;
-  background: var(--panel);
-  font-size: 15px;
-  font-weight: 600;
-  text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .menu,
@@ -4008,12 +4001,6 @@ kbd,
   color: var(--dim);
 }
 
-.ready-card .ready-linked {
-  color: var(--green);
-  font-weight: 700;
-  text-transform: uppercase;
-}
-
 .ready-demo {
   display: grid;
   grid-template-columns: 90px 168px 40px 132px 90px;
@@ -4297,8 +4284,7 @@ kbd,
   display: none;
 }
 
-.flag-panel,
-.pad-badge {
+.flag-panel {
   top: calc(320px * var(--s));
 }
 

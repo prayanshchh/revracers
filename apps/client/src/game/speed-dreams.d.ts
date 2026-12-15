@@ -159,6 +159,7 @@ declare module "*/wasm/speed-dreams.js" {
     _sdTrackSectors(out: number, max: number): number;
     _sdInputSpeedLimit(metresPerSecond: number): void;
     _sdInputSteerDirect(on: number): void;
+    _sdInputStick(on: number): void;
     _sdInputPitHold(on: number): void;
     _sdPitService(fuel: number, frontWing: number): void;
     _sdInputAnalog(

@@ -1,4 +1,6 @@
-import { type ControlAction, keyBindings } from "./key-bindings.ts";
+import { actionLabel, controller, pauseLabel } from "./controller.ts";
+import { pausedLabel } from "./controller-menus.ts";
+import type { ControlAction } from "./key-bindings.ts";
 import { mfdPages } from "./mfd.ts";
 import type { PitPhase } from "./pitstop.ts";
 import type { Cue } from "./racing-line.ts";
@@ -193,7 +195,13 @@ function glance(title: string): Card {
 }
 
 function key(action: ControlAction): string {
-  return keyBindings.label(action);
+  return actionLabel(action);
+}
+
+function menuButton(keyboard: string, key: string): string {
+  return controller.device === "controller"
+    ? (pausedLabel(key) ?? keyboard)
+    : keyboard;
 }
 
 function by(c: Context, keyboard: string, phone: string): string {
@@ -232,10 +240,10 @@ function welcomeSteps(): Step[] {
       hold: true,
       card: (s) =>
         card(
-          "Phone or keyboard?",
+          "Phone, keyboard or controller?",
           s.phone
             ? "Phone connected."
-            : `Press ${key("phone")} to use your phone, or K for the keyboard.`,
+            : `Press ${key("phone")} to use your phone, K for the keyboard, or any button on a controller.`,
         ),
       done: (s, c) => s.phone || c.chosen,
       leave: (s, c) => {
@@ -572,15 +580,17 @@ function padSteps(): Step[] {
 function tour(
   id: string,
   spot: Spot,
-  words: [title: string, body: string],
+  words: () => [title: string, body: string],
   low = false,
 ): Step {
-  const [title, body] = words;
   return {
     id,
     mode: "pause",
     tour: true,
-    card: () => card(title, body, { spot, low }),
+    card: () => {
+      const [title, body] = words();
+      return card(title, body, { spot, low });
+    },
     done: (s, c) => c.age >= tourRead || !s.menu,
   };
 }
@@ -592,37 +602,38 @@ function menuSteps(): Step[] {
       mode: "pause",
       command: "pause",
       auto: { after: reads.pause, everyone: true },
-      card: () => card("Pause", "Press Esc any time to pause the race."),
+      card: () =>
+        card("Pause", `Press ${pauseLabel()} any time to pause the race.`),
       done: (s) => s.menu,
     },
-    tour("menu-pages", "menu-tabs", [
+    tour("menu-pages", "menu-tabs", () => [
       "Settings",
-      "Q and E switch pages: session, tyres and energy, assists, rules, car setup, display and audio.",
+      `${menuButton("Q", "q")} and ${menuButton("E", "e")} switch pages: session, tyres and energy, assists, rules, car setup, display and audio.`,
     ]),
     tour(
       "menu-options",
       "menu-main",
-      [
+      () => [
         "Every option",
         "↑ ↓ pick a setting and ← → change it. The panel on the right explains each one.",
       ],
       true,
     ),
-    tour("menu-replay", "menu-replay", [
+    tour("menu-replay", "menu-replay", () => [
       "Replay & Flashback",
-      "V shows the last moments again, or rewinds so you can retry.",
+      `${menuButton("V", "v")} shows the last moments again, or rewinds so you can retry.`,
     ]),
-    tour("menu-restart", "menu-restart", [
+    tour("menu-restart", "menu-restart", () => [
       "Restart",
-      "↵ starts this session again from the grid.",
+      `${menuButton("↵", "Enter")} starts this session again from the grid.`,
     ]),
-    tour("menu-quit", "menu-quit", [
+    tour("menu-quit", "menu-quit", () => [
       "Main Menu",
-      "M stops the session and takes you back to the main menu.",
+      `${menuButton("M", "m")} stops the session and takes you back to the main menu.`,
     ]),
-    tour("menu-resume", "menu-resume", [
+    tour("menu-resume", "menu-resume", () => [
       "Resume",
-      "Esc takes you back to the race.",
+      `${menuButton("Esc", "Escape")} takes you back to the race.`,
     ]),
   ];
 }

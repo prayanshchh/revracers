@@ -534,12 +534,15 @@ export class Phone {
         .split("\r\n")
         .filter((line) => !line.startsWith("a=candidate"))
         .join("\r\n");
-    await this.context.route("**/api/pad/*/offers", async (route) => {
-      const body = route.request().postDataJSON() as { sdp: string };
-      await route.continue({
-        postData: JSON.stringify({ sdp: strip(body.sdp) }),
-      });
-    });
+    await this.context.route(
+      /\/api\/pad\/[^/]+\/offers(\?|$)/,
+      async (route) => {
+        const body = route.request().postDataJSON() as { sdp: string };
+        await route.continue({
+          postData: JSON.stringify({ sdp: strip(body.sdp) }),
+        });
+      },
+    );
     await this.context.route("**/api/pad/*/answers/*", async (route) => {
       const response = await route.fetch();
       if (response.status() !== 200) {
@@ -610,7 +613,11 @@ export class Game {
     return { sent: this.pairingAsks.length, open: this.openAsks.size };
   }
 
-  static async open(browser: Browser, baseURL: string): Promise<Game> {
+  static async open(
+    browser: Browser,
+    baseURL: string,
+    query = "",
+  ): Promise<Game> {
     const page = await browser.newPage({
       baseURL,
       viewport: { width: 1280, height: 720 },
@@ -624,7 +631,7 @@ export class Game {
       );
     });
     const game = new Game(page);
-    await page.goto("/?autostart&debug");
+    await page.goto(`/?autostart&debug${query}`);
     await game.running();
     return game;
   }
@@ -703,8 +710,8 @@ export class Game {
     return Math.sign(steer);
   }
 
-  phoneBadge() {
-    return this.page.locator("[data-pad=badge]");
+  phoneLinked() {
+    return this.page.locator("body[data-phone]");
   }
 
   async showPairing(): Promise<void> {

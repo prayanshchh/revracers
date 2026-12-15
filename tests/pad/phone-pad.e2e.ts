@@ -164,7 +164,7 @@ for (const kind of phoneKinds) {
 
     test.afterEach(async () => {
       for (const phone of opened.splice(0)) await phone.close();
-      await expect(game.phoneBadge()).toBeHidden({ timeout: 10_000 });
+      await expect(game.phoneLinked()).not.toBeAttached({ timeout: 10_000 });
     });
 
     test.afterAll(async () => {
@@ -180,9 +180,9 @@ for (const kind of phoneKinds) {
     test("pairs from the link in the game's QR code", async () => {
       await expect(game.page.locator("[data-pad=pad-qr] svg")).toBeAttached();
       const phone = await openPhone();
-      await expect(game.phoneBadge()).toBeHidden();
+      await expect(game.phoneLinked()).not.toBeAttached();
       await pair(phone);
-      await expect(game.phoneBadge()).toBeVisible();
+      await expect(game.phoneLinked()).toBeAttached();
     });
 
     test("pairing needs no certificate: the code opens the game's own site", async () => {
@@ -195,7 +195,7 @@ for (const kind of phoneKinds) {
       );
       const phone = await openPhone({ strictCertificates: true });
       await pair(phone);
-      await expect(game.phoneBadge()).toBeVisible();
+      await expect(game.phoneLinked()).toBeAttached();
       await game.resume();
     });
 
@@ -251,7 +251,7 @@ for (const kind of phoneKinds) {
       try {
         const phone = await openPhone({}, other);
         await pair(phone, other);
-        await expect(other.phoneBadge()).toBeVisible();
+        await expect(other.phoneLinked()).toBeAttached();
         const asked = phone.requests().length;
         await other.close();
         await expect(phone.page.locator("[data-pad=notice]")).toContainText(
@@ -275,12 +275,12 @@ for (const kind of phoneKinds) {
       try {
         const phone = await openPhone({}, other);
         await pair(phone, other);
-        await expect(other.phoneBadge()).toBeVisible();
+        await expect(other.phoneLinked()).toBeAttached();
         await other.restartSession();
         await expect(phone.page.locator("[data-pad=link]")).toHaveText("Live", {
           timeout: 120_000,
         });
-        await expect(other.phoneBadge()).toBeVisible();
+        await expect(other.phoneLinked()).toBeAttached();
       } finally {
         await other.close();
       }
@@ -299,7 +299,7 @@ for (const kind of phoneKinds) {
           .poll(async () => Math.sign(await game.settledSteer()))
           .toBe(left);
         expect(Math.abs((await other.controls()).steer)).toBeLessThan(level);
-        await expect(other.phoneBadge()).toBeHidden();
+        await expect(other.phoneLinked()).not.toBeAttached();
       } finally {
         await other.close();
       }
@@ -347,14 +347,14 @@ for (const kind of phoneKinds) {
       const notice = phone.page.locator("[data-pad=notice]");
       await expect(notice).toBeVisible({ timeout: 20_000 });
       await expect(notice).toContainText("hotspot");
-      await expect(game.phoneBadge()).toBeHidden();
+      await expect(game.phoneLinked()).not.toBeAttached();
 
       await phone.bringTogether();
       await expect(phone.page.locator("[data-pad=link]")).toHaveText("Live", {
         timeout: 20_000,
       });
       await expect(notice).toBeHidden();
-      await expect(game.phoneBadge()).toBeVisible();
+      await expect(game.phoneLinked()).toBeAttached();
     });
 
     test("turning the phone left steers like the Left key, harder turns steer more, and level drives straight", async () => {
@@ -479,7 +479,7 @@ for (const kind of phoneKinds) {
       const released = await letGo(game, since);
       expect(released.throttleOff).toBeLessThan(300);
       expect(released.straight).toBeLessThan(1_000);
-      await expect(game.phoneBadge()).toBeHidden();
+      await expect(game.phoneLinked()).not.toBeAttached();
     });
 
     test("a phone that reconnects does not press ERS or boost by itself", async () => {
@@ -491,7 +491,7 @@ for (const kind of phoneKinds) {
       await first.tap("ers");
       await pause(500);
       await first.close();
-      await expect(game.phoneBadge()).toBeHidden();
+      await expect(game.phoneLinked()).not.toBeAttached();
       const before = await game.ersMode();
 
       const second = await openPhone();
@@ -606,7 +606,7 @@ for (const kind of phoneKinds) {
           "Motion access was not allowed",
         );
         await pause(1_000);
-        await expect(game.phoneBadge()).toBeHidden();
+        await expect(game.phoneLinked()).not.toBeAttached();
       });
 
       test("holding the phone upright asks to turn it sideways", async () => {
@@ -618,3 +618,74 @@ for (const kind of phoneKinds) {
     }
   });
 }
+
+test.describe("phone and controller together", () => {
+  const android = phoneKinds.find((kind) => !kind.ios);
+
+  const padSet = (game: Game, input: "LS-Right", value: number) =>
+    game.page.evaluate(
+      ([name, v]) => {
+        window.virtualPad?.set(name, v);
+      },
+      [input, value] as const,
+    );
+  const plug = (game: Game, on: boolean) =>
+    game.page.evaluate((v) => {
+      window.virtualPad?.connect(v);
+    }, on);
+  const steerSign = async (game: Game) => {
+    const steer = await game.settledSteer();
+    return Math.abs(steer) < level ? 0 : Math.sign(steer);
+  };
+
+  test("whichever connected last drives; while the controller drives the phone and keyboard do nothing, and unplugging it gives the car back to the phone", async ({
+    browser,
+  }, testInfo) => {
+    testInfo.setTimeout(480_000);
+    if (!android) throw new Error("no Android phone kind");
+    const baseURL = testInfo.project.use.baseURL ?? "";
+    const game = await Game.open(browser, baseURL, "&virtualpad");
+    const phones = await launchPhoneBrowser(android);
+    const connect = async () => {
+      await game.showPairing();
+      const phone = await Phone.open(phones, android, await game.padUrl());
+      await phone.startAndCalibrate();
+      await game.resume();
+      await expect(game.phoneLinked()).toBeAttached();
+      return phone;
+    };
+    try {
+      const left = await game.leftKeySign();
+      const phone = await connect();
+      await phone.tilt(25);
+      await expect.poll(() => steerSign(game)).toBe(left);
+
+      await padSet(game, "LS-Right", 1);
+      await expect.poll(() => steerSign(game)).toBe(-left);
+      await padSet(game, "LS-Right", 0);
+      await expect.poll(() => steerSign(game)).toBe(0);
+      await game.page.keyboard.down("ArrowLeft");
+      await pause(600);
+      expect(await steerSign(game)).toBe(0);
+      await game.page.keyboard.up("ArrowLeft");
+
+      await plug(game, false);
+      await expect.poll(() => steerSign(game)).toBe(left);
+      await plug(game, true);
+      await expect.poll(() => steerSign(game)).toBe(0);
+
+      await phone.close();
+      await expect(game.phoneLinked()).not.toBeAttached({ timeout: 10_000 });
+      const second = await connect();
+      await second.tilt(25);
+      await padSet(game, "LS-Right", 1);
+      await pause(600);
+      expect(await steerSign(game)).toBe(left);
+      await padSet(game, "LS-Right", 0);
+      await second.close();
+    } finally {
+      await phones.close();
+      await game.close();
+    }
+  });
+});

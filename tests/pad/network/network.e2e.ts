@@ -35,7 +35,7 @@ async function players(
 
 async function pairAndSteer({ game, phone }: Players) {
   await phone.startAndCalibrate();
-  const paired = await game.badge().isVisible();
+  const paired = (await game.phoneLinked().count()) === 1;
   const routes = await game.routes();
   const pairing = phone.requests().length;
   await phone.tilt(20);
@@ -51,7 +51,7 @@ async function blockedPairing({ game, phone }: Players) {
   await expect(notice).toBeVisible({ timeout: 30_000 });
   return {
     notice: (await notice.textContent()) ?? "",
-    paired: await game.badge().isVisible(),
+    paired: (await game.phoneLinked().count()) === 1,
     steer: await game.steer(),
   };
 }

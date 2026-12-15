@@ -35,6 +35,7 @@ static const double wheelLockLimit = 0.17;
 static const double absCut = 30.0;
 static const double absRecover = 3.0;
 static const double directSteerTime = 0.05;
+static const double stickSteerTime = 0.06;
 static const double analogThrottleTime = 0.08;
 static const double steerHalfSpeed = 33.0;
 static const double steerMinShare = 0.08;
@@ -155,6 +156,7 @@ struct Input
     double steer = 0, throttle = 0, brake = 0, clutch = 0;
     bool keys[BUTTONS] = {};
     bool steerDirect = false;
+    bool stickSteer = false;
     double speedLimit = 0;
     bool pitHold = false;
 };
@@ -202,6 +204,7 @@ static void visitFields(Driver &d, Visit visit)
     visit(d.in.clutch);
     visit(d.in.keys);
     visit(d.in.steerDirect);
+    visit(d.in.stickSteer);
     visit(d.in.speedLimit);
     visit(d.in.pitHold);
     visit(d.assist);
@@ -356,6 +359,11 @@ static void followAnalog(Driver &d, tCarElt *car, double dt)
     int dir = analogSteer >= 0 ? 1 : -1;
     if (d.in.steerDirect)
         d.steer = approach(d.steer, analogSteer, std::max(steerMinStep, fabs(analogSteer - d.steer)) / (directSteerTime * steerSlowdown(car)), dt);
+    else if (d.in.stickSteer)
+    {
+        double target = analogSteer == 0 ? 0.0 : fabs(analogSteer) * steerLimit(car, dir);
+        d.steer = approach(d.steer, target, std::max(steerMinStep, fabs(target - d.steer)) / (stickSteerTime * steerSlowdown(car)), dt);
+    }
     else
         d.steer = dir * steerCurve(car, analogSteer);
     d.throttle = approach(d.throttle, d.in.throttle, 1.0 / analogThrottleTime, dt);
@@ -1369,6 +1377,11 @@ EMSCRIPTEN_KEEPALIVE void sdInputSteerDirect(int on)
     viewed().in.steerDirect = on != 0;
 }
 
+EMSCRIPTEN_KEEPALIVE void sdInputStick(int on)
+{
+    viewed().in.stickSteer = on != 0;
+}
+
 EMSCRIPTEN_KEEPALIVE void sdInputSpeedLimit(double metresPerSecond)
 {
     viewed().in.speedLimit = metresPerSecond;
@@ -1390,6 +1403,7 @@ EMSCRIPTEN_KEEPALIVE int sdCarInput(int index, const double *values)
     for (int b = 0; b < BUTTONS; b++)
         setButton(d, b, values[buttons[b]] != 0);
     d.in.steerDirect = values[SD_INPUT_STEER_DIRECT] != 0;
+    d.in.stickSteer = values[SD_INPUT_STICK] != 0;
     d.in.speedLimit = values[SD_INPUT_SPEED_LIMIT];
     d.in.pitHold = values[SD_INPUT_PIT_HOLD] != 0;
     applyControls(index, &values[SD_INPUT_ENERGY_MODE]);
