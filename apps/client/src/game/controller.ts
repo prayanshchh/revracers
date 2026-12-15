@@ -12,6 +12,7 @@ import {
   pauseInput,
   shaped,
 } from "./controller-bindings.ts";
+import { type InputSources, inputSources } from "./input-sources.ts";
 import { type ControlAction, keyBindings } from "./key-bindings.ts";
 
 const pressAt = 0.5;
@@ -197,7 +198,6 @@ export class Controller {
   private current: InputDevice = "keyboard";
   private pad: Pad | null = null;
   private padIndex: number | null = null;
-  private readonly wake = new PressWatch();
   private readonly drive = new PressWatch();
   private menuKeys = new MenuKeys(quietHooks.emit);
   private driving = false;
@@ -214,6 +214,7 @@ export class Controller {
 
   constructor(
     private readonly store: ControllerBindingStore = controllerBindings,
+    private readonly sources: InputSources = inputSources,
   ) {}
 
   use(hooks: ControllerHooks): void {
@@ -252,10 +253,6 @@ export class Controller {
     };
   }
 
-  useKeyboard(): void {
-    this.setDevice("keyboard");
-  }
-
   listen(done: (input: ControllerInput | null) => void): void {
     const watch = new PressWatch();
     watch.update(this.pad);
@@ -273,6 +270,8 @@ export class Controller {
   tick(now: number, wantDrive: boolean): PadFrame | null {
     this.ticked = now;
     const pad = this.poll();
+    const live = this.sources.active === "controller";
+    this.setDevice(live ? "controller" : "keyboard");
     const menu = this.hooks.menu();
     const driving = wantDrive && !menu.overlay && this.capture === null;
     if (driving !== this.driving) this.switchMode(driving);
@@ -282,11 +281,12 @@ export class Controller {
       return null;
     }
     if (!driving) {
-      this.menuKeys.update(pad, now, menu.keys);
+      this.menuKeys.update(pad, now, menu.keys, live);
       this.paintGlyphs(now, menu.keys);
       return null;
     }
-    return this.frame(pad);
+    const frame = this.frame(pad);
+    return live ? frame : null;
   }
 
   analog(): StickDrive | null {
@@ -346,11 +346,9 @@ export class Controller {
       this.quiet();
       this.padIndex = next?.index ?? null;
       this.pad = next;
-      this.wake.update(next);
       this.notify();
     } else this.pad = next;
-    if (this.wake.update(next).pressed.length > 0 || woken)
-      this.setDevice("controller");
+    this.sources.set("controller", next !== null);
     return next;
   }
 

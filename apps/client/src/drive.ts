@@ -208,10 +208,7 @@ function element(selector: string): HTMLElement {
 let livePad: PadLink | null = null;
 
 function padLink(): PadLink {
-  livePad = new PadLink(
-    element("[data-pad=panel]"),
-    element("[data-pad=badge]"),
-  );
+  livePad = new PadLink(element("[data-pad=panel]"));
   return livePad;
 }
 

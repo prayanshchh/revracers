@@ -276,8 +276,8 @@ export class NetworkGame {
     return (await url.textContent()) ?? "";
   }
 
-  badge() {
-    return this.page.locator("[data-pad=badge]");
+  phoneLinked() {
+    return this.page.locator("body[data-phone]");
   }
 
   steer(): Promise<number | null> {

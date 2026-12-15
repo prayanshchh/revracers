@@ -132,8 +132,43 @@ test("with only a controller a player opens Controls, changes a button and the s
   await expect(tuning(page, "steerDeadzone")).toHaveText("10%");
 });
 
+test("a controller shuts the keyboard out from the moment it connects until it is unplugged", async ({
+  page,
+}) => {
+  const hub = page.locator(".front-hub");
+  const controls = page.locator("[data-controls=screen]");
+  await page.goto("/?intro=off&virtualpad");
+  await expect(hub).toBeVisible({ timeout: 60_000 });
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await expect(controls).toBeVisible();
+  await expect(page.locator(".controls-tabs .tab.active")).toHaveText(
+    "Keyboard",
+  );
+
+  await press(page, "B");
+  await expect(hub).toBeVisible();
+  await expect(page.locator("body")).toHaveAttribute(
+    "data-input",
+    "controller",
+  );
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(500);
+  await expect(hub).toBeVisible();
+  await expect(controls).toBeHidden();
+
+  await page.evaluate(() => {
+    window.virtualPad?.connect(false);
+  });
+  await expect(page.locator("body")).toHaveAttribute("data-input", "keyboard");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await expect(controls).toBeVisible();
+});
+
 if (process.platform !== "linux") {
-  test("a controller drives a race: the trigger accelerates, the stick steers within grip, Menu pauses, B resumes, View opens the replay and the HUD names controller buttons", async ({
+  test("a controller drives a race: the HUD names controller buttons, Menu pauses, B resumes, the trigger accelerates, View opens the replay and the stick steers within grip", async ({
     page,
   }) => {
     test.setTimeout(480_000);
@@ -154,17 +189,6 @@ if (process.platform !== "linux") {
     await press(page, "X");
     await expect(page.locator(".boost-prompt kbd")).toHaveText("LB");
 
-    await set(page, "RT", 1);
-    await page.waitForTimeout(6000);
-    expect(await speed(page)).toBeGreaterThan(60);
-    await set(page, "LS-Left", 1);
-    await page.waitForTimeout(400);
-    const turned = await steer(page);
-    expect(turned).toBeGreaterThan(0.05);
-    expect(turned).toBeLessThan(0.45);
-    await set(page, "LS-Left", 0);
-    await set(page, "RT", 0);
-
     await press(page, "Menu");
     await expect(page.locator("[data-menu=root]")).toBeVisible();
     await expect(page.locator("[data-menu=resume] .btn-glyph")).toHaveText("B");
@@ -172,9 +196,21 @@ if (process.platform !== "linux") {
     await press(page, "B");
     await expect(page.locator("[data-menu=root]")).toBeHidden();
 
+    await set(page, "RT", 1);
+    await page.waitForTimeout(6000);
+    expect(await speed(page)).toBeGreaterThan(60);
+
     await press(page, "View");
     await expect(page.locator("[data-replay-root]")).toBeVisible();
     await press(page, "B");
     await expect(page.locator("[data-replay-root]")).toBeHidden();
+
+    await set(page, "LS-Left", 1);
+    await page.waitForTimeout(400);
+    const turned = await steer(page);
+    expect(turned).toBeGreaterThan(0.05);
+    expect(turned).toBeLessThan(0.45);
+    await set(page, "LS-Left", 0);
+    await set(page, "RT", 0);
   });
 }

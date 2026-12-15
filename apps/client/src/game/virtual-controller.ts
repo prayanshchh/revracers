@@ -37,13 +37,18 @@ class VirtualGamepad {
   readonly buttons = Array.from({ length: buttonCount }, () => 0);
   readonly axes = [0, 0, 0, 0];
   connected = true;
+  touched = false;
   polls = 0;
   effects = 0;
   effect: Effect | null = null;
   lastEffect: { weak: number; strong: number } | null = null;
 
-  snapshot(): Gamepad {
+  snapshot(): Gamepad | null {
     this.polls++;
+    this.touched ||=
+      this.buttons.some((value) => value > pressedFrom) ||
+      this.axes.some((value) => Math.abs(value) > 0.5);
+    if (!this.connected || !this.touched) return null;
     const now = performance.now();
     const actuator = {
       type: "dual-rumble",
@@ -76,7 +81,7 @@ class VirtualGamepad {
       id: "Virtual Controller (STANDARD GAMEPAD)",
       index: padIndex,
       mapping: "standard",
-      connected: this.connected,
+      connected: true,
       timestamp: now,
       axes: [...this.axes],
       buttons: this.buttons.map((value) => ({

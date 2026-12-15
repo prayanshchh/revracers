@@ -11,6 +11,7 @@ import {
   ping,
   postAnswer,
 } from "../pad-signal.ts";
+import { inputSources } from "./input-sources.ts";
 import { padAddress, phoneSite } from "./pad-address.ts";
 
 const staleAfter = 0.6;
@@ -106,10 +107,7 @@ export class PadLink {
   private listening: AbortController | null = null;
   private comeBackTimer = 0;
 
-  constructor(
-    private readonly panel: HTMLElement,
-    private readonly badge: HTMLElement,
-  ) {
+  constructor(private readonly panel: HTMLElement) {
     void this.showCode();
     window.addEventListener("pagehide", () => {
       if (!this.phone) return;
@@ -154,7 +152,8 @@ export class PadLink {
   }
 
   current(now: number): PadInput | null {
-    return this.phone && now - this.receivedAt < staleAfter ? this.input : null;
+    const live = this.phone && inputSources.active === "phone";
+    return live && now - this.receivedAt < staleAfter ? this.input : null;
   }
 
   pressed(): PadCommands {
@@ -338,7 +337,7 @@ export class PadLink {
     this.counters = next.map((value, i) =>
       Math.max(value, last?.[i] ?? -Infinity),
     );
-    if (!last) return;
+    if (!last || inputSources.active !== "phone") return;
     commandNames.forEach((name, i) => {
       const pressed = (next[i] ?? 0) - (last[i] ?? 0);
       if (pressed > 0) this.totals[name] += pressed;
@@ -347,7 +346,8 @@ export class PadLink {
 
   private setConnected(on: boolean): void {
     this.linked = on;
-    this.badge.hidden = !on;
+    inputSources.set("phone", on);
+    document.body.toggleAttribute("data-phone", on);
     if (on) this.panel.hidden = true;
     this.updateListening();
   }

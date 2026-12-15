@@ -9,6 +9,7 @@ import {
   type MenuTarget,
   type Pad,
 } from "./controller.ts";
+import { keyBindings } from "./key-bindings.ts";
 
 const arrows: KeyMap = {
   Up: "ArrowUp",
@@ -267,10 +268,14 @@ function gamepads(): readonly (Pad | null)[] {
   }
 }
 
-function fromVirtualPad(event: Event): boolean {
+function keyboardWanted(event: KeyboardEvent): boolean {
+  const target = event.target;
   return (
-    event.target instanceof Element &&
-    event.target.closest("[data-virtual-pad]") !== null
+    keyBindings.has("phone", event.code) ||
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    (target instanceof HTMLElement && target.isContentEditable) ||
+    document.querySelector("[data-slot].listening") !== null
   );
 }
 
@@ -280,11 +285,18 @@ export function startController(): void {
   if (started || typeof navigator.getGamepads !== "function") return;
   started = true;
   controller.use({ gamepads, emit, menu: menuTarget, paint });
-  const keyboard = (event: Event) => {
-    if (event.isTrusted && !fromVirtualPad(event)) controller.useKeyboard();
-  };
-  window.addEventListener("keydown", keyboard, true);
-  window.addEventListener("pointerdown", keyboard, true);
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      if (
+        event.isTrusted &&
+        controller.device === "controller" &&
+        !keyboardWanted(event)
+      )
+        event.stopImmediatePropagation();
+    },
+    true,
+  );
   controller.subscribe(() => {
     document.body.dataset["input"] = controller.device;
   });

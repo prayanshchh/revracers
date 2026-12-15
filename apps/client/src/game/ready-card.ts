@@ -78,7 +78,6 @@ export function readyCard(
   pad: PadLink,
   strategy: StrategyChoice | null = null,
 ): Promise<void> {
-  const linked = part(root, "linked");
   const unlinked = part(root, "unlinked");
   const plans = showStrategy(root, strategy);
   root.hidden = false;
@@ -100,10 +99,8 @@ export function readyCard(
       else if (event.key === "ArrowRight") plans.step(1);
     };
     const watch = () => {
-      const connected = pad.connected;
       root.classList.toggle("behind", pad.panelOpen);
-      linked.hidden = !connected;
-      unlinked.hidden = connected;
+      unlinked.hidden = pad.connected;
       frame = requestAnimationFrame(watch);
     };
     window.addEventListener("keydown", onKey, true);

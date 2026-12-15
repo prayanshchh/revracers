@@ -14,6 +14,7 @@ import {
   pausedLabel,
   screenKeys,
 } from "../../apps/client/src/game/controller-menus.ts";
+import { InputSources } from "../../apps/client/src/game/input-sources.ts";
 
 class FakePad {
   readonly buttons = Array.from({ length: 17 }, () => 0);
@@ -68,6 +69,8 @@ interface Rig {
   painted: (KeyMap | null)[];
   overlay: { on: boolean };
   store: ControllerBindingStore;
+  clock: { now: number };
+  sources: InputSources;
   controller: Controller;
 }
 
@@ -78,7 +81,9 @@ function rig(): Rig {
   const painted: (KeyMap | null)[] = [];
   const overlay = { on: false };
   const store = new ControllerBindingStore();
-  const controller = new Controller(store);
+  const clock = { now: 1000 };
+  const sources = new InputSources(null, () => clock.now);
+  const controller = new Controller(store, sources);
   controller.use({
     gamepads: () => pads.map((p) => p.gamepad),
     emit: (type, key, repeat) => {
@@ -91,7 +96,27 @@ function rig(): Rig {
       painted.push(shown);
     },
   });
-  return { pad, pads, keys, painted, overlay, store, controller };
+  return {
+    pad,
+    pads,
+    keys,
+    painted,
+    overlay,
+    store,
+    clock,
+    sources,
+    controller,
+  };
+}
+
+function sessionStore(): Pick<Storage, "getItem" | "setItem"> {
+  const saved = new Map<string, string>();
+  return {
+    getItem: (key) => saved.get(key) ?? null,
+    setItem: (key, value) => {
+      saved.set(key, value);
+    },
+  };
 }
 
 describe("controller in menus", () => {
@@ -203,21 +228,132 @@ describe("controller in menus", () => {
   });
 });
 
-describe("controller in the race", () => {
-  test("a connected controller lying still does not take over from the keyboard; using it does, and a key gives control back", () => {
-    const { pad, controller } = rig();
-    pad.set("RT", 0.3);
+describe("phone, controller and keyboard", () => {
+  test("a controller that connects after the phone drives, and when it is unplugged the phone drives again", () => {
+    const { pad, pads, clock, sources, controller } = rig();
+    pads.length = 0;
     controller.tick(0, true);
     expect(controller.device).toBe("keyboard");
-    expect(controller.analog()).toBeNull();
-    pad.set("RT", 0.9);
+    sources.set("phone", true);
+    expect(sources.active).toBe("phone");
+
+    clock.now = 2000;
+    pads.push(pad);
+    pad.set("RT", 1);
     controller.tick(0.1, true);
+    expect(sources.active).toBe("controller");
     expect(controller.device).toBe("controller");
-    expect(controller.analog()?.throttle).toBeGreaterThan(0.85);
-    controller.useKeyboard();
+    expect(controller.analog()?.throttle).toBe(1);
+
+    pads.length = 0;
+    controller.tick(0.2, true);
+    expect(sources.active).toBe("phone");
+    expect(controller.device).toBe("keyboard");
     expect(controller.analog()).toBeNull();
   });
 
+  test("a phone that connects after the controller drives: the controller's buttons, sticks, menus and vibration do nothing until the phone leaves", () => {
+    const { pad, keys, clock, sources, controller } = rig();
+    controller.tick(0, true);
+    expect(controller.device).toBe("controller");
+
+    clock.now = 2000;
+    sources.set("phone", true);
+    pad.set("RT", 1);
+    pad.set("A", 1);
+    expect(controller.tick(0.1, true)).toBeNull();
+    expect(controller.device).toBe("keyboard");
+    expect(controller.analog()).toBeNull();
+    controller.rumble(1, 1, 0.15);
+    expect(pad.effects).toEqual([]);
+    pad.set("A", 0);
+    controller.tick(0.2, false);
+    pad.set("A", 1);
+    controller.tick(0.3, false);
+    expect(keys).toEqual([]);
+
+    sources.set("phone", false);
+    expect(controller.tick(0.4, true)?.pressed).toEqual([]);
+    expect(controller.device).toBe("controller");
+    expect(controller.analog()?.throttle).toBe(1);
+  });
+
+  test("the press that first shows the controller to the browser counts, in the race and in menus", () => {
+    const race = rig();
+    race.pads.length = 0;
+    race.controller.tick(0, true);
+    race.pads.push(race.pad);
+    race.pad.set("X", 1);
+    expect(
+      race.controller.tick(0.1, true)?.pressed.map((press) => press.input),
+    ).toEqual(["X"]);
+
+    const menus = rig();
+    menus.pads.length = 0;
+    menus.controller.tick(0, false);
+    menus.pads.push(menus.pad);
+    menus.pad.set("A", 1);
+    menus.controller.tick(0.1, false);
+    expect(menus.keys).toEqual(["down Enter"]);
+  });
+
+  test("after the page reloads for the next session the order holds, whichever of the phone and controller shows up again first", () => {
+    const store = sessionStore();
+    let now = 1000;
+    const before = new InputSources(store, () => now);
+    before.set("phone", true);
+    now = 2000;
+    before.set("controller", true);
+    now = 60_000;
+    before.leave();
+    now = 61_000;
+    const padFirst = new InputSources(store, () => now);
+    padFirst.set("controller", true);
+    now = 62_000;
+    padFirst.set("phone", true);
+    expect(padFirst.active).toBe("controller");
+
+    const swapped = sessionStore();
+    now = 1000;
+    const earlier = new InputSources(swapped, () => now);
+    earlier.set("controller", true);
+    now = 2000;
+    earlier.set("phone", true);
+    now = 60_000;
+    earlier.leave();
+    now = 61_000;
+    const phoneFirst = new InputSources(swapped, () => now);
+    phoneFirst.set("phone", true);
+    now = 62_000;
+    phoneFirst.set("controller", true);
+    expect(phoneFirst.active).toBe("phone");
+  });
+
+  test("a controller first touched more than four minutes after the reload counts as newly connected", () => {
+    const store = sessionStore();
+    let now = 1000;
+    const before = new InputSources(store, () => now);
+    before.set("controller", true);
+    now = 2000;
+    before.set("phone", true);
+    now = 3000;
+    before.leave();
+
+    now = 4000;
+    const inTime = new InputSources(store, () => now);
+    const late = new InputSources(store, () => now);
+    inTime.set("phone", true);
+    late.set("phone", true);
+    now = 3000 + 239_000;
+    inTime.set("controller", true);
+    expect(inTime.active).toBe("phone");
+    now = 3000 + 241_000;
+    late.set("controller", true);
+    expect(late.active).toBe("controller");
+  });
+});
+
+describe("controller in the race", () => {
   test("sticks and triggers go through calibration, steering left is positive, and nothing is sent while a menu is open", () => {
     const { pad, store, controller } = rig();
     controller.tick(0, true);

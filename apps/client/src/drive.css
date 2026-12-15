@@ -46,7 +46,6 @@ button {
 .menu[hidden],
 .results[hidden],
 .pad-panel[hidden],
-.hud .pad-badge[hidden],
 .hud .mfd-damage[hidden],
 .hud [hidden] {
   display: none;
@@ -2309,17 +2308,6 @@ kbd,
   white-space: nowrap;
 }
 
-.pad-badge {
-  right: calc(52px * var(--s));
-  top: calc(250px * var(--s));
-  transform-origin: 100% 0;
-  padding: 8px 14px;
-  background: var(--panel);
-  font-size: 15px;
-  font-weight: 600;
-  text-transform: uppercase;
-}
-
 .menu,
 .results {
   position: fixed;
@@ -3988,12 +3976,6 @@ kbd,
   color: var(--dim);
 }
 
-.ready-card .ready-linked {
-  color: var(--green);
-  font-weight: 700;
-  text-transform: uppercase;
-}
-
 .ready-demo {
   display: grid;
   grid-template-columns: 90px 168px 40px 132px 90px;
@@ -4277,8 +4259,7 @@ kbd,
   display: none;
 }
 
-.flag-panel,
-.pad-badge {
+.flag-panel {
   top: calc(320px * var(--s));
 }
 
