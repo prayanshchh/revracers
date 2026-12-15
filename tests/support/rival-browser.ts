@@ -42,7 +42,6 @@ export async function startWithGuest(
     timeout: 60_000,
   });
   await mate.locator("[data-lobby=ready]").click();
-  await page.keyboard.press("Enter");
   const start = page.locator("[data-lobby=start]");
   await expect(start).toHaveAttribute("aria-disabled", "false");
   await start.click();

@@ -84,6 +84,7 @@ const double gapTimeLimit = 10.0;
 const double troubledShare = 0.5;
 const int marshalSectors = 24;
 const double crashWreckage[] = {unlimited, 2.0, 1.2, 0.8};
+const double vscStopped[] = {unlimited, 15.0, 8.0, 5.0};
 const int outFields = 16;
 
 struct Pass
@@ -96,6 +97,7 @@ struct CarState
 {
     double stopOn = 0;
     double stopAny = 0;
+    double stopNear = 0;
     double crashClock = 0;
     double delta = 0;
     int redSectors = 0;
@@ -242,6 +244,7 @@ Hazard scan(tSituation *s, double dt)
         bool near = edges && lat < left + nearMargin && lat > right - nearMargin;
         c.stopAny = stopped ? c.stopAny + dt : 0;
         c.stopOn = stopped && onTrack ? c.stopOn + dt : 0;
+        c.stopNear = stopped && near ? c.stopNear + dt : 0;
         bool involved = watch && sdStewardsPlayerTrouble(i);
         double wreck = sdCarWreckage(i);
         bool crashed = involved && (stopped || sdStewardsSpun(i, crashLook)) && wreck >= crashWreckage[level];
@@ -251,6 +254,7 @@ Hazard scan(tSituation *s, double dt)
         if (crashed && h.source < 0)
             h.source = i;
         h.sc = h.sc || (interventionsOn && c.crashClock >= crashConfirm);
+        h.vsc = h.vsc || (interventionsOn && involved && c.stopNear >= vscStopped[level]);
         h.any = h.any || (involved && near && (stopped || crashed));
         persistent = persistent || (involved && wreck >= redWreckage && c.stopOn > redStranded);
     }
@@ -322,7 +326,7 @@ void endPeriod(tSituation *s)
         CarState &c = cars[i];
         tCarElt *car = s->cars[i];
         double where = car->_distFromStartLine;
-        if (!racingCar(s, i))
+        if (!racingCar(s, i) || sdCarPuppet(i))
         {
             c.passes.clear();
             continue;
@@ -427,6 +431,8 @@ void place(tSituation *s, const std::vector<int> &grid)
 
 void redFlagLineup(tSituation *s)
 {
+    if (deltaPeriod())
+        endPeriod(s);
     std::vector<int> grid;
     for (int i = 0; i < s->_ncars; i++)
         if (racingCar(s, i))
@@ -441,10 +447,10 @@ void redFlagLineup(tSituation *s)
     enter(RC_SUSPENDED);
 }
 
-void resumeLights(tSituation *s)
+void resumeLights(tSituation *s, double signal)
 {
     countdown = restartLights + restartHold;
-    signalTime = now + countdown;
+    signalTime = signal;
     sdStewardsArmStart(s, signalTime, countdown);
     sdInputRelaunch();
     restarts++;
@@ -592,7 +598,7 @@ void updateCars(tSituation *s, double dt)
                 c.redSectors++;
             c.sector = sector;
         }
-        bool strung = safetyCarOut() && c.caught && c.aheadGap > queueGap && !aiDriven(i);
+        bool strung = safetyCarOut() && c.caught && c.aheadGap > queueGap && !aiDriven(i) && !sdCarPuppet(i);
         c.gapClock = strung ? c.gapClock + dt : 0;
         if (c.gapClock > gapTimeLimit && !c.gapPenalised)
         {
@@ -623,7 +629,7 @@ void notePass(tSituation *s, int i, int k)
         return;
     if (state == RC_RESTART)
     {
-        if (!c.crossed)
+        if (!c.crossed && !sdCarPuppet(i))
             sdStewardsDecide(i, O_RESTART_OVERTAKE, P_DRIVE_THROUGH, 1, k, s->cars[i]->_distFromStartLine, 9.0, 2);
         return;
     }
@@ -702,6 +708,38 @@ bool queueFormed(tSituation *s)
     return racing == 0 || caught >= racing || (caught >= queueShare * racing && now - since > queueTimeout);
 }
 
+void goGreen(tSituation *s)
+{
+    bool quiet = state == RC_LIGHTS && restarts == 0;
+    if (deltaPeriod())
+        endPeriod(s);
+    enter(RC_GREEN);
+    if (!quiet)
+        announce(EV_GREEN, 0);
+}
+
+void endVsc()
+{
+    enter(RC_VSC_ENDING);
+    announce(EV_VSC_ENDING, vscEndingTime);
+}
+
+void safetyCarIn()
+{
+    scLightsOn = false;
+    enter(RC_SC_IN);
+    announce(EV_SC_IN, 0);
+}
+
+void restartBehind(tSituation *s)
+{
+    if (deltaPeriod())
+        endPeriod(s);
+    for (CarState &c : cars)
+        c.crossed = false;
+    enter(RC_RESTART);
+}
+
 void advance(tSituation *s, const Hazard &h, bool pitted)
 {
     switch (state)
@@ -712,11 +750,7 @@ void advance(tSituation *s, const Hazard &h, bool pitted)
         if (initialRolling)
             startRolling(s);
         else
-        {
-            enter(RC_GREEN);
-            if (restarts > 0)
-                announce(EV_GREEN, 0);
-        }
+            goGreen(s);
         break;
     case RC_GREEN:
         if (sdSessionChequered())
@@ -734,60 +768,83 @@ void advance(tSituation *s, const Hazard &h, bool pitted)
         else if (h.sc)
             deploySafetyCar(s);
         else if (cleared(h) && now - since > vscMinimum)
-        {
-            enter(RC_VSC_ENDING);
-            announce(EV_VSC_ENDING, vscEndingTime);
-        }
+            endVsc();
         break;
     case RC_VSC_ENDING:
         if (now - since > vscEndingTime)
-        {
-            endPeriod(s);
-            enter(RC_GREEN);
-            announce(EV_GREEN, 0);
-        }
+            goGreen(s);
         break;
     case RC_SC:
         if (h.red)
             startRed(s);
         else if (cleared(h) && now - since > scMinimum && queueFormed(s))
-        {
-            scLightsOn = false;
-            enter(RC_SC_IN);
-            announce(EV_SC_IN, 0);
-        }
+            safetyCarIn();
         break;
     case RC_SC_IN:
         if (pitted)
-        {
-            endPeriod(s);
-            for (CarState &c : cars)
-                c.crossed = false;
-            enter(RC_RESTART);
-        }
+            restartBehind(s);
         break;
     case RC_RESTART:
     {
         int leader = leaderOnRoad(s);
         if (leader < 0 || cars[leader].crossed)
-        {
-            enter(RC_GREEN);
-            announce(EV_GREEN, 0);
-        }
+            goGreen(s);
         break;
     }
     case RC_RED:
         if (now - since > redSlowdown)
-        {
-            endPeriod(s);
             redFlagLineup(s);
-        }
         break;
     case RC_SUSPENDED:
         if (now - since > suspendedTime)
-            resumeLights(s);
+            resumeLights(s, now + restartLights + restartHold);
         break;
     }
+}
+
+void reach(tSituation *s, State next, double signal)
+{
+    switch (next)
+    {
+    case RC_GREEN:
+        goGreen(s);
+        break;
+    case RC_LIGHTS:
+        resumeLights(s, signal);
+        break;
+    case RC_VSC:
+        deployVsc(s);
+        break;
+    case RC_VSC_ENDING:
+        endVsc();
+        break;
+    case RC_SC:
+        deploySafetyCar(s);
+        break;
+    case RC_SC_IN:
+        if (state == RC_LIGHTS)
+            startRolling(s);
+        else
+            safetyCarIn();
+        break;
+    case RC_RESTART:
+        restartBehind(s);
+        break;
+    case RC_RED:
+        startRed(s);
+        break;
+    case RC_SUSPENDED:
+        redFlagLineup(s);
+        break;
+    }
+}
+
+bool following(tSituation *s)
+{
+    for (int i = 0; i < s->_ncars; i++)
+        if (sdCarPuppet(i))
+            return true;
+    return false;
 }
 
 }
@@ -826,9 +883,12 @@ void sdRaceControlTick(tSituation *s, double dt)
         return;
     now = s->currentTime;
     Hazard h = scan(s, dt);
-    hazardCar = h.source;
     bool pitted = moveSafetyCar(dt);
-    advance(s, h, pitted);
+    if (!following(s))
+    {
+        hazardCar = h.source;
+        advance(s, h, pitted);
+    }
     updateCars(s, dt);
     trackPasses(s);
 }
@@ -875,7 +935,7 @@ EMSCRIPTEN_KEEPALIVE int sdRaceControlDeploy(int which)
 {
     tSituation *s = ReInfo->s;
     now = s->currentTime;
-    if (kind != kindRace || state != RC_GREEN)
+    if (kind != kindRace || state != RC_GREEN || following(s))
         return 0;
     if (which == 1)
         deployVsc(s);
@@ -911,6 +971,48 @@ EMSCRIPTEN_KEEPALIVE void sdRaceControlInfo(double *out)
     out[7] = cars[view].redSectors;
     out[13] = cars[view].aheadGap;
     out[15] = cars[view].caught ? 1 : 0;
+}
+
+EMSCRIPTEN_KEEPALIVE void sdRaceControlShare(double *out)
+{
+    out[0] = state;
+    out[1] = period;
+    out[2] = since;
+    out[3] = signalTime;
+    out[4] = countdown;
+    out[5] = scVisible ? 1 : 0;
+    out[6] = scLightsOn ? 1 : 0;
+    out[7] = scProgress;
+    out[8] = scSpeed;
+    out[9] = scPitDistance;
+    out[10] = lineups;
+    out[11] = restarts;
+    out[12] = hazardCar;
+    out[13] = now;
+}
+
+EMSCRIPTEN_KEEPALIVE void sdRaceControlImpose(const double *in)
+{
+    tSituation *s = ReInfo->s;
+    if (kind != kindRace || (int)cars.size() != s->_ncars)
+        return;
+    hazardCar = (int)in[12];
+    State next = (State)(int)in[0];
+    bool fresh = next != RC_LIGHTS || (int)in[11] > restarts;
+    if (next != state && fresh)
+        reach(s, next, in[3]);
+    double travelled = in[8] * (now - in[13]);
+    period = (State)(int)in[1];
+    since = in[2];
+    signalTime = in[3];
+    countdown = in[4];
+    scVisible = in[5] != 0;
+    scLightsOn = in[6] != 0;
+    scSpeed = in[8];
+    scProgress = in[7] + travelled;
+    scPitDistance = in[9] >= 0 ? std::max(0.0, in[9] + travelled) : -1;
+    lineups = (int)in[10];
+    restarts = (int)in[11];
 }
 
 EMSCRIPTEN_KEEPALIVE int sdSafetyCarPose(double *out)

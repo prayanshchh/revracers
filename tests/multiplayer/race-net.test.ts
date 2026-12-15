@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   bootRaceEngine,
   type CarSync,
+  controlFields,
   type DriveModule,
   netFields,
   RaceDrive,
@@ -12,11 +13,18 @@ import { raceLaunch } from "../../apps/api/src/race-plan.ts";
 import {
   type NetModule,
   OwnCar,
+  RaceControlFollower,
   readSnapshot,
   RemoteCars,
   type Snapshot,
   type Verdict,
 } from "../../apps/client/src/game/race-net.ts";
+import {
+  controlEvent,
+  raceControlState,
+  stage,
+} from "../../apps/client/src/game/stewards.ts";
+import { type Stewarded, stewardMessages } from "../support/stewards.ts";
 import {
   type BotModule,
   clientEngine,
@@ -36,7 +44,10 @@ const raceTicks = 20_000;
 const closeFor = 1000;
 const syncGap = 75;
 
-type Client = BotModule & DriveModule & NetModule;
+type Client = BotModule &
+  DriveModule &
+  NetModule &
+  Stewarded & { _sdRaceControlDeploy(which: number): number };
 
 interface Mail {
   at: number;
@@ -62,6 +73,7 @@ function gap(a: ArrayLike<number>, b: ArrayLike<number>, car: number) {
 }
 
 interface Engines {
+  room: Client;
   server: RaceDrive;
   client: Client;
   cars: number;
@@ -85,7 +97,7 @@ async function engines(slot: number): Promise<Engines> {
   client._sdFieldView(0);
   client._sdCarDriving(0, 1, 0, 0);
   const lightsOut = Math.round((launch.race.countdown * 1000) / 2);
-  return { server, client, cars, lightsOut };
+  return { room, server, client, cars, lightsOut };
 }
 
 class Wire {
@@ -97,8 +109,12 @@ class Wire {
     fieldErrors: [],
     syncs: 0,
   };
+  readonly roomControl = new Map<number, Float64Array>();
+  readonly driverControl = new Map<number, Float64Array>();
   private readonly remote: RemoteCars;
   private readonly own: OwnCar;
+  private readonly control: RaceControlFollower;
+  private readonly shared: number;
   private readonly log = new InputLog();
   private readonly bot: (log: InputLog) => void;
   private readonly input: number;
@@ -115,14 +131,17 @@ class Wire {
     const { client, cars } = e;
     this.remote = new RemoteCars(client, 0, cars);
     this.own = new OwnCar(client, 0, cars);
+    this.control = new RaceControlFollower(client);
+    this.shared = client._malloc(controlFields * 8);
     this.bot = raceBot(client, track, 0.9);
     this.input = client._malloc(inputSize * 8);
     this.seen = client._malloc(cars * netFields * 8);
   }
 
-  race(ticks: number): Run {
+  race(ticks: number, each?: (now: number) => void): Run {
     for (let k = 0; k < lead; k++) this.clientStep();
     for (let now = 0; now < ticks; now++) {
+      each?.(now);
       this.serverStep(now);
       this.deliver(now);
       this.clientStep();
@@ -139,6 +158,7 @@ class Wire {
     if (!this.e.server.step()) return;
     const snapshot = readSnapshot(this.e.server.snapshot());
     this.truth.set(snapshot.tick, snapshot.cars);
+    if (snapshot.control) this.roomControl.set(snapshot.tick, snapshot.control);
     this.toClient.push({ at: now + oneWay, snapshot });
   }
 
@@ -147,6 +167,7 @@ class Wire {
       const mail = this.toClient.shift();
       if (mail?.snapshot) {
         this.remote.heard(mail.snapshot);
+        this.control.heard(mail.snapshot);
         this.judge(mail.snapshot, now);
       }
       if (mail?.sync) {
@@ -178,6 +199,15 @@ class Wire {
     this.log.advance(1);
     if (this.log.tick % snapshotTicks !== 0) return;
     this.own.record(this.log.tick);
+    client._sdRaceControlShare(this.shared);
+    this.driverControl.set(
+      this.log.tick,
+      new Float64Array(
+        client.HEAPF64.buffer,
+        this.shared,
+        controlFields,
+      ).slice(),
+    );
     client._sdCarsNet(this.seen);
     this.mine.set(
       this.log.tick,
@@ -240,4 +270,90 @@ describe("race netcode over a 120 ms round trip against the room's engine", () =
     expect(mean(run.fieldErrors)).toBeLessThan(0.2);
     expect(Math.max(...run.fieldErrors)).toBeLessThan(3);
   }, 300_000);
+});
+
+const controlAt = {
+  state: 0,
+  signal: 3,
+  progress: 7,
+  lineups: 10,
+  restarts: 11,
+} as const;
+const redAt = 6000;
+const safetyCarAt = 23_000;
+const flagsRun = 26_000;
+const followWithin = lead + oneWay + 2 * snapshotTicks;
+
+function firstTick(
+  controls: Map<number, Float64Array>,
+  field: number,
+  value: number,
+): number {
+  for (const [tick, control] of controls)
+    if (tick > redAt && control[field] === value) return tick;
+  return -1;
+}
+
+function announced(m: Client, event: number): number {
+  return stewardMessages(m).filter(
+    (message) => message.stage === stage.control && message.offence === event,
+  ).length;
+}
+
+describe("race control over a 120 ms round trip against the room's engine", () => {
+  test("the room red-flags the race and later sends out the safety car, and the driver sees each call once, within a few frames, with the same lineup, restart lights and safety car position", async () => {
+    const e = await engines(10);
+    const wire = new Wire(e);
+    let safetyCar = 0;
+    wire.race(flagsRun, (now) => {
+      if (now === redAt) expect(e.room._sdRaceControlDeploy(3)).toBe(1);
+      if (now >= safetyCarAt && safetyCar === 0)
+        safetyCar = e.room._sdRaceControlDeploy(2);
+    });
+    expect(safetyCar).toBe(1);
+    const room = wire.roomControl;
+    const driver = wire.driverControl;
+    for (const state of [
+      raceControlState.red,
+      raceControlState.suspended,
+      raceControlState.lights,
+      raceControlState.safetyCar,
+    ]) {
+      const decided = firstTick(room, controlAt.state, state);
+      const seen = firstTick(driver, controlAt.state, state);
+      expect(decided).toBeGreaterThan(redAt);
+      expect(seen).toBeGreaterThanOrEqual(decided);
+      expect(seen - decided).toBeLessThanOrEqual(followWithin);
+    }
+    expect(firstTick(driver, controlAt.lineups, 1)).toBeGreaterThan(redAt);
+    expect(firstTick(driver, controlAt.restarts, 1)).toBeGreaterThan(redAt);
+    const restartSignal = (map: Map<number, Float64Array>) =>
+      [...map.values()].find((control) => control[controlAt.restarts] === 1)?.[
+        controlAt.signal
+      ];
+    expect(restartSignal(driver)).toBe(restartSignal(room));
+    const misses: number[] = [];
+    for (const [tick, control] of room) {
+      const mine = driver.get(tick);
+      if (!mine || control[controlAt.state] !== raceControlState.safetyCar)
+        continue;
+      if (mine[controlAt.state] !== raceControlState.safetyCar) continue;
+      misses.push(
+        Math.abs(
+          (mine[controlAt.progress] ?? 0) - (control[controlAt.progress] ?? 0),
+        ),
+      );
+    }
+    expect(misses.length).toBeGreaterThan(100);
+    expect(Math.max(...misses)).toBeLessThan(0.3);
+    for (const event of [
+      controlEvent.red,
+      controlEvent.suspended,
+      controlEvent.resume,
+      controlEvent.green,
+      controlEvent.safetyCar,
+    ])
+      expect(announced(e.client, event)).toBe(announced(e.room, event));
+    expect(announced(e.client, controlEvent.safetyCar)).toBe(1);
+  }, 600_000);
 });

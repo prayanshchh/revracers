@@ -1,5 +1,7 @@
 import {
   type CarSync,
+  controlFields,
+  controlOffset,
   decodeState,
   netFields,
   type Service,
@@ -28,6 +30,7 @@ export interface NetModule {
     compound: number,
   ): void;
   _sdFieldPuppet(index: number, on: number): void;
+  _sdRaceControlImpose(values: number): void;
 }
 
 export interface Snapshot {
@@ -35,6 +38,7 @@ export interface Snapshot {
   hashes: number[];
   cars: Float32Array;
   count: number;
+  control: Float64Array | null;
 }
 
 const net = {
@@ -75,7 +79,30 @@ export function readSnapshot(buffer: ArrayBuffer): Snapshot {
       snapshotHeader + humans * 4 + count * netFields * 4,
     ),
   );
-  return { tick, hashes, cars, count };
+  const at = controlOffset(count, humans);
+  const control =
+    buffer.byteLength >= at + controlFields * 8
+      ? Float64Array.from({ length: controlFields }, (_, k) =>
+          view.getFloat64(at + k * 8, true),
+        )
+      : null;
+  return { tick, hashes, cars, count, control };
+}
+
+export class RaceControlFollower {
+  private readonly buffer: number;
+  private lastTick = -1;
+
+  constructor(private readonly module: NetModule) {
+    this.buffer = module._malloc(controlFields * 8);
+  }
+
+  heard(snapshot: Snapshot): void {
+    if (!snapshot.control || snapshot.tick <= this.lastTick) return;
+    this.lastTick = snapshot.tick;
+    this.module.HEAPF64.set(snapshot.control, this.buffer / 8);
+    this.module._sdRaceControlImpose(this.buffer);
+  }
 }
 
 function wrapAngle(angle: number): number {

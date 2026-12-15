@@ -93,6 +93,31 @@ export interface RoomState {
   race?: RaceHandle | null;
 }
 
+const fewestRacers = 2;
+
+interface StartingView {
+  phase: Phase;
+  hostId: string | null;
+  members: { id: string; ready: boolean; connected: boolean }[];
+}
+
+export function startingLine(view: StartingView): string[] {
+  const hostHere = view.members.some(
+    (member) => member.id === view.hostId && member.connected,
+  );
+  if (!hostHere) return [];
+  return view.members
+    .filter(
+      (member) =>
+        member.connected && (member.ready || member.id === view.hostId),
+    )
+    .map((member) => member.id);
+}
+
+export function canStart(view: StartingView): boolean {
+  return view.phase === "lobby" && startingLine(view).length >= fewestRacers;
+}
+
 export type Refusal = "full" | "team" | "number";
 
 export interface Taken {
@@ -230,17 +255,13 @@ export class Lobby {
   }
 
   get canStart(): boolean {
-    const present = this.state.members.filter((member) => member.connected);
-    return (
-      this.state.phase === "lobby" &&
-      present.some((member) => member.id === this.state.hostId) &&
-      present.every((member) => member.ready)
-    );
+    return canStart(this.state);
   }
 
   start(id: string): Entrant[] | null {
     if (id !== this.state.hostId || !this.canStart) return null;
-    const racers = this.members.filter((member) => member.connected);
+    const line = startingLine(this.state);
+    const racers = this.members.filter((member) => line.includes(member.id));
     this.state.phase = "starting";
     this.state.racers = racers.map((member) => member.id);
     return racers.map(entrantOf);

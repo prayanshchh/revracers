@@ -38,6 +38,7 @@ export interface DriveModule extends ReplayModule, SeatModule {
   ): void;
   _sdFieldCarAutopilot(index: number, on: number): void;
   _sdRaceClock(out: number): void;
+  _sdRaceControlShare(out: number): void;
   _sdTiming(out: number): void;
   _sdStewardsCar(index: number, out: number): void;
 }
@@ -87,9 +88,14 @@ const maxBacklog = 600;
 const maxServices = 8;
 
 export const snapshotHeader = 8;
+export const controlFields = 14;
+
+export function controlOffset(cars: number, humans: number): number {
+  return snapshotHeader + humans * 4 + cars * netFields * 4;
+}
 
 function snapshotBytes(cars: number, humans: number): number {
-  return snapshotHeader + humans * 4 + cars * netFields * 4;
+  return controlOffset(cars, humans) + controlFields * 8;
 }
 
 function encodeState(bytes: Uint8Array): string {
@@ -261,6 +267,16 @@ export class RaceDrive {
       snapshotHeader + this.humans.length * 4,
       this.cars * netFields,
     ).set(values);
+    this.module._sdRaceControlShare(this.scratch);
+    const control = new Float64Array(
+      this.module.HEAPF64.buffer,
+      this.scratch,
+      controlFields,
+    );
+    const at = controlOffset(this.cars, this.humans.length);
+    control.forEach((value, k) => {
+      view.setFloat64(at + k * 8, value, true);
+    });
     return buffer;
   }
 

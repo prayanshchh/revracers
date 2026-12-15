@@ -247,16 +247,19 @@ describe("leaving and hosting", () => {
 });
 
 describe("starting a race", () => {
-  test("only the host starts, once every connected driver is ready, and the grid is join order", () => {
+  test("only the host starts, as soon as one other connected driver is ready, and only the host and the ready drivers race, in join order", () => {
     const host = driver();
-    const guest = driver();
     const away = driver();
+    const guest = driver();
+    const idle = driver();
     const lobby = opened(host);
     enter(lobby, host);
+    expect(lobby.canStart).toBe(false);
     enter(lobby, away);
     enter(lobby, guest);
+    enter(lobby, idle);
+    lobby.setReady(away.id, true);
     lobby.disconnect(away.id);
-    lobby.setReady(host.id, true);
     expect(lobby.canStart).toBe(false);
     expect(lobby.start(host.id)).toBeNull();
     lobby.setReady(guest.id, true);
@@ -265,20 +268,28 @@ describe("starting a race", () => {
     const grid = lobby.start(host.id);
     expect(grid?.map((entrant) => entrant.id)).toEqual([host.id, guest.id]);
     expect(lobby.view().phase).toBe("starting");
-    expect(lobby.setReady(guest.id, false)).toBe(false);
+    expect(lobby.view().racers).toEqual([host.id, guest.id]);
+    expect(lobby.member(idle.id)).toBeDefined();
+    expect(lobby.setReady(idle.id, true)).toBe(false);
   });
 
   test("drivers who join during a race wait in the lobby, racers keep their seats, and the same lobby reopens afterwards", () => {
     const host = driver();
+    const mate = driver();
     const lobby = opened(host);
     enter(lobby, host);
-    lobby.setReady(host.id, true);
+    enter(lobby, mate);
+    lobby.setReady(mate.id, true);
     lobby.start(host.id);
     const late = driver();
     enter(lobby, late);
     expect(lobby.summary().phase).toBe("starting");
-    expect(lobby.racers().map((entrant) => entrant.id)).toEqual([host.id]);
+    expect(lobby.racers().map((entrant) => entrant.id)).toEqual([
+      host.id,
+      mate.id,
+    ]);
     lobby.disconnect(host.id);
+    lobby.disconnect(mate.id);
     now += 30 * minute;
     lobby.sweep();
     expect(lobby.member(host.id)).toBeDefined();

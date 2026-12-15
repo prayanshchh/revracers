@@ -187,20 +187,22 @@ function stopOnTrack(
   const pilot = new Pilot(m, 0.85);
   holdOnGrid(m);
   let stoppedAt = -1;
-  let deployedAt = -1;
-  const seen = new Set<number>();
+  const first = new Map<number, number>();
   for (let s = 0; s < 2 * lapSeconds * 500; s++) {
     if (stopStep(m, pilot, where) && stoppedAt < 0) {
       stoppedAt = time(m);
       crashAt(m, crash, wrecked);
     }
     const state = controlState(m);
-    seen.add(state);
-    if (state === raceControlState.safetyCar && deployedAt < 0)
-      deployedAt = time(m);
+    if (!first.has(state)) first.set(state, time(m));
     if (stoppedAt > 0 && time(m) > stoppedAt + hold) break;
   }
-  return { stoppedAt, deployedAt, seen: [...seen] };
+  return {
+    stoppedAt,
+    deployedAt: first.get(raceControlState.safetyCar) ?? -1,
+    vscAt: first.get(raceControlState.vsc) ?? -1,
+    seen: [...first.keys()],
+  };
 }
 
 describe.runIf(existsSync(wasm))("race control", () => {
@@ -234,6 +236,16 @@ describe.runIf(existsSync(wasm))("race control", () => {
     expect(stoppedAt).toBeGreaterThan(0);
     expect(deployedAt - stoppedAt).toBeGreaterThan(1);
     expect(deployedAt - stoppedAt).toBeLessThan(6);
+  }, 600_000);
+
+  test("with interventions switched on, a player stopped on track without a crash brings out the virtual safety car after about 8 seconds, never the safety car", async () => {
+    const m = await race(3, {}, false);
+    m._sdRaceControlInterventions(1);
+    const { stoppedAt, vscAt, seen } = stopOnTrack(m, 3000, 0, 25);
+    expect(stoppedAt).toBeGreaterThan(0);
+    expect(vscAt - stoppedAt).toBeGreaterThan(7);
+    expect(vscAt - stoppedAt).toBeLessThan(10);
+    expect(seen).not.toContain(raceControlState.safetyCar);
   }, 600_000);
 
   test("heavy damage on a car that keeps driving raises no flag and no safety car", async () => {

@@ -344,3 +344,71 @@
 .front-number.taken {
   text-decoration: line-through;
 }
+
+.lobby-confirm {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  background: rgb(6 4 10 / 62%);
+  backdrop-filter: blur(6px);
+}
+
+.lobby-confirm[hidden] {
+  display: none;
+}
+
+.lobby-confirm-card {
+  display: grid;
+  gap: 18px;
+  box-sizing: border-box;
+  width: 760px;
+  padding: 34px 38px;
+  border-radius: 8px;
+  background: rgb(14 12 20 / 94%);
+  color: #fff;
+}
+
+.lobby-confirm-card h2 {
+  margin: 0;
+  font-size: 34px;
+  font-weight: 800;
+  font-stretch: 122%;
+  text-transform: uppercase;
+}
+
+.lobby-confirm-card p {
+  margin: 0;
+  color: rgb(255 255 255 / 78%);
+  font-size: 20px;
+  line-height: 1.45;
+}
+
+.lobby-confirm-card .lobby-confirm-format {
+  color: #fff;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.lobby-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.lobby-confirm-actions .prompt {
+  padding: 10px 16px;
+  cursor: pointer;
+}
+
+.lobby-confirm-actions .prompt.primary {
+  border-radius: 3px;
+  background: #e10600;
+  font-weight: 700;
+}
+
+.lobby-confirm-actions .prompt.primary .btn-glyph {
+  border-color: #fff;
+}

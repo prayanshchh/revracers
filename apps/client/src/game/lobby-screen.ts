@@ -1,5 +1,10 @@
 import { renderSVG } from "uqr";
-import type { LobbyDriver, LobbyView } from "../../../api/src/lobby.ts";
+import {
+  canStart,
+  type LobbyDriver,
+  type LobbyView,
+  startingLine,
+} from "../../../api/src/lobby.ts";
 import { button, el, prompt } from "./dom.ts";
 import { countryName, flagUrl } from "./flags.ts";
 import { formatShort } from "./qualifying-format.ts";
@@ -94,13 +99,10 @@ export function linkScreen(
   );
 }
 
-function canStart(view: LobbyView): boolean {
-  const present = view.members.filter((member) => member.connected);
-  return (
-    view.phase === "lobby" &&
-    present.some((member) => member.id === view.hostId) &&
-    present.every((member) => member.ready)
-  );
+const namesShown = 4;
+
+function isReady(driver: LobbyDriver, view: LobbyView): boolean {
+  return driver.ready || driver.id === view.hostId;
 }
 
 function stateText(driver: LobbyDriver, view: LobbyView): string {
@@ -108,7 +110,15 @@ function stateText(driver: LobbyDriver, view: LobbyView): string {
   if (racing) return "Racing";
   if (!driver.connected) return "Reconnecting";
   if (view.phase === "starting") return "Waiting";
-  return driver.ready ? "Ready" : "Not Ready";
+  return isReady(driver, view) ? "Ready" : "Not Ready";
+}
+
+function nameList(names: string[]): string {
+  const shown = names.slice(0, namesShown);
+  const more = names.length - shown.length;
+  if (more > 0) return `${shown.join(", ")} and ${String(more)} more`;
+  if (shown.length < 2) return shown.join("");
+  return `${shown.slice(0, -1).join(", ")} and ${shown.at(-1) ?? ""}`;
 }
 
 export class LobbyScreen {
@@ -126,6 +136,8 @@ export class LobbyScreen {
     void this.copy();
   });
   private readonly qr = el("div", "lobby-qr");
+  private readonly confirm = el("div", "lobby-confirm");
+  private confirming = false;
   private readonly readyPrompt = prompt("↵", "Ready");
   private readonly startPrompt = prompt("S", "Start Race");
   private readonly leavePrompt = prompt("Esc", "Leave");
@@ -137,6 +149,8 @@ export class LobbyScreen {
     private readonly actions: LobbyActions,
   ) {
     this.link.dataset["lobby"] = "link";
+    this.confirm.dataset["lobby"] = "confirm";
+    this.confirm.hidden = true;
     this.copyButton.dataset["lobby"] = "copy";
     this.readyPrompt.dataset["lobby"] = "ready";
     this.startPrompt.dataset["lobby"] = "start";
@@ -180,12 +194,15 @@ export class LobbyScreen {
     this.paintHead(view, racing);
     this.paintGrid(view);
     this.paintFoot(view);
+    if (this.confirming) this.askToStart(view);
   }
 
   private keys(): Keys {
     return {
       Enter: () => {
-        this.toggleReady();
+        if (this.confirming) this.confirmStart();
+        else if (this.hosting) this.start();
+        else this.toggleReady();
       },
       s: () => {
         this.start();
@@ -196,7 +213,8 @@ export class LobbyScreen {
       c: () => void this.copy(),
       C: () => void this.copy(),
       Escape: () => {
-        this.leave();
+        if (this.confirming) this.closeConfirm();
+        else this.leave();
       },
     };
   }
@@ -229,6 +247,7 @@ export class LobbyScreen {
       this.grid,
       invite,
       card,
+      this.confirm,
     );
     this.page.dataset["code"] = view.code;
     this.screen.show(this.keys(), this.page, foot);
@@ -268,14 +287,29 @@ export class LobbyScreen {
   }
 
   private readiness(view: LobbyView, hostName: string): string {
-    const present = view.members.filter((member) => member.connected);
-    const ready = present.filter((member) => member.ready).length;
     if (view.phase !== "lobby") return "The race is starting";
+    const ready = startingLine(view).length;
+    const total = view.members.length;
+    const counted = `${String(ready)} of ${String(total)} drivers ready`;
+    if (this.hosting) return this.hostReadiness(view, counted, total);
+    if (this.me?.ready !== true)
+      return `${counted}. Press Enter when you're ready.`;
+    return ready === total
+      ? `Everyone is ready. Waiting for ${hostName} to start.`
+      : `${counted}. ${hostName} can start the race any time.`;
+  }
+
+  private hostReadiness(
+    view: LobbyView,
+    counted: string,
+    total: number,
+  ): string {
+    if (total < 2) return "Share the link. You need at least one more driver.";
     if (!canStart(view))
-      return `${String(ready)} of ${String(present.length)} drivers ready`;
-    return this.hosting
+      return `${counted}. You can start once another driver is ready.`;
+    return startingLine(view).length === total
       ? "Everyone is ready. Press S to start the race."
-      : `Everyone is ready. Waiting for ${hostName} to start.`;
+      : `${counted}. Press S to start now, or wait for the rest.`;
   }
 
   private paintGrid(view: LobbyView): void {
@@ -290,7 +324,7 @@ export class LobbyScreen {
     const team = teamOf(driver.team);
     const row = el("li", "lobby-slot");
     row.dataset["driver"] = driver.id;
-    row.dataset["ready"] = String(driver.ready);
+    row.dataset["ready"] = String(isReady(driver, view));
     row.dataset["connected"] = String(driver.connected);
     row.dataset["host"] = String(driver.id === view.hostId);
     row.classList.toggle("you", driver.id === this.you);
@@ -331,7 +365,8 @@ export class LobbyScreen {
   private paintFoot(view: LobbyView): void {
     const lobby = view.phase === "lobby";
     const ready = this.me?.ready === true;
-    this.readyPrompt.hidden = !lobby;
+    this.readyPrompt.hidden = !lobby || this.hosting;
+    this.startPrompt.classList.toggle("primary", this.hosting);
     this.readyPrompt.lastElementChild?.replaceChildren(
       ready ? "Not Ready" : "Ready",
     );
@@ -350,7 +385,69 @@ export class LobbyScreen {
   }
 
   private start(): void {
-    if (this.view && this.hosting && canStart(this.view)) this.actions.start();
+    const view = this.view;
+    if (!view || !this.hosting || !canStart(view) || this.lost) return;
+    if (startingLine(view).length === view.members.length) {
+      this.actions.start();
+      return;
+    }
+    this.confirming = true;
+    this.askToStart(view);
+  }
+
+  private askToStart(view: LobbyView): void {
+    const line = startingLine(view);
+    const left = view.members.filter((member) => !line.includes(member.id));
+    if (!this.hosting || !canStart(view) || left.length === 0) {
+      this.closeConfirm();
+      return;
+    }
+    const racing = line.length;
+    const title = `Only ${String(racing)} of ${String(view.members.length)} drivers are ready`;
+    const who = nameList(left.map(fullName));
+    const verb = left.length === 1 ? "isn't" : "aren't";
+    const go = prompt("↵", "Start Race");
+    go.classList.add("primary");
+    go.dataset["lobby"] = "confirm-start";
+    go.addEventListener("click", () => {
+      this.confirmStart();
+    });
+    const wait = prompt("Esc", "Wait");
+    wait.dataset["lobby"] = "confirm-wait";
+    wait.addEventListener("click", () => {
+      this.closeConfirm();
+    });
+    const actions = el("div", "lobby-confirm-actions");
+    actions.append(go, wait);
+    const box = el("section", "lobby-confirm-card");
+    box.append(
+      el("h2", "", title),
+      el(
+        "p",
+        "",
+        `${who} ${verb} ready. If you start now, they sit this race out and wait in the lobby for the next one.`,
+      ),
+      el(
+        "p",
+        "lobby-confirm-format",
+        `${String(racing)} drivers race · ${formatShort(racing)}`,
+      ),
+      actions,
+    );
+    this.confirm.replaceChildren(box);
+    this.confirm.hidden = false;
+  }
+
+  private confirmStart(): void {
+    const view = this.view;
+    this.closeConfirm();
+    if (view && this.hosting && canStart(view)) this.actions.start();
+  }
+
+  private closeConfirm(): void {
+    this.confirming = false;
+    this.confirm.hidden = true;
+    this.confirm.replaceChildren();
   }
 
   private leave(): void {

@@ -177,13 +177,18 @@ test.describe("multiplayer lobby and race links", () => {
   });
 
   if (lfsCheckedOut) {
-    test("a returning driver opening the link lands straight in the lobby, and once everyone is ready the host's start takes both drivers into their one qualifying session", async ({
+    test("the host can start once one other driver is ready, is warned who will sit the race out, and the driver who wasn't ready waits in the lobby while the others qualify", async ({
       page,
       context,
       rival,
       baseURL,
     }) => {
       const code = await hostRoom(page, context);
+      const start = page.locator("[data-lobby=start]");
+      await expect(start).toHaveAttribute("aria-disabled", "true");
+      await expect(page.locator("[data-lobby=ready]")).toBeHidden();
+      await expect(slot(page, "Rao")).toHaveAttribute("data-ready", "true");
+
       const mate = await returningMate(rival, baseURL, code);
       await expect(mate.page.locator("[data-lobby=format]")).toHaveText(
         "Qualifying: one 5-minute session",
@@ -194,37 +199,11 @@ test.describe("multiplayer lobby and race links", () => {
         ),
       ).toEqual(["connecting", "open"]);
       await expect(slot(page, "Sato")).toHaveAttribute("data-ready", "false");
-
-      const start = page.locator("[data-lobby=start]");
       await expect(start).toHaveAttribute("aria-disabled", "true");
       await mate.page.locator("[data-lobby=ready]").click();
       await expect(slot(page, "Sato")).toHaveAttribute("data-ready", "true");
-      await expect(start).toHaveAttribute("aria-disabled", "true");
-      await expect(mate.page.locator("[data-lobby=start]")).toBeHidden();
-      await page.keyboard.press("Enter");
-      await expect(slot(mate.page, "Rao")).toHaveAttribute(
-        "data-ready",
-        "true",
-      );
       await expect(start).toHaveAttribute("aria-disabled", "false");
-      await start.click();
-
-      for (const each of [page, mate.page]) {
-        await expect(each.locator("body")).toHaveAttribute(
-          "data-multiplayer-race",
-          "session",
-          { timeout: 240_000 },
-        );
-        await expect(each.locator("[data-garage=title]")).toHaveText(
-          "Qualifying",
-        );
-        await expect(
-          each.locator("[data-garage=rows] tr", { hasText: "Rao" }),
-        ).toBeVisible();
-        await expect(
-          each.locator("[data-garage=rows] tr", { hasText: "Sato" }),
-        ).toBeVisible();
-      }
+      await expect(mate.page.locator("[data-lobby=start]")).toBeHidden();
 
       const late = await guest(rival, baseURL);
       await seedPlayer(late.context, {
@@ -237,8 +216,42 @@ test.describe("multiplayer lobby and race links", () => {
       await late.page.goto(`/race/${code}`);
       await expect(late.page.locator("body")).toHaveAttribute(
         "data-lobby",
-        "racing",
+        "open",
         { timeout: 60_000 },
+      );
+      await expect(page.locator(".lobby-status")).toContainText(
+        "2 of 3 drivers ready",
+      );
+
+      const warning = page.locator("[data-lobby=confirm]");
+      await start.click();
+      await expect(warning).toBeVisible();
+      await expect(warning).toContainText("Only 2 of 3 drivers are ready");
+      await expect(warning).toContainText("Noor Haddad isn't ready");
+      await expect(warning).toContainText(
+        "2 drivers race · Qualifying: one 5-minute session",
+      );
+      await page.keyboard.press("Escape");
+      await expect(warning).toBeHidden();
+      await expect(page.locator("body")).toHaveAttribute("data-lobby", "open");
+      await start.click();
+      await page.locator("[data-lobby=confirm-start]").click();
+
+      for (const each of [page, mate.page]) {
+        await expect(each.locator("body")).toHaveAttribute(
+          "data-multiplayer-race",
+          "session",
+          { timeout: 240_000 },
+        );
+        await expect(each.locator("[data-garage=title]")).toHaveText(
+          "Qualifying",
+        );
+        await expect(each.locator("[data-garage=rows] tr")).toHaveCount(2);
+      }
+
+      await expect(late.page.locator("body")).toHaveAttribute(
+        "data-lobby",
+        "racing",
       );
       for (const name of ["Rao", "Sato"])
         await expect(slot(late.page, name).locator(".lobby-state")).toHaveText(

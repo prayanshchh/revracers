@@ -12,6 +12,7 @@ import {
   type NetModule,
   OwnCar,
   RaceClock,
+  RaceControlFollower,
   readSnapshot,
   RemoteCars,
   type Verdict,
@@ -102,6 +103,7 @@ export class SharedRaceFlow {
   private readonly clock = new RaceClock();
   private readonly remote: RemoteCars;
   private readonly own: OwnCar;
+  private readonly control: RaceControlFollower;
   private readonly slot: number;
   private started = false;
   private sentAt = 0;
@@ -121,6 +123,7 @@ export class SharedRaceFlow {
     const count = ctx.field.entrants.length;
     this.remote = new RemoteCars(ctx.module, ctx.seat.index, count);
     this.own = new OwnCar(ctx.module, ctx.seat.index, count);
+    this.control = new RaceControlFollower(ctx.module);
     this.slot = ctx.plan.humans.findIndex(
       (human) => human.index === ctx.seat.index,
     );
@@ -171,6 +174,7 @@ export class SharedRaceFlow {
   bytes(data: ArrayBuffer): void {
     const snapshot = readSnapshot(data);
     this.remote.heard(snapshot);
+    this.control.heard(snapshot);
     const verdict = this.own.verdict(snapshot, this.slot);
     if (verdict) this.judge(verdict, snapshot.tick);
   }

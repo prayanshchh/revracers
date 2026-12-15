@@ -84,6 +84,8 @@ declare module "*/wasm/speed-dreams.js" {
     _sdCarsPose(values: number, count: number): void;
     _sdFieldPuppet(index: number, on: number): void;
     _sdRaceClock(out: number): void;
+    _sdRaceControlShare(out: number): void;
+    _sdRaceControlImpose(values: number): void;
     _sdCarResimBegin(currentTime: number, lastRobot: number): void;
     _sdCarResimStep(index: number): void;
     _sdCarResimEnd(): void;

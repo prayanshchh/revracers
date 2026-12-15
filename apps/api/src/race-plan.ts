@@ -89,10 +89,10 @@ const flagLapShare = 1.5;
 const steadyPace = 1;
 const wearShortestRace = 28;
 const raceRules = {
-  safetyCar: 0,
-  redFlags: false,
+  safetyCar: standardSafetyCar,
+  redFlags: true,
   rollingStart: false,
-  interventions: false,
+  interventions: true,
 };
 
 function nearestSlot(hour: number): string {
