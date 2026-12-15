@@ -102,13 +102,14 @@ export function linkScreen(
 const namesShown = 4;
 
 function isReady(driver: LobbyDriver, view: LobbyView): boolean {
-  return driver.ready || driver.id === view.hostId;
+  return driver.team !== "" && (driver.ready || driver.id === view.hostId);
 }
 
 function stateText(driver: LobbyDriver, view: LobbyView): string {
   const racing = view.phase === "starting" && view.racers.includes(driver.id);
   if (racing) return "Racing";
   if (!driver.connected) return "Reconnecting";
+  if (driver.team === "") return "Choosing Team";
   if (view.phase === "starting") return "Waiting";
   return isReady(driver, view) ? "Ready" : "Not Ready";
 }
@@ -334,7 +335,9 @@ export class LobbyScreen {
     const name = el("span", "lobby-name");
     name.append(el("span", "", driver.firstName), el("b", "", driver.lastName));
     const teamBox = el("span", "lobby-team");
-    teamBox.append(teamLogo(team.id, team.brand), el("span", "", team.name));
+    if (driver.team === "") teamBox.append(el("span", "", "No team"));
+    else
+      teamBox.append(teamLogo(team.id, team.brand), el("span", "", team.name));
     const badges = el("span", "lobby-badges");
     if (driver.id === view.hostId) badges.append(el("i", "lobby-host", "Host"));
     if (driver.id === this.you) badges.append(el("i", "lobby-you", "You"));

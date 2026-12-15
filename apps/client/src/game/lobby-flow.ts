@@ -1,5 +1,6 @@
 import type {
   Entrant,
+  LobbyDriver,
   LobbyView,
   RaceTicket,
   RoomSummary,
@@ -20,6 +21,7 @@ import { type SharedStart, startMultiplayerRace } from "./multiplayer-race.ts";
 import type { RaceLink } from "./race-link.ts";
 import { gameAudio } from "./school-early.ts";
 import type { Settings } from "./settings.ts";
+import { teamOf } from "./teams.ts";
 import { warmEvent } from "./warm-cache.ts";
 
 export interface LobbyDeps {
@@ -44,21 +46,21 @@ function nameOf(person: {
 }
 
 function roomSettings(settings: Settings): RaceSettings {
-  const { track, compound, tyreWear, startType } = settings;
+  const { track, compound, tyreWear } = settings;
   const { timeOfDay, clouds, rain, season } = settings;
-  const { laps, weatherSeed, buildUp } = settings;
+  const { laps, weatherSeed } = settings;
   return {
     track,
     compound,
     tyreWear,
-    startType,
+    startType: "standing",
     timeOfDay,
     clouds,
     rain,
     season,
     laps,
     weatherSeed,
-    buildUp,
+    buildUp: false,
   } as RaceSettings;
 }
 
@@ -74,6 +76,12 @@ function racersOf(view: LobbyView): Entrant[] {
     const { firstName, lastName, nationality, number, team } = member;
     return [{ id, firstName, lastName, nationality, number, team }];
   });
+}
+
+function lostSeatNote(me: LobbyDriver): string {
+  const lost = me.lostSeat;
+  if (!lost) return "Your team is full. Please choose a different one.";
+  return `${lost.to} ranks higher on the leaderboards and took your ${teamOf(lost.team).name} seat. Please choose a different team.`;
 }
 
 function stopAt(deps: LobbyDeps, state: LinkState, retry?: () => void): void {
@@ -103,6 +111,7 @@ class Room {
   private line: LobbyLine;
   private readonly screen: LobbyScreen;
   private racing = false;
+  private picking = false;
   private you = "";
 
   constructor(
@@ -157,6 +166,12 @@ class Room {
 
   private lobby(view: LobbyView, you: string, race: RaceTicket | null): void {
     this.you = you;
+    if (this.picking) return;
+    const me = view.members.find((member) => member.id === you);
+    if (view.phase === "lobby" && me?.team === "") {
+      void this.chooseAgain(me);
+      return;
+    }
     this.screen.connection(false);
     if (view.phase === "starting" && view.racers.includes(you))
       this.begin(view.settings, racersOf(view), race);
@@ -204,18 +219,33 @@ class Room {
       stopAt(this.deps, reason === "gone" ? "expired" : "replaced");
   }
 
-  private async pickAgain(only: "team" | "number", taken: Taken) {
+  private async chooseAgain(me: LobbyDriver): Promise<void> {
+    this.picking = true;
+    const summary = await roomApi.summary(this.code).catch(() => null);
+    const taken: Taken = summary ?? { teams: [], claimable: [], numbers: [] };
+    await this.pickAgain("team", taken, lostSeatNote(me));
+  }
+
+  private async pickAgain(
+    only: "team" | "number",
+    taken: Taken,
+    note?: string,
+  ) {
+    this.picking = true;
     this.deps.status("");
     markLobby("onboarding");
     const entry: RoomEntry = { host: this.host, ...taken, only };
+    if (note) entry.note = note;
     this.driver = await this.deps.front.onboard(this.driver, entry);
     rememberDriver(this.driver);
     this.deps.settings.car = this.driver.team ?? this.deps.settings.car;
     warmEvent(this.deps.settings);
+    this.picking = false;
     this.reopen();
   }
 
   private reopen(): void {
+    this.line.close();
     this.deps.status(joining);
     markLobby("connecting");
     this.deps.front.lobbyStage();
@@ -268,8 +298,13 @@ export async function joinRace(
     }
     deps.status("");
     markLobby("onboarding");
-    const { teams, numbers } = summary;
-    driver = await deps.front.onboard(driver, { host, teams, numbers });
+    const { teams, claimable, numbers } = summary;
+    driver = await deps.front.onboard(driver, {
+      host,
+      teams,
+      claimable,
+      numbers,
+    });
     rememberDriver(driver);
   }
   return enterLobby(link.code, driver, deps, host);

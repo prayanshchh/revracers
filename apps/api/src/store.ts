@@ -462,6 +462,31 @@ interface BoardRow {
   set_at: Date | string;
 }
 
+const cleanLap =
+  "l.valid AND NOT l.flashback AND array_position(l.sector_ms, NULL) IS NULL";
+
+export async function rankingScore(db: Db, driverId: string): Promise<number> {
+  const rows = await db.query<{ score: number | null }>(
+    `WITH best AS (
+       SELECT DISTINCT ON (l.track, l.car, l.driver_id) l.track, l.car,
+         l.driver_id, l.time_ms, l.set_at
+       FROM laps l JOIN drivers d ON d.id = l.driver_id
+       WHERE ${cleanLap}
+       ORDER BY l.track, l.car, l.driver_id, l.time_ms, l.set_at
+     ), ranked AS (
+       SELECT driver_id,
+         row_number() OVER (PARTITION BY track, car
+           ORDER BY time_ms, set_at, driver_id) AS position,
+         count(*) OVER (PARTITION BY track, car) AS drivers
+       FROM best
+     )
+     SELECT sum((drivers - position + 1)::float8 / drivers) AS score
+     FROM ranked WHERE driver_id = $1::uuid`,
+    [driverId],
+  );
+  return rows[0]?.score ?? 0;
+}
+
 export async function leaderboard(
   db: Db,
   track: string,
@@ -475,8 +500,7 @@ export async function leaderboard(
        SELECT DISTINCT ON (l.driver_id) l.driver_id, l.time_ms, l.compound,
          l.set_at
        FROM laps l
-       WHERE l.track = $1 AND l.car = $2 AND l.valid AND NOT l.flashback
-         AND array_position(l.sector_ms, NULL) IS NULL
+       WHERE l.track = $1 AND l.car = $2 AND ${cleanLap}
        ORDER BY l.driver_id, l.time_ms, l.set_at
      ), ranked AS (
        SELECT b.*, d.first_name, d.last_name, d.nationality, d.number,

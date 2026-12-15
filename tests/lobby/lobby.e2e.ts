@@ -4,6 +4,7 @@ import {
   expect,
   type Page,
 } from "@playwright/test";
+import { bestLap } from "../support/laps.ts";
 import { asha, seedPlayer } from "../support/player.ts";
 import { startEvent } from "../support/race-event.ts";
 import { test } from "../support/rival-browser.ts";
@@ -82,12 +83,12 @@ test.describe("multiplayer lobby and race links", () => {
   }) => {
     const code = await hostRoom(page, context, async () => {
       const rows = page.locator(".ev-settings [data-row]");
-      await expect(rows).toHaveCount(5);
+      await expect(rows).toHaveCount(3);
       expect(
         await rows.evaluateAll((all) =>
           all.map((row) => (row as HTMLElement).dataset["row"]),
         ),
-      ).toEqual(["laps", "compound", "tyreWear", "startType", "buildUp"]);
+      ).toEqual(["laps", "compound", "tyreWear"]);
       await expect(page.locator(".ev-summary")).toContainText(
         "Qualifying + Race",
       );
@@ -149,11 +150,19 @@ test.describe("multiplayer lobby and race links", () => {
     await fresh.getByRole("button", { name: "7", exact: true }).click();
     await fresh.keyboard.press("Enter");
     const corvus = fresh.locator('.front-team-tile[data-team="corvus"]');
-    await expect(corvus).toBeDisabled();
     await expect(corvus).toHaveClass(/taken/);
+    await expect(corvus).toContainText("Full");
     await expect(
-      fresh.locator(".front-team-tile:not(.taken)").first(),
-    ).toHaveClass(/active/);
+      fresh.locator(".front-insight-row", { hasText: "Corvus" }),
+    ).toContainText("Full");
+    const picked = fresh.locator(".front-team-tile:not(.taken)").first();
+    await expect(picked).toHaveClass(/active/);
+    await corvus.click();
+    await expect(fresh.locator("[data-front=team-notice]")).toHaveText(
+      "Team chosen. Both Corvus seats are taken, please choose a different team.",
+    );
+    await expect(corvus).not.toHaveClass(/active/);
+    await expect(picked).toHaveClass(/active/);
     await fresh.keyboard.press("Enter");
     await expect(fresh.locator(".front-driver-card")).toContainText("Haddad");
     await fresh.keyboard.press("Enter");
@@ -173,6 +182,65 @@ test.describe("multiplayer lobby and race links", () => {
         "no key",
     );
     await visitor.context.close();
+    await mate.context.close();
+  });
+
+  test("a driver who ranks higher on the leaderboards takes a seat in a full team, and the lower-ranked driver is sent to pick another team and comes back on it", async ({
+    page,
+    context,
+    browser,
+    rival,
+    baseURL,
+  }) => {
+    const code = await hostRoom(page, context);
+    const mate = await returningMate(browser, baseURL, code);
+    await expect(slot(page, "Sato")).toContainText("Corvus");
+
+    const quick = await guest(rival, baseURL);
+    const headers = await seedPlayer(quick.context, {
+      ...lena,
+      firstName: "Noor",
+      lastName: "Haddad",
+      number: 7,
+    });
+    await bestLap(
+      quick.context.request,
+      headers,
+      "hill-country",
+      "corvus",
+      61_000,
+    );
+    await quick.page.goto(`/race/${code}`);
+    await expect(quick.page.locator("body")).toHaveAttribute(
+      "data-lobby",
+      "open",
+      { timeout: 60_000 },
+    );
+    await expect(slot(page, "Haddad")).toContainText("Corvus");
+    await expect(slot(page, "Sato")).toContainText("No team");
+    await expect(slot(page, "Sato")).toContainText("Choosing Team");
+
+    const banner = mate.page.locator("[data-front=room-banner]");
+    await expect(banner).toContainText(
+      "Noor Haddad ranks higher on the leaderboards and took your Corvus seat. Please choose a different team.",
+      { timeout: 30_000 },
+    );
+    await expect(
+      mate.page.locator('.front-team-tile[data-team="corvus"]'),
+    ).toContainText("Full");
+    await mate.page.locator('.front-team-tile[data-team="halden"]').click();
+    await mate.page.keyboard.press("Enter");
+    await expect(mate.page.locator(".front-driver-card")).toContainText("Sato");
+    await mate.page.keyboard.press("Enter");
+    await expect(mate.page.locator("body")).toHaveAttribute(
+      "data-lobby",
+      "open",
+      { timeout: 30_000 },
+    );
+    await expect(slot(page, "Sato")).toContainText("Halden");
+    await expect(slot(page, "Sato")).toContainText("Not Ready");
+    await expect(page.locator(".lobby-slot[data-driver]")).toHaveCount(3);
+    await quick.context.close();
     await mate.context.close();
   });
 

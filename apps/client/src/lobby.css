@@ -335,10 +335,63 @@
   text-transform: uppercase;
 }
 
-.front-number.taken,
-.front-team-tile.taken {
+.front-number.taken {
   opacity: 0.25;
   cursor: not-allowed;
+}
+
+.front-team-tile.taken,
+.front-team-tile.claim {
+  position: relative;
+}
+
+.front-team-tile.taken {
+  cursor: not-allowed;
+}
+
+.front-team-tile.taken .team-logo {
+  opacity: 0.25;
+}
+
+.front-team-full {
+  padding: 2px 8px;
+  border-radius: 3px;
+  background: #d91a42;
+  color: #fff;
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.front-team-tile .front-team-full {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  translate: -50% 0;
+}
+
+.front-insight-name .front-team-full {
+  font-size: 11px;
+}
+
+.front-team-notice {
+  position: absolute;
+  left: 100px;
+  bottom: 250px;
+  max-width: 980px;
+  margin: 0;
+  padding: 10px 18px;
+  border-radius: 4px;
+  background: rgb(14 10 14 / 84%);
+  color: #fff;
+  font-size: 20px;
+  backdrop-filter: blur(10px);
+}
+
+.front-team-notice[hidden] {
+  display: none;
 }
 
 .front-number.taken {

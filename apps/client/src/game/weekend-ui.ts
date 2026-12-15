@@ -135,6 +135,7 @@ export interface GarageBoard {
   ready: boolean;
   goLabel: string;
   rows: HTMLTableRowElement[];
+  out?: boolean;
 }
 
 export class GarageScreen {
@@ -142,6 +143,7 @@ export class GarageScreen {
   private compound = 0;
   private fastOn = false;
   private ready = false;
+  private out = false;
 
   constructor(
     private readonly entrants: Entrant[],
@@ -197,6 +199,7 @@ export class GarageScreen {
   }
 
   private nudge(delta: number): void {
+    if (this.out) return;
     const next = garageCompounds.indexOf(this.compound) + delta;
     this.compound = garageCompounds[next] ?? this.compound;
     this.buildTyres();
@@ -250,6 +253,12 @@ export class GarageScreen {
     find("[data-garage=clock]").textContent = board.clock;
     find("[data-garage=note]").textContent = board.note;
     this.ready = board.ready;
+    this.out = board.out === true;
+    find("[data-garage=panel-title]").textContent = this.out
+      ? "Knocked Out"
+      : "Your Lap";
+    find("[data-garage=tyres]").hidden = this.out;
+    find("[data-garage=go]").hidden = this.out;
     find("[data-garage=go]").toggleAttribute("disabled", !board.ready);
     find("[data-garage=go-label]").textContent = board.goLabel;
     find("[data-garage=rows]").replaceChildren(...board.rows);

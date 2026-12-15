@@ -27,14 +27,34 @@ export interface HubChoice {
 export interface RoomEntry {
   host: string;
   teams: string[];
+  claimable: string[];
   numbers: number[];
   only?: "team" | "number";
+  note?: string;
 }
 
 const pickAgain = {
-  team: "Both seats in your team were taken. Pick another team.",
+  team: "Team chosen. Both seats in your team were just taken, please choose a different one.",
   number: "Your number was taken. Pick another number.",
 };
+
+interface Seats {
+  full: Set<string>;
+  claimable: Set<string>;
+}
+
+function seatNote(team: Team, seats: Seats): string {
+  if (seats.full.has(team.id))
+    return `Team chosen. Both ${team.name} seats are taken, please choose a different team.`;
+  if (seats.claimable.has(team.id))
+    return `Both ${team.name} seats are taken, but you rank higher on the leaderboards than one of its drivers. Join and you take that seat.`;
+  return "";
+}
+
+function seatTag(team: Team, seats: Seats): HTMLElement | null {
+  const full = seats.full.has(team.id) || seats.claimable.has(team.id);
+  return full ? el("em", "front-team-full", "Full") : null;
+}
 
 interface ListItem {
   label: string;
@@ -198,7 +218,8 @@ export class FrontEnd {
     const banner = el("div", "front-room-banner");
     banner.dataset["front"] = "room-banner";
     banner.append(el("b", "", `Joining ${room.host}'s race`));
-    if (room.only) banner.append(el("span", "", pickAgain[room.only]));
+    const note = room.note ?? (room.only ? pickAgain[room.only] : "");
+    if (note) banner.append(el("span", "", note));
     return banner;
   }
 
@@ -502,22 +523,33 @@ export class FrontEnd {
     const board = el("div", "front-insight");
     const label = el("span", "front-insight-label");
     const tilesRow = el("div", "front-team-tiles");
-    const full = new Set(this.room?.teams ?? []);
-    const open = teams.filter((team) => !full.has(team.id));
+    const seats: Seats = {
+      full: new Set(this.room?.teams ?? []),
+      claimable: new Set(this.room?.claimable ?? []),
+    };
+    const open = teams.filter((team) => !seats.full.has(team.id));
+    const notice = el("p", "front-team-notice");
+    notice.dataset["front"] = "team-notice";
+    const say = (team: Team) => {
+      notice.textContent = seatNote(team, seats);
+      notice.hidden = notice.textContent === "";
+    };
     const advance = () => {
-      if (!full.has(draft.team)) next();
+      if (seats.full.has(draft.team)) say(teamOf(draft.team));
+      else next();
     };
     const tiles = teams.map((team) => {
       const tile = button("front-team-tile", "", () => {
-        select(team);
+        if (seats.full.has(team.id)) say(team);
+        else select(team);
       });
       tile.dataset["team"] = team.id;
-      tile.title = full.has(team.id)
-        ? `${team.name} · Both seats taken`
-        : team.name;
-      tile.disabled = full.has(team.id);
-      tile.classList.toggle("taken", full.has(team.id));
+      tile.title = seats.full.has(team.id) ? `${team.name} · Full` : team.name;
+      tile.classList.toggle("taken", seats.full.has(team.id));
+      tile.classList.toggle("claim", seats.claimable.has(team.id));
       tile.append(teamLogo(team.id, team.brand));
+      const tag = seatTag(team, seats);
+      if (tag) tile.append(tag);
       return tile;
     });
     tilesRow.append(...tiles);
@@ -546,6 +578,8 @@ export class FrontEnd {
             teamLogo(team.id, team.brand),
             el("b", "", team.fullName),
           );
+          const tag = seatTag(team, seats);
+          if (tag) name.append(tag);
           row.append(name, el("i", "front-insight-bar"));
           return row;
         }),
@@ -571,6 +605,7 @@ export class FrontEnd {
       tiles.forEach((tile) => {
         tile.classList.toggle("active", tile.dataset["team"] === team.id);
       });
+      say(team);
       paintBoard(team);
       this.showCar(team.id);
     };
@@ -608,6 +643,7 @@ export class FrontEnd {
       },
       head,
       panel,
+      notice,
       tilesRow,
       this.footer(["↵", "Continue", advance], ["Esc", "Back", back]),
     );

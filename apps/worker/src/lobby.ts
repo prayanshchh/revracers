@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import {
-  type Entrant,
+  type Applicant,
   lobbyLimits,
   type RoomState,
 } from "../../api/src/lobby.ts";
@@ -35,15 +35,15 @@ export class RaceLobby extends DurableObject {
     );
   }
 
-  create(code: string, host: Entrant, settings: RaceSettings) {
+  create(code: string, host: Applicant, settings: RaceSettings) {
     return this.room.create(code, host, settings);
   }
 
-  summary() {
-    return this.room.summary();
+  summary(viewer: Applicant | null) {
+    return this.room.summary(viewer);
   }
 
-  ticket(entrant: Entrant) {
+  ticket(entrant: Applicant) {
     return this.room.ticket(entrant);
   }
 
@@ -92,7 +92,7 @@ export function lobbyDirectory(
   return {
     create: (code, host, settings) =>
       lobbyOf(lobbies, code).create(code, host, settings),
-    summary: async (code) => lobbyOf(lobbies, code).summary(),
+    summary: async (code, viewer) => lobbyOf(lobbies, code).summary(viewer),
     ticket: async (code, entrant) => lobbyOf(lobbies, code).ticket(entrant),
   };
 }

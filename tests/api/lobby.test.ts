@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import {
+  type Applicant,
   codeAlphabet,
   type Entrant,
   Lobby,
@@ -7,6 +8,7 @@ import {
   newRoomCode,
   roomCode,
   type RoomState,
+  startingLine,
 } from "../../apps/api/src/lobby.ts";
 import {
   LobbyRoom,
@@ -37,7 +39,7 @@ let now = 0;
 const clock = () => now;
 let serial = 0;
 
-function driver(overrides: Partial<Entrant> = {}): Entrant {
+function driver(overrides: Partial<Applicant> = {}): Applicant {
   serial += 1;
   return {
     id: `driver-${String(serial)}`,
@@ -54,7 +56,7 @@ function opened(host: Entrant = driver()): Lobby {
   return Lobby.open("ABC234", host, settings, clock);
 }
 
-function enter(lobby: Lobby, entrant: Entrant): void {
+function enter(lobby: Lobby, entrant: Applicant): void {
   const answer = lobby.ticket(entrant, `ticket-${entrant.id}`);
   if (!("ticket" in answer)) throw new Error(`refused ${answer.refused}`);
   const admitted = lobby.admit(answer.ticket);
@@ -157,10 +159,90 @@ describe("joining a lobby", () => {
     expect(lobby.ticket(driver({ team: "corvus" }), "third")).toEqual({
       refused: "team",
       teams: ["corvus"],
+      claimable: [],
       numbers: lobby.taken().numbers,
     });
     expect(lobby.summary().teams).toEqual(["corvus"]);
     expect(lobby.ticket(host, "host-again")).toEqual({ ticket: "host-again" });
+  });
+
+  test("a third driver who ranks higher on the leaderboards than one of a full team's drivers takes that seat, and the lower-ranked driver loses it, cannot race or ready up, and must pick another team", () => {
+    const host = driver({ team: "corvus", rating: 1.5 });
+    const lobby = opened(host);
+    enter(lobby, host);
+    const mate = driver({ team: "corvus", rating: 0.4 });
+    enter(lobby, mate);
+    lobby.setReady(mate.id, true);
+    const rival = driver({ team: "corvus", rating: 0.9 });
+    expect(lobby.summary(rival)).toMatchObject({
+      teams: [],
+      claimable: ["corvus"],
+    });
+    expect(lobby.summary(driver({ rating: 0.3 }))).toMatchObject({
+      teams: ["corvus"],
+      claimable: [],
+    });
+    expect(lobby.summary().teams).toEqual(["corvus"]);
+    enter(lobby, rival);
+    const seats = lobby
+      .view()
+      .members.map((member) => [member.id, member.team]);
+    expect(seats).toEqual([
+      [host.id, "corvus"],
+      [mate.id, ""],
+      [rival.id, "corvus"],
+    ]);
+    expect(lobby.view().members[1]).toMatchObject({
+      ready: false,
+      lostSeat: {
+        team: "corvus",
+        to: `${rival.firstName} ${rival.lastName}`,
+      },
+    });
+    expect(lobby.setReady(mate.id, true)).toBe(false);
+    lobby.setReady(rival.id, true);
+    expect(startingLine(lobby.state)).toEqual([host.id, rival.id]);
+    expect(lobby.ticket(mate, "back")).toMatchObject({
+      refused: "team",
+      teams: ["corvus"],
+    });
+    enter(lobby, { ...mate, team: "halden" });
+    expect(lobby.view().members[1]).toMatchObject({
+      team: "halden",
+      lostSeat: null,
+    });
+    expect(lobby.setReady(mate.id, true)).toBe(true);
+  });
+
+  test("a tie or a driver with no leaderboard laps never takes a seat, the newest of two equally ranked drivers is the one who loses it, nobody loses a seat while a race is on, and a host with no team cannot start", () => {
+    const host = driver({ team: "corvus" });
+    const lobby = opened(host);
+    enter(lobby, host);
+    const mate = driver({ team: "corvus" });
+    enter(lobby, mate);
+    expect(lobby.ticket(driver({ team: "corvus" }), "tie")).toMatchObject({
+      refused: "team",
+    });
+    enter(lobby, driver({ team: "corvus", rating: 0.2 }));
+    expect(lobby.member(host.id)?.team).toBe("corvus");
+    expect(lobby.member(mate.id)?.team).toBe("");
+
+    const raced = opened(driver({ team: "velza", rating: 0.1 }));
+    const owner = raced.state.hostId ?? "";
+    enter(raced, { ...driver(), id: owner, team: "velza", rating: 0.1 });
+    const second = driver({ team: "velza", rating: 0.5 });
+    enter(raced, second);
+    raced.setReady(second.id, true);
+    expect(raced.start(owner)).not.toBeNull();
+    const late = driver({ team: "velza", rating: 3 });
+    expect(raced.summary(late)).toMatchObject({ teams: ["velza"] });
+    expect(raced.ticket(late, "late")).toMatchObject({ refused: "team" });
+    raced.finish();
+    enter(raced, late);
+    expect(raced.member(owner)?.team).toBe("");
+    raced.setReady(second.id, true);
+    expect(raced.canStart).toBe(false);
+    expect(raced.start(owner)).toBeNull();
   });
 
   test("numbers are unique in a room", () => {
@@ -406,7 +488,7 @@ describe("the room behind a lobby link", () => {
     now += 24 * hour;
     await room.alarm();
     expect(store.state).toBeNull();
-    expect(await room.summary()).toBeNull();
+    expect(await room.summary(null)).toBeNull();
     expect(await room.ticket(driver())).toBeNull();
   });
 
@@ -440,7 +522,13 @@ describe("the room behind a lobby link", () => {
     expect(copy.driverId).toBeNull();
     expect(copy.closedWith).toBe(4003);
     expect(copy.heard).toEqual([
-      { type: "refused", reason: "ticket", teams: [], numbers: [] },
+      {
+        type: "refused",
+        reason: "ticket",
+        teams: [],
+        claimable: [],
+        numbers: [],
+      },
     ]);
   });
 

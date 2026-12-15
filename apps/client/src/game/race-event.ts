@@ -910,7 +910,7 @@ export class RaceEvent {
         set: (id) => {
           s.startType = id as Settings["startType"];
         },
-        shown: race,
+        shown: () => solo && race(),
       },
       {
         id: "buildUp",
@@ -921,6 +921,7 @@ export class RaceEvent {
         set: (id) => {
           s.buildUp = id === "on";
         },
+        shown: () => solo,
       },
     ];
   }

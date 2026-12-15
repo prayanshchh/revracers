@@ -31,7 +31,7 @@ const heartbeat = 30_000;
 const firstRetry = 1000;
 const lastRetry = 30_000;
 const appCodes = 4000;
-const nobody: Taken = { teams: [], numbers: [] };
+const nobody: Taken = { teams: [], claimable: [], numbers: [] };
 
 export function beatingSocket(
   url: string,
@@ -129,11 +129,12 @@ export class LobbyLine {
   }
 
   private heard(text: string): void {
+    if (this.stopped) return;
     const message = JSON.parse(text) as LobbyMessage;
     if (message.type === "refused") {
-      const { reason, teams, numbers } = message;
+      const { reason, teams, claimable, numbers } = message;
       if (reason === "ticket") void this.open();
-      else this.stop(reason, { teams, numbers });
+      else this.stop(reason, { teams, claimable, numbers });
       return;
     }
     if (message.seq < this.seq) return;

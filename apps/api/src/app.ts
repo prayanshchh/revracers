@@ -14,6 +14,7 @@ import {
   finishSession,
   joinPlayer,
   leaderboard,
+  rankingScore,
   listSessions,
   loadReference,
   profileSummary,
@@ -92,7 +93,11 @@ export function createApi(db: Db, options: ApiOptions = {}): Hono<Env> {
     return undefined;
   });
 
-  lobbyRoutes(app, options.lobbies ?? new MemoryLobbies(), knownPlayer);
+  lobbyRoutes(app, options.lobbies ?? new MemoryLobbies(), {
+    known: knownPlayer,
+    viewer: playerOf,
+    rating: (driverId) => rankingScore(db, driverId),
+  });
 
   app.post("/api/players", async (c) => {
     const key = checkKey((await readBody(c))["key"]);

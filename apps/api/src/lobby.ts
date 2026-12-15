@@ -53,16 +53,26 @@ export interface Entrant {
   team: string;
 }
 
-export interface Member extends Entrant {
+export interface Applicant extends Entrant {
+  rating?: number;
+}
+
+interface LostSeat {
+  team: string;
+  to: string;
+}
+
+export interface Member extends Applicant {
   order: number;
   ready: boolean;
   connected: boolean;
   leftAt: number | null;
+  lostSeat?: LostSeat | null;
 }
 
 interface Ticket {
   token: string;
-  entrant: Entrant;
+  entrant: Applicant;
   expires: number;
 }
 
@@ -98,19 +108,16 @@ const fewestRacers = 2;
 interface StartingView {
   phase: Phase;
   hostId: string | null;
-  members: { id: string; ready: boolean; connected: boolean }[];
+  members: { id: string; ready: boolean; connected: boolean; team: string }[];
 }
 
 export function startingLine(view: StartingView): string[] {
-  const hostHere = view.members.some(
-    (member) => member.id === view.hostId && member.connected,
+  const seated = view.members.filter(
+    (member) => member.connected && member.team !== "",
   );
-  if (!hostHere) return [];
-  return view.members
-    .filter(
-      (member) =>
-        member.connected && (member.ready || member.id === view.hostId),
-    )
+  if (!seated.some((member) => member.id === view.hostId)) return [];
+  return seated
+    .filter((member) => member.ready || member.id === view.hostId)
     .map((member) => member.id);
 }
 
@@ -122,6 +129,7 @@ export type Refusal = "full" | "team" | "number";
 
 export interface Taken {
   teams: string[];
+  claimable: string[];
   numbers: number[];
 }
 
@@ -134,6 +142,7 @@ export type Admission = { member: Member } | Refused | { refused: "ticket" };
 export interface LobbyDriver extends Entrant {
   ready: boolean;
   connected: boolean;
+  lostSeat: LostSeat | null;
 }
 
 export interface LobbyView {
@@ -164,6 +173,20 @@ function byOrder(a: Member, b: Member): number {
   return a.order - b.order;
 }
 
+function ratingOf(driver: Applicant): number {
+  return driver.rating ?? 0;
+}
+
+function weakest(holders: Member[]): Member | undefined {
+  return [...holders].sort(
+    (a, b) => ratingOf(a) - ratingOf(b) || b.order - a.order,
+  )[0];
+}
+
+function fullName(driver: Entrant): string {
+  return `${driver.firstName} ${driver.lastName}`;
+}
+
 export class Lobby {
   constructor(
     readonly state: RoomState,
@@ -173,7 +196,7 @@ export class Lobby {
 
   static open(
     code: string,
-    host: Entrant,
+    host: Applicant,
     settings: RaceSettings,
     now: () => number = Date.now,
     limits: LobbyLimits = lobbyLimits,
@@ -205,21 +228,22 @@ export class Lobby {
     return this.state.members.find((member) => member.id === id);
   }
 
-  taken(except = ""): Taken {
-    const others = this.state.members.filter((member) => member.id !== except);
-    const seats = new Map<string, number>();
-    for (const member of others)
-      seats.set(member.team, (seats.get(member.team) ?? 0) + 1);
+  taken(asker: Applicant | null = null): Taken {
+    const others = this.others(asker?.id ?? "");
+    const full = [...new Set(others.map((member) => member.team))]
+      .filter((team) => this.mates(others, team).length >= teamSeats)
+      .sort();
+    const claimable = full.filter(
+      (team) => asker !== null && this.claims(asker, this.mates(others, team)),
+    );
     return {
-      teams: [...seats]
-        .filter(([, count]) => count >= teamSeats)
-        .map(([team]) => team)
-        .sort(),
+      teams: full.filter((team) => !claimable.includes(team)),
+      claimable,
       numbers: others.map((member) => member.number).sort((a, b) => a - b),
     };
   }
 
-  ticket(entrant: Entrant, token: string): TicketAnswer {
+  ticket(entrant: Applicant, token: string): TicketAnswer {
     const refused = this.refusal(entrant);
     if (refused) return refused;
     this.state.tickets.push({
@@ -250,6 +274,7 @@ export class Lobby {
   setReady(id: string, ready: boolean): boolean {
     const member = this.member(id);
     if (!member?.connected || this.state.phase !== "lobby") return false;
+    if (member.team === "") return false;
     member.ready = ready;
     return true;
   }
@@ -344,11 +369,12 @@ export class Lobby {
         ...entrantOf(member),
         ready: member.ready,
         connected: member.connected,
+        lostSeat: member.lostSeat ?? null,
       })),
     };
   }
 
-  summary(): RoomSummary {
+  summary(viewer: Applicant | null = null): RoomSummary {
     const host = this.state.hostId ? this.member(this.state.hostId) : null;
     return {
       code: this.state.code,
@@ -359,7 +385,7 @@ export class Lobby {
       settings: this.state.settings,
       drivers: this.state.members.length,
       capacity: roomCapacity,
-      ...this.taken(),
+      ...this.taken(viewer),
     };
   }
 
@@ -369,27 +395,54 @@ export class Lobby {
       : this.limits.raceGrace;
   }
 
-  private refusal(entrant: Entrant): Refused | null {
-    const others = this.state.members.filter(
-      (member) => member.id !== entrant.id,
+  private others(id: string): Member[] {
+    return this.state.members.filter((member) => member.id !== id);
+  }
+
+  private mates(others: Member[], team: string): Member[] {
+    return others.filter((member) => member.team === team && team !== "");
+  }
+
+  private claims(applicant: Applicant, holders: Member[]): boolean {
+    const seat = weakest(holders);
+    return (
+      this.state.phase === "lobby" &&
+      seat !== undefined &&
+      ratingOf(applicant) > ratingOf(seat)
     );
+  }
+
+  private refusal(entrant: Applicant): Refused | null {
+    const others = this.others(entrant.id);
     const reason = (refused: Refusal): Refused => ({
       refused,
-      ...this.taken(entrant.id),
+      ...this.taken(entrant),
     });
     if (others.length >= roomCapacity) return reason("full");
-    const mates = others.filter((member) => member.team === entrant.team);
-    if (mates.length >= teamSeats) return reason("team");
+    const mates = this.mates(others, entrant.team);
+    if (mates.length >= teamSeats && !this.claims(entrant, mates))
+      return reason("team");
     if (others.some((member) => member.number === entrant.number))
       return reason("number");
     return null;
   }
 
-  private seat(entrant: Entrant, connected: boolean): Member {
+  private bump(entrant: Applicant): void {
+    const mates = this.mates(this.others(entrant.id), entrant.team);
+    if (mates.length < teamSeats) return;
+    const seat = weakest(mates);
+    if (!seat) return;
+    seat.team = "";
+    seat.ready = false;
+    seat.lostSeat = { team: entrant.team, to: fullName(entrant) };
+  }
+
+  private seat(entrant: Applicant, connected: boolean): Member {
     const leftAt = connected ? null : this.now();
+    this.bump(entrant);
     const known = this.member(entrant.id);
     if (known) {
-      Object.assign(known, entrant, { connected, leftAt });
+      Object.assign(known, entrant, { connected, leftAt, lostSeat: null });
       return known;
     }
     this.state.serial += 1;

@@ -500,12 +500,17 @@ export class SharedQualifying {
     if (!view || view.phase === "loading")
       return "Waiting for every driver to load the circuit.";
     if (view.phase === "countdown") return this.countdownNote(view);
-    if (this.knockedOut())
-      return "You are knocked out. Follow the rest of qualifying on the timing screen.";
+    if (this.knockedOut()) return this.outNote();
     if (this.run && !this.run.setup) return "Heading out…";
     if (this.notice)
       return `The race room did not start your run: ${this.notice}.`;
     return this.lapNote();
+  }
+
+  private outNote(): string {
+    const own = this.shown.timing.find((row) => row.index === 0);
+    const place = own ? ` in P${String(own.position)}` : "";
+    return `You are knocked out${place}. Your grid slot is set. Follow the rest of qualifying on the timing screen.`;
   }
 
   private countdownNote(view: RaceView): string {
@@ -539,7 +544,8 @@ export class SharedQualifying {
       clock: sessionClock(view, this.roomNow()),
       note: this.note(view),
       ready: this.canGo(),
-      goLabel: this.knockedOut() ? "Knocked Out" : "Start Your Lap",
+      goLabel: "Start Your Lap",
+      out: this.knockedOut(),
       rows: rankedTiming(timing).map((row) =>
         garageRow(
           row,

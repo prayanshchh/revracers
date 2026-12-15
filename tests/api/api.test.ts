@@ -10,7 +10,9 @@ import {
   migrate,
   serverDb,
 } from "../../apps/api/src/index.ts";
+import { MemoryLobbies, type Peer } from "../../apps/api/src/lobby-room.ts";
 import { migrations } from "../../apps/api/src/schema.ts";
+import { rankingScore } from "../../apps/api/src/store.ts";
 
 const realPostgres = process.env["TEST_DATABASE_URL"];
 
@@ -712,6 +714,120 @@ describe.each(backends)("api on %s", (_name, open) => {
     ])("rejects %s", async (url) => {
       const response = await client().call("GET", url);
       expect(response.status).toBe(400);
+    });
+
+    test("a driver's ranking score adds up every leaderboard, counting clean laps only, and decides who may take a seat in a full multiplayer team", async () => {
+      const first = freshCar();
+      const second = freshCar();
+      const rooms = new MemoryLobbies();
+      const roomApp = createApi(db, { lobbies: rooms });
+      const ask = (key: string, method: string, url: string, body?: object) =>
+        roomApp.request(url, {
+          method,
+          headers: {
+            authorization: `Bearer ${key}`,
+            ...(body ? { "content-type": "application/json" } : {}),
+          },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        });
+      const entrant = async (lastName: string, number: number) => {
+        const key = newKey();
+        await join(key);
+        const driver = client(key);
+        await driver.json("PUT", "/api/me", {
+          ...profile,
+          lastName,
+          number,
+          team: "corvus",
+        });
+        const { driver: me } = await driver.json<{ driver: { id: string } }>(
+          "GET",
+          "/api/me",
+        );
+        return { key, driver, id: me.id };
+      };
+      const ace = await entrant("Ace", 1);
+      const mid = await entrant("Mid", 2);
+      const quick = await entrant("Quick", 3);
+      const cutter = await entrant("Cutter", 4);
+      await drive(ace.driver, first, [lap(90_000, [30_000, 30_000, 30_000])]);
+      await drive(quick.driver, first, [lap(91_000, [30_000, 30_000, 31_000])]);
+      await drive(cutter.driver, first, [
+        { ...lap(80_000, [26_000, 27_000, 27_000]), valid: false },
+        { ...lap(81_000, [27_000, 27_000, 27_000]), flashback: true },
+      ]);
+      expect(await rankingScore(db, ace.id)).toBe(1);
+      expect(await rankingScore(db, quick.id)).toBe(0.5);
+      expect(await rankingScore(db, cutter.id)).toBe(0);
+      expect(await rankingScore(db, mid.id)).toBe(0);
+
+      const opened = await ask(ace.key, "POST", "/api/rooms", {
+        track: "hill-country",
+        compound: "medium",
+        tyreWear: "real",
+        startType: "standing",
+        timeOfDay: "afternoon",
+        clouds: "scarce clouds",
+        rain: "none",
+        season: "now",
+        laps: 2,
+        weatherSeed: 7,
+        buildUp: false,
+      });
+      const { code } = (await opened.json()) as { code: string };
+      const seated = async (key: string) => {
+        const answer = (await (
+          await ask(key, "POST", `/api/rooms/${code}/tickets`)
+        ).json()) as { ticket?: string; refused?: string };
+        const peer: Peer & { driverId: string | null } = {
+          key: {},
+          driverId: null,
+          identify(id) {
+            this.driverId = id;
+          },
+          send: () => undefined,
+          close: () => undefined,
+        };
+        if (answer.ticket) await rooms.join(code, answer.ticket, peer);
+        return answer;
+      };
+      await seated(ace.key);
+      await seated(mid.key);
+      const seen = async (key: string) =>
+        (
+          (await (await ask(key, "GET", `/api/rooms/${code}`)).json()) as {
+            room: { teams: string[]; claimable: string[] };
+          }
+        ).room;
+      expect(await seen(quick.key)).toMatchObject({
+        teams: [],
+        claimable: ["corvus"],
+      });
+      expect(await seen(cutter.key)).toMatchObject({
+        teams: ["corvus"],
+        claimable: [],
+      });
+      const refused = await ask(
+        cutter.key,
+        "POST",
+        `/api/rooms/${code}/tickets`,
+      );
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toMatchObject({
+        refused: "team",
+        error: "That team is full. Please choose a different one.",
+      });
+
+      await drive(quick.driver, second, [
+        lap(95_000, [31_000, 32_000, 32_000]),
+      ]);
+      expect(await rankingScore(db, quick.id)).toBe(1.5);
+      expect(await seated(quick.key)).toHaveProperty("ticket");
+      for (const left of [mid, cutter])
+        expect(await seen(left.key)).toMatchObject({
+          teams: ["corvus"],
+          claimable: [],
+        });
     });
   });
 

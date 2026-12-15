@@ -1,4 +1,5 @@
 import {
+  type Applicant,
   type Entrant,
   Lobby,
   type LobbyLimits,
@@ -10,6 +11,7 @@ import {
   roomCode,
   type RoomState,
   type RoomSummary,
+  type Taken,
   type TicketAnswer,
 } from "./lobby.ts";
 import type { RaceSettings } from "./lobby-settings.ts";
@@ -34,9 +36,13 @@ export interface RoomPort {
 }
 
 export interface Lobbies {
-  create(code: string, host: Entrant, settings: RaceSettings): Promise<boolean>;
-  summary(code: string): Promise<RoomSummary | null>;
-  ticket(code: string, entrant: Entrant): Promise<TicketAnswer | null>;
+  create(
+    code: string,
+    host: Applicant,
+    settings: RaceSettings,
+  ): Promise<boolean>;
+  summary(code: string, viewer: Applicant | null): Promise<RoomSummary | null>;
+  ticket(code: string, entrant: Applicant): Promise<TicketAnswer | null>;
 }
 
 export interface RaceRooms {
@@ -60,7 +66,7 @@ export type LobbyMessage =
       drivers: Entrant[];
       race: RaceTicket | null;
     }
-  | { type: "refused"; reason: Closing; teams: string[]; numbers: number[] };
+  | ({ type: "refused"; reason: Closing } & Taken);
 
 type Command =
   | { type: "ready"; ready: boolean }
@@ -113,11 +119,9 @@ function command(text: string): Command | null {
   }
 }
 
-function refuse(
-  peer: Peer,
-  reason: Closing,
-  taken: { teams: string[]; numbers: number[] } = { teams: [], numbers: [] },
-): void {
+const nobody: Taken = { teams: [], claimable: [], numbers: [] };
+
+function refuse(peer: Peer, reason: Closing, taken: Taken = nobody): void {
   const message: LobbyMessage = { type: "refused", reason, ...taken };
   peer.send(JSON.stringify(message));
   peer.close(closeCodes[reason], reason);
@@ -137,7 +141,7 @@ export class LobbyRoom {
 
   async create(
     code: string,
-    host: Entrant,
+    host: Applicant,
     settings: RaceSettings,
   ): Promise<boolean> {
     if (await this.load()) return false;
@@ -146,14 +150,14 @@ export class LobbyRoom {
     return true;
   }
 
-  async summary(): Promise<RoomSummary | null> {
+  async summary(viewer: Applicant | null): Promise<RoomSummary | null> {
     const loaded = await this.load();
     if (!loaded) return null;
     await this.commit(loaded);
-    return loaded.lobby.summary();
+    return loaded.lobby.summary(viewer);
   }
 
-  async ticket(entrant: Entrant): Promise<TicketAnswer | null> {
+  async ticket(entrant: Applicant): Promise<TicketAnswer | null> {
     const loaded = await this.load();
     if (!loaded) return null;
     const answer = loaded.lobby.ticket(entrant, newTicket());
@@ -323,7 +327,7 @@ export class MemoryLobbies implements Lobbies {
     private readonly races: RaceRooms | null = null,
   ) {}
 
-  create(code: string, host: Entrant, settings: RaceSettings) {
+  create(code: string, host: Applicant, settings: RaceSettings) {
     let known = this.rooms.get(code);
     if (!known) {
       known = new MemoryRoom(this.now, this.limits, this.races);
@@ -332,11 +336,11 @@ export class MemoryLobbies implements Lobbies {
     return known.run((room) => room.create(code, host, settings));
   }
 
-  summary(code: string) {
-    return this.on(code, (room) => room.summary(), null);
+  summary(code: string, viewer: Applicant | null) {
+    return this.on(code, (room) => room.summary(viewer), null);
   }
 
-  ticket(code: string, entrant: Entrant) {
+  ticket(code: string, entrant: Applicant) {
     return this.on(code, (room) => room.ticket(entrant), null);
   }
 

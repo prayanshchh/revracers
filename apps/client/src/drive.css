@@ -3523,6 +3523,10 @@ kbd,
   gap: 8px;
 }
 
+.garage-tyres[hidden] {
+  display: none;
+}
+
 .garage-tyres button {
   height: 64px;
   display: flex;

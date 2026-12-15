@@ -1,5 +1,11 @@
 import type { Context, Hono, MiddlewareHandler } from "hono";
-import { type Entrant, newRoomCode, type Refusal, roomCode } from "./lobby.ts";
+import {
+  type Applicant,
+  type Entrant,
+  newRoomCode,
+  type Refusal,
+  roomCode,
+} from "./lobby.ts";
 import type { Lobbies } from "./lobby-room.ts";
 import { checkRaceSettings } from "./lobby-settings.ts";
 import type { Driver } from "./store.ts";
@@ -7,10 +13,16 @@ import { Invalid, readBody } from "./validate.ts";
 
 type PlayerEnv = { Variables: { driver: Driver } };
 
+export interface LobbyPlayers {
+  known: MiddlewareHandler<PlayerEnv>;
+  viewer: (c: Context) => Promise<Driver | null>;
+  rating: (driverId: string) => Promise<number>;
+}
+
 const codeTries = 8;
 const refusals: Record<Refusal, string> = {
   full: "This race is full.",
-  team: "Both seats in your team are taken in this race.",
+  team: "That team is full. Please choose a different one.",
   number: "Your number is already taken in this race.",
 };
 
@@ -21,6 +33,16 @@ function entrantOf(driver: Driver): Entrant | null {
   return number === null
     ? null
     : { id, firstName, lastName, nationality, number, team };
+}
+
+async function applicantOf(
+  driver: Driver | null,
+  players: LobbyPlayers,
+): Promise<Applicant | null> {
+  const entrant = driver ? entrantOf(driver) : null;
+  return entrant
+    ? { ...entrant, rating: await players.rating(entrant.id) }
+    : null;
 }
 
 function codeOf(c: Context): string {
@@ -35,8 +57,9 @@ const unfinished = { error: "Finish your driver profile first." };
 export function lobbyRoutes(
   app: Hono<PlayerEnv>,
   lobbies: Lobbies,
-  knownPlayer: MiddlewareHandler<PlayerEnv>,
+  players: LobbyPlayers,
 ): void {
+  const knownPlayer = players.known;
   for (const path of ["/api/rooms", "/api/rooms/*"])
     app.use(path, async (c, next) => {
       await next();
@@ -44,7 +67,7 @@ export function lobbyRoutes(
     });
 
   app.post("/api/rooms", knownPlayer, async (c) => {
-    const host = entrantOf(c.get("driver"));
+    const host = await applicantOf(c.get("driver"), players);
     if (!host) return c.json(unfinished, 403);
     const settings = checkRaceSettings(await readBody(c));
     for (let tries = 0; tries < codeTries; tries++) {
@@ -56,13 +79,15 @@ export function lobbyRoutes(
   });
 
   app.get("/api/rooms/:code", async (c) => {
-    const room = await lobbies.summary(codeOf(c));
+    const code = codeOf(c);
+    const viewer = await applicantOf(await players.viewer(c), players);
+    const room = await lobbies.summary(code, viewer);
     return room ? c.json({ room }) : c.json(expired, 404);
   });
 
   app.post("/api/rooms/:code/tickets", knownPlayer, async (c) => {
     const code = codeOf(c);
-    const entrant = entrantOf(c.get("driver"));
+    const entrant = await applicantOf(c.get("driver"), players);
     if (!entrant) return c.json(unfinished, 403);
     const answer = await lobbies.ticket(code, entrant);
     if (!answer) return c.json(expired, 404);
