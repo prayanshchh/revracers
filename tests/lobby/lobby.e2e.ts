@@ -225,6 +225,7 @@ test.describe("multiplayer lobby and race links", () => {
       "Noor Haddad ranks higher on the leaderboards and took your Corvus seat. Please choose a different team.",
       { timeout: 30_000 },
     );
+    await expect(banner).toContainText("Joining Asha Rao's race");
     await expect(
       mate.page.locator('.front-team-tile[data-team="corvus"]'),
     ).toContainText("Full");

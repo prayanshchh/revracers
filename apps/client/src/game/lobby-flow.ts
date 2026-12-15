@@ -234,7 +234,14 @@ class Room {
     this.picking = true;
     this.deps.status("");
     markLobby("onboarding");
-    const entry: RoomEntry = { host: this.host, ...taken, only };
+    const { teams, claimable, numbers } = taken;
+    const entry: RoomEntry = {
+      host: this.host,
+      teams,
+      claimable,
+      numbers,
+      only,
+    };
     if (note) entry.note = note;
     this.driver = await this.deps.front.onboard(this.driver, entry);
     rememberDriver(this.driver);

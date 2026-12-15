@@ -224,6 +224,7 @@ describe("lobby links over the API", () => {
       type: "refused",
       reason: "ticket",
       teams: [],
+      claimable: [],
       numbers: [],
     });
     expect(await copy.closed).toBe(4003);
