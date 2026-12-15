@@ -642,7 +642,7 @@ export class FrontEnd {
       },
       {
         label: "Controls",
-        detail: "Change your keyboard keys",
+        detail: "Keyboard keys and controller buttons",
         run: () => {
           void new ControlsScreen().run().then(() => {
             reopen(driver);

@@ -2288,6 +2288,10 @@ button {
   gap: 6px;
 }
 
+.help > span.unbound {
+  display: none;
+}
+
 kbd,
 .btn-glyph {
   display: inline-grid;
@@ -2302,6 +2306,7 @@ kbd,
   font-size: 12px;
   font-weight: 700;
   font-style: normal;
+  white-space: nowrap;
 }
 
 .pad-badge {

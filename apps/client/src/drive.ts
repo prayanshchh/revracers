@@ -61,6 +61,8 @@ import {
   pitTyreActions,
 } from "./game/key-bindings.ts";
 import { watchKeyHints } from "./game/controls-panel.ts";
+import { controller, type PadPress } from "./game/controller.ts";
+import { startController } from "./game/controller-menus.ts";
 import {
   retirementLabel,
   tyreRoughness,
@@ -1206,6 +1208,13 @@ function debugHooks(
     Object.assign(window, { f1Debug: { engine, scene, renderer } });
 }
 
+function virtualPad(params: URLSearchParams): void {
+  if (!params.has("virtualpad")) return;
+  void import("./game/virtual-controller.ts").then((virtual) => {
+    virtual.mountVirtualController();
+  });
+}
+
 function bootEngine(): ReturnType<typeof loadSpeedDreams> {
   setStatus("Loading");
   statusBar.followDownloads(0, 0.95);
@@ -1277,6 +1286,7 @@ async function main(): Promise<void> {
   const refreshProbe = new RefreshProbe((step) => requestAnimationFrame(step));
   fitStage();
   window.addEventListener("resize", fitStage);
+  startController();
   watchKeyHints(document);
   if (!("gpu" in navigator))
     throw new PlayerError("This page needs WebGPU (Chrome 113 or newer).");
@@ -1284,6 +1294,7 @@ async function main(): Promise<void> {
   const renderer = await createRenderer(canvas);
 
   const params = new URLSearchParams(location.search);
+  virtualPad(params);
   const engineLoad = bootEngine();
   const settings = loadSettings(params);
   const interventions = params.has("interventions");
@@ -1576,11 +1587,14 @@ async function main(): Promise<void> {
     pitWall.nextCompound(),
   );
 
-  const holdKeys = (actions: ControlAction[], event: KeyboardEvent) => {
+  const holdKeys = (
+    actions: ControlAction[],
+    code: string,
+    repeat: boolean,
+  ) => {
     const pedals = actions.filter((action) => engineKey(action) !== undefined);
-    held.press(event.code, pedals);
-    if (!event.repeat)
-      for (const code of engineCodes(pedals)) engine.key(code, true);
+    held.press(code, pedals);
+    if (!repeat) for (const key of engineCodes(pedals)) engine.key(key, true);
   };
   const fixedView = (event: KeyboardEvent) => {
     const view = viewOnlyKey(event);
@@ -1588,24 +1602,25 @@ async function main(): Promise<void> {
     event.preventDefault();
     if (!event.repeat) engine.viewKey(view, event.ctrlKey);
   };
-  const liftKeys = (event: KeyboardEvent) => {
-    for (const code of engineCodes(held.lift(event.code)))
-      engine.key(code, false);
+  const lift = (code: string) => {
+    for (const key of engineCodes(held.lift(code))) engine.key(key, false);
+  };
+  const perform = (bound: ControlAction[], code: string, repeat: boolean) => {
+    const pitButton = pitPhase !== "track" && bound.includes("pitStop");
+    const actions: ControlAction[] = pitButton ? ["pitStop"] : bound;
+    if (actions.includes("pitStop")) pitPressed = true;
+    if (actions.includes("camera") && !repeat) engine.viewKey(cameraKey, false);
+    controls.key(actions, !repeat);
+    holdKeys(actions, code, repeat);
   };
   const drive = (event: KeyboardEvent) => {
     const bound = keyBindings.actions(event.code);
-    const pitButton = pitPhase !== "track" && bound.includes("pitStop");
-    const actions: ControlAction[] = pitButton ? ["pitStop"] : bound;
-    if (actions.length === 0) {
+    if (bound.length === 0) {
       fixedView(event);
       return;
     }
     event.preventDefault();
-    if (actions.includes("pitStop")) pitPressed = true;
-    if (actions.includes("camera") && !event.repeat)
-      engine.viewKey(cameraKey, false);
-    controls.key(actions, !event.repeat);
-    holdKeys(actions, event);
+    perform(bound, event.code, event.repeat);
   };
   const replayKey = (down: boolean, event: KeyboardEvent): boolean => {
     if (replay?.active) {
@@ -1642,7 +1657,7 @@ async function main(): Promise<void> {
     return true;
   };
   const onKey = (down: boolean) => (event: KeyboardEvent) => {
-    if (!down) liftKeys(event);
+    if (!down) lift(event.code);
     if (buildingUp || waiting || photoKey(down, event)) return;
     if (sceneKey(down, event) || pauseKey(down, event)) return;
     if (down && !paused && !finished()) drive(event);
@@ -1750,13 +1765,14 @@ async function main(): Promise<void> {
     if (detector.crossing(distance, gap)) engine.armOvertake();
   };
   const pitButton = (now: number) => {
-    const padInput = pad.current(now);
-    const brakeDown = (padInput?.brake ?? 0) > 0.5;
+    const phone = pad.current(now);
+    const brakeDown = (phone?.brake ?? 0) > 0.5;
     const pressed = pitPressed || (brakeDown && !padBrakeWas);
     padBrakeWas = brakeDown;
     pitPressed = false;
-    return { padInput, pressed };
+    return { padInput: controller.analog() ?? phone, pressed };
   };
+  const liveAnalog = (now: number) => controller.analog() ?? pad.current(now);
   let servedTyre: number | null = null;
   const freshTyre = () => servedTyre ?? controls.tyre();
   const applyPit = (frame: Float64Array, now: number, steward: StewardCar) => {
@@ -1873,7 +1889,7 @@ async function main(): Promise<void> {
   };
   const step = (now: number) => {
     controls.pad(pad.pressed());
-    if (!pitDriving) engine.analog(pad.current(now));
+    if (!pitDriving) engine.analog(liveAnalog(now));
     const frame = engine.update(clock(now));
     const steward = engine.stewardCar(0);
     const control = applyPit(frame, now, steward);
@@ -1898,6 +1914,7 @@ async function main(): Promise<void> {
       now,
       tyreRoughness(tyres),
     );
+    controller.rumble(rumble, Math.min(1, scene.shock), now);
     pad.feedback(now, {
       speed: speedKph,
       gear: frame[frameIndex.gear] ?? 0,
@@ -1989,6 +2006,7 @@ async function main(): Promise<void> {
       root: element("[data-tutorial=root]"),
       engine,
       pad,
+      stick: () => controller.analog(),
       menuOpen: () => menu.open,
       pause,
       guardMenu: (guard) => {
@@ -2032,7 +2050,30 @@ async function main(): Promise<void> {
     },
     !params.has("fullres"),
   );
+  const padDriving = () =>
+    !waiting &&
+    !paused &&
+    !finished() &&
+    !replay.active &&
+    !photo.active &&
+    !podium.active;
+  const padPress = ({ input, actions }: PadPress) => {
+    if (actions.includes("replay")) openReplay();
+    else if (actions.includes("photo")) livePhoto();
+    else {
+      coach?.padPressed(actions);
+      perform(actions, `pad:${input}`, false);
+    }
+  };
+  const padTick = () => {
+    const frame = controller.tick(performance.now() / 1000, padDriving());
+    if (!frame) return;
+    for (const input of frame.released) lift(`pad:${input}`);
+    if (frame.pause) pause();
+    else for (const press of frame.pressed) padPress(press);
+  };
   void renderer.setAnimationLoop(() => {
+    padTick();
     if (waiting) {
       governor.pause();
       holdForReady();

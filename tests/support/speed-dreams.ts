@@ -20,6 +20,8 @@ export interface SpeedDreams {
   _sdTrackLocal2Global: (d: number, l: number, out: number) => number;
   _sdInputSpeedLimit: (limit: number) => void;
   _sdInputSteerDirect: (on: number) => void;
+  _sdInputStick: (on: number) => void;
+  _sdKey: (code: number, down: number) => void;
   _sdInputPitHold: (on: number) => void;
   _sdPitService: (fuel: number, frontWing: number) => void;
   _sdInputAnalog: (

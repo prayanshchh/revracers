@@ -396,18 +396,48 @@ export function showClassification(
   showActions(actions);
 }
 
+const actionSteps: Readonly<Record<string, number>> = {
+  ArrowUp: -1,
+  ArrowLeft: -1,
+  ArrowDown: 1,
+  ArrowRight: 1,
+};
+
+function actionKey(event: KeyboardEvent): void {
+  const root = find("[data-results=root]");
+  if (root.hidden) return;
+  const buttons = Array.from(
+    root.querySelectorAll<HTMLButtonElement>("[data-results=actions] button"),
+  );
+  const at = buttons.findIndex((button) => button === document.activeElement);
+  const step = actionSteps[event.key];
+  if (step !== undefined) {
+    event.preventDefault();
+    const next = at < 0 ? 0 : (at + step + buttons.length) % buttons.length;
+    buttons[next]?.focus();
+  } else if (event.key === "Enter" && !event.repeat) {
+    event.preventDefault();
+    if (at < 0) buttons[0]?.focus();
+    else buttons[at]?.click();
+  }
+}
+
+let actionKeys = false;
+
 export function showActions(actions: ClassificationAction[]): void {
   const root = find("[data-results=root]");
-  find("[data-results=actions]").replaceChildren(
-    ...actions.map((action) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.textContent = action.label;
-      button.addEventListener("click", action.run);
-      return button;
-    }),
-  );
+  const buttons = actions.map((action) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = action.label;
+    button.addEventListener("click", action.run);
+    return button;
+  });
+  find("[data-results=actions]").replaceChildren(...buttons);
+  if (!actionKeys) window.addEventListener("keydown", actionKey, true);
+  actionKeys = true;
   root.hidden = false;
+  buttons[0]?.focus({ preventScroll: true });
   requestAnimationFrame(() => {
     root.classList.add("open");
   });
