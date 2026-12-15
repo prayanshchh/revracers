@@ -535,6 +535,12 @@
   backdrop-filter: blur(16px);
 }
 
+.front-hub-driver .front-tag {
+  position: absolute;
+  top: 20px;
+  right: 26px;
+}
+
 .front-hub {
   position: absolute;
   left: 100px;

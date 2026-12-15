@@ -340,6 +340,7 @@ export class ControlsScreen {
     }
     if (event.key === "Escape") {
       event.preventDefault();
+      event.stopImmediatePropagation();
       this.close();
     } else if (event.key.toLowerCase() === "r" && !event.repeat) {
       event.preventDefault();

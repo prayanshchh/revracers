@@ -9,7 +9,11 @@ async function openControls(page: Page) {
   await page.mouse.move(1, 1);
   const hub = page.locator(".front-hub");
   await expect(hub).toBeVisible({ timeout: 60_000 });
-  await hub.getByRole("button", { name: /Controls/ }).click();
+  await hub.getByRole("button", { name: /Profile/ }).click();
+  await page
+    .locator("[data-front=profile]")
+    .getByRole("button", { name: /Controls/ })
+    .click();
   await expect(page.locator("[data-controls=screen]")).toBeVisible();
 }
 
@@ -35,7 +39,9 @@ async function rebind(page: Page) {
   );
 
   await page.keyboard.press("Escape");
-  await expect(page.locator(".front-hub")).toBeVisible();
+  await expect(page.locator("[data-front=profile]")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".front-hub")).toContainText("Lap Records");
 }
 
 async function speedAfter(page: Page, key: string, ms: number) {

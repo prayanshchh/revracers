@@ -677,7 +677,6 @@ export class FrontEnd {
   }
 
   private hubScreen(driver: Driver, done: (choice: HubChoice) => void): void {
-    const team = teamOf(driver.team ?? "");
     const reopen = (next: Driver) => {
       rememberDriver(next);
       void this.hub(next).then(done);
@@ -715,6 +714,48 @@ export class FrontEnd {
         },
       },
       {
+        label: "Profile",
+        detail: "Driver, team and controls",
+        run: () => {
+          this.profileScreen(driver, reopen);
+        },
+      },
+    ];
+    const list = this.pickList(items);
+    const credits = () => {
+      void new CreditsScreen().run().then(() => {
+        reopen(driver);
+      });
+      this.keys = {};
+    };
+    this.show(
+      list.keys,
+      this.driverCard(driver),
+      list.nav,
+      this.footer(["↵", "Select", list.choose], ["", "Credits", credits]),
+    );
+  }
+
+  private profileScreen(driver: Driver, leave: (driver: Driver) => void): void {
+    const team = teamOf(driver.team ?? "");
+    const reopen = (next: Driver) => {
+      rememberDriver(next);
+      this.studio.frame(framings.hub);
+      this.showCar(next.team ?? teams[0]?.id ?? "", false);
+      this.profileScreen(next, leave);
+    };
+    const back = () => {
+      leave(driver);
+    };
+    const list = this.pickList([
+      {
+        label: "Edit Driver",
+        detail: "Name, nationality and number",
+        run: () => {
+          void this.onboard(driver).then(reopen);
+        },
+      },
+      {
         label: "Change Team",
         detail: `Racing for ${team.name}`,
         run: () => {
@@ -731,13 +772,6 @@ export class FrontEnd {
         },
       },
       {
-        label: "Edit Driver",
-        detail: "Name, nationality and number",
-        run: () => {
-          void this.onboard(driver).then(reopen);
-        },
-      },
-      {
         label: "Controls",
         detail: "Change your keyboard keys",
         run: () => {
@@ -747,14 +781,20 @@ export class FrontEnd {
           this.keys = {};
         },
       },
-    ];
-    const list = this.pickList(items);
-    const credits = () => {
-      void new CreditsScreen().run().then(() => {
-        reopen(driver);
-      });
-      this.keys = {};
-    };
+    ]);
+    list.nav.dataset["front"] = "profile";
+    const card = this.driverCard(driver);
+    card.append(el("span", "front-tag", "Profile"));
+    this.show(
+      { ...list.keys, Escape: back },
+      card,
+      list.nav,
+      this.footer(["↵", "Select", list.choose], ["Esc", "Back", back]),
+    );
+  }
+
+  private driverCard(driver: Driver): HTMLElement {
+    const team = teamOf(driver.team ?? "");
     const card = el("section", "front-hub-driver");
     card.style.setProperty("--brand", team.brand);
     const names = el("div", "front-driver-name");
@@ -770,12 +810,7 @@ export class FrontEnd {
       el("span", "", team.name),
     );
     card.append(names, meta);
-    this.show(
-      list.keys,
-      card,
-      list.nav,
-      this.footer(["↵", "Select", list.choose], ["", "Credits", credits]),
-    );
+    return card;
   }
 
   private pickList(items: ListItem[]): {
