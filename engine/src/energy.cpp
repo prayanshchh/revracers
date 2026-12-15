@@ -357,7 +357,7 @@ void sdEnergyReset(tCarElt *elt)
         return;
     tCar *car = &SimCarTable[elt->index];
     tEngine &engine = car->engine;
-    bool player = elt->index == 0;
+    bool player = sdCarHumanSeat(elt->index);
     e.baseCurve.assign(engine.curve.data, engine.curve.data + engine.curve.nbPts);
     e.baseBrakeLin = engine.brakeLinCoeff;
     e.baseBrakeCoeff = engine.brakeCoeff;
@@ -388,6 +388,68 @@ void sdEnergyReset(tCarElt *elt)
     e.startGuard = raceSession;
 }
 
+template <class Visit>
+static void visitEnergy(CarEnergy &e, Visit visit)
+{
+    visit(e.iceScale);
+    visit(e.performance);
+    visit(e.baseBrakeLin);
+    visit(e.baseBrakeCoeff);
+    visit(e.baseMass);
+    visit(e.baseWing);
+    visit(e.frontOpen);
+    visit(e.rearOpen);
+    visit(e.baseDrag);
+    visit(e.baseDiffSlip);
+    visit(e.differential);
+    visit(e.straightAssist);
+    visit(e.straightArmed);
+    visit(e.straightActive);
+    visit(e.straightEnabled);
+    visit(e.startLocked);
+    visit(e.battery);
+    visit(e.harvested);
+    visit(e.deployed);
+    visit(e.deployLevel);
+    visit(e.motorPower);
+    visit(e.icePower);
+    visit(e.signal);
+    visit(e.lapFuelStart);
+    visit(e.lastLapFuel);
+    visit(e.lastLapDeployed);
+    visit(e.lastLapHarvested);
+    visit(e.mode);
+    visit(e.fuelMix);
+    visit(e.lastLap);
+    visit(e.assist);
+    visit(e.overtakeAlways);
+    visit(e.overtakeArmed);
+    visit(e.overtakeActive);
+    visit(e.startGuard);
+    visit(e.hybrid);
+}
+
+void sdEnergySave(int index, SdStateOut &out)
+{
+    CarEnergy &e = field[index];
+    visitEnergy(e, [&](auto &value) { out.put(&value, sizeof(value)); });
+    int points = (int)e.baseCurve.size();
+    out.put(&points, sizeof(points));
+    if (points > 0)
+        out.put(e.baseCurve.data(), points * sizeof(tEngineCurveElem));
+}
+
+void sdEnergyLoad(int index, SdStateIn &in)
+{
+    CarEnergy &e = field[index];
+    visitEnergy(e, [&](auto &value) { in.get(&value, sizeof(value)); });
+    int points = 0;
+    in.get(&points, sizeof(points));
+    e.baseCurve.resize(points);
+    if (points > 0)
+        in.get(e.baseCurve.data(), points * sizeof(tEngineCurveElem));
+}
+
 void sdEnergyRestore(int index)
 {
     CarEnergy &e = field[index];
@@ -406,6 +468,43 @@ void sdEnergySetMode(int index, int value)
     CarEnergy &e = field[index];
     e.assist = false;
     e.mode = value;
+}
+
+void sdEnergyPickMode(int index, int value)
+{
+    field[index].mode = std::max(0, std::min(3, value));
+}
+
+void sdEnergyPickFuelMix(int index, int value)
+{
+    field[index].fuelMix = std::max(0, std::min(3, value));
+}
+
+void sdEnergyPickOvertake(int index, bool armed)
+{
+    field[index].overtakeArmed = armed;
+}
+
+void sdEnergyPickBrakeBias(int index, double share)
+{
+    SimCarTable[index].brkSyst.rep = (tdble)std::max(0.3, std::min(0.8, share));
+}
+
+void sdEnergyPickDifferential(int index, double percent)
+{
+    CarEnergy &e = field[index];
+    e.differential = std::max(10.0, std::min(100.0, percent));
+    tDifferential &rear = SimCarTable[index].transmission.differential[TRANS_REAR_DIFF];
+    rear.dSlipMax = (tdble)std::min(1.0, e.baseDiffSlip * e.differential / differentialBase);
+}
+
+void sdEnergyPickStraight(int index, int assisted, int armed)
+{
+    CarEnergy &e = field[index];
+    if (assisted >= 0)
+        e.straightAssist = playerStraightAssist = assisted != 0;
+    if (armed >= 0)
+        e.straightArmed = armed != 0;
 }
 
 double sdEnergyBatteryShare(int index)
@@ -497,43 +596,39 @@ EMSCRIPTEN_KEEPALIVE void sdEnergyConfigure(int race, int ersMode, int mix, int 
 
 EMSCRIPTEN_KEEPALIVE void sdEnergyMode(int value)
 {
-    field[0].mode = std::max(0, std::min(3, value));
+    sdEnergyPickMode(sdViewCar(), value);
 }
 
 EMSCRIPTEN_KEEPALIVE void sdEnergyFuelMix(int value)
 {
-    field[0].fuelMix = std::max(0, std::min(3, value));
+    sdEnergyPickFuelMix(sdViewCar(), value);
 }
 
 EMSCRIPTEN_KEEPALIVE void sdEnergyOvertake(int armed)
 {
-    field[0].overtakeArmed = armed != 0;
+    sdEnergyPickOvertake(sdViewCar(), armed != 0);
 }
 
 EMSCRIPTEN_KEEPALIVE void sdEnergyBrakeBias(double share)
 {
-    SimCarTable[0].brkSyst.rep = (tdble)std::max(0.3, std::min(0.8, share));
+    sdEnergyPickBrakeBias(sdViewCar(), share);
 }
 
 EMSCRIPTEN_KEEPALIVE void sdEnergyDifferential(double percent)
 {
-    CarEnergy &e = field[0];
-    e.differential = std::max(10.0, std::min(100.0, percent));
-    tDifferential &rear = SimCarTable[0].transmission.differential[TRANS_REAR_DIFF];
-    rear.dSlipMax = (tdble)std::min(1.0, e.baseDiffSlip * e.differential / differentialBase);
+    sdEnergyPickDifferential(sdViewCar(), percent);
 }
 
 EMSCRIPTEN_KEEPALIVE void sdEnergyStraight(int assisted, int armed)
 {
-    playerStraightAssist = assisted != 0;
-    field[0].straightAssist = playerStraightAssist;
-    field[0].straightArmed = armed != 0;
+    sdEnergyPickStraight(sdViewCar(), assisted != 0, armed != 0);
 }
 
 EMSCRIPTEN_KEEPALIVE void sdEnergyInfo(double *out)
 {
-    const CarEnergy &e = field[0];
-    tCar *car = &SimCarTable[0];
+    int view = sdViewCar();
+    const CarEnergy &e = field[view];
+    tCar *car = &SimCarTable[view];
     out[0] = e.battery;
     out[1] = batteryCapacity;
     out[2] = e.harvested;

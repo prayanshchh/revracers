@@ -239,6 +239,37 @@ body.phone-home-on > svg {
   text-align: center;
 }
 
+.ph-race {
+  display: grid;
+  gap: 12px;
+}
+
+.ph-link {
+  overflow-wrap: anywhere;
+  padding: 14px 16px;
+  border: 1px solid var(--ph-line);
+  border-radius: 6px;
+  background: rgb(255 255 255 / 5%);
+  font-family: inherit;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  user-select: all;
+}
+
+.ph-copy {
+  height: 54px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--ph-red);
+  color: #fff;
+  font: inherit;
+  font-size: 19px;
+  font-style: italic;
+  font-weight: 850;
+  text-transform: uppercase;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .ph-lid img,
   .ph-phone {

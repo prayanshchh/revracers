@@ -80,11 +80,30 @@ function garageTime(row: CarTiming): string {
   return row.segmentBest > 0 ? lapText(row.segmentBest) : "No time";
 }
 
-function garageRow(
+export interface RowExtras {
+  state: string;
+  sectors: (number | null)[];
+}
+
+function sectorCell(sectors: (number | null)[]): HTMLTableCellElement {
+  const td = cell("", "sectors");
+  td.append(
+    ...[0, 1, 2].map((k) => {
+      const part = document.createElement("i");
+      const time = sectors[k] ?? null;
+      part.textContent = time !== null && time > 0 ? time.toFixed(3) : "";
+      return part;
+    }),
+  );
+  return td;
+}
+
+export function garageRow(
   row: CarTiming,
   entrant: Entrant | undefined,
   danger: number,
   leaderBest: number,
+  extras: RowExtras | null = null,
 ): HTMLTableRowElement {
   const tr = document.createElement("tr");
   tr.classList.toggle("me", row.index === 0);
@@ -93,7 +112,8 @@ function garageRow(
   tr.append(
     cell(String(row.position), "pos"),
     cell(entrant ? surname(entrant) : "", "name"),
-    cell(statusLabels[row.status] ?? "", "state"),
+    cell(extras?.state ?? statusLabels[row.status] ?? "", "state"),
+    ...(extras ? [sectorCell(extras.sectors)] : []),
     cell(garageTime(row), "time"),
     cell(qualifyingGap(row, leaderBest), "gap"),
   );
@@ -102,9 +122,20 @@ function garageRow(
 
 export interface GarageActions {
   go: (compound: number) => void;
-  fast: () => boolean;
-  skip: () => void;
+  fast: (() => boolean) | null;
+  skip: (() => void) | null;
   race: (() => void) | null;
+}
+
+export interface GarageBoard {
+  title: string;
+  subtitle: string;
+  clock: string;
+  note: string;
+  ready: boolean;
+  goLabel: string;
+  rows: HTMLTableRowElement[];
+  out?: boolean;
 }
 
 export class GarageScreen {
@@ -112,6 +143,7 @@ export class GarageScreen {
   private compound = 0;
   private fastOn = false;
   private ready = false;
+  private out = false;
 
   constructor(
     private readonly entrants: Entrant[],
@@ -120,11 +152,15 @@ export class GarageScreen {
     find("[data-garage=go]").addEventListener("click", () => {
       this.go();
     });
-    find("[data-garage=fast]").addEventListener("click", () => {
+    const fast = find("[data-garage=fast]");
+    fast.hidden = actions.fast === null;
+    fast.addEventListener("click", () => {
       this.toggleFast();
     });
-    find("[data-garage=skip]").addEventListener("click", () => {
-      this.actions.skip();
+    const skip = find("[data-garage=skip]");
+    skip.hidden = actions.skip === null;
+    skip.addEventListener("click", () => {
+      this.actions.skip?.();
     });
     const race = find("[data-garage=race]");
     race.hidden = actions.race === null;
@@ -148,7 +184,7 @@ export class GarageScreen {
     const key = event.key.toLowerCase();
     if (event.key === "Enter") this.go();
     else if (key === "f") this.toggleFast();
-    else if (key === "s") this.actions.skip();
+    else if (key === "s") this.actions.skip?.();
     else if (key === "r" && this.actions.race) this.actions.race();
     else if (event.key === "ArrowLeft") this.nudge(-1);
     else if (event.key === "ArrowRight") this.nudge(1);
@@ -163,12 +199,14 @@ export class GarageScreen {
   }
 
   private nudge(delta: number): void {
+    if (this.out) return;
     const next = garageCompounds.indexOf(this.compound) + delta;
     this.compound = garageCompounds[next] ?? this.compound;
     this.buildTyres();
   }
 
   private toggleFast(): void {
+    if (!this.actions.fast) return;
     this.fastOn = this.actions.fast();
     find("[data-garage=fast-label]").textContent = this.fastOn
       ? "Normal Speed"
@@ -209,37 +247,65 @@ export class GarageScreen {
     this.root.hidden = true;
   }
 
+  paint(board: GarageBoard): void {
+    find("[data-garage=title]").textContent = board.title;
+    find("[data-garage=subtitle]").textContent = board.subtitle;
+    find("[data-garage=clock]").textContent = board.clock;
+    find("[data-garage=note]").textContent = board.note;
+    this.ready = board.ready;
+    this.out = board.out === true;
+    find("[data-garage=panel-title]").textContent = this.out
+      ? "Knocked Out"
+      : "Your Lap";
+    find("[data-garage=tyres]").hidden = this.out;
+    find("[data-garage=go]").hidden = this.out;
+    find("[data-garage=go]").toggleAttribute("disabled", !board.ready);
+    find("[data-garage=go-label]").textContent = board.goLabel;
+    find("[data-garage=rows]").replaceChildren(...board.rows);
+  }
+
   update(timing: CarTiming[], info: SessionInfo): void {
     const out = knockouts[info.segment] ?? 0;
-    find("[data-garage=title]").textContent = segmentNames[info.segment] ?? "Q";
-    find("[data-garage=subtitle]").textContent = out
-      ? `One timed lap - bottom ${String(out)} knocked out`
-      : "One timed lap - top ten shootout for pole";
     const alive = timing.filter((row) => !row.eliminated).length;
-    find("[data-garage=clock]").textContent =
-      `${String(alive - info.toRun)}/${String(alive)}`;
     const mine = timing[0];
-    find("[data-garage=note]").textContent = garageNote(mine, info);
-    this.ready = canStartLap(
-      mine,
-      info.phase === sessionPhase.running,
-      info.playerRun,
-    );
-    find("[data-garage=go]").toggleAttribute("disabled", !this.ready);
-    find("[data-garage=go-label]").textContent =
-      info.playerRun === playerRun.queued ? "Next Out" : "Start Your Lap";
     find("[data-garage=skip]").toggleAttribute(
       "disabled",
       info.phase !== sessionPhase.running,
     );
     const danger = out ? dangerFrom(timing, info.segment) : Infinity;
     const leader = ranked(timing)[0]?.segmentBest ?? 0;
-    find("[data-garage=rows]").replaceChildren(
-      ...ranked(timing).map((row) =>
+    this.paint({
+      title: segmentNames[info.segment] ?? "Q",
+      subtitle: segmentSubtitle(info.segment),
+      clock: `${String(alive - info.toRun)}/${String(alive)}`,
+      note: garageNote(mine, info),
+      ready: canStartLap(
+        mine,
+        info.phase === sessionPhase.running,
+        info.playerRun,
+      ),
+      goLabel:
+        info.playerRun === playerRun.queued ? "Next Out" : "Start Your Lap",
+      rows: ranked(timing).map((row) =>
         garageRow(row, this.entrants[row.index], danger, leader),
       ),
-    );
+    });
   }
+}
+
+function segmentSubtitle(segment: number): string {
+  const out = knockouts[segment] ?? 0;
+  return out
+    ? `One timed lap - bottom ${String(out)} knocked out`
+    : "One timed lap - top ten shootout for pole";
+}
+
+export function dangerLine(timing: CarTiming[], segment: number): number {
+  return knockouts[segment] ? dangerFrom(timing, segment) : Infinity;
+}
+
+export function rankedTiming(timing: CarTiming[]): CarTiming[] {
+  return ranked(timing);
 }
 
 const pointsTable = [25, 18, 15, 12, 10, 8, 6, 4, 2, 1];
@@ -327,14 +393,10 @@ function classificationRows(
   entrants: Entrant[],
   timing: CarTiming[],
   mode: "race" | "qualifying",
-  segment: number,
+  danger: number,
   penalties: string[],
 ): HTMLTableRowElement[] {
   const order = ranked(timing);
-  const danger =
-    mode === "qualifying" && knockouts[segment]
-      ? dangerFrom(timing, segment)
-      : Infinity;
   const fastest = fastestBest(timing);
   return order.map((row, index) => {
     const tr = classificationRow(
@@ -359,7 +421,7 @@ export function updateClassificationRows(
   const body = find("[data-results=laps]");
   body.classList.add("settled");
   body.replaceChildren(
-    ...classificationRows(entrants, timing, "race", 0, penalties),
+    ...classificationRows(entrants, timing, "race", Infinity, penalties),
   );
 }
 
@@ -369,7 +431,7 @@ export function showClassification(
   entrants: Entrant[],
   timing: CarTiming[],
   mode: "race" | "qualifying",
-  segment: number,
+  danger: number,
   penalties: string[],
   actions: ClassificationAction[],
 ): void {
@@ -389,11 +451,15 @@ export function showClassification(
   const body = find("[data-results=laps]");
   body.classList.remove("settled");
   body.replaceChildren(
-    ...classificationRows(entrants, timing, mode, segment, penalties),
+    ...classificationRows(entrants, timing, mode, danger, penalties),
   );
   body.parentElement?.classList.toggle("compact", timing.length > compactRows);
   find("[data-results=summary]").textContent = "";
   showActions(actions);
+}
+
+export function classificationNote(text: string): void {
+  find("[data-results=summary]").textContent = text;
 }
 
 const actionSteps: Readonly<Record<string, number>> = {

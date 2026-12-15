@@ -56,6 +56,9 @@ async function openControls(page: Page) {
   await expect(page.locator("[data-virtual-pad]")).toBeVisible();
   await press(page, "Up");
   await press(page, "A");
+  await expect(page.locator("[data-front=profile]")).toBeVisible();
+  await press(page, "Up");
+  await press(page, "A");
   await expect(page.locator("[data-controls=screen]")).toBeVisible();
   await expect(page.locator(".controls-tabs .tab.active")).toHaveText(
     "Controller",
@@ -124,7 +127,7 @@ test("with only a controller a player opens Controls, changes a button and the s
     "Keyboard",
   );
   await press(page, "B");
-  await expect(page.locator(".front-hub")).toBeVisible();
+  await expect(page.locator("[data-front=profile]")).toBeVisible();
 
   await openControls(page);
   await expect(padRow(page, "gearUp")).toHaveText("Y");
@@ -136,9 +139,14 @@ test("a controller shuts the keyboard out from the moment it connects until it i
   page,
 }) => {
   const hub = page.locator(".front-hub");
+  const profile = page.locator("[data-front=profile]");
   const controls = page.locator("[data-controls=screen]");
   await page.goto("/?intro=off&virtualpad");
   await expect(hub).toBeVisible({ timeout: 60_000 });
+  await expect(page.locator("[data-virtual-pad]")).toBeVisible();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await expect(profile).toBeVisible();
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Enter");
   await expect(controls).toBeVisible();
@@ -147,7 +155,7 @@ test("a controller shuts the keyboard out from the moment it connects until it i
   );
 
   await press(page, "B");
-  await expect(hub).toBeVisible();
+  await expect(profile).toBeVisible();
   await expect(page.locator("body")).toHaveAttribute(
     "data-input",
     "controller",
@@ -155,7 +163,7 @@ test("a controller shuts the keyboard out from the moment it connects until it i
   await page.keyboard.press("ArrowUp");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(500);
-  await expect(hub).toBeVisible();
+  await expect(profile).toBeVisible();
   await expect(controls).toBeHidden();
 
   await page.evaluate(() => {

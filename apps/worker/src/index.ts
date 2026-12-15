@@ -11,9 +11,16 @@ import {
 import { PadRooms } from "../../api/src/pad-rooms.ts";
 import { migrate, serverDb } from "../../api/src/server-db.ts";
 import { type FileEnv, serveFile } from "./files.ts";
+import { lobbyDirectory, lobbyDoor, RaceLobby } from "./lobby.ts";
+import { RaceRoom } from "./race.ts";
+import { raceDoor } from "./race-door.ts";
+
+export { RaceLobby, RaceRoom };
 
 interface Env extends FileEnv {
   PAD_ROOMS: DurableObjectNamespace<PadRoom>;
+  LOBBIES: DurableObjectNamespace<RaceLobby>;
+  RACE_ROOMS: DurableObjectNamespace<RaceRoom>;
   HYPERDRIVE: Hyperdrive;
 }
 
@@ -23,6 +30,11 @@ const padWait = 20_000;
 const oldGameHold = 270_000;
 const oldPhoneHold = 270_000;
 const noGame = 404;
+const raceLink = /^\/race\/[^/]*\/?$/;
+const isolated = {
+  "cross-origin-opener-policy": "same-origin",
+  "cross-origin-embedder-policy": "require-corp",
+};
 let migrated = false;
 
 export class PadRoom extends DurableObject<Env> {
@@ -111,17 +123,35 @@ async function api(
       await migrate(db);
       migrated = true;
     }
-    return await createApi(db).fetch(request);
+    return await createApi(db, {
+      lobbies: lobbyDirectory(env.LOBBIES),
+    }).fetch(request);
   } finally {
     ctx.waitUntil(db.close());
   }
 }
 
+async function racePage(request: Request, env: Env): Promise<Response> {
+  const page = await env.ASSETS.fetch(
+    new Request(new URL("/", request.url), { method: request.method }),
+  );
+  const served = new Response(page.body, page);
+  for (const [name, value] of Object.entries(isolated))
+    served.headers.set(name, value);
+  served.headers.set("cache-control", "no-cache");
+  return served;
+}
+
 export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
+    if (raceLink.test(pathname)) return racePage(request, env);
     const room = padPath.exec(pathname)?.[1];
     if (room) return padRoom(request, env, room);
+    const lobby = lobbyDoor(request, env.LOBBIES);
+    if (lobby) return lobby;
+    const race = raceDoor(request, env.RACE_ROOMS);
+    if (race) return race;
     if (pathname.startsWith("/api/"))
       return crossSite(request, () => api(request, env, ctx));
     return serveFile(request, env, ctx);

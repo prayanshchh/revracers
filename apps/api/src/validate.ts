@@ -17,6 +17,15 @@ export function invalidAnswer(error: Error, c: Context): Response {
 
 export type Body = Record<string, unknown>;
 
+export async function readBody(c: Context): Promise<Body> {
+  if (!c.req.header("content-type")?.startsWith("application/json"))
+    throw new Invalid("Send JSON.", "body");
+  const body: unknown = await c.req.json().catch(() => null);
+  if (typeof body !== "object" || body === null || Array.isArray(body))
+    throw new Invalid("Send a JSON object.", "body");
+  return body as Body;
+}
+
 const playerKey = /^[A-Za-z0-9_-]{43}$/;
 const person = /^[\p{L}\p{M}][\p{L}\p{M} '.-]{0,23}$/u;
 const slug = /^[a-z0-9-]{1,64}$/;

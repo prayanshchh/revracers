@@ -62,4 +62,54 @@ if (process.platform !== "linux") {
     expect(await brightnessSpread(inset.locator("canvas"))).toBeGreaterThan(12);
     await expect(inset).toBeHidden({ timeout: 20_000 });
   });
+
+  test("the timing tower names a virtual safety car in one line that fits, and only the race control banner tells drivers to keep their delta positive", async ({
+    page,
+  }) => {
+    test.setTimeout(420_000);
+    await page.addInitScript(race);
+    await page.goto("/?autostart=1&debug", { waitUntil: "commit" });
+    await page.waitForFunction(
+      () => document.body.dataset["driveStatus"] === "running",
+      null,
+      { timeout: 360_000 },
+    );
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const debug = (
+              window as unknown as {
+                f1Debug: {
+                  engine: {
+                    module: { _sdRaceControlDeploy: (which: number) => number };
+                  };
+                };
+              }
+            ).f1Debug;
+            return debug.engine.module._sdRaceControlDeploy(1);
+          }),
+        { timeout: 60_000 },
+      )
+      .toBe(1);
+    const strip = page.locator("[data-hud=rc-status]");
+    await expect(strip).toBeVisible();
+    await expect(strip).toHaveText("Virtual safety car");
+    expect(
+      await strip.evaluate((node) => node.scrollWidth <= node.clientWidth),
+    ).toBe(true);
+    const box = await strip.boundingBox();
+    const label = await page.locator("[data-hud=rc-label]").boundingBox();
+    expect(
+      Math.abs(
+        (label?.x ?? 0) +
+          (label?.width ?? 0) / 2 -
+          (box?.x ?? 0) -
+          (box?.width ?? 0) / 2,
+      ),
+    ).toBeLessThan(2);
+    await expect(page.locator("[data-hud=steward-detail]")).toContainText(
+      "Keep your delta positive",
+    );
+  });
 }

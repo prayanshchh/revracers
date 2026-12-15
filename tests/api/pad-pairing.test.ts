@@ -1,10 +1,8 @@
-import { once } from "node:events";
-import { createServer, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createApi, type Db, embeddedDb } from "../../apps/api/src/index.ts";
 import { listenForPhones } from "../../apps/api/src/pad-listen.ts";
 import { PadRooms } from "../../apps/api/src/pad-rooms.ts";
+import { type SocketServer, socketServer } from "../support/socket-server.ts";
 
 const wait = 400;
 const offerLife = 30_000;
@@ -28,7 +26,7 @@ describe("phone pad pairing", () => {
   let db: Db;
   let now = 0;
   let app: ReturnType<typeof createApi>;
-  let server: Server;
+  let server: SocketServer;
   let socketBase = "";
 
   beforeAll(async () => {
@@ -36,16 +34,13 @@ describe("phone pad pairing", () => {
     await db.exec("select 1");
     const padRooms = new PadRooms({ offerLife, maxPending }, () => now);
     app = createApi(db, { padRooms, padWait: wait });
-    server = createServer();
-    listenForPhones(server, padRooms);
-    server.listen(0, "127.0.0.1");
-    await once(server, "listening");
-    const { port } = server.address() as AddressInfo;
-    socketBase = `ws://127.0.0.1:${String(port)}`;
+    server = await socketServer((http) => {
+      listenForPhones(http, padRooms);
+    });
+    socketBase = server.base;
   });
 
   afterAll(async () => {
-    server.closeAllConnections();
     server.close();
     await db.close();
   });

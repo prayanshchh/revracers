@@ -1,16 +1,17 @@
-import { type ChildProcess, spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, test } from "vitest";
+import { repoRoot } from "../support/repo.ts";
+import {
+  deployedConfig,
+  type DevWorker,
+  startWorker,
+  stopWorker,
+} from "../support/wrangler-dev.ts";
 
-const repo = fileURLToPath(new URL("../..", import.meta.url));
 const offerSdp = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\na=offer\r\n";
 const answerSdp = "v=0\r\no=- 3 4 IN IP4 127.0.0.1\r\na=answer\r\n";
 const roomSleeps = 13_000;
 const oldPollStillHeld = 60_000;
-const ready = /Ready on (http:\/\/\S+)/;
 
 interface Game {
   heard: string[];
@@ -25,83 +26,22 @@ const newRoom = () => {
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function padOnlyConfig(directory: string): string {
-  const deployed = JSON.parse(
-    readFileSync(path.join(repo, "wrangler.jsonc"), "utf8").replace(
-      /,(\s*[}\]])/g,
-      "$1",
-    ),
-  ) as Record<string, unknown>;
-  const file = path.join(directory, "wrangler.json");
-  writeFileSync(
-    file,
-    JSON.stringify({
-      name: "pad-worker-test",
-      main: path.join(repo, "apps/worker/src/index.ts"),
-      compatibility_date: deployed["compatibility_date"],
-      compatibility_flags: deployed["compatibility_flags"],
-      durable_objects: deployed["durable_objects"],
-      migrations: deployed["migrations"],
-    }),
-  );
-  return file;
-}
-
-function startWorker(directory: string): {
-  process: ChildProcess;
-  address: Promise<string>;
-} {
-  const worker = spawn(
-    path.join(repo, "node_modules/.bin/wrangler"),
-    [
-      "dev",
-      "--config",
-      padOnlyConfig(directory),
-      "--ip",
-      "127.0.0.1",
-      "--port",
-      "0",
-      "--inspector-port",
-      "0",
-      "--show-interactive-dev-session=false",
-    ],
-    {
-      cwd: directory,
-      detached: true,
-      env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
-    },
-  );
-  const address = new Promise<string>((resolve, reject) => {
-    let log = "";
-    worker.stdout.on("data", (chunk: Buffer) => {
-      log += chunk.toString();
-      const found = ready.exec(log)?.[1];
-      if (found) resolve(found);
-    });
-    worker.stderr.on("data", (chunk: Buffer) => {
-      log += chunk.toString();
-    });
-    worker.on("exit", () => {
-      reject(new Error(`wrangler dev stopped:\n${log}`));
-    });
-  });
-  return { process: worker, address };
-}
-
 describe("phone pairing on the deployed worker", () => {
-  let worker: ChildProcess | undefined;
+  let worker: DevWorker | undefined;
   let base = "";
 
   beforeAll(async () => {
-    const started = startWorker(
-      mkdtempSync(path.join(tmpdir(), "pad-worker-")),
-    );
-    worker = started.process;
-    base = await started.address;
+    const deployed = deployedConfig();
+    worker = startWorker("pad-worker-test", {
+      main: path.join(repoRoot, "apps/worker/src/index.ts"),
+      durable_objects: deployed["durable_objects"],
+      migrations: deployed["migrations"],
+    });
+    base = await worker.address;
   });
 
   afterAll(() => {
-    if (worker?.pid) process.kill(-worker.pid);
+    stopWorker(worker);
   });
 
   const listen = async (room: string, origin?: string): Promise<Game> => {

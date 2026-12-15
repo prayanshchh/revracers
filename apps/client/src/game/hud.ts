@@ -211,45 +211,16 @@ function flagFor(
 interface RaceStatus {
   state: string;
   label: string;
-  detail: string;
 }
 
 const raceStatuses: Record<number, RaceStatus> = {
-  [raceControlState.vsc]: {
-    state: "yellow",
-    label: "Virtual safety car",
-    detail: "Keep delta positive",
-  },
-  [raceControlState.vscEnding]: {
-    state: "yellow",
-    label: "VSC ending",
-    detail: "Green flag soon",
-  },
-  [raceControlState.safetyCar]: {
-    state: "yellow",
-    label: "Safety car",
-    detail: "No overtaking",
-  },
-  [raceControlState.safetyCarIn]: {
-    state: "yellow",
-    label: "Safety car",
-    detail: "In this lap",
-  },
-  [raceControlState.restart]: {
-    state: "green",
-    label: "Restart",
-    detail: "Overtake after the line",
-  },
-  [raceControlState.red]: {
-    state: "red",
-    label: "Red flag",
-    detail: "Slow down",
-  },
-  [raceControlState.suspended]: {
-    state: "red",
-    label: "Red flag",
-    detail: "Race suspended",
-  },
+  [raceControlState.vsc]: { state: "yellow", label: "Virtual safety car" },
+  [raceControlState.vscEnding]: { state: "yellow", label: "VSC ending" },
+  [raceControlState.safetyCar]: { state: "yellow", label: "Safety car" },
+  [raceControlState.safetyCarIn]: { state: "yellow", label: "SC in this lap" },
+  [raceControlState.restart]: { state: "green", label: "Restart" },
+  [raceControlState.red]: { state: "red", label: "Red flag" },
+  [raceControlState.suspended]: { state: "red", label: "Red flag" },
 };
 
 function raceStatus(rc: RaceControlInfo): RaceStatus | null {
@@ -347,6 +318,7 @@ export class Hud {
   private neutralDelta: { label: string; value: number } | null = null;
   private lineupsSeen = 0;
   private positionShown = "";
+  private sessionName: string | null = null;
   private fieldReference: FieldReference | null = null;
   private gapsKey = "";
   private fastestCar = -1;
@@ -426,8 +398,9 @@ export class Hud {
     timing: CarTiming[],
     info: SessionInfo,
     penalties: string[],
+    danger = Infinity,
   ): void {
-    this.tower?.update(timing, penalties, this.fastestCar);
+    this.tower?.update(timing, penalties, this.fastestCar, danger);
     const total = timing.length;
     const mine = timing[0];
     const position = this.find("position");
@@ -441,8 +414,13 @@ export class Hud {
       position.replaceChildren(String(mine.position), of);
     }
     if (this.options.qualifying)
-      this.find("session").textContent = segmentNames[info.segment] ?? "Q";
+      this.find("session").textContent =
+        this.sessionName ?? segmentNames[info.segment] ?? "Q";
     this.minimap.field(cars);
+  }
+
+  nameSession(name: string): void {
+    this.sessionName = name;
   }
 
   updateProximity(cars: Float64Array): void {
@@ -980,7 +958,6 @@ export class Hud {
     if (status) {
       putData(strip, "state", status.state);
       putText(this.find("rc-label"), status.label);
-      putText(this.find("rc-detail"), status.detail);
     }
     const screen = this.find("rc-screen");
     const suspended = rc.state === raceControlState.suspended;

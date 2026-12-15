@@ -14,6 +14,16 @@ export const fuelMixes = [
 
 export const boostMode = 3;
 export const nominalFuelPerLap = 1.35;
+const fuelReferenceLength = 5528;
+const raceBurnShare = 1.2;
+
+export function raceFuelLaps(laps: number): number {
+  return Math.ceil(laps * raceBurnShare) + 1;
+}
+
+export function lapFuelFor(trackLength: number): number {
+  return nominalFuelPerLap * Math.max(1, trackLength / fuelReferenceLength);
+}
 
 export interface EnergyInfo {
   battery: number;

@@ -357,6 +357,7 @@ export class ControlsScreen {
     const key = event.key.toLowerCase();
     if (event.key === "Escape") {
       event.preventDefault();
+      event.stopImmediatePropagation();
       this.close();
     } else if (key === "r" && !event.repeat) {
       event.preventDefault();

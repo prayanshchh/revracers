@@ -15,6 +15,7 @@ import {
   type WeekendPlan,
 } from "./weekend.ts";
 import {
+  dangerLine,
   GarageScreen,
   hideClassification,
   showClassification,
@@ -192,7 +193,7 @@ export class WeekendFlow {
       field.entrants,
       this.timing,
       "qualifying",
-      info.segment,
+      dangerLine(this.timing, info.segment),
       this.penalties(),
       [
         {
@@ -302,7 +303,7 @@ export class WeekendFlow {
       field.entrants,
       this.timing,
       "race",
-      0,
+      Infinity,
       this.penalties(),
       [
         {

@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { repoRoot } from "../support/repo.ts";
 
 const config = path.join(repoRoot, "wrangler.jsonc");
+const gamePage = "<!doctype html><title>RevRacers</title>";
 const overStaticLimit = 26 * 1024 * 1024;
 
 function bytes(length: number, seed: number): Buffer {
@@ -64,7 +65,7 @@ beforeAll(async () => {
   scratch = mkdtempSync(path.join(tmpdir(), "revracers-serving-"));
   const assets = path.join(scratch, "dist");
   mkdirSync(path.join(assets, "assets"), { recursive: true });
-  writeFileSync(path.join(assets, "index.html"), "<!doctype html>");
+  writeFileSync(path.join(assets, "index.html"), gamePage);
   writeFileSync(path.join(assets, "assets/small.glb"), small);
   writeFileSync(path.join(assets, "assets/small.glb.br"), smallBrotli);
   writeFileSync(path.join(assets, "assets/plain.hdr"), plain);
@@ -132,6 +133,23 @@ describe("serving the big game files", () => {
       bigBrotli.length,
     );
     expect((await body(response)).equals(bigBrotli)).toBe(true);
+  });
+
+  test("a race link of any shape is answered with the game page, cross-origin isolated like the home page", async () => {
+    for (const link of ["/race/abc234", "/race/ABC234/", "/race/not-a-code"]) {
+      const response = await worker.fetch(link);
+      expect(response.status, link).toBe(200);
+      expect(response.headers.get("cross-origin-opener-policy")).toBe(
+        "same-origin",
+      );
+      expect(response.headers.get("cross-origin-embedder-policy")).toBe(
+        "require-corp",
+      );
+      expect((await body(response)).toString()).toBe(gamePage);
+    }
+    const nested = await worker.fetch("/race/abc234/extra");
+    expect(nested.status).toBe(404);
+    await nested.arrayBuffer();
   });
 
   test("a missing file is a 404", async () => {

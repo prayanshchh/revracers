@@ -1,12 +1,16 @@
 import createSpeedDreams, {
   type SpeedDreamsModule,
 } from "../../wasm/speed-dreams.js";
-import type { WeekendPlan } from "./weekend.ts";
+import {
+  type EngineLaunch,
+  launchEngine,
+} from "../../../api/src/engine-start.ts";
+import { inputSlot } from "../../../api/src/race-inputs.ts";
+import { EngineSeat } from "./engine-seat.ts";
 import type { EnergyInfo } from "./energy.ts";
 import type { CarStatus } from "./mfd.ts";
 import type { TyreInfo } from "./tyres.ts";
 import type { WeatherInfo } from "./weather.ts";
-import type { WeatherPlan } from "./weather-plan.ts";
 import type { SetupSource } from "./settings.ts";
 import type { CarAudio } from "./sound/sound-state.ts";
 import type { TrackLocal } from "./sky.ts";
@@ -35,6 +39,9 @@ import {
 } from "./field-timing.ts";
 
 const telemetrySize = 40;
+const damageParts = 11;
+const tyreValues = 4 * tyreField.stride;
+const lineFields = 6;
 const barrierValues = 8;
 const weatherFields = 13;
 const telemetryWheels = 8;
@@ -57,27 +64,6 @@ export interface HudInfo {
   tyreTread: number[];
 }
 
-export interface RaceSystems {
-  weather: WeatherPlan | null;
-  compound: number;
-  wearScale: number;
-  isRace: boolean;
-  ersMode: number;
-  fuelMix: number;
-  ersAssist: boolean;
-  straightAssist: boolean;
-  countdown: number;
-  lightInterval: number;
-  rules: RaceRules;
-}
-
-interface RaceRules {
-  safetyCar: number;
-  redFlags: boolean;
-  rollingStart: boolean;
-  interventions: boolean;
-}
-
 export interface RaceControlInfo {
   state: number;
   safetyCarShown: boolean;
@@ -92,23 +78,6 @@ export interface RaceControlInfo {
   restarts: number;
   caught: boolean;
 }
-
-export interface SessionPlan {
-  kind: SessionKind;
-  laps: number;
-  difficulty: number;
-  seed: number;
-  reference: number;
-  field: WeekendPlan;
-}
-
-export const sessionKinds = {
-  practice: 0,
-  race: 1,
-  qualifying: 2,
-} as const;
-
-type SessionKind = (typeof sessionKinds)[keyof typeof sessionKinds];
 
 export const sessionPhase = {
   running: 0,
@@ -161,7 +130,6 @@ export interface CarTiming {
 
 const timingStride = 20;
 const sessionFields = 13;
-const practiceGridSlot = 1;
 const messageBatch = 32;
 const passBatch = 32;
 const passFields = 5;
@@ -220,152 +188,100 @@ export function setupSource(module: SpeedDreamsModule): SetupSource {
   };
 }
 
-function configureField(module: SpeedDreamsModule, plan: SessionPlan): void {
-  const add = module.cwrap("sdFieldAdd", null, [
-    "string",
-    "string",
-    "string",
-    "number",
-    "number",
-    "number",
-    "number",
-    "number",
-    "number",
-  ]);
-  module._sdFieldClear();
-  plan.field.entrants.forEach((entrant, index) => {
-    const slot = plan.field.slots[index] ?? index;
-    if (entrant.player)
-      module._sdFieldPlayer(entrant.garage, entrant.seat, slot);
-    else
-      add(
-        entrant.name,
-        entrant.code,
-        entrant.team,
-        entrant.garage,
-        entrant.seat,
-        slot,
-        entrant.speed,
-        entrant.raceSpeed,
-        1,
-      );
-    module._sdFieldPlan(index, entrant.speed, entrant.raceSpeed, entrant.power);
-    for (const stint of entrant.stints)
-      module._sdFieldStint(index, stint.compound, stint.from);
-  });
-  module._sdSessionConfigure(plan.kind, plan.laps, plan.difficulty, plan.seed);
-  module._sdSessionReference(plan.reference);
-}
+type Scratch =
+  | "cars"
+  | "timing"
+  | "session"
+  | "qualifying"
+  | "damage"
+  | "pits"
+  | "tyres"
+  | "barrier"
+  | "passes"
+  | "sectors";
 
-function configureRules(module: SpeedDreamsModule, race: RaceSystems): void {
-  module._sdStewardsLights(race.lightInterval);
-  module._sdRaceControlConfigure(
-    race.rules.safetyCar,
-    race.rules.redFlags ? 1 : 0,
-    race.rules.rollingStart ? 1 : 0,
-  );
-  module._sdRaceControlInterventions(race.rules.interventions ? 1 : 0);
-}
-
-function configureWeather(
-  module: SpeedDreamsModule,
-  plan: WeatherPlan | null,
-): void {
-  module._sdWeatherConfigure(plan ? 1 : 0, plan?.start ?? 0);
-  for (const shift of plan?.shifts ?? [])
-    module._sdWeatherShift(shift.at, shift.level);
+function scratchSizes(cars: number): Record<Scratch, number> {
+  return {
+    cars: cars * carStride,
+    timing: cars * timingStride,
+    session: sessionFields,
+    qualifying: 3,
+    damage: cars * damageParts,
+    pits: cars * pitStateSize,
+    tyres: cars * tyreValues,
+    barrier: barrierValues,
+    passes: passBatch * passFields,
+    sectors: fieldSectorsSize(cars),
+  };
 }
 
 export class Engine {
-  private carsMemory = 0;
-  private timingMemory = 0;
-  private sessionMemory = 0;
-  private qualifyingMemory = 0;
-  private damageMemory = 0;
-  private pitsMemory = 0;
   private postMemory = 0;
   private postRoom = 0;
   private posted = false;
-  private tyreMemory = 0;
-  private barrierMemory = 0;
-  private passMemory = 0;
-  private sectorMemory = 0;
+  private readonly scratch = new Map<Scratch, number>();
+  private readonly sizes: Record<Scratch, number>;
+  private seat: EngineSeat | null = null;
+  private stepper: ((now: number) => void) | null = null;
 
   private constructor(
     private readonly module: SpeedDreamsModule,
     readonly carCount: number,
-  ) {}
+  ) {
+    this.sizes = scratchSizes(carCount);
+  }
 
-  static start(
-    module: SpeedDreamsModule,
-    category: string,
-    track: string,
-    car: string,
-    assist: boolean,
-    antiLock: boolean,
-    now: number,
-    race: RaceSystems,
-    session: SessionPlan | null,
-  ): Engine {
-    if (session) configureField(module, session);
-    else module._sdPracticeGridSlot(practiceGridSlot);
-    module._sdRaceCountdown(race.countdown);
-    configureRules(module, race);
-    module._sdInputAssist(assist ? 1 : 0);
-    module._sdInputAntiLock(antiLock ? 1 : 0);
-    module._sdTyresConfigure(race.compound, race.wearScale);
-    configureWeather(module, race.weather);
-    module._sdEnergyConfigure(
-      race.isRace ? 1 : 0,
-      race.ersMode,
-      race.fuelMix,
-      race.ersAssist ? 1 : 0,
-    );
-    const init = module.cwrap("sdInit", "number", [
-      "string",
-      "string",
-      "string",
-      "string",
-      "number",
-    ]);
-    const status = init(
-      category,
-      track,
-      "config/raceman/quickrace.xml",
-      car,
-      now,
-    );
-    if (status !== 0) {
-      throw new Error(
-        `Speed Dreams failed to start the race (${String(status)})`,
-      );
+  private memory(name: Scratch): number {
+    let pointer = this.scratch.get(name);
+    if (pointer === undefined) {
+      pointer = this.module._malloc(this.sizes[name] * 8);
+      this.scratch.set(name, pointer);
     }
-    module._sdEnergyStraight(race.straightAssist ? 1 : 0, 0);
-    return new Engine(module, session ? session.field.entrants.length : 1);
+    return pointer;
+  }
+
+  private view(name: Scratch, count = this.sizes[name]): Float64Array {
+    return new Float64Array(
+      this.module.HEAPF64.buffer,
+      this.memory(name),
+      count,
+    );
+  }
+
+  share(index: number, rewindable = true): EngineSeat {
+    for (const name of Object.keys(this.sizes) as Scratch[]) this.memory(name);
+    this.seat = new EngineSeat(this.module, index, rewindable);
+    return this.seat;
+  }
+
+  stepWith(stepper: (now: number) => void): void {
+    this.stepper = stepper;
+  }
+
+  private local(index: number): number {
+    return this.seat ? this.seat.local(index) : index;
+  }
+
+  private swapped<T extends Float64Array>(values: T, stride: number): T {
+    return this.seat ? this.seat.swap(values, stride) : values;
+  }
+
+  static start(module: SpeedDreamsModule, launch: EngineLaunch): Engine {
+    launchEngine(module, launch);
+    return new Engine(
+      module,
+      launch.session ? launch.session.field.entrants.length : 1,
+    );
   }
 
   cars(): Float64Array {
-    this.carsMemory ||= this.module._malloc(
-      this.carCount * carStride * Float64Array.BYTES_PER_ELEMENT,
-    );
-    this.module._sdCars(this.carsMemory);
-    return new Float64Array(
-      this.module.HEAPF64.buffer,
-      this.carsMemory,
-      this.carCount * carStride,
-    );
+    this.module._sdCars(this.memory("cars"));
+    return this.swapped(this.view("cars"), carStride);
   }
 
   session(): SessionInfo {
-    this.sessionMemory ||= this.module._malloc(
-      sessionFields * Float64Array.BYTES_PER_ELEMENT,
-    );
-    this.module._sdSessionInfo(this.sessionMemory);
-    const v = new Float64Array(
-      this.module.HEAPF64.buffer,
-      this.sessionMemory,
-      sessionFields,
-    );
+    this.module._sdSessionInfo(this.memory("session"));
+    const v = this.view("session");
     const at = (i: number) => v[i] ?? 0;
     return {
       kind: at(0),
@@ -385,28 +301,14 @@ export class Engine {
   }
 
   timing(): CarTiming[] {
-    this.timingMemory ||= this.module._malloc(
-      this.carCount * timingStride * Float64Array.BYTES_PER_ELEMENT,
-    );
-    this.qualifyingMemory ||= this.module._malloc(
-      3 * Float64Array.BYTES_PER_ELEMENT,
-    );
-    this.module._sdTiming(this.timingMemory);
-    const v = new Float64Array(
-      this.module.HEAPF64.buffer,
-      this.timingMemory,
-      this.carCount * timingStride,
-    ).slice();
-    return Array.from({ length: this.carCount }, (_, index) => {
+    this.module._sdTiming(this.memory("timing"));
+    const v = this.view("timing").slice();
+    const rows = Array.from({ length: this.carCount }, (_, index) => {
       const at = (k: number) => v[index * timingStride + k] ?? 0;
-      this.module._sdQualifyingTimes(index, this.qualifyingMemory);
-      const q = new Float64Array(
-        this.module.HEAPF64.buffer,
-        this.qualifyingMemory,
-        3,
-      );
+      this.module._sdQualifyingTimes(index, this.memory("qualifying"));
+      const q = this.view("qualifying");
       return {
-        index,
+        index: this.local(index),
         position: at(0),
         status: at(1),
         laps: at(2),
@@ -431,6 +333,7 @@ export class Engine {
         segments: [q[0] ?? 0, q[1] ?? 0, q[2] ?? 0],
       };
     });
+    return this.seat ? this.seat.order(rows) : rows;
   }
 
   stewardMessages(after: number): StewardMessage[] {
@@ -449,7 +352,11 @@ export class Engine {
           pointer,
           count * messageFields,
         ).slice(),
-      );
+      ).map((message) => ({
+        ...message,
+        car: this.local(message.car),
+        other: message.other < 0 ? message.other : this.local(message.other),
+      }));
       found.push(...batch);
       last = batch.at(-1)?.id ?? last;
       if (count < messageBatch) break;
@@ -492,7 +399,7 @@ export class Engine {
   stewardCar(index: number): StewardCar {
     return parseCar(
       this.doubles(carFields, (p) => {
-        this.module._sdStewardsCar(index, p);
+        this.module._sdStewardsCar(this.local(index), p);
       }),
     );
   }
@@ -508,6 +415,7 @@ export class Engine {
     const count = this.module._sdSessionGrid(pointer);
     const order = Array.from(
       new Int32Array(this.module.HEAPF64.buffer, pointer, count),
+      (index) => this.local(index),
     );
     this.module._free(pointer);
     return order;
@@ -526,34 +434,45 @@ export class Engine {
   }
 
   playerPit(phase: number, serviceLeft: number): void {
+    if (this.seat) return;
     this.module._sdAiPlayerPit(phase, serviceLeft);
   }
 
   advanceSession(): number {
+    if (this.seat) return 0;
     return this.module._sdSessionAdvance();
   }
 
   simulateSession(): void {
+    if (this.seat) return;
     this.module._sdSessionSimulate();
   }
 
   queuePlayerRun(): boolean {
+    if (this.seat) return false;
     return this.module._sdSessionPlayerRun() !== 0;
   }
 
   timeScale(scale: number): void {
+    if (this.seat) return;
     this.module._sdTimeScale(scale);
   }
 
   slowPlayer(speed: number): void {
+    if (this.seat) return;
     this.module._sdPlayerSlowTo(speed);
   }
 
   setPitCompound(compound: number): void {
+    if (this.seat) {
+      this.seat.compound = compound;
+      return;
+    }
     this.module._sdSessionPitCompound(compound);
   }
 
   autopilot(on: boolean): void {
+    if (this.seat) return;
     this.module._sdFieldAutopilot(on ? 1 : 0);
   }
 
@@ -562,14 +481,26 @@ export class Engine {
   }
 
   speedLimit(metresPerSecond: number): void {
+    if (this.seat) {
+      this.seat.set(inputSlot.speedLimit, metresPerSecond);
+      return;
+    }
     this.module._sdInputSpeedLimit(metresPerSecond);
   }
 
   pitHold(on: boolean): void {
+    if (this.seat) {
+      this.seat.set(inputSlot.pitHold, on ? 1 : 0);
+      return;
+    }
     this.module._sdInputPitHold(on ? 1 : 0);
   }
 
   pitService(fuel: number, frontWing: boolean): void {
+    if (this.seat) {
+      this.seat.serve?.(fuel, frontWing, this.seat.compound);
+      return;
+    }
     this.module._sdPitService(fuel, frontWing ? 1 : 0);
   }
 
@@ -590,6 +521,10 @@ export class Engine {
     } | null,
     direct = false,
   ): void {
+    if (this.seat) {
+      this.seat.analog(input, direct);
+      return;
+    }
     this.module._sdInputSteerDirect(direct ? 1 : 0);
     this.module._sdInputStick(input?.stick === true ? 1 : 0);
     if (input)
@@ -598,20 +533,20 @@ export class Engine {
   }
 
   key(code: number, down: boolean): void {
+    if (this.seat) {
+      this.seat.key(code, down);
+      return;
+    }
     this.module._sdKey(code, down ? 1 : 0);
   }
 
   fieldPits(): Float64Array {
-    this.pitsMemory ||= this.module._malloc(this.carCount * pitStateSize * 8);
-    this.module._sdFieldPits(this.pitsMemory);
-    return new Float64Array(
-      this.module.HEAPF64.buffer,
-      this.pitsMemory,
-      this.carCount * pitStateSize,
-    );
+    this.module._sdFieldPits(this.memory("pits"));
+    return this.swapped(this.view("pits"), pitStateSize);
   }
 
   obstacles(circles: ArrayLike<number>): void {
+    if (this.seat) return;
     const count = Math.floor(circles.length / 3);
     if (count > this.postRoom) {
       if (this.postMemory) this.module._free(this.postMemory);
@@ -634,46 +569,35 @@ export class Engine {
   }
 
   carsDamage(): Float64Array {
-    const parts = 11;
-    this.damageMemory ||= this.module._malloc(this.carCount * parts * 8);
-    const count = this.module._sdCarsDamage(this.damageMemory);
-    return new Float64Array(
-      this.module.HEAPF64.buffer,
-      this.damageMemory,
-      this.carCount * count,
-    ).slice();
+    const count = this.module._sdCarsDamage(this.memory("damage"));
+    return this.swapped(
+      this.view("damage", this.carCount * count).slice(),
+      count,
+    );
   }
 
   carsTyres(): Float64Array {
-    const values = 4 * tyreField.stride;
-    this.tyreMemory ||= this.module._malloc(this.carCount * values * 8);
-    const count = this.module._sdCarsTyres(this.tyreMemory);
-    return new Float64Array(
-      this.module.HEAPF64.buffer,
-      this.tyreMemory,
-      count * values,
-    ).slice();
+    const count = this.module._sdCarsTyres(this.memory("tyres"));
+    return this.swapped(
+      this.view("tyres", count * tyreValues).slice(),
+      tyreValues,
+    );
   }
 
   passes(from: number): { total: number; list: Pass[] } {
-    this.passMemory ||= this.module._malloc(passBatch * passFields * 8);
     const total = this.module._sdSessionPasses(
-      this.passMemory,
+      this.memory("passes"),
       passBatch,
       from,
     );
     const count = Math.max(0, Math.min(passBatch, total - from));
-    const v = new Float64Array(
-      this.module.HEAPF64.buffer,
-      this.passMemory,
-      count * passFields,
-    );
+    const v = this.view("passes", count * passFields);
     const list = Array.from({ length: count }, (_, k): Pass => {
       const at = (i: number) => v[k * passFields + i] ?? 0;
       return {
         time: at(0),
-        passer: at(1),
-        passed: at(2),
+        passer: this.local(at(1)),
+        passed: this.local(at(2)),
         position: at(3),
         lap: at(4),
       };
@@ -682,13 +606,15 @@ export class Engine {
   }
 
   fieldSectors(): FieldSectors {
-    const size = fieldSectorsSize(this.carCount);
-    this.sectorMemory ||= this.module._malloc(size * 8);
-    this.module._sdFieldSectors(this.sectorMemory);
-    return parseFieldSectors(
-      new Float64Array(this.module.HEAPF64.buffer, this.sectorMemory, size),
-      this.carCount,
-    );
+    this.module._sdFieldSectors(this.memory("sectors"));
+    const sectors = parseFieldSectors(this.view("sectors"), this.carCount);
+    if (!this.seat) return sectors;
+    return {
+      ...sectors,
+      cars: this.seat.order(sectors.cars),
+      sessionHolders: sectors.sessionHolders.map((car) => this.local(car)),
+      fastestCar: this.local(sectors.fastestCar),
+    };
   }
 
   bestTrace(): { car: number; trace: number[] } {
@@ -696,7 +622,7 @@ export class Engine {
     const trace = this.doubles(traceSlots, (p) => {
       car = this.module._sdSessionBestTrace(p);
     });
-    return { car, trace };
+    return { car: car < 0 ? car : this.local(car), trace };
   }
 
   startTyres(compound: number): boolean {
@@ -709,7 +635,7 @@ export class Engine {
 
   resync(now: number): void {
     this.resume(now);
-    this.module._sdInputRelease();
+    if (!this.seat) this.module._sdInputRelease();
   }
 
   resume(now: number): void {
@@ -717,7 +643,13 @@ export class Engine {
   }
 
   update(now: number): Float64Array {
-    this.module._sdUpdate(now);
+    if (this.stepper) {
+      this.stepper(now);
+      return this.frame();
+    }
+    this.seat?.flush();
+    const steps = this.module._sdUpdate(now);
+    this.seat?.advance(steps);
     return this.frame();
   }
 
@@ -836,7 +768,7 @@ export class Engine {
       count * gravelStride,
     ).slice();
     this.module._free(pointer);
-    return values;
+    return this.swapped(values, gravelStride);
   }
 
   tyreInfo(): TyreInfo {
@@ -922,27 +854,51 @@ export class Engine {
   }
 
   setErsMode(mode: number): void {
-    this.module._sdEnergyMode(mode);
+    if (this.seat) this.seat.set(inputSlot.energyMode, mode);
+    else this.module._sdEnergyMode(mode);
   }
 
   setFuelMix(mix: number): void {
-    this.module._sdEnergyFuelMix(mix);
+    if (this.seat) this.seat.set(inputSlot.fuelMix, mix);
+    else this.module._sdEnergyFuelMix(mix);
   }
 
   armOvertake(): void {
-    this.module._sdEnergyOvertake(1);
+    if (this.seat) this.seat.set(inputSlot.overtake, 1);
+    else this.module._sdEnergyOvertake(1);
   }
 
   setDifferential(percent: number): void {
-    this.module._sdEnergyDifferential(percent);
+    if (this.seat) this.seat.set(inputSlot.differential, percent);
+    else this.module._sdEnergyDifferential(percent);
   }
 
   armStraight(): void {
-    this.module._sdEnergyStraight(0, 1);
+    if (!this.seat) {
+      this.module._sdEnergyStraight(0, 1);
+      return;
+    }
+    this.seat.set(inputSlot.straightAssist, 0);
+    this.seat.set(inputSlot.straightArmed, 1);
   }
 
   setBrakeBias(share: number): void {
-    this.module._sdEnergyBrakeBias(share);
+    if (this.seat) this.seat.set(inputSlot.brakeBias, share);
+    else this.module._sdEnergyBrakeBias(share);
+  }
+
+  racingLine(): { line: number; speed: number; pit: number }[] {
+    const out = this.module._malloc(lineFields * 8);
+    const points = Array.from(
+      { length: this.module._sdAiLineCount() },
+      (_, k) => {
+        this.module._sdAiLine(k, out);
+        const v = new Float64Array(this.module.HEAPF64.buffer, out, lineFields);
+        return { line: v[0] ?? 0, speed: v[4] ?? 0, pit: v[5] ?? 0 };
+      },
+    );
+    this.module._free(out);
+    return points;
   }
 
   trackLength(): number {
@@ -965,13 +921,8 @@ export class Engine {
   }
 
   barriers(x: number, y: number): Float64Array {
-    this.barrierMemory ||= this.module._malloc(barrierValues * 8);
-    this.module._sdTrackBarrier(x, y, this.barrierMemory);
-    return new Float64Array(
-      this.module.HEAPF64.buffer,
-      this.barrierMemory,
-      barrierValues,
-    );
+    this.module._sdTrackBarrier(x, y, this.memory("barrier"));
+    return this.view("barrier");
   }
 
   trackPoint(toStart: number, toMiddle: number): [number, number, number] {

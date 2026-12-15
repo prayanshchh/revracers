@@ -435,7 +435,7 @@ void updateRetirement(CarStatus &state, tCarElt *elt, double dt)
     elt->_state |= state.retirement == RETIRED_FUEL ? RM_CAR_STATE_OUTOFGAS : RM_CAR_STATE_BROKEN;
 }
 
-void playerDamage(CarStatus &state, tCar *car, int delta, double dt)
+void playerDamage(CarStatus &state, int index, tCar *car, int delta, double dt)
 {
     if (delta > 0 && (car->collision & SEM_COLLISION_Z))
         state.parts[FLOOR] = std::min(1.0, state.parts[FLOOR] + delta / partFull);
@@ -444,8 +444,8 @@ void playerDamage(CarStatus &state, tCar *car, int delta, double dt)
     if (car->collision & SEM_COLLISION_Z_CRASH)
         for (int i = 0; i < 4; i++)
             if (car->wheel[i].susp.state & SIM_SUSP_COMP)
-                sdTyreContact(0, i, verticalCrashCut);
-    detectImpact(state, 0, car, dt, true);
+                sdTyreContact(index, i, verticalCrashCut);
+    detectImpact(state, index, car, dt, true);
 }
 
 void fieldDamage(CarStatus &state, int index, tCar *car, int delta, double dt)
@@ -809,6 +809,54 @@ void sdCarStatusTeleported(int index)
     std::fill(state.wheelBlow, state.wheelBlow + 4, 0.0);
 }
 
+template <class Visit>
+static void visitStatus(CarStatus &state, Visit visit)
+{
+    visit(state.parts);
+    visit(state.detached);
+    visit(state.wheelBlow);
+    visit(state.baseWing);
+    visit(state.baseLift);
+    visit(state.baseToe);
+    visit(state.baseCamber);
+    visit(state.brakes);
+    visit(state.engineTemp);
+    visit(state.lastDamage);
+    visit(state.previousVelX);
+    visit(state.previousVelY);
+    visit(state.contactTotal);
+    visit(state.contactQuiet);
+    visit(state.contactSpeed);
+    visit(state.wallLateral);
+    visit(state.retirement);
+    visit(state.retiredFor);
+    visit(state.stopped);
+    visit(state.brokenDown);
+    visit(state.roll);
+    visit(state.rollStart);
+    visit(state.rollEnd);
+    visit(state.rollPeak);
+    visit(state.pitch);
+    visit(state.tumbleAge);
+    visit(state.flight);
+    visit(state.landedSide);
+    visit(state.tumbling);
+    visit(state.rolling);
+    visit(state.onGround);
+    visit(state.settling);
+    visit(state.landing);
+}
+
+void sdCarStatusSave(int index, SdStateOut &out)
+{
+    visitStatus(field[index], [&](auto &value) { out.put(&value, sizeof(value)); });
+}
+
+void sdCarStatusLoad(int index, SdStateIn &in)
+{
+    visitStatus(field[index], [&](auto &value) { in.get(&value, sizeof(value)); });
+}
+
 void sdCarStatusRepair(int index)
 {
     CarStatus &state = field[index];
@@ -816,9 +864,9 @@ void sdCarStatusRepair(int index)
     std::fill(state.detached, state.detached + 4, 0.0);
 }
 
-double sdCarStatusReplaceWing()
+double sdCarStatusReplaceWing(int index)
 {
-    double *parts = field[0].parts;
+    double *parts = field[index].parts;
     double total = 0.0;
     for (int i = 0; i < PART_COUNT; i++)
         total += parts[i];
@@ -830,7 +878,7 @@ double sdCarStatusReplaceWing()
 void sdCarStatusDriveLimit(tCarElt *elt)
 {
     const CarStatus &state = field[elt->index];
-    if (state.retirement == RUNNING || (elt->index != 0 && !state.brokenDown))
+    if (state.retirement == RUNNING || (!sdCarHumanSeat(elt->index) && !state.brokenDown))
         return;
     elt->_accelCmd = 0.0f;
     elt->_gearCmd = 0;
@@ -856,11 +904,11 @@ void sdCarStatusStep(tCarElt *elt, double dt)
         car->dammage = state.lastDamage;
     int delta = car->dammage - state.lastDamage;
     state.lastDamage = car->dammage;
-    bool player = elt->index == 0;
+    bool player = sdCarHumanSeat(elt->index);
     if (safe)
         detectImpact(state, elt->index, car, dt, false);
     else if (player)
-        playerDamage(state, car, delta, dt);
+        playerDamage(state, elt->index, car, delta, dt);
     else
         fieldDamage(state, elt->index, car, delta, dt);
     applyAero(state, elt->index, car);
@@ -876,7 +924,8 @@ extern "C" {
 
 EMSCRIPTEN_KEEPALIVE void sdCarStatus(double *out)
 {
-    const CarStatus &state = field[0];
+    int view = sdViewCar();
+    const CarStatus &state = field[view];
     out[0] = state.engineTemp;
     for (int i = 0; i < PART_COUNT; i++)
         out[1 + i] = share(state, i);
@@ -884,7 +933,7 @@ EMSCRIPTEN_KEEPALIVE void sdCarStatus(double *out)
         out[1 + PART_COUNT + i] = state.brakes[i];
     out[5 + PART_COUNT] = state.retirement;
     out[6 + PART_COUNT] = state.stopped ? 1 : 0;
-    out[7 + PART_COUNT] = sdDamagePower(0);
+    out[7 + PART_COUNT] = sdDamagePower(view);
 }
 
 EMSCRIPTEN_KEEPALIVE int sdCarsDamage(double *out)
@@ -904,7 +953,7 @@ EMSCRIPTEN_KEEPALIVE int sdCarsDamage(double *out)
 EMSCRIPTEN_KEEPALIVE void sdCarDamageSet(int part, double value)
 {
     if (part >= 0 && part < PART_COUNT)
-        field[0].parts[part] = clamp01(value);
+        field[sdViewCar()].parts[part] = clamp01(value);
 }
 
 EMSCRIPTEN_KEEPALIVE void sdCarBreakDown(int index)
@@ -917,7 +966,8 @@ EMSCRIPTEN_KEEPALIVE void sdCarBreakDown(int index)
 
 EMSCRIPTEN_KEEPALIVE void sdCarImpact(double forward, double left, double dvForward, double dvLeft)
 {
-    addImpact(field[0], 0, forward, left, dvForward, dvLeft);
+    int view = sdViewCar();
+    addImpact(field[view], view, forward, left, dvForward, dvLeft);
 }
 
 }

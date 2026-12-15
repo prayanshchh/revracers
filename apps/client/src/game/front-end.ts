@@ -5,7 +5,13 @@ import { button, el, loading, prompt } from "./dom.ts";
 import { countries, countryName, flagImage, guessCountry } from "./flags.ts";
 import { playerMessage } from "./player-error.ts";
 import { LeaderboardScreen } from "./leaderboard-screen.ts";
-import { type EventPick, type FootPrompt, RaceEvent } from "./race-event.ts";
+import {
+  type EventMode,
+  type EventPick,
+  type FootPrompt,
+  type FrontScreen,
+  RaceEvent,
+} from "./race-event.ts";
 import { carOf, type Settings, trackOf } from "./settings.ts";
 import { LoadBar } from "./load-bar.ts";
 import { framings, type Studio } from "./studio.ts";
@@ -14,8 +20,40 @@ import { teamLogo } from "./team-logos.ts";
 import { type Team, teamOf, teams, type TeamRatings } from "./teams.ts";
 
 export interface HubChoice {
-  action: "race" | "tutorial";
+  action: "race" | "tutorial" | "multiplayer";
   driver: Driver;
+}
+
+export interface RoomEntry {
+  host: string;
+  teams: string[];
+  claimable: string[];
+  numbers: number[];
+  only?: "team" | "number";
+  note?: string;
+}
+
+const pickAgain = {
+  team: "Team chosen. Both seats in your team were just taken, please choose a different one.",
+  number: "Your number was taken. Pick another number.",
+};
+
+interface Seats {
+  full: Set<string>;
+  claimable: Set<string>;
+}
+
+function seatNote(team: Team, seats: Seats): string {
+  if (seats.full.has(team.id))
+    return `Team chosen. Both ${team.name} seats are taken, please choose a different team.`;
+  if (seats.claimable.has(team.id))
+    return `Both ${team.name} seats are taken, but you rank higher on the leaderboards than one of its drivers. Join and you take that seat.`;
+  return "";
+}
+
+function seatTag(team: Team, seats: Seats): HTMLElement | null {
+  const full = seats.full.has(team.id) || seats.claimable.has(team.id);
+  return full ? el("em", "front-team-full", "Full") : null;
 }
 
 interface ListItem {
@@ -32,6 +70,8 @@ const insights: { id: keyof TeamRatings; label: string }[] = [
 ];
 const numberColumns = 3;
 const driverNumbers = 99;
+const numberStep = 3;
+const teamStep = 4;
 
 type Keys = Record<string, () => void>;
 
@@ -65,6 +105,7 @@ export class FrontEnd {
   );
   private carRequest = 0;
   private event: RaceEvent | null = null;
+  private room: RoomEntry | null = null;
   private readonly keyHandler = (event: KeyboardEvent): void => {
     const action = this.keys[event.key];
     if (!action) return;
@@ -125,6 +166,7 @@ export class FrontEnd {
   private show(keys: Keys, ...nodes: HTMLElement[]): void {
     this.keys = keys;
     this.stage.replaceChildren(...nodes);
+    if (this.room) this.stage.append(this.roomBanner(this.room));
     this.stage.classList.remove("enter");
     void this.stage.getBoundingClientRect();
     this.stage.classList.add("enter");
@@ -141,26 +183,48 @@ export class FrontEnd {
     return foot;
   }
 
-  async raceEvent(): Promise<EventPick> {
+  private screen(): FrontScreen {
+    return {
+      show: (keys, ...nodes) => {
+        this.show(keys, ...nodes);
+      },
+      footer: (...prompts) => this.footer(...prompts),
+      picked: this.picked,
+    };
+  }
+
+  async raceEvent(mode: EventMode = "solo"): Promise<EventPick> {
     this.studio.frame(framings.empty);
     this.hideCar();
     this.root.classList.add("event-mode");
-    this.event ??= new RaceEvent(
-      {
-        show: (keys, ...nodes) => {
-          this.show(keys, ...nodes);
-        },
-        footer: (...prompts) => this.footer(...prompts),
-        picked: this.picked,
-      },
-      this.settings,
-    );
-    const pick = await this.event.run();
+    this.event ??= new RaceEvent(this.screen(), this.settings);
+    const pick = await this.event.run(mode);
     this.root.classList.remove("event-mode");
     return pick;
   }
 
+  lobbyStage(): { screen: FrontScreen; card: () => HTMLElement } {
+    this.studio.frame(framings.empty);
+    this.hideCar();
+    this.root.classList.add("event-mode");
+    const screen = this.screen();
+    return {
+      screen,
+      card: () => new RaceEvent(screen, this.settings).card("multiplayer"),
+    };
+  }
+
+  private roomBanner(room: RoomEntry): HTMLElement {
+    const banner = el("div", "front-room-banner");
+    banner.dataset["front"] = "room-banner";
+    banner.append(el("b", "", `Joining ${room.host}'s race`));
+    const note = room.note ?? (room.only ? pickAgain[room.only] : "");
+    if (note) banner.append(el("span", "", note));
+    return banner;
+  }
+
   async welcome(): Promise<Driver> {
+    this.root.classList.remove("event-mode");
     this.studio.frame(framings.empty);
     this.hideCar();
     return new Promise((resolve) => {
@@ -209,9 +273,34 @@ export class FrontEnd {
     go.focus();
   }
 
-  async onboard(driver: Driver): Promise<Driver> {
+  async onboard(driver: Driver, room?: RoomEntry): Promise<Driver> {
+    this.root.classList.remove("event-mode");
+    this.room = room ?? null;
     const draft = draftOf(driver);
-    const steps: ((back: () => void, next: () => void) => void)[] = [
+    this.freeSeat(draft);
+    const done = await this.profileSteps(draft, room?.only);
+    this.room = null;
+    return done;
+  }
+
+  private freeSeat(draft: DriverProfile): void {
+    const room = this.room;
+    if (!room) return;
+    if (room.teams.includes(draft.team))
+      draft.team =
+        teams.find((team) => !room.teams.includes(team.id))?.id ?? draft.team;
+    if (room.numbers.includes(draft.number))
+      draft.number =
+        Array.from({ length: driverNumbers }, (_, i) => i + 1).find(
+          (number) => !room.numbers.includes(number),
+        ) ?? draft.number;
+  }
+
+  private profileSteps(
+    draft: DriverProfile,
+    only?: "team" | "number",
+  ): Promise<Driver> {
+    const all: ((back: () => void, next: () => void) => void)[] = [
       (back, next) => {
         this.nameScreen("firstName", "Enter first name", draft, back, next);
       },
@@ -228,6 +317,8 @@ export class FrontEnd {
         this.teamScreen(draft, back, next);
       },
     ];
+    const at = only === "number" ? numberStep : teamStep;
+    const steps = only ? all.slice(at, at + 1) : all;
     return new Promise((resolve) => {
       const run = (index: number) => {
         const step = steps[index];
@@ -360,13 +451,22 @@ export class FrontEnd {
     this.studio.frame(framings.empty);
     this.hideCar();
     const grid = el("div", "front-numbers");
+    const taken = new Set(this.room?.numbers ?? []);
+    const advance = () => {
+      if (!taken.has(draft.number)) next();
+    };
     const tiles = Array.from({ length: driverNumbers }, (_, index) => {
       const number = index + 1;
       const tile = button("front-number", String(number), () => {
         draft.number = number;
         paint();
       });
-      tile.addEventListener("dblclick", next);
+      tile.addEventListener("dblclick", advance);
+      if (taken.has(number)) {
+        tile.disabled = true;
+        tile.classList.add("taken");
+        tile.title = "Taken in this race";
+      }
       return tile;
     });
     grid.append(...tiles);
@@ -377,7 +477,9 @@ export class FrontEnd {
       tiles[draft.number - 1]?.scrollIntoView({ block: "nearest" });
     };
     const move = (delta: number) => {
-      draft.number = Math.max(1, Math.min(driverNumbers, draft.number + delta));
+      let number = draft.number + delta;
+      while (taken.has(number)) number += Math.sign(delta);
+      if (number >= 1 && number <= driverNumbers) draft.number = number;
       paint();
     };
     this.show(
@@ -394,7 +496,7 @@ export class FrontEnd {
         ArrowDown: () => {
           move(numberColumns);
         },
-        Enter: next,
+        Enter: advance,
         Escape: back,
       },
       heading(
@@ -403,7 +505,7 @@ export class FrontEnd {
         "Your number appears on the timing tower and the starting grid.",
       ),
       grid,
-      this.footer(["↵", "Continue", next], ["Esc", "Back", back]),
+      this.footer(["↵", "Continue", advance], ["Esc", "Back", back]),
     );
     paint();
   }
@@ -421,13 +523,33 @@ export class FrontEnd {
     const board = el("div", "front-insight");
     const label = el("span", "front-insight-label");
     const tilesRow = el("div", "front-team-tiles");
+    const seats: Seats = {
+      full: new Set(this.room?.teams ?? []),
+      claimable: new Set(this.room?.claimable ?? []),
+    };
+    const open = teams.filter((team) => !seats.full.has(team.id));
+    const notice = el("p", "front-team-notice");
+    notice.dataset["front"] = "team-notice";
+    const say = (team: Team) => {
+      notice.textContent = seatNote(team, seats);
+      notice.hidden = notice.textContent === "";
+    };
+    const advance = () => {
+      if (seats.full.has(draft.team)) say(teamOf(draft.team));
+      else next();
+    };
     const tiles = teams.map((team) => {
       const tile = button("front-team-tile", "", () => {
-        select(team);
+        if (seats.full.has(team.id)) say(team);
+        else select(team);
       });
       tile.dataset["team"] = team.id;
-      tile.title = team.name;
+      tile.title = seats.full.has(team.id) ? `${team.name} · Full` : team.name;
+      tile.classList.toggle("taken", seats.full.has(team.id));
+      tile.classList.toggle("claim", seats.claimable.has(team.id));
       tile.append(teamLogo(team.id, team.brand));
+      const tag = seatTag(team, seats);
+      if (tag) tile.append(tag);
       return tile;
     });
     tilesRow.append(...tiles);
@@ -456,6 +578,8 @@ export class FrontEnd {
             teamLogo(team.id, team.brand),
             el("b", "", team.fullName),
           );
+          const tag = seatTag(team, seats);
+          if (tag) name.append(tag);
           row.append(name, el("i", "front-insight-bar"));
           return row;
         }),
@@ -481,12 +605,13 @@ export class FrontEnd {
       tiles.forEach((tile) => {
         tile.classList.toggle("active", tile.dataset["team"] === team.id);
       });
+      say(team);
       paintBoard(team);
       this.showCar(team.id);
     };
     const shift = (delta: number) => {
-      const index = teams.findIndex((team) => team.id === draft.team);
-      const target = teams[(index + delta + teams.length) % teams.length];
+      const index = open.findIndex((team) => team.id === draft.team);
+      const target = open[(index + delta + open.length) % open.length];
       if (target) select(target);
     };
     const nextInsight = () => {
@@ -513,13 +638,14 @@ export class FrontEnd {
         },
         i: nextInsight,
         I: nextInsight,
-        Enter: next,
+        Enter: advance,
         Escape: back,
       },
       head,
       panel,
+      notice,
       tilesRow,
-      this.footer(["↵", "Continue", next], ["Esc", "Back", back]),
+      this.footer(["↵", "Continue", advance], ["Esc", "Back", back]),
     );
     select(teamOf(draft.team));
   }
@@ -580,7 +706,6 @@ export class FrontEnd {
   }
 
   private hubScreen(driver: Driver, done: (choice: HubChoice) => void): void {
-    const team = teamOf(driver.team ?? "");
     const reopen = (next: Driver) => {
       rememberDriver(next);
       void this.hub(next).then(done);
@@ -591,6 +716,13 @@ export class FrontEnd {
         detail: `Set up a session at ${trackOf(this.settings).label}`,
         run: () => {
           done({ action: "race", driver });
+        },
+      },
+      {
+        label: "Multiplayer",
+        detail: "Race friends with a link you share",
+        run: () => {
+          done({ action: "multiplayer", driver });
         },
       },
       {
@@ -616,6 +748,48 @@ export class FrontEnd {
         },
       },
       {
+        label: "Profile",
+        detail: "Driver, team and controls",
+        run: () => {
+          this.profileScreen(driver, reopen);
+        },
+      },
+    ];
+    const list = this.pickList(items);
+    const credits = () => {
+      void new CreditsScreen().run().then(() => {
+        reopen(driver);
+      });
+      this.keys = {};
+    };
+    this.show(
+      list.keys,
+      this.driverCard(driver),
+      list.nav,
+      this.footer(["↵", "Select", list.choose], ["", "Credits", credits]),
+    );
+  }
+
+  private profileScreen(driver: Driver, leave: (driver: Driver) => void): void {
+    const team = teamOf(driver.team ?? "");
+    const reopen = (next: Driver) => {
+      rememberDriver(next);
+      this.studio.frame(framings.hub);
+      this.showCar(next.team ?? teams[0]?.id ?? "", false);
+      this.profileScreen(next, leave);
+    };
+    const back = () => {
+      leave(driver);
+    };
+    const list = this.pickList([
+      {
+        label: "Edit Driver",
+        detail: "Name, nationality and number",
+        run: () => {
+          void this.onboard(driver).then(reopen);
+        },
+      },
+      {
         label: "Change Team",
         detail: `Racing for ${team.name}`,
         run: () => {
@@ -632,13 +806,6 @@ export class FrontEnd {
         },
       },
       {
-        label: "Edit Driver",
-        detail: "Name, nationality and number",
-        run: () => {
-          void this.onboard(driver).then(reopen);
-        },
-      },
-      {
         label: "Controls",
         detail: "Keyboard keys and controller buttons",
         run: () => {
@@ -648,14 +815,20 @@ export class FrontEnd {
           this.keys = {};
         },
       },
-    ];
-    const list = this.pickList(items);
-    const credits = () => {
-      void new CreditsScreen().run().then(() => {
-        reopen(driver);
-      });
-      this.keys = {};
-    };
+    ]);
+    list.nav.dataset["front"] = "profile";
+    const card = this.driverCard(driver);
+    card.append(el("span", "front-tag", "Profile"));
+    this.show(
+      { ...list.keys, Escape: back },
+      card,
+      list.nav,
+      this.footer(["↵", "Select", list.choose], ["Esc", "Back", back]),
+    );
+  }
+
+  private driverCard(driver: Driver): HTMLElement {
+    const team = teamOf(driver.team ?? "");
     const card = el("section", "front-hub-driver");
     card.style.setProperty("--brand", team.brand);
     const names = el("div", "front-driver-name");
@@ -671,12 +844,7 @@ export class FrontEnd {
       el("span", "", team.name),
     );
     card.append(names, meta);
-    this.show(
-      list.keys,
-      card,
-      list.nav,
-      this.footer(["↵", "Select", list.choose], ["", "Credits", credits]),
-    );
+    return card;
   }
 
   private pickList(items: ListItem[]): {

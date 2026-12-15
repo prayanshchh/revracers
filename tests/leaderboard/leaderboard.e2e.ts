@@ -1,35 +1,6 @@
-import { expect, type APIRequestContext, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { bestLap } from "../support/laps.ts";
 import { asha, seedPlayer } from "../support/player.ts";
-
-async function bestLap(
-  request: APIRequestContext,
-  headers: { authorization: string },
-  track: string,
-  team: string,
-  timeMs: number,
-): Promise<void> {
-  const session = crypto.randomUUID();
-  const opened = await request.put(`/api/sessions/${session}`, {
-    headers,
-    data: {
-      track,
-      car: "revracer-26",
-      team,
-      kind: "practice",
-      startedAt: new Date().toISOString(),
-    },
-  });
-  expect(opened.ok()).toBe(true);
-  const sent = await request.put(`/api/sessions/${session}/laps/1`, {
-    headers,
-    data: {
-      timeMs,
-      sectorsMs: [30_000, 30_000, timeMs - 60_000],
-      compound: "soft",
-    },
-  });
-  expect(sent.ok()).toBe(true);
-}
 
 test("the leaderboard ranks every driver at each circuit and marks your own lap", async ({
   page,

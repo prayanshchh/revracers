@@ -270,6 +270,11 @@ button {
   background: var(--purple);
 }
 
+.tower-rows li.danger::before,
+.tower-rows li.danger::after {
+  background: rgb(140 18 14 / 86%);
+}
+
 .row-flag {
   position: absolute;
   left: 100%;
@@ -634,8 +639,7 @@ button {
 
 .tower-status {
   display: flex;
-  align-items: baseline;
-  gap: 12px;
+  justify-content: center;
   width: 302px;
   box-sizing: border-box;
   padding: 6px 14px;
@@ -647,12 +651,6 @@ button {
 .tower-status b {
   font-size: 19px;
   font-weight: 800;
-  white-space: nowrap;
-}
-
-.tower-status span {
-  font-size: 15px;
-  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -3461,6 +3459,22 @@ kbd,
   opacity: 0.45;
 }
 
+.garage-table .sectors {
+  font-size: 15px;
+  color: var(--dim);
+}
+
+.garage-table .sectors i {
+  display: inline-block;
+  width: 58px;
+  font-style: normal;
+  text-align: right;
+}
+
+.garage-table tr.me .sectors {
+  color: inherit;
+}
+
 .garage-panel {
   position: absolute;
   right: 60px;
@@ -3493,6 +3507,10 @@ kbd,
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 8px;
+}
+
+.garage-tyres[hidden] {
+  display: none;
 }
 
 .garage-tyres button {
