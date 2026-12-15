@@ -13,6 +13,7 @@ import {
   driverForKey,
   finishSession,
   joinPlayer,
+  leaderboard,
   listSessions,
   loadReference,
   profileSummary,
@@ -36,7 +37,9 @@ import {
 
 const bearer = /^Bearer ([A-Za-z0-9_-]{43})$/;
 const defaultPageSize = 20;
+const boardPageSize = 50;
 const maxPageSize = 50;
+const maxOffset = 1_000_000;
 
 type Env = { Variables: { driver: Driver } };
 
@@ -46,10 +49,19 @@ export interface ApiOptions {
   lobbies?: Lobbies;
 }
 
-function pageSize(value: string | undefined): number {
+function pageSize(
+  value: string | undefined,
+  fallback = defaultPageSize,
+): number {
   return value === undefined
-    ? defaultPageSize
+    ? fallback
     : checkInteger(Number(value), "limit", 1, maxPageSize);
+}
+
+function offsetOf(value: string | undefined): number {
+  return value === undefined
+    ? 0
+    : checkInteger(Number(value), "offset", 0, maxOffset);
 }
 
 function param(c: Context, name: string): string {
@@ -67,9 +79,13 @@ export function createApi(db: Db, options: ApiOptions = {}): Hono<Env> {
 
   padRoutes(app, options.padRooms ?? new PadRooms(), options.padWait ?? 20_000);
 
-  const knownPlayer = createMiddleware<Env>(async (c, next) => {
+  const playerOf = async (c: Context): Promise<Driver | null> => {
     const key = bearer.exec(c.req.header("authorization") ?? "")?.[1];
-    const driver = key ? await driverForKey(db, keyHash(key)) : null;
+    return key ? driverForKey(db, keyHash(key)) : null;
+  };
+
+  const knownPlayer = createMiddleware<Env>(async (c, next) => {
+    const driver = await playerOf(c);
     if (!driver) return c.json({ error: "Unknown player." }, 401);
     c.set("driver", driver);
     await next();
@@ -144,6 +160,17 @@ export function createApi(db: Db, options: ApiOptions = {}): Hono<Env> {
       checkReference(await readBody(c)),
     );
     return c.json({ stored });
+  });
+
+  app.get("/api/leaderboards/:track/:car", async (c) => {
+    const track = checkSlug(param(c, "track"), "track");
+    const car = checkSlug(param(c, "car"), "car");
+    const offset = offsetOf(c.req.query("offset"));
+    const limit = pageSize(c.req.query("limit"), boardPageSize);
+    const viewer = await playerOf(c);
+    return c.json(
+      await leaderboard(db, track, car, viewer?.id ?? null, offset, limit),
+    );
   });
 
   app.get("/api/profile", async (c) =>

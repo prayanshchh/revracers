@@ -643,143 +643,8 @@
   text-transform: uppercase;
 }
 
-.records-bests {
-  display: grid;
-  gap: 14px;
-}
-
-.records-best {
-  display: grid;
-  grid-template-columns: 1.2fr auto auto 1.6fr;
-  gap: 30px;
-  align-items: center;
-  padding: 18px 24px;
-  border-radius: 6px;
-  background: rgb(255 255 255 / 7%);
-}
-
-.records-best header {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  column-gap: 14px;
-  align-items: center;
-}
-
-.records-best .team-logo {
-  width: 52px;
-  height: 32px;
-  grid-row: span 2;
-}
-
-.records-best h3 {
-  margin: 0;
-  font-size: 24px;
-  font-weight: 700;
-}
-
-.records-best small {
-  color: #cfd0d9;
-  font-size: 16px;
-}
-
-.records-best-time {
-  display: grid;
-}
-
-.records-best-time span,
-.records-sectors span {
-  color: #cfd0d9;
-  font-size: 15px;
-  text-transform: uppercase;
-}
-
-.records-best-time b {
-  font-size: 34px;
-  font-weight: 800;
-}
-
 .purple {
   color: #d58bff;
-}
-
-.records-sectors {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
-  gap: 18px;
-}
-
-.records-sectors div {
-  display: grid;
-}
-
-.records-sectors b {
-  font-size: 24px;
-  font-weight: 700;
-}
-
-.records-session {
-  display: grid;
-  grid-template-columns: 62px 110px 1fr auto 160px;
-  gap: 18px;
-  align-items: center;
-  width: 100%;
-  margin-bottom: 8px;
-  padding: 12px 22px;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  background: rgb(255 255 255 / 6%);
-  color: #fff;
-  text-align: left;
-}
-
-.records-session:hover {
-  border-color: rgb(255 255 255 / 60%);
-  background: rgb(255 255 255 / 12%);
-}
-
-.records-session .team-logo {
-  width: 52px;
-  height: 32px;
-}
-
-.records-kind {
-  padding: 3px 0;
-  border-radius: 3px;
-  background: rgb(255 255 255 / 14%);
-  font-size: 15px;
-  font-weight: 700;
-  text-align: center;
-  text-transform: uppercase;
-}
-
-.records-kind.race {
-  background: #d91a42;
-}
-
-.records-where {
-  display: grid;
-}
-
-.records-where b {
-  font-size: 21px;
-  font-weight: 600;
-}
-
-.records-where small {
-  color: #cfd0d9;
-  font-size: 15px;
-}
-
-.records-laps {
-  color: #cfd0d9;
-  font-size: 18px;
-}
-
-.records-time {
-  font-size: 25px;
-  font-weight: 800;
-  text-align: right;
 }
 
 .records-more {
@@ -816,15 +681,6 @@
 .records-table th:first-child,
 .records-table td:first-child {
   text-align: left;
-}
-
-.records-table tr.best {
-  background: rgb(160 50 230 / 14%);
-}
-
-.records-table tr.deleted td {
-  color: #8d90a0;
-  text-decoration: line-through;
 }
 
 .records-table .time {
@@ -960,4 +816,111 @@
 
 .front-error:has(.loading)::before {
   content: none;
+}
+
+.board-tabs {
+  position: absolute;
+  left: 100px;
+  top: 146px;
+  right: 100px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.board-tabs .tab {
+  height: 48px;
+  padding: 0 20px;
+  font-size: 24px;
+  font-stretch: 115%;
+}
+
+.board-tabs .btn-glyph {
+  flex: none;
+  border-radius: 4px;
+  color: #cfd1db;
+  cursor: pointer;
+}
+
+.records .board-body {
+  top: 228px;
+}
+
+.board-table th:nth-child(2),
+.board-table td.board-driver {
+  text-align: left;
+}
+
+.board-table td {
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+.board-table .pos {
+  width: 64px;
+  font-weight: 800;
+}
+
+.board-who {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.board-who .flag {
+  width: 32px;
+  height: 24px;
+}
+
+.board-who small {
+  color: #cfd0d9;
+  font-size: 18px;
+}
+
+.board-name b {
+  margin-left: 6px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.board-name b:only-child {
+  margin-left: 0;
+  text-transform: none;
+}
+
+.board-table .board-date {
+  color: #cfd0d9;
+  font-size: 18px;
+}
+
+.board-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #1d0910;
+}
+
+.board-table tr.you td {
+  position: sticky;
+  top: 39px;
+  bottom: 0;
+  z-index: 1;
+  background: #463840;
+  box-shadow:
+    2px 0 #463840,
+    -2px 0 #463840;
+  font-weight: 700;
+}
+
+.board-table tr.board-skip td {
+  padding: 2px 16px;
+  border-top: 0;
+  color: #8d90a0;
+  text-align: center;
+}
+
+.board-rules {
+  margin: 0;
+  color: #a9abb8;
+  font-size: 17px;
 }

@@ -107,6 +107,13 @@ export interface LapBody {
   sectorsMs: (number | null)[];
   compound: string | null;
   valid: boolean;
+  flashback: boolean;
+}
+
+function checkFlag(value: unknown, field: string): boolean | undefined {
+  if (value !== undefined && typeof value !== "boolean")
+    throw new Invalid(`${field} must be true or false.`, field);
+  return value;
 }
 
 function checkSectors(value: unknown, timeMs: number): (number | null)[] {
@@ -129,9 +136,6 @@ function checkSectors(value: unknown, timeMs: number): (number | null)[] {
 export function checkLap(body: Body): LapBody {
   const timeMs = checkInteger(body["timeMs"], "timeMs", 1, maxLapMs);
   const compound = body["compound"];
-  const valid = body["valid"];
-  if (valid !== undefined && typeof valid !== "boolean")
-    throw new Invalid("valid must be true or false.", "valid");
   return {
     timeMs,
     sectorsMs: checkSectors(body["sectorsMs"], timeMs),
@@ -139,7 +143,8 @@ export function checkLap(body: Body): LapBody {
       compound === undefined || compound === null
         ? null
         : checkSlug(compound, "compound"),
-    valid: valid ?? true,
+    valid: checkFlag(body["valid"], "valid") ?? true,
+    flashback: checkFlag(body["flashback"], "flashback") ?? false,
   };
 }
 
