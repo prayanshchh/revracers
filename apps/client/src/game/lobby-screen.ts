@@ -103,9 +103,10 @@ function canStart(view: LobbyView): boolean {
 }
 
 function stateText(driver: LobbyDriver, view: LobbyView): string {
+  const racing = view.phase === "starting" && view.racers.includes(driver.id);
+  if (racing) return "Racing";
   if (!driver.connected) return "Reconnecting";
-  if (view.phase === "starting")
-    return view.racers.includes(driver.id) ? "Racing" : "Waiting";
+  if (view.phase === "starting") return "Waiting";
   return driver.ready ? "Ready" : "Not Ready";
 }
 

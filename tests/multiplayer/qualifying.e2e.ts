@@ -90,6 +90,15 @@ if (lfsCheckedOut) {
       );
 
       const both = [page, mate];
+      await expect(body(page)).toHaveAttribute(
+        "data-multiplayer-race",
+        "countdown",
+        { timeout: loadTime },
+      );
+      for (const name of ["Rao", "Sato"])
+        await expect(garageRow(page, name).locator(".state")).toHaveText(
+          "Garage",
+        );
       for (const each of both)
         await expect(body(each)).toHaveAttribute(
           "data-multiplayer-race",

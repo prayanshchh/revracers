@@ -448,7 +448,11 @@ export class SharedQualifying {
 
   private extras(index: number, lap: number) {
     const row = this.shown.rows.find((each) => each.index === index);
-    if (!row) return { state: "Knocked Out", sectors: [] };
+    if (!row)
+      return {
+        state: this.view?.eliminated.includes(index) ? "Knocked Out" : "Garage",
+        sectors: [],
+      };
     if (!row.human)
       return lap > 0
         ? { state: "Finished", sectors: row.sectors }

@@ -203,6 +203,29 @@ test.describe("multiplayer lobby and race links", () => {
           each.locator("[data-garage=rows] tr", { hasText: "Sato" }),
         ).toBeVisible();
       }
+
+      const late = await guest(rival, baseURL);
+      await seedPlayer(late.context, {
+        ...lena,
+        firstName: "Noor",
+        lastName: "Haddad",
+        number: 7,
+        team: "halden",
+      });
+      await late.page.goto(`/race/${code}`);
+      await expect(late.page.locator("body")).toHaveAttribute(
+        "data-lobby",
+        "racing",
+        { timeout: 60_000 },
+      );
+      for (const name of ["Rao", "Sato"])
+        await expect(slot(late.page, name).locator(".lobby-state")).toHaveText(
+          "Racing",
+        );
+      await expect(
+        slot(late.page, "Haddad").locator(".lobby-state"),
+      ).toHaveText("Waiting");
+      await late.context.close();
       await mate.context.close();
     });
   }
