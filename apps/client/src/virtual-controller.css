@@ -1,0 +1,290 @@
+.virtual-pad {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 2147483000;
+  width: 470px;
+  box-sizing: border-box;
+  padding: 10px 12px 12px;
+  border: 1px solid rgb(255 255 255 / 25%);
+  border-radius: 14px;
+  background: rgb(18 19 26 / 88%);
+  color: #f2f3f6;
+  font:
+    600 13px/1.2 system-ui,
+    sans-serif;
+  user-select: none;
+  touch-action: none;
+  box-shadow: 0 8px 30px rgb(0 0 0 / 45%);
+}
+
+.virtual-pad.folded {
+  width: auto;
+}
+
+.virtual-pad.folded > :not(.vp-head) {
+  display: none;
+}
+
+.virtual-pad.unplugged .vp-body {
+  opacity: 0.35;
+}
+
+.vp-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.vp-head b {
+  flex: 1;
+  font-size: 14px;
+}
+
+.vp-small {
+  padding: 3px 8px;
+  border: 1px solid rgb(255 255 255 / 30%);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.vp-body {
+  display: grid;
+  grid-template-columns: 34px 1fr 1fr 1fr 34px;
+  grid-template-rows: auto auto auto;
+  gap: 8px;
+  align-items: center;
+  justify-items: center;
+}
+
+.vp-trigger {
+  position: relative;
+  grid-row: 1 / span 3;
+  width: 30px;
+  height: 150px;
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 35%);
+  border-radius: 8px;
+  background: rgb(255 255 255 / 8%);
+  cursor: ns-resize;
+}
+
+.vp-trigger i {
+  position: absolute;
+  inset: auto 0 0;
+  height: calc(var(--v, 0) * 100%);
+  background: #e1063c;
+}
+
+.vp-trigger[data-vp-input="LT"] {
+  grid-column: 1;
+  grid-row: 1 / span 3;
+}
+
+.vp-trigger[data-vp-input="RT"] {
+  grid-column: 5;
+  grid-row: 1 / span 3;
+}
+
+.vp-trigger span,
+.vp-trigger b {
+  position: absolute;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 11px;
+}
+
+.vp-trigger span {
+  top: 4px;
+}
+
+.vp-trigger b {
+  bottom: 4px;
+  font-weight: 600;
+}
+
+.vp-btn {
+  display: grid;
+  place-items: center;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  border: 1px solid rgb(255 255 255 / 35%);
+  border-radius: 15px;
+  background: rgb(255 255 255 / 10%);
+  cursor: pointer;
+}
+
+.vp-btn.on {
+  background: #f2f3f6;
+  color: #12131a;
+}
+
+.vp-btn.latched {
+  outline: 2px solid #f6f774;
+}
+
+.vp-btn.a {
+  border-color: #3fbf5f;
+}
+
+.vp-btn.b {
+  border-color: #e1463c;
+}
+
+.vp-btn.x {
+  border-color: #3f7fe1;
+}
+
+.vp-btn.y {
+  border-color: #e1c03c;
+}
+
+.vp-btn.bumper {
+  width: 100%;
+  border-radius: 6px;
+}
+
+.vp-btn.lb {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.vp-btn.rb {
+  grid-column: 4;
+  grid-row: 1;
+}
+
+.vp-stick-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.vp-stick-box.left {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.vp-stick {
+  position: relative;
+  width: 76px;
+  height: 76px;
+  border: 1px solid rgb(255 255 255 / 35%);
+  border-radius: 50%;
+  background: rgb(255 255 255 / 6%);
+  cursor: grab;
+}
+
+.vp-stick i {
+  position: absolute;
+  left: calc(50% - 16px + var(--x, 0) * 30px);
+  top: calc(50% - 16px + var(--y, 0) * 30px);
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #f2f3f6;
+}
+
+.vp-stick span {
+  position: absolute;
+  top: 2px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 10px;
+  opacity: 0.7;
+}
+
+.vp-dpad {
+  display: grid;
+  grid-template-columns: repeat(3, 30px);
+  grid-template-rows: repeat(3, 30px);
+  grid-column: 2;
+  grid-row: 3;
+}
+
+.vp-dpad .vp-btn {
+  border-radius: 6px;
+}
+
+.vp-dpad .up {
+  grid-area: 1 / 2;
+}
+
+.vp-dpad .left {
+  grid-area: 2 / 1;
+}
+
+.vp-dpad .right {
+  grid-area: 2 / 3;
+}
+
+.vp-dpad .down {
+  grid-area: 3 / 2;
+}
+
+.vp-middle {
+  display: flex;
+  gap: 6px;
+  grid-column: 3;
+  grid-row: 1 / span 2;
+}
+
+.vp-stick-box.right {
+  grid-column: 3;
+  grid-row: 3;
+}
+
+.vp-faces {
+  display: grid;
+  grid-template-columns: repeat(3, 30px);
+  grid-template-rows: repeat(3, 30px);
+  grid-column: 4;
+  grid-row: 2 / span 2;
+}
+
+.vp-faces .y {
+  grid-area: 1 / 2;
+}
+
+.vp-faces .x {
+  grid-area: 2 / 1;
+}
+
+.vp-faces .b {
+  grid-area: 2 / 3;
+}
+
+.vp-faces .a {
+  grid-area: 3 / 2;
+}
+
+.vp-rumble {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.vp-rumble i {
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: linear-gradient(
+    90deg,
+    #f6f774 calc(var(--v, 0) * 100%),
+    rgb(255 255 255 / 10%) 0
+  );
+}
+
+.vp-tip {
+  margin: 8px 0 0;
+  color: #b9bcc8;
+  font-size: 11px;
+  font-weight: 500;
+}

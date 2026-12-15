@@ -111,7 +111,7 @@ test.describe("phone pad in the iOS Simulator's Safari", () => {
         `(document.querySelector("[data-pad=go]").click(), true)`,
       );
       await waitLive(phone);
-      await expect(game.phoneBadge()).toBeVisible();
+      await expect(game.phoneLinked()).toBeAttached();
       await game.resume();
       for (const route of await game.route())
         expect(route).toMatch(/^(host|prflx)-(host|prflx)$/);
@@ -182,7 +182,7 @@ test.describe("phone pad in the iOS Simulator's Safari", () => {
 
       const since = nodeClock();
       await phone.evaluate(`(location.replace("about:blank"), true)`);
-      await expect(game.phoneBadge()).toBeHidden({ timeout: 2_000 });
+      await expect(game.phoneLinked()).not.toBeAttached({ timeout: 2_000 });
       expect(nodeClock() - since).toBeLessThan(2_000);
     } finally {
       phone.close();

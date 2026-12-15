@@ -1,9 +1,11 @@
 import { ersModes, fuelMixes } from "./energy.ts";
 import { el } from "./dom.ts";
+import { ControllerPanel } from "./controller-panel.ts";
 import { ControlsPanel } from "./controls-panel.ts";
 import { carArt } from "./mfd.ts";
 import { ParamDoc } from "./params.ts";
 import { compounds } from "./tyres.ts";
+import type { SettingsPanel } from "./settings-panel.ts";
 import { raceLapOptions, raceLaps } from "./weekend.ts";
 import {
   autoFuelLaps,
@@ -71,7 +73,7 @@ interface Tab {
   setup: boolean;
   rows: () => Row[];
   reset: () => void;
-  panel?: ControlsPanel;
+  panel?: SettingsPanel;
 }
 
 const onOff: Option[] = [
@@ -119,6 +121,9 @@ const setupInfo: Record<string, string> = {
 
 const controlsIntro =
   "Change the keyboard key for every action. Each action has a primary and a secondary key, and both work. Changes are saved straight away.";
+
+const controllerIntro =
+  "Change the controller button for every action and tune the sticks, triggers and vibration. Changes are saved straight away.";
 
 const tabIntro: Record<string, string> = {
   session:
@@ -209,6 +214,8 @@ export class Menu {
   private store: (settings: Settings) => void = saveSettings;
   private guardKey: ((event: KeyboardEvent) => boolean) | null = null;
   private readonly controls = new ControlsPanel();
+  private readonly pad = new ControllerPanel();
+  private panel: SettingsPanel | null = null;
 
   constructor(
     private readonly source: SetupSource,
@@ -289,11 +296,12 @@ export class Menu {
   }
 
   private panelKey(event: KeyboardEvent): boolean {
-    if (this.tab !== "controls") return false;
+    const panel = this.panel;
+    if (!panel) return false;
     const clicked =
       event.target instanceof HTMLButtonElement && event.key === "Enter";
-    if (!this.controls.listening && clicked) return false;
-    if (!this.controls.key(event)) return false;
+    if (!panel.listening && clicked) return false;
+    if (!panel.key(event)) return false;
     event.preventDefault();
     return true;
   }
@@ -354,6 +362,7 @@ export class Menu {
 
   private finish(action: MenuAction): void {
     this.controls.cancel();
+    this.pad.cancel();
     this.store(this.settings);
     this.root.classList.remove("open");
     this.root.hidden = true;
@@ -460,6 +469,18 @@ export class Menu {
         },
       },
       {
+        id: "controller",
+        label: "Controller",
+        title: "Controller",
+        info: controllerIntro,
+        setup: false,
+        rows: () => [],
+        panel: this.pad,
+        reset: () => {
+          this.pad.reset();
+        },
+      },
+      {
         id: "rules",
         label: "Rules & Flags",
         title: "Rules & Flags",
@@ -522,11 +543,31 @@ export class Menu {
     return strip;
   }
 
+  private usePanel(leaving: boolean, panel: SettingsPanel | null): void {
+    if (leaving) {
+      this.controls.cancel();
+      this.pad.cancel();
+    }
+    this.panel = panel;
+    this.root.dataset["panel"] = panel ? "1" : "";
+  }
+
+  private reveal(strip: HTMLElement): void {
+    const shown = strip.querySelector<HTMLElement>(".tab.active");
+    if (!shown) return;
+    const left = shown.offsetLeft;
+    const right = left + shown.offsetWidth;
+    if (left < strip.scrollLeft) strip.scrollLeft = left;
+    else if (right > strip.scrollLeft + strip.clientWidth)
+      strip.scrollLeft = right - strip.clientWidth;
+  }
+
   private show(tab: string, focus = 0, animate = true): void {
-    if (tab !== this.tab) this.controls.cancel();
+    const leaving = tab !== this.tab;
     this.tab = tab;
     const all = this.tabs();
     const active = this.current();
+    this.usePanel(leaving, active.panel ?? null);
     const strip = this.tabStrip();
     strip.replaceChildren(
       ...all.map((t) => {
@@ -539,14 +580,7 @@ export class Menu {
         return button;
       }),
     );
-    const shown = strip.querySelector<HTMLElement>(".tab.active");
-    if (shown) {
-      const left = shown.offsetLeft;
-      const right = left + shown.offsetWidth;
-      if (left < strip.scrollLeft) strip.scrollLeft = left;
-      else if (right > strip.scrollLeft + strip.clientWidth)
-        strip.scrollLeft = right - strip.clientWidth;
-    }
+    this.reveal(strip);
     this.root.dataset["setup"] = active.setup ? "1" : "";
     this.rows = active.rows();
     this.focus = Math.max(0, Math.min(this.rows.length - 1, focus));
@@ -700,6 +734,7 @@ export class Menu {
       parts.push(detail);
     }
     this.info.replaceChildren(...parts);
+    tab.panel?.shown?.();
   }
 
   private cycleTab(delta: number): void {

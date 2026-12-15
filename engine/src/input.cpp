@@ -32,6 +32,7 @@ static const double wheelLockLimit = 0.17;
 static const double absCut = 30.0;
 static const double absRecover = 3.0;
 static const double directSteerTime = 0.05;
+static const double stickSteerTime = 0.06;
 static const double analogThrottleTime = 0.08;
 static const double steerHalfSpeed = 33.0;
 static const double steerMinShare = 0.08;
@@ -57,6 +58,7 @@ static const double reverseBrake = 0.5;
 static bool assist = true;
 static bool antiLock = false;
 static bool steerDirect = false;
+static bool stickSteer = false;
 static bool analog;
 static bool analogFresh;
 static double analogSteer, analogThrottle, analogBrake;
@@ -152,6 +154,11 @@ static void updateAnalog(tCarElt *car, double dt)
     int dir = analogSteer >= 0 ? 1 : -1;
     if (steerDirect)
         steer = approach(steer, analogSteer, std::max(steerMinStep, fabs(analogSteer - steer)) / (directSteerTime * steerSlowdown(car)), dt);
+    else if (stickSteer)
+    {
+        double target = analogSteer == 0 ? 0.0 : fabs(analogSteer) * steerLimit(car, dir);
+        steer = approach(steer, target, std::max(steerMinStep, fabs(target - steer)) / (stickSteerTime * steerSlowdown(car)), dt);
+    }
     else
         steer = dir * steerCurve(car, analogSteer);
     throttle = approach(throttle, analogThrottle, 1.0 / analogThrottleTime, dt);
@@ -375,6 +382,11 @@ EMSCRIPTEN_KEEPALIVE void sdInputAntiLock(int on)
 EMSCRIPTEN_KEEPALIVE void sdInputSteerDirect(int on)
 {
     steerDirect = on != 0;
+}
+
+EMSCRIPTEN_KEEPALIVE void sdInputStick(int on)
+{
+    stickSteer = on != 0;
 }
 
 EMSCRIPTEN_KEEPALIVE void sdInputSpeedLimit(double metresPerSecond)

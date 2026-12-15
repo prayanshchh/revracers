@@ -23,6 +23,7 @@ export interface TutorialHooks {
   root: HTMLElement;
   engine: Engine;
   pad: PadLink;
+  stick: () => Pedals | null;
   menuOpen: () => boolean;
   pause: () => void;
   guardMenu: (guard: (event: KeyboardEvent) => boolean) => void;
@@ -283,13 +284,24 @@ export class TutorialRun {
       throttle: Number(keys.up),
       brake: Number(keys.down),
     };
-    const phone = this.hooks.pad.current(now);
-    if (!phone) return keyboard;
-    return {
-      steer: strongest(phone.steer, keyboard.steer),
-      throttle: Math.max(phone.throttle, keyboard.throttle),
-      brake: Math.max(phone.brake, keyboard.brake),
-    };
+    const pads = [this.hooks.pad.current(now), this.hooks.stick()];
+    return pads.reduce<Pedals>(
+      (total, pad) =>
+        pad
+          ? {
+              steer: strongest(pad.steer, total.steer),
+              throttle: Math.max(pad.throttle, total.throttle),
+              brake: Math.max(pad.brake, total.brake),
+            }
+          : total,
+      keyboard,
+    );
+  }
+
+  padPressed(actions: readonly ControlAction[]): void {
+    if (this.ended) return;
+    if (actions.includes("camera")) this.cameras++;
+    this.machine.press("keyboard");
   }
 
   private pace(): void {
