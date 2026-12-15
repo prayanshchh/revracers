@@ -1,15 +1,37 @@
 import { api, type BoardEntry, type Leaderboard } from "./api.ts";
 import { button, el, loading, prompt } from "./dom.ts";
 import { flagImage } from "./flags.ts";
+import { lapTime } from "./hud.ts";
 import { playerMessage } from "./player-error.ts";
-import {
-  compoundLetter,
-  fromMs,
-  gapText,
-  headerRow,
-  stat,
-} from "./profile-screen.ts";
 import { tracks } from "./settings.ts";
+import { compounds } from "./tyres.ts";
+
+function fromMs(ms: number | null | undefined): string {
+  return ms ? lapTime(ms / 1000) : "--:--.---";
+}
+
+function gapText(ms: number): string {
+  return `+${(ms / 1000).toFixed(3)}`;
+}
+
+function headerRow(labels: string[]): HTMLTableRowElement {
+  const row = el("tr");
+  row.append(...labels.map((label) => el("th", "", label)));
+  return row;
+}
+
+function stat(label: string, value: string): HTMLElement {
+  const box = el("div", "records-stat");
+  box.append(el("b", "", value), el("span", "", label));
+  return box;
+}
+
+function compoundLetter(id: string | null): HTMLElement {
+  const compound = compounds.find((c) => c.id === id);
+  const mark = el("i", "records-compound", compound?.letter ?? "");
+  mark.style.setProperty("--tyre", compound?.colour ?? "#777");
+  return mark;
+}
 
 function day(iso: string): string {
   return new Date(iso).toLocaleDateString(undefined, {

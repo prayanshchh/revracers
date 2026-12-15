@@ -5,7 +5,6 @@ import { button, el, loading, prompt } from "./dom.ts";
 import { countries, countryName, flagImage, guessCountry } from "./flags.ts";
 import { playerMessage } from "./player-error.ts";
 import { LeaderboardScreen } from "./leaderboard-screen.ts";
-import { ProfileScreen } from "./profile-screen.ts";
 import { type EventPick, type FootPrompt, RaceEvent } from "./race-event.ts";
 import { carOf, type Settings, trackOf } from "./settings.ts";
 import { LoadBar } from "./load-bar.ts";
@@ -599,16 +598,6 @@ export class FrontEnd {
         detail: "Learn the basics in one lap",
         run: () => {
           done({ action: "tutorial", driver });
-        },
-      },
-      {
-        label: "Lap Records",
-        detail: "Personal bests, sectors and past sessions",
-        run: () => {
-          void new ProfileScreen(driver).run().then(() => {
-            reopen(driver);
-          });
-          this.keys = {};
         },
       },
       {

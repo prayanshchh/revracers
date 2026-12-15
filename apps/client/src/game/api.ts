@@ -29,7 +29,7 @@ export interface ServerReference {
   trace: string;
 }
 
-export interface PersonalBest {
+interface PersonalBest {
   track: string;
   car: string;
   team: string;
@@ -42,32 +42,6 @@ export interface PersonalBest {
 export interface ProfileSummary {
   totals: { sessions: number; races: number; laps: number; timeMs: number };
   bests: PersonalBest[];
-}
-
-export interface SessionSummary {
-  id: string;
-  kind: "practice" | "race";
-  track: string;
-  team: string;
-  plannedLaps: number | null;
-  conditions: Record<string, unknown>;
-  startedAt: string;
-  finished: boolean;
-  laps: number;
-  bestMs: number;
-  totalMs: number;
-}
-
-export interface LapRow {
-  lap: number;
-  timeMs: number;
-  sectorsMs: (number | null)[];
-  compound: string | null;
-  valid: boolean;
-}
-
-export interface SessionDetail extends SessionSummary {
-  lapTimes: LapRow[];
 }
 
 export class ApiError extends PlayerError {
@@ -160,12 +134,6 @@ export const api = {
   profile(): Promise<ProfileSummary> {
     return request("GET", "/api/profile");
   },
-  sessions(
-    before: string | null,
-  ): Promise<{ sessions: SessionSummary[]; next: string | null }> {
-    const query = before ? `?before=${encodeURIComponent(before)}` : "";
-    return request("GET", `/api/profile/sessions${query}`);
-  },
   leaderboard(
     track: string,
     car: string,
@@ -173,14 +141,6 @@ export const api = {
   ): Promise<Leaderboard> {
     const query = offset > 0 ? `?offset=${String(offset)}` : "";
     return request("GET", `/api/leaderboards/${track}/${car}${query}`);
-  },
-  async session(id: string): Promise<SessionDetail> {
-    return (
-      await request<{ session: SessionDetail }>(
-        "GET",
-        `/api/profile/sessions/${id}`,
-      )
-    ).session;
   },
 };
 
