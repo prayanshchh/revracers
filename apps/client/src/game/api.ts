@@ -1,5 +1,8 @@
+import type { Leaderboard } from "../../../api/src/store.ts";
 import { PlayerError } from "./player-error.ts";
 import { type Deliver, Outbox } from "./race-log.ts";
+
+export type { BoardEntry, Leaderboard } from "../../../api/src/store.ts";
 
 export interface Driver {
   id: string;
@@ -162,6 +165,14 @@ export const api = {
   ): Promise<{ sessions: SessionSummary[]; next: string | null }> {
     const query = before ? `?before=${encodeURIComponent(before)}` : "";
     return request("GET", `/api/profile/sessions${query}`);
+  },
+  leaderboard(
+    track: string,
+    car: string,
+    offset: number,
+  ): Promise<Leaderboard> {
+    const query = offset > 0 ? `?offset=${String(offset)}` : "";
+    return request("GET", `/api/leaderboards/${track}/${car}${query}`);
   },
   async session(id: string): Promise<SessionDetail> {
     return (

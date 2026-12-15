@@ -320,6 +320,10 @@ describe.each(backends)("api on %s", (_name, open) => {
       ["fractional time", lap(90_000.5, [30_000, 30_000, 30_000.5])],
       ["no sectors", lap(90_000, [])],
       ["negative sector", lap(90_000, [-1, 45_000, 45_001])],
+      [
+        "flashback that is not true or false",
+        { ...lap(90_000, [30_000, 30_000, 30_000]), flashback: "yes" },
+      ],
     ])("rejects a lap with %s", async (_label, body) => {
       const driver = await signedUp();
       const id = await startSession(driver);
@@ -512,6 +516,203 @@ describe.each(backends)("api on %s", (_name, open) => {
         expect(response.status).toBe(400);
       },
     );
+  });
+
+  describe("leaderboards", () => {
+    interface Entry {
+      position: number;
+      firstName: string | null;
+      lastName: string | null;
+      nationality: string | null;
+      number: number | null;
+      timeMs: number;
+      compound: string | null;
+      you: boolean;
+    }
+
+    interface Board {
+      drivers: number;
+      entries: Entry[];
+      you: Entry | null;
+      next: number | null;
+    }
+
+    const freshCar = () => `board-${randomBytes(6).toString("hex")}`;
+
+    const racer = async (lastName: string) => {
+      const driver = await signedUp();
+      await driver.json("PUT", "/api/me", { ...profile, lastName });
+      return driver;
+    };
+
+    const drive = async (
+      driver: Client,
+      car: string,
+      laps: object[],
+      overrides: object = {},
+    ) => {
+      const id = await startSession(driver, { car, ...overrides });
+      for (const [index, body] of laps.entries())
+        await driver.json(
+          "PUT",
+          `/api/sessions/${id}/laps/${String(index + 1)}`,
+          body,
+        );
+    };
+
+    const board = (viewer: Client, car: string, query = "") =>
+      viewer.json<Board>(
+        "GET",
+        `/api/leaderboards/hill-country/${car}${query}`,
+      );
+
+    const order = (entries: Entry[]) =>
+      entries.map((entry) => [entry.position, entry.lastName, entry.timeMs]);
+
+    test("ranks each driver once, by their fastest lap from any session", async () => {
+      const car = freshCar();
+      const quick = await racer("Okafor");
+      await drive(quick, car, [
+        lap(92_000, [30_000, 31_000, 31_000]),
+        lap(90_500, [30_000, 30_000, 30_500]),
+      ]);
+      await drive(quick, car, [lap(91_000, [30_000, 31_000, 30_000])], {
+        kind: "practice",
+        plannedLaps: null,
+      });
+      const steady = await racer("Lindqvist");
+      await drive(steady, car, [
+        { ...lap(91_700, [30_000, 31_000, 30_700]), compound: "soft" },
+      ]);
+      const board1 = await board(client(), car);
+      expect(order(board1.entries)).toEqual([
+        [1, "Okafor", 90_500],
+        [2, "Lindqvist", 91_700],
+      ]);
+      expect(board1.drivers).toBe(2);
+      expect(board1.entries[1]).toMatchObject({
+        firstName: "Asha",
+        nationality: "IN",
+        number: 44,
+        compound: "soft",
+      });
+    });
+
+    test("a deleted lap, a flashback lap or an unfinished lap never makes the board", async () => {
+      const car = freshCar();
+      const honest = await racer("Mendes");
+      await drive(honest, car, [lap(93_000, [31_000, 31_000, 31_000])]);
+      const cutter = await racer("Varga");
+      await drive(cutter, car, [
+        { ...lap(85_000, [28_000, 28_000, 29_000]), valid: false },
+        lap(94_000, [31_000, 32_000, 31_000]),
+      ]);
+      const rewinder = await racer("Sato");
+      await drive(rewinder, car, [
+        { ...lap(86_000, [28_000, 29_000, 29_000]), flashback: true },
+        lap(95_000, [31_000, 32_000, 32_000]),
+      ]);
+      const partial = await racer("Kerr");
+      await drive(partial, car, [lap(70_000, [null, 35_000, 35_000])]);
+      const result = await board(client(), car);
+      expect(order(result.entries)).toEqual([
+        [1, "Mendes", 93_000],
+        [2, "Varga", 94_000],
+        [3, "Sato", 95_000],
+      ]);
+      expect(result.drivers).toBe(3);
+    });
+
+    test("equal times rank whoever set theirs first", async () => {
+      const car = freshCar();
+      const later = await racer("Brandt");
+      const first = await racer("Nakamura");
+      await drive(first, car, [lap(90_000, [30_000, 30_000, 30_000])]);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      await drive(later, car, [lap(90_000, [29_000, 31_000, 30_000])]);
+      expect(order((await board(client(), car)).entries)).toEqual([
+        [1, "Nakamura", 90_000],
+        [2, "Brandt", 90_000],
+      ]);
+    });
+
+    test("every circuit and car has its own board", async () => {
+      const car = freshCar();
+      const other = freshCar();
+      const driver = await racer("Haddad");
+      await drive(driver, car, [lap(110_000, [36_000, 37_000, 37_000])], {
+        track: "neon-boulevard",
+      });
+      await drive(driver, other, [lap(90_000, [30_000, 30_000, 30_000])]);
+      expect(await board(client(), car)).toEqual({
+        drivers: 0,
+        entries: [],
+        you: null,
+        next: null,
+      });
+      const night = await client().json<Board>(
+        "GET",
+        `/api/leaderboards/neon-boulevard/${car}`,
+      );
+      expect(order(night.entries)).toEqual([[1, "Haddad", 110_000]]);
+    });
+
+    test("pages through everyone and always returns the viewer's own place", async () => {
+      const car = freshCar();
+      const names = ["Adeyemi", "Bauer", "Castillo"];
+      const drivers: Client[] = [];
+      for (const [index, name] of names.entries()) {
+        const driver = await racer(name);
+        drivers.push(driver);
+        const ms = 90_000 + index * 1_000;
+        await drive(driver, car, [lap(ms, [30_000, 30_000, ms - 60_000])]);
+      }
+      const viewer = drivers[2] ?? client();
+      const top = await board(viewer, car, "?limit=1");
+      expect(order(top.entries)).toEqual([[1, "Adeyemi", 90_000]]);
+      expect(top.entries[0]?.you).toBe(false);
+      expect(top.you).toMatchObject({
+        position: 3,
+        lastName: "Castillo",
+        you: true,
+      });
+      expect(top.drivers).toBe(3);
+      expect(top.next).toBe(1);
+      const middle = await board(viewer, car, "?offset=1&limit=1");
+      expect(order(middle.entries)).toEqual([[2, "Bauer", 91_000]]);
+      expect(middle.next).toBe(2);
+      const last = await board(viewer, car, "?offset=2&limit=1");
+      expect(last.entries).toEqual([last.you]);
+      expect(last.next).toBeNull();
+      const past = await board(viewer, car, "?offset=10");
+      expect(past.entries).toEqual([]);
+      expect(past.drivers).toBe(3);
+      expect(past.you?.position).toBe(3);
+    });
+
+    test("anyone can read a board, and a viewer without a lap is not on it", async () => {
+      const car = freshCar();
+      await drive(await racer("Eze"), car, [
+        lap(90_000, [30_000, 30_000, 30_000]),
+      ]);
+      for (const viewer of [client(), client(newKey()), await signedUp()]) {
+        const result = await board(viewer, car);
+        expect(result.entries).toHaveLength(1);
+        expect(result.entries[0]?.you).toBe(false);
+        expect(result.you).toBeNull();
+      }
+    });
+
+    test.each([
+      "/api/leaderboards/Hill_Country/revracer-26",
+      "/api/leaderboards/hill-country/revracer-26?offset=-1",
+      "/api/leaderboards/hill-country/revracer-26?offset=first",
+      "/api/leaderboards/hill-country/revracer-26?limit=0",
+      "/api/leaderboards/hill-country/revracer-26?limit=51",
+    ])("rejects %s", async (url) => {
+      const response = await client().call("GET", url);
+      expect(response.status).toBe(400);
+    });
   });
 
   describe("history", () => {

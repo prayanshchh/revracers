@@ -20,7 +20,7 @@ const trackNames: Record<string, string> = {
   "training-ground": "Training Ground",
 };
 
-function fromMs(ms: number | null | undefined): string {
+export function fromMs(ms: number | null | undefined): string {
   return ms ? lapTime(ms / 1000) : "--:--.---";
 }
 
@@ -28,7 +28,7 @@ function sectorText(ms: number | null | undefined): string {
   return ms ? (ms / 1000).toFixed(3) : "--.---";
 }
 
-function gapText(ms: number): string {
+export function gapText(ms: number): string {
   return `+${(ms / 1000).toFixed(3)}`;
 }
 
@@ -53,13 +53,13 @@ function cell(text: string, className = ""): HTMLTableCellElement {
   return el("td", className, text);
 }
 
-function headerRow(labels: string[]): HTMLTableRowElement {
+export function headerRow(labels: string[]): HTMLTableRowElement {
   const row = el("tr");
   row.append(...labels.map((label) => el("th", "", label)));
   return row;
 }
 
-function stat(label: string, value: string): HTMLElement {
+export function stat(label: string, value: string): HTMLElement {
   const box = el("div", "records-stat");
   box.append(el("b", "", value), el("span", "", label));
   return box;
@@ -112,7 +112,7 @@ function fastestSectors(laps: LapRow[]): (number | null)[] {
   });
 }
 
-function compoundLetter(id: string | null): HTMLElement {
+export function compoundLetter(id: string | null): HTMLElement {
   const compound = compounds.find((c) => c.id === id);
   const mark = el("i", "records-compound", compound?.letter ?? "");
   mark.style.setProperty("--tyre", compound?.colour ?? "#777");

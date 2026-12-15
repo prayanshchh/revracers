@@ -189,7 +189,30 @@ describe("RaceLog", () => {
       sectorsMs: [30000, null, 30623],
       compound: "soft",
       valid: true,
+      flashback: false,
     });
+  });
+
+  test("only the lap a flashback rewound into is marked as rewound", async () => {
+    const { calls, log } = recording();
+    log.lap(lap, "soft");
+    log.rewound();
+    log.rewound();
+    log.lap({ ...lap, lap: 2 }, "soft");
+    log.lap({ ...lap, lap: 3 }, "soft");
+    await settled();
+    expect(
+      calls
+        .slice(1)
+        .map((item) => [
+          item.path.split("/").at(-1),
+          (item.body as { flashback: boolean }).flashback,
+        ]),
+    ).toEqual([
+      ["1", false],
+      ["2", true],
+      ["3", false],
+    ]);
   });
 
   test("a personal best sends its sectors and an exact sum", async () => {

@@ -31,6 +31,7 @@ export interface InstantReplayContext {
   names: string[];
   totalLaps: number | null;
   onTrack: () => boolean;
+  rewound: () => void;
   mute: (muted: boolean) => void;
   photo: (frame: Float64Array, cars: Float64Array, target: number) => void;
 }
@@ -307,6 +308,7 @@ export class InstantReplay {
     this.markers = this.markers.filter((m) => m.time <= moment.time);
     this.ctx.scene.cutDebris(moment.time);
     this.simTime = moment.time;
+    this.ctx.rewound();
     this.leave();
     hud.notify(
       "Flashback",

@@ -982,8 +982,9 @@ function raceLog(
   driver: Driver | null,
   settings: Settings,
   stage: Stage | null,
+  autopilot: boolean,
 ): RaceLog | null {
-  if (!driver) return null;
+  if (!driver || autopilot) return null;
   return new RaceLog(driverOutbox(driver.id), {
     id: crypto.randomUUID(),
     track: settings.track,
@@ -1344,7 +1345,7 @@ async function main(): Promise<void> {
   const scene = await sceneLoad;
   dropPrimes();
   const driver = await entry.driver;
-  const log = raceLog(driver, settings, stage);
+  const log = raceLog(driver, settings, stage, params.has("autopilot"));
   const seat = playerSeat(driver, car.id);
   const draw = drawer(renderer, scene);
   debugHooks(params, engine, scene, renderer);
@@ -1674,6 +1675,9 @@ async function main(): Promise<void> {
     totalLaps: stage === "race" ? settings.laps : null,
     onTrack: () =>
       pitPhase === "track" && !finished() && (flow?.flashbackAllowed ?? true),
+    rewound: () => {
+      log?.rewound();
+    },
     mute: (muted) => {
       sound.mute(muted);
       radio.mute(muted);

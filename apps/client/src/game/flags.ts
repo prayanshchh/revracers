@@ -1,3 +1,5 @@
+import { el } from "./dom.ts";
+
 const files = import.meta.glob<string>(
   "../../node_modules/flag-icons/flags/4x3/{ae,ar,at,au,az,be,bg,br,ca,ch,cl,cn,co,cz,de,dk,ee,eg,es,fi,fr,gb,gr,hk,hr,hu,id,ie,il,in,is,it,jp,ke,kr,lt,lu,lv,ma,mc,mx,my,ng,nl,no,nz,om,pe,ph,pk,pl,pt,qa,ro,rs,ru,sa,se,sg,si,sk,th,tr,tw,ua,us,uy,ve,vn,za}.svg",
   { eager: true, query: "?url", import: "default" },
@@ -23,6 +25,16 @@ export function flagUrl(code: string | null): string {
 
 export function countryName(code: string | null): string {
   return countries.find((country) => country.code === code)?.name ?? "";
+}
+
+export function flagImage(
+  code: string | null,
+  className = "flag",
+): HTMLImageElement {
+  const image = el("img", className);
+  image.src = flagUrl(code);
+  image.alt = countryName(code);
+  return image;
 }
 
 export function guessCountry(): string {
