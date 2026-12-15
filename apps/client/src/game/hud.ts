@@ -347,6 +347,7 @@ export class Hud {
   private neutralDelta: { label: string; value: number } | null = null;
   private lineupsSeen = 0;
   private positionShown = "";
+  private sessionName: string | null = null;
   private fieldReference: FieldReference | null = null;
   private gapsKey = "";
   private fastestCar = -1;
@@ -442,8 +443,13 @@ export class Hud {
       position.replaceChildren(String(mine.position), of);
     }
     if (this.options.qualifying)
-      this.find("session").textContent = segmentNames[info.segment] ?? "Q";
+      this.find("session").textContent =
+        this.sessionName ?? segmentNames[info.segment] ?? "Q";
     this.minimap.field(cars);
+  }
+
+  nameSession(name: string): void {
+    this.sessionName = name;
   }
 
   updateProximity(cars: Float64Array): void {

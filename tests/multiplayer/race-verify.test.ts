@@ -1,6 +1,10 @@
 import { describe, expect, test } from "vitest";
 import { hashEntries } from "../../apps/api/src/race-inputs.ts";
-import { type RunSetup } from "../../apps/api/src/race-replay.ts";
+import {
+  LapReader,
+  runState,
+  type RunSetup,
+} from "../../apps/api/src/race-replay.ts";
 import { RaceReplay } from "../../apps/api/src/race-verifier.ts";
 import {
   type BotModule,
@@ -18,17 +22,37 @@ const track = "hill-country";
 const driving = { assist: true, antiLock: false, sequential: false };
 const batch = 400;
 
+interface FirstLap {
+  lap: number;
+  sectors: number[];
+  tick: number;
+  count: number;
+}
+
 async function drive(
   client: BotModule,
   start: RaceReplay,
   peer: TestPeer,
   run: number,
-): Promise<{ setup: RunSetup; driven: BotRun }> {
+): Promise<{ setup: RunSetup; driven: BotRun; first: FirstLap | null }> {
   await peer.say({ type: "go", run, compound: 1, driving });
   const setup = peer.last("go")?.setup;
   if (!setup) throw new Error("the room did not start the run");
   start.reset();
-  return { setup, driven: botRun(client, setup, track) };
+  const reader = new LapReader(client);
+  let first: FirstLap | null = null;
+  const driven = botRun(client, setup, track, 0.8, (log) => {
+    const now = reader.lap(setup.index, log.tick);
+    if (!first && now.lap > 0 && now.run === runState.flying)
+      first = {
+        lap: now.lap,
+        sectors: now.sectors,
+        tick: log.tick,
+        count: log.entries.length,
+      };
+    return false;
+  });
+  return { setup, driven, first };
 }
 
 async function send(
@@ -46,7 +70,7 @@ async function send(
 }
 
 describe("race room lap checks with the server engine", () => {
-  test("keeps an honest lap and deletes a lying, an edited and a broken one", async () => {
+  test("keeps an honest driver's best lap, checked after each lap and at the flag, and deletes a lying, an edited and a broken one", async () => {
     const plan = planFor(track, 4);
     const client = await clientEngine();
     const start = RaceReplay.boot(client, plan, trackFiles(track));
@@ -70,7 +94,28 @@ describe("race room lap checks with the server engine", () => {
 
     const fair = await drive(client, start, honest, 1);
     const { log, lap } = fair.driven;
+    const first = fair.first;
+    if (!first) throw new Error("the bot never finished a timed lap");
+    expect(lap.lap).toBeLessThan(first.lap);
+    expect(log.tick * 0.002).toBeGreaterThan(fair.setup.flag);
     await send(honest, 1, log.entries);
+    const early = log.entries.slice(0, first.count);
+    await honest.say({
+      type: "lap",
+      run: 1,
+      lap: first.lap,
+      sectors: first.sectors,
+      tick: first.tick,
+      count: early.length,
+      hash: hashEntries(early),
+      done: false,
+    });
+    await race.pass(0);
+    expect(race.lines).toEqual([]);
+    expect(honest.view().rows.find((row) => row.index === 0)).toMatchObject({
+      status: "out",
+      lap: first.lap,
+    });
     await honest.say({
       type: "lap",
       run: 1,
@@ -79,6 +124,7 @@ describe("race room lap checks with the server engine", () => {
       tick: log.tick,
       count: log.entries.length,
       hash: log.hash,
+      done: true,
     });
 
     const lying = (await drive(client, start, liar, 2)).driven;
@@ -93,6 +139,7 @@ describe("race room lap checks with the server engine", () => {
       tick: lying.log.tick,
       count: lying.log.entries.length,
       hash: lying.log.hash,
+      done: true,
     });
 
     const edited = (await drive(client, start, editor, 3)).driven;
@@ -110,6 +157,7 @@ describe("race room lap checks with the server engine", () => {
       tick: edited.log.tick,
       count: changed.length,
       hash: hashEntries(changed),
+      done: true,
     });
 
     const broken = (await drive(client, start, forger, 4)).driven;
@@ -122,6 +170,7 @@ describe("race room lap checks with the server engine", () => {
       tick: broken.log.tick,
       count: broken.log.entries.length,
       hash: broken.log.hash ^ 1,
+      done: true,
     });
 
     await race.pass(0);

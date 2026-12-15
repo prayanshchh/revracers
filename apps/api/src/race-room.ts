@@ -12,7 +12,6 @@ import {
   liveTimes,
 } from "./race-live.ts";
 import {
-  backOfGrid,
   type Launch,
   planRace,
   type RacePlan,
@@ -40,7 +39,6 @@ export interface RaceOpen {
 }
 
 export interface Verifier {
-  simulate(session: number, knocked: number): LapResult[];
   replay(setup: RunSetup, entries: InputEntry[], until: number): LapResult;
 }
 
@@ -65,6 +63,7 @@ export interface RaceTimes {
   slack: number;
   keep: number;
   window: number | null;
+  overtime: number | null;
   startLead: number;
   pumpEvery: number;
   watch: number;
@@ -78,6 +77,7 @@ export const raceTimes: RaceTimes = {
   slack: 20_000,
   keep: 600_000,
   window: null,
+  overtime: null,
   startLead: 4000,
   pumpEvery: 4,
   watch: 60_000,
@@ -101,6 +101,7 @@ interface Claim {
   tick: number;
   count: number;
   hash: number;
+  done: boolean;
   at: number;
 }
 
@@ -111,22 +112,15 @@ export interface RunRecord {
   startedAt: number;
   claim: Claim | null;
   outcome: Outcome;
+  finished: boolean;
   official: { lap: number; sectors: number[] } | null;
   reason: string | null;
-}
-
-interface AiLap {
-  index: number;
-  lap: number;
-  sectors: number[];
-  revealAt: number;
 }
 
 interface SessionState {
   number: number;
   opensAt: number;
   closesAt: number;
-  ai: AiLap[];
   runs: RunRecord[];
   order: number[] | null;
   knocked: number[];
@@ -156,11 +150,9 @@ type RowStatus =
 
 export interface TowerRow {
   index: number;
-  human: boolean;
   lap: number | null;
   sectors: (number | null)[];
   status: RowStatus;
-  revealAt: number | null;
 }
 
 export interface RaceView {
@@ -223,13 +215,13 @@ export type RaceCommand =
       tick: number;
       count: number;
       hash: number;
+      done: boolean;
     };
 
 interface Live {
   run: number;
   entries: InputEntry[];
   seq: number;
-  hash: number;
   lastTick: number;
   sectors: (number | null)[];
   flying: boolean;
@@ -240,8 +232,6 @@ const maxCommand = 400_000;
 const maxSectors = 4;
 const compounds = 5;
 const stepSeconds = 0.002;
-const revealFrom = 0.35;
-const revealSpan = 0.55;
 const refusedCode = 4003;
 
 const socketPath = /^\/api\/race\/([A-Za-z0-9-]{1,64})\/socket$/;
@@ -326,12 +316,13 @@ const runCommands = new Map<
 ]);
 
 function lapCommand(value: Fields, run: number): RaceCommand | null {
-  const { lap, sectors, tick, count, hash } = value;
+  const { lap, sectors, tick, count, hash, done } = value;
   return finite(lap) &&
     numbers(sectors, maxSectors) &&
     Number.isInteger(tick) &&
     Number.isInteger(count) &&
-    Number.isInteger(hash)
+    Number.isInteger(hash) &&
+    typeof done === "boolean"
     ? {
         type: "lap",
         run,
@@ -340,6 +331,7 @@ function lapCommand(value: Fields, run: number): RaceCommand | null {
         tick: tick as number,
         count: count as number,
         hash: hash as number,
+        done,
       }
     : null;
 }
@@ -374,33 +366,49 @@ function sameNumbers(a: number[], b: number[]): boolean {
   return a.length === b.length && a.every((value, k) => value === b[k]);
 }
 
-function seededOrder(count: number, seed: number): number[] {
-  const order = Array.from({ length: count }, (_, k) => k);
-  let state = seed >>> 0 || 1;
-  for (let k = count - 1; k > 0; k--) {
-    state = Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) >>> 0;
-    state = (state + 0x6d2b79f5) >>> 0;
-    const pick = state % (k + 1);
-    [order[k], order[pick]] = [order[pick] ?? 0, order[k] ?? 0];
-  }
-  return order;
-}
-
 type RunRow = Pick<TowerRow, "lap" | "sectors" | "status">;
 
-function verifiedRow(record: RunRecord): RunRow {
-  const lap = record.official?.lap ?? 0;
-  return lap > 0
-    ? { lap, sectors: record.official?.sectors ?? [], status: "official" }
-    : { lap: null, sectors: [], status: "deleted" };
+function active(record: RunRecord): boolean {
+  return record.outcome !== "deleted" && record.outcome !== "abandoned";
 }
 
-function claimedRow(record: RunRecord): RunRow {
-  return {
-    lap: record.claim?.lap ?? null,
-    sectors: record.claim?.sectors ?? [],
-    status: "checking",
-  };
+function accepting(record: RunRecord): boolean {
+  return active(record) && !record.finished;
+}
+
+function claimedEntries(
+  live: Live | undefined,
+  record: RunRecord,
+  claim: Claim,
+): InputEntry[] | string {
+  if (!live || live.run !== record.run) return "the input log was lost";
+  if (live.broken) return live.broken;
+  const entries = live.entries.slice(0, claim.count);
+  if (entries.length !== claim.count || hashEntries(entries) !== claim.hash)
+    return "the input log does not match the lap";
+  return entries;
+}
+
+function officialLap(record: RunRecord): number {
+  return record.outcome === "deleted" ? 0 : (record.official?.lap ?? 0);
+}
+
+function bestOf(record: RunRecord): { lap: number; sectors: number[] } | null {
+  const best = record.outcome === "claimed" ? record.claim : record.official;
+  return best && best.lap > 0 ? best : null;
+}
+
+function settledRow(record: RunRecord): RunRow {
+  const best = bestOf(record);
+  if (record.outcome === "claimed")
+    return {
+      lap: best?.lap ?? null,
+      sectors: best?.sectors ?? [],
+      status: "checking",
+    };
+  return best
+    ? { lap: best.lap, sectors: best.sectors, status: "official" }
+    : { lap: null, sectors: [], status: "none" };
 }
 
 function sessionFields(
@@ -477,12 +485,11 @@ export class RaceRoom {
     const tokens = Object.fromEntries(
       Object.entries(setup.tokens).map(([driver, token]) => [token, driver]),
     );
-    const qualifying = plan.race.qualifying;
     const state: RaceState = {
       id: setup.id,
       plan,
       tokens,
-      phase: qualifying ? "loading" : "grid",
+      phase: "loading",
       session: 0,
       createdAt: created,
       until: created + this.times.loadWait,
@@ -490,7 +497,7 @@ export class RaceRoom {
       eliminated: [],
       sessions: [],
       queue: [],
-      grid: qualifying ? null : backOfGrid(plan),
+      grid: null,
       starters: {},
       startAt: null,
       results: null,
@@ -580,9 +587,7 @@ export class RaceRoom {
       this.send(peer, { type: "ack", run: live.run, seq: live.seq });
       return false;
     }
-    return (
-      record.outcome === "running" && this.during(state, record, live, asked)
-    );
+    return accepting(record) && this.during(state, record, live, asked);
   }
 
   private during(
@@ -598,14 +603,17 @@ export class RaceRoom {
         tick: asked.tick,
         count: asked.count,
         hash: asked.hash,
+        done: asked.done,
         at: this.now(),
       };
       record.outcome = "claimed";
       state.queue.push(record.driver);
       return true;
     }
-    if (asked.type === "flying") live.flying = true;
-    else if (asked.sector >= 0 && asked.sector < maxSectors)
+    if (asked.type === "flying") {
+      live.flying = true;
+      live.sectors.fill(null);
+    } else if (asked.sector >= 0 && asked.sector < maxSectors)
       live.sectors[asked.sector] = asked.time;
     else return false;
     this.broadcast(state);
@@ -626,7 +634,6 @@ export class RaceRoom {
       return;
     }
     for (const entry of batch.entries) live.entries.push(entry);
-    live.hash = hashEntries(batch.entries, live.hash);
     live.lastTick = batch.entries.at(-1)?.[0] ?? live.lastTick;
     live.seq += 1;
   }
@@ -659,6 +666,7 @@ export class RaceRoom {
       index: this.indexOf(state, driver),
       compound: asked.compound,
       knocked: knockedMask(state.eliminated),
+      flag: Math.max(0, (session?.closesAt ?? 0) - this.now()) / 1000,
       driving: asked.driving,
     };
     session?.runs.push({
@@ -668,6 +676,7 @@ export class RaceRoom {
       startedAt: this.now(),
       claim: null,
       outcome: "running",
+      finished: false,
       official: null,
       reason: null,
     });
@@ -675,7 +684,6 @@ export class RaceRoom {
       run: asked.run,
       entries: [],
       seq: 0,
-      hash: hashEntries([]),
       lastTick: 0,
       sectors: new Array<number | null>(maxSectors).fill(null),
       flying: false,
@@ -737,16 +745,19 @@ export class RaceRoom {
     const driver = state.queue.shift();
     if (driver === undefined) return false;
     const record = this.current(state, driver);
-    if (!record?.claim || record.outcome !== "claimed") return true;
-    const reason = await this.check(state, record, record.claim);
+    const claim = record?.claim;
+    if (!record || !claim || record.outcome !== "claimed") return true;
+    const reason = await this.check(state, record, claim);
     if (reason) {
       record.outcome = "deleted";
+      record.finished = true;
       record.reason = reason;
       this.port.log(
         `race ${state.id} session ${String(state.session + 1)} ${driver} run ${String(record.run)} deleted: ${reason}`,
       );
-    } else {
+    } else if (record.claim === claim) {
       record.outcome = "verified";
+      record.finished = claim.done;
     }
     return true;
   }
@@ -756,21 +767,18 @@ export class RaceRoom {
     record: RunRecord,
     claim: Claim,
   ): Promise<string | null> {
-    const live = this.live.get(record.driver);
-    if (!live || live.run !== record.run) return "the input log was lost";
-    if (live.broken) return live.broken;
-    if (live.entries.length !== claim.count || live.hash !== claim.hash)
-      return "the input log does not match the lap";
+    const entries = claimedEntries(this.live.get(record.driver), record, claim);
+    if (typeof entries === "string") return entries;
     const driven = claim.tick * stepSeconds * 1000;
     if (claim.at - record.startedAt > driven + this.times.slack)
       return "the run took longer than its laps";
     const verifier = await this.port.verifier(state.plan);
-    const result = verifier.replay(record.setup, live.entries, claim.tick);
-    record.official = { lap: result.lap, sectors: result.sectors };
-    if (result.run !== runState.done)
-      return "the replay did not finish the lap";
+    const result = verifier.replay(record.setup, entries, claim.tick);
+    const expected = claim.done ? runState.done : runState.flying;
+    if (result.run !== expected) return "the replay did not finish the lap";
     if (result.lap !== claim.lap || !sameNumbers(result.sectors, claim.sectors))
       return `the replay gave ${result.lap.toFixed(3)} s, not ${claim.lap.toFixed(3)} s`;
+    record.official = { lap: result.lap, sectors: result.sectors };
     return null;
   }
 
@@ -801,39 +809,16 @@ export class RaceRoom {
     if (state.phase === "grid") return this.startRace(state, due);
     if (racePhases.has(state.phase) || !due) return false;
     if (state.phase === "results") state.session += 1;
-    await this.openSession(state, now);
+    this.openSession(state, now);
     return true;
   }
 
-  private async openSession(state: RaceState, now: number): Promise<void> {
+  private openSession(state: RaceState, now: number): void {
     const window = this.times.window ?? state.plan.window * 1000;
-    const verifier = await this.port.verifier(state.plan);
-    const laps = verifier
-      .simulate(state.session, knockedMask(state.eliminated))
-      .map((lap, index) => ({ ...lap, index }));
-    const humans = new Set(state.plan.humans.map((human) => human.index));
-    const rivals = laps.filter(
-      (lap) => !humans.has(lap.index) && !state.eliminated.includes(lap.index),
-    );
-    const shuffled = seededOrder(
-      rivals.length,
-      state.createdAt + state.session,
-    );
     state.sessions[state.session] = {
       number: state.session,
       opensAt: now,
       closesAt: now + window,
-      ai: rivals.map((lap, k) => ({
-        index: lap.index,
-        lap: lap.lap,
-        sectors: lap.sectors,
-        revealAt:
-          now +
-          window *
-            (revealFrom +
-              (revealSpan * (shuffled[k] ?? 0)) /
-                Math.max(1, rivals.length - 1)),
-      })),
       runs: [],
       order: null,
       knocked: [],
@@ -846,27 +831,34 @@ export class RaceRoom {
     const session = this.session(state);
     if (!session) return false;
     const open = now < session.closesAt;
+    const last = session.closesAt + this.overtime(state);
+    const late = now >= last;
     const alive = state.plan.humans.filter(
       (human) => !state.eliminated.includes(human.index),
     );
     const settled = alive.every((human) => {
       const record = this.current(state, human.id);
-      if (record?.outcome === "verified" || record?.outcome === "deleted")
-        return true;
-      if (record?.outcome === "claimed") return false;
-      return !open;
+      if (!record) return !open;
+      if (record.outcome === "claimed") return false;
+      return record.finished || !active(record) || late;
     });
-    if (!settled) return false;
-    for (const record of session.runs)
+    if (!settled) {
+      if (!open) state.until = last;
+      return false;
+    }
+    for (const record of session.runs) {
       if (record.outcome === "running") {
         record.outcome = "abandoned";
         record.reason = "no lap before the session closed";
       }
-    const order = classify(this.timedRows(state, session));
+      record.finished = true;
+    }
+    const drivers = state.plan.humans.length;
+    const order = classify(this.timedRows(state));
     session.order = order;
-    session.knocked = knockedOut(order, state.session);
+    session.knocked = knockedOut(order, state.session, drivers);
     state.eliminated.push(...session.knocked);
-    if (state.session + 1 >= sessionCount) {
+    if (state.session + 1 >= sessionCount(drivers)) {
       state.phase = "grid";
       state.until = now + this.times.loadWait;
       state.grid = finalGrid(state.sessions.map((each) => each.order ?? []));
@@ -877,19 +869,19 @@ export class RaceRoom {
     return true;
   }
 
-  private timedRows(state: RaceState, session: SessionState) {
+  private overtime(state: RaceState): number {
+    return this.times.overtime ?? state.plan.overtime * 1000;
+  }
+
+  private timedRows(state: RaceState) {
     const out = new Set(state.eliminated);
-    const rows = session.ai
-      .filter((lap) => !out.has(lap.index))
-      .map((lap) => ({ index: lap.index, lap: lap.lap > 0 ? lap.lap : null }));
-    for (const human of state.plan.humans) {
-      if (out.has(human.index)) continue;
-      const record = this.current(state, human.id);
-      const lap =
-        record?.outcome === "verified" ? (record.official?.lap ?? 0) : 0;
-      rows.push({ index: human.index, lap: lap > 0 ? lap : null });
-    }
-    return rows;
+    return state.plan.humans
+      .filter((human) => !out.has(human.index))
+      .map((human) => {
+        const record = this.current(state, human.id);
+        const lap = record ? officialLap(record) : 0;
+        return { index: human.index, lap: lap > 0 ? lap : null };
+      });
   }
 
   private wakeAt(state: RaceState): number | null {
@@ -989,32 +981,27 @@ export class RaceRoom {
     driver: string,
   ): TowerRow {
     const record = session.runs.findLast((run) => run.driver === driver);
-    const base = { index, human: true, revealAt: null };
     if (!record)
       return {
-        ...base,
+        index,
         lap: null,
         sectors: [],
         status: session.order ? "none" : "garage",
       };
-    return { ...base, ...this.runRow(record) };
+    return { index, ...this.runRow(record) };
   }
 
   private runRow(record: RunRecord): RunRow {
-    if (record.outcome === "verified") return verifiedRow(record);
-    if (record.outcome === "claimed") return claimedRow(record);
+    if (record.outcome === "deleted")
+      return { lap: null, sectors: [], status: "deleted" };
     const live = this.live.get(record.driver);
-    if (record.outcome === "running" && live?.run === record.run)
+    if (accepting(record) && live?.run === record.run)
       return {
-        lap: null,
+        lap: bestOf(record)?.lap ?? null,
         sectors: live.sectors,
         status: live.flying ? "flying" : "out",
       };
-    return {
-      lap: null,
-      sectors: [],
-      status: record.outcome === "deleted" ? "deleted" : "none",
-    };
+    return settledRow(record);
   }
 
   private rows(
@@ -1022,20 +1009,9 @@ export class RaceRoom {
     session: SessionState,
     out: Set<number>,
   ): TowerRow[] {
-    const rows: TowerRow[] = session.ai
-      .filter((lap) => !out.has(lap.index))
-      .map((lap) => ({
-        index: lap.index,
-        human: false,
-        lap: lap.lap > 0 ? lap.lap : null,
-        sectors: lap.sectors,
-        status: lap.lap > 0 ? "official" : "none",
-        revealAt: session.order ? null : lap.revealAt,
-      }));
-    for (const human of state.plan.humans)
-      if (!out.has(human.index))
-        rows.push(this.rowFor(session, human.index, human.id));
-    return rows;
+    return state.plan.humans
+      .filter((human) => !out.has(human.index))
+      .map((human) => this.rowFor(session, human.index, human.id));
   }
 
   private view(state: RaceState): RaceView {
@@ -1067,14 +1043,12 @@ export class RaceRoom {
 
   private classifiedLaps(state: RaceState): Record<number, number> {
     const laps: Record<number, number> = {};
-    for (const session of state.sessions) {
-      for (const lap of session.ai) if (lap.lap > 0) laps[lap.index] = lap.lap;
+    for (const session of state.sessions)
       for (const human of state.plan.humans) {
         const record = session.runs.findLast((run) => run.driver === human.id);
-        const lap = record?.outcome === "verified" ? record.official?.lap : 0;
-        if (lap) laps[human.index] = lap;
+        const lap = record ? officialLap(record) : 0;
+        if (lap > 0) laps[human.index] = lap;
       }
-    }
     return laps;
   }
 

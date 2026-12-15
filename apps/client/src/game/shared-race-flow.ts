@@ -344,7 +344,7 @@ export class SharedRaceFlow {
       field.entrants,
       timing,
       "race",
-      0,
+      Infinity,
       resultBadges(timing, standings, local),
       [
         {

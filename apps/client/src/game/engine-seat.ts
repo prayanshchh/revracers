@@ -4,7 +4,9 @@ import {
   inputSlot,
 } from "../../../api/src/race-inputs.ts";
 import {
+  bestFields,
   restoreHeap,
+  runBest,
   type RunSetup,
   startRun,
 } from "../../../api/src/race-replay.ts";
@@ -25,6 +27,7 @@ export class EngineSeat {
   compound = 0;
   serve: Serve | null = null;
   private readonly input: number;
+  private readonly bestAt: number;
   private readonly start: Uint8Array | null;
 
   constructor(
@@ -33,6 +36,7 @@ export class EngineSeat {
     rewindable: boolean,
   ) {
     this.input = module._malloc(inputSize * 8);
+    this.bestAt = module._malloc(bestFields * 8);
     this.start = rewindable
       ? new Uint8Array(module.HEAPF64.buffer).slice()
       : null;
@@ -105,8 +109,12 @@ export class EngineSeat {
   waiting(session: number, knocked: number): void {
     this.rewind();
     this.live = false;
-    this.module._sdSessionLoneRun(session, -1, 0, knocked);
+    this.module._sdSessionLoneRun(session, -1, 0, knocked, 0);
     this.module._sdFieldView(this.index);
+  }
+
+  best(): { lap: number; sectors: number[] } {
+    return runBest(this.module, this.index, this.bestAt);
   }
 
   begin(setup: RunSetup): void {

@@ -388,6 +388,7 @@ const exported = [
   "_sdSessionReference",
   "_sdSessionShared",
   "_sdQualifyingTimes",
+  "_sdRunBest",
   "_sdFieldPlan",
   "_sdFieldStint",
   "_sdRaceCountdown",

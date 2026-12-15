@@ -14,9 +14,6 @@ const dropNoticed = 75_000;
 
 const settings = {
   track: "hill-country",
-  session: "race",
-  qualifying: "skip",
-  rivalLaps: "simulate",
   compound: "medium",
   tyreWear: "real",
   startType: "standing",
@@ -25,7 +22,6 @@ const settings = {
   rain: "none",
   season: "now",
   laps: 5,
-  difficulty: 60,
   weatherSeed: 3,
   buildUp: false,
 };

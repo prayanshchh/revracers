@@ -6,6 +6,7 @@ import { startWithGuest, test } from "../support/rival-browser.ts";
 const bots = "bot=1&botpace=0.85";
 const loadTime = 240_000;
 const raceTime = 420_000;
+const qualifyingTime = 900_000;
 const lfsCheckedOut = process.platform !== "linux";
 
 function body(page: Page): Locator {
@@ -18,9 +19,9 @@ function resultRow(page: Page, name: string): Locator {
 
 if (lfsCheckedOut) {
   test.describe("multiplayer race", () => {
-    test.setTimeout(900_000);
+    test.setTimeout(2_100_000);
 
-    test("two drivers line up behind the field, race one lap through the race room, and both see the same classification", async ({
+    test("two drivers qualify, race one lap through the race room on a two-car grid, and both see the same classification", async ({
       page,
       context,
       rival,
@@ -29,7 +30,7 @@ if (lfsCheckedOut) {
       if (!baseURL) throw new Error("the race test needs a baseURL");
       const host = await seedPlayer(context);
       const opened = await context.request.post("/api/rooms", {
-        data: { ...raceSettings("hill-country"), qualifying: "skip", laps: 1 },
+        data: { ...raceSettings("hill-country"), laps: 1 },
         headers: host,
       });
       expect(opened.status()).toBe(201);
@@ -46,6 +47,11 @@ if (lfsCheckedOut) {
       );
 
       const both = [page, mate];
+      for (const each of both)
+        await expect(each.locator("[data-grid=root]")).toBeVisible({
+          timeout: qualifyingTime,
+        });
+      for (const each of both) await each.locator("[data-grid=go]").click();
       for (const each of both)
         await expect(body(each)).toHaveAttribute(
           "data-multiplayer-race",
@@ -67,7 +73,7 @@ if (lfsCheckedOut) {
           { timeout: raceTime },
         );
         await expect(each.locator("[data-results=root]")).toBeVisible();
-        await expect(each.locator("[data-results=laps] tr")).toHaveCount(22);
+        await expect(each.locator("[data-results=laps] tr")).toHaveCount(2);
       }
       const order = async (each: Page) =>
         each.locator("[data-results=laps] tr").allTextContents();

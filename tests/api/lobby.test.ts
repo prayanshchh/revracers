@@ -21,9 +21,6 @@ const hour = 60 * minute;
 
 const settings: RaceSettings = {
   track: "neon-boulevard",
-  session: "race",
-  qualifying: "skip",
-  rivalLaps: "simulate",
   compound: "medium",
   tyreWear: "real",
   startType: "standing",
@@ -32,7 +29,6 @@ const settings: RaceSettings = {
   rain: "none",
   season: "now",
   laps: 5,
-  difficulty: 80,
   weatherSeed: 7,
   buildUp: false,
 };

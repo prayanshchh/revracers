@@ -213,7 +213,7 @@ export interface SharedRacer {
 
 export function planSharedField(racers: SharedRacer[]): WeekendPlan {
   const seats = new Map<number, number>();
-  const humans = racers.map((racer, order) => {
+  const entrants = racers.map((racer, order) => {
     const team = teams.find((t) => t.car === racer.team) ?? teams[0];
     if (!team) throw new Error("no teams defined");
     const taken = seats.get(team.index) ?? 0;
@@ -227,13 +227,6 @@ export function planSharedField(racers: SharedRacer[]): WeekendPlan {
       code: racer.code,
     };
   });
-  const rivals = drivers
-    .filter((driver) => {
-      const taken = seats.get(driver.teamIndex) ?? 0;
-      return taken === 0 || (taken === 1 && driver.seat === 0);
-    })
-    .map(toEntrant);
-  const entrants = [...humans, ...rivals];
   return { entrants, slots: entrants.map((_, slot) => slot) };
 }
 

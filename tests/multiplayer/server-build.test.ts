@@ -17,6 +17,7 @@ const setup = {
   index: 1,
   compound: 0,
   knocked: 0,
+  flag: 0,
   driving: { assist: true, antiLock: false, sequential: false },
 };
 

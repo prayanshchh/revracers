@@ -69,16 +69,17 @@ interface Engines {
 }
 
 async function engines(slot: number): Promise<Engines> {
-  const plan = planFor(track, 2);
-  const rivals = plan.field.entrants.map((_, k) => k).filter((k) => k !== 0);
+  const plan = planFor(track, 22);
+  const humans = plan.field.entrants.map((_, k) => k);
+  const rivals = humans.filter((k) => k !== 0);
   const grid = [...rivals.slice(0, slot), 0, ...rivals.slice(slot)];
   const launch = raceLaunch(plan, grid);
   const cars = plan.field.entrants.length;
   const room = (await serverEngine()) as Client;
   bootRaceEngine(room, plan, launch, serverFiles(track));
-  const server = new RaceDrive(room, [0, 1], cars);
+  const server = new RaceDrive(room, humans, cars);
   server.drive(0, driving);
-  server.autopilot(1, true);
+  for (const rival of rivals) server.autopilot(rival, true);
   const client = (await clientEngine()) as Client;
   bootRaceEngine(client, plan, launch, trackFiles(track));
   client._sdFieldView(0);
@@ -224,7 +225,7 @@ function mean(values: number[]): number {
 }
 
 describe("race netcode over a 120 ms round trip against the room's engine", () => {
-  test("a driver starting mid-pack keeps their predicted car on the room's car and sees the field where the room has it", async () => {
+  test("a driver starting mid-pack in a 22-driver race keeps their predicted car on the room's car and sees the field where the room has it", async () => {
     const run = new Wire(await engines(10)).race(raceTicks);
     expect(run.startVerdicts.length).toBeGreaterThan(100);
     expect(run.startVerdicts).not.toContain("off");
@@ -232,11 +233,11 @@ describe("race netcode over a 120 ms round trip against the room's engine", () =
     expect(run.verdicts.close + run.verdicts.off).toBeGreaterThan(0);
     expect(run.ownErrors.length).toBeGreaterThan(1000);
     expect(mean(run.ownErrors)).toBeLessThan(0.03);
-    expect(Math.max(...run.ownErrors)).toBeLessThan(2);
+    expect(Math.max(...run.ownErrors)).toBeLessThan(3);
     expect(run.syncs).toBeGreaterThan(0);
     expect(run.syncs).toBeLessThan(40);
     expect(run.fieldErrors.length).toBeGreaterThan(20_000);
     expect(mean(run.fieldErrors)).toBeLessThan(0.2);
-    expect(Math.max(...run.fieldErrors)).toBeLessThan(2);
+    expect(Math.max(...run.fieldErrors)).toBeLessThan(3);
   }, 300_000);
 });

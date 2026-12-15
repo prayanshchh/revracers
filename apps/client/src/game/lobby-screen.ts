@@ -2,6 +2,7 @@ import { renderSVG } from "uqr";
 import type { LobbyDriver, LobbyView } from "../../../api/src/lobby.ts";
 import { button, el, prompt } from "./dom.ts";
 import { countryName, flagUrl } from "./flags.ts";
+import { formatShort } from "./qualifying-format.ts";
 import type { FrontScreen } from "./race-event.ts";
 import { raceAddress } from "./race-link.ts";
 import { tracks } from "./settings.ts";
@@ -255,9 +256,14 @@ export class LobbyScreen {
         "",
         racing
           ? `${hostName}'s race is under way at ${track}. You'll line up when it finishes.`
-          : `Hosted by ${hostName} · ${count} · AI drivers fill the rest of the grid`,
+          : `Hosted by ${hostName} · ${count}`,
       ),
     );
+    if (!racing) {
+      const format = el("p", "lobby-format", formatShort(view.members.length));
+      format.dataset["lobby"] = "format";
+      this.head.append(format);
+    }
     this.status.textContent = racing ? "" : this.readiness(view, hostName);
   }
 
@@ -275,7 +281,7 @@ export class LobbyScreen {
   private paintGrid(view: LobbyView): void {
     const slots = Array.from({ length: view.capacity }, (_, index) => {
       const driver = view.members[index];
-      return driver ? this.slot(driver, index, view) : this.aiSlot(index);
+      return driver ? this.slot(driver, index, view) : this.openSlot(index);
     });
     this.grid.replaceChildren(...slots);
   }
@@ -313,11 +319,11 @@ export class LobbyScreen {
     return row;
   }
 
-  private aiSlot(index: number): HTMLElement {
-    const row = el("li", "lobby-slot ai");
+  private openSlot(index: number): HTMLElement {
+    const row = el("li", "lobby-slot open");
     row.append(
       el("span", "lobby-pos", `P${String(index + 1)}`),
-      el("span", "lobby-name", "AI driver"),
+      el("span", "lobby-name", "Open seat"),
     );
     return row;
   }

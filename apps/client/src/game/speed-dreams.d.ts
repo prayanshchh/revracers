@@ -102,6 +102,7 @@ declare module "*/wasm/speed-dreams.js" {
       runner: number,
       compound: number,
       knocked: number,
+      flag: number,
     ): number;
     _sdCarDriving(
       index: number,
@@ -123,6 +124,7 @@ declare module "*/wasm/speed-dreams.js" {
     _sdSessionPlayerRun(): number;
     _sdSessionPitCompound(compound: number): void;
     _sdQualifyingTimes(index: number, out: number): void;
+    _sdRunBest(index: number, out: number): void;
     _sdTiming(out: number): void;
     _sdSessionGrid(out: number): number;
     _sdStewardsMessages(out: number, max: number, after: number): number;

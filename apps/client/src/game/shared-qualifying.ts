@@ -20,15 +20,19 @@ import type { RaceLine } from "./race-line.ts";
 import type { Scene } from "./scene.ts";
 import type { GameSound } from "./sound/game-sound.ts";
 import type { Music } from "./sound/music.ts";
-import { playerRun, segmentNames, type WeekendPlan } from "./weekend.ts";
+import {
+  cutLine,
+  formatLine,
+  sessionNames,
+  sessionSubtitle,
+} from "./qualifying-format.ts";
+import { playerRun, type WeekendPlan } from "./weekend.ts";
 import {
   classificationNote,
-  dangerLine,
   GarageScreen,
   garageRow,
   hideClassification,
   rankedTiming,
-  segmentSubtitle,
   showClassification,
   showGrid,
 } from "./weekend-ui.ts";
@@ -68,8 +72,11 @@ interface LiveRun {
   id: number;
   setup: RunSetup | null;
   flying: boolean;
+  laps: number;
   sectors: number;
+  best: number;
   claim: RaceCommand | null;
+  ended: boolean;
   batches: { seq: number; entries: InputEntry[] }[];
   sent: number;
   seq: number;
@@ -133,10 +140,8 @@ function clockText(ms: number): string {
   return `${String(Math.floor(seconds / 60))}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-function countdownNote(view: RaceView, now: number): string {
-  const name = segmentNames[view.session] ?? "Q1";
-  return `${name} starts in ${clockText((view.until ?? 0) - now)}. Everyone drives at the same time, each alone on their own track.`;
-}
+const lapRules =
+  "Leave the pits for an out lap. Every lap after it is timed until the chequered flag, and your best lap counts. Everyone is out at once, each alone on their own track.";
 
 function sessionClock(view: RaceView | null, now: number): string {
   const until =
@@ -164,7 +169,10 @@ export class SharedQualifying {
     timing: [],
   };
 
+  private readonly names: string[];
+
   constructor(private readonly ctx: SharedContext) {
+    this.names = sessionNames(ctx.field.entrants.length);
     this.garage = new GarageScreen(ctx.field.entrants, {
       go: (compound) => {
         this.go(compound);
@@ -221,12 +229,15 @@ export class SharedQualifying {
     this.autoGo();
     const timing = this.timing();
     const segment = this.view?.session ?? 0;
+    hud.nameSession(
+      `${this.nameOf(segment)} ${sessionClock(this.view, this.roomNow())}`,
+    );
     hud.updateField(
       cars,
       timing,
       { ...engine.session(), segment },
       [],
-      dangerLine(timing, segment),
+      this.cut(segment),
     );
     if (this.garage.open) this.paintGarage(timing);
     if (this.view?.phase === "results") this.resultsNote(this.view);
@@ -234,6 +245,14 @@ export class SharedQualifying {
 
   private roomNow(): number {
     return Date.now() + this.offset;
+  }
+
+  private nameOf(session: number): string {
+    return this.names[session] ?? "Qualifying";
+  }
+
+  private cut(session: number): number {
+    return cutLine(this.ctx.field.entrants.length, session);
   }
 
   private rejoined(): void {
@@ -255,12 +274,26 @@ export class SharedQualifying {
     if (!view) return;
     document.body.dataset["multiplayerRace"] = view.phase;
     document.body.dataset["multiplayerSession"] = String(view.session);
+    this.showPhase(view);
+    if (this.mine?.outcome === "deleted") this.dropRun(view);
+    if (this.garage.open) this.paintGarage();
+  }
+
+  private showPhase(view: RaceView): void {
     if (view.phase === "session" && view.session !== this.prepared)
       this.prepare(view.session, view.eliminated);
     if (view.phase === "results" && this.shownResults !== view.session)
       this.results(view);
     if (view.phase === "grid" && !this.gridShown) this.grid(view);
-    if (this.garage.open) this.paintGarage();
+  }
+
+  private dropRun(view: RaceView): void {
+    const run = this.run;
+    if (!run?.setup || run.ended || this.mine?.run !== run.id) return;
+    run.ended = true;
+    this.ctx.seat.waiting(view.session, knockedMask(view.eliminated));
+    this.ctx.engine.resume(performance.now() / 1000);
+    this.enterGarage();
   }
 
   private prepare(session: number, eliminated: number[]): void {
@@ -292,8 +325,11 @@ export class SharedQualifying {
       id: this.runs,
       setup: null,
       flying: false,
+      laps: 0,
       sectors: 0,
+      best: 0,
       claim: null,
+      ended: false,
       batches: [],
       sent: 0,
       seq: 0,
@@ -330,21 +366,35 @@ export class SharedQualifying {
 
   private follow(): void {
     const run = this.run;
-    if (!run?.setup || run.claim) return;
+    if (!run?.setup || run.ended) return;
     const state = this.ctx.engine.session().playerRun;
     const onTrack = state === playerRun.outLap || state === playerRun.flying;
     if (this.garage.open && onTrack) this.leaveGarage();
-    if (state === playerRun.flying && !run.flying) {
-      run.flying = true;
-      document.body.dataset["sharedRun"] = "flying";
-      this.ctx.line.send({ type: "flying", run: run.id });
-    }
-    if (state === playerRun.done) this.claim(run, run.setup);
+    if (state === playerRun.flying) this.timeLaps(run);
+    if (state === playerRun.done) this.finishRun(run);
+  }
+
+  private timeLaps(run: LiveRun): void {
+    const laps = this.ctx.engine.timing()[0]?.laps ?? 0;
+    if (run.flying && laps <= run.laps) return;
+    if (run.flying) this.claim(run, false);
+    run.flying = true;
+    run.laps = laps;
+    run.sectors = 0;
+    document.body.dataset["sharedRun"] = "flying";
+    this.ctx.line.send({ type: "flying", run: run.id });
+  }
+
+  private finishRun(run: LiveRun): void {
+    this.claim(run, true);
+    run.ended = true;
+    document.body.dataset["sharedRun"] = "claimed";
+    this.enterGarage();
   }
 
   private sectors(): void {
     const run = this.run;
-    if (!run?.flying || run.claim) return;
+    if (!run?.flying || run.ended) return;
     const now = this.ctx.engine.fieldSectors().cars[0]?.now ?? [];
     while (run.sectors < sectorCount && (now[run.sectors] ?? 0) > 0) {
       this.ctx.line.send({
@@ -357,30 +407,30 @@ export class SharedQualifying {
     }
   }
 
-  private claim(run: LiveRun, setup: RunSetup): void {
-    const { engine, seat } = this.ctx;
-    const lap = engine.timing()[0]?.segments[setup.session] ?? 0;
-    const sectors = lap > 0 ? (engine.fieldSectors().cars[0]?.last ?? []) : [];
+  private claim(run: LiveRun, done: boolean): void {
+    const { seat } = this.ctx;
+    const best = seat.best();
+    if (!done && (best.lap <= 0 || best.lap === run.best)) return;
+    run.best = best.lap;
     this.batch();
     run.claim = {
       type: "lap",
       run: run.id,
-      lap,
-      sectors,
+      lap: best.lap,
+      sectors: best.sectors,
       tick: seat.log.tick,
       count: seat.log.entries.length,
       hash: seat.log.hash,
+      done,
     };
     this.ctx.line.send(run.claim);
-    document.body.dataset["sharedRun"] = "claimed";
-    this.enterGarage();
   }
 
   private batch(): void {
     const run = this.run;
     if (!run?.setup) return;
     const { entries } = this.ctx.seat.log;
-    if (run.claim || entries.length <= run.sent) return;
+    if (run.ended || entries.length <= run.sent) return;
     const chunk = entries.slice(run.sent);
     run.sent = entries.length;
     run.batches.push({ seq: run.seq, entries: chunk });
@@ -399,12 +449,6 @@ export class SharedQualifying {
       run.batches = run.batches.filter((batch) => batch.seq >= seq);
   }
 
-  private shownLap(row: TowerRow, closed: boolean): number | null {
-    if (row.lap === null) return null;
-    if (row.human) return row.status === "deleted" ? null : row.lap;
-    return closed || (row.revealAt ?? 0) <= this.roomNow() ? row.lap : null;
-  }
-
   private timing(): CarTiming[] {
     const view = this.view;
     if (!view) return this.shown.timing;
@@ -412,7 +456,7 @@ export class SharedQualifying {
     const closed = view.order !== null;
     const laps = view.rows.map((row) => ({
       index: row.index,
-      lap: this.shownLap(row, closed),
+      lap: row.status === "deleted" ? null : row.lap,
     }));
     const order = closed ? (view.order ?? []) : classify(laps);
     const count = this.ctx.field.entrants.length;
@@ -430,7 +474,7 @@ export class SharedQualifying {
       return {
         ...blankTiming(local),
         position: ranking.indexOf(index) + 1,
-        status: row ? this.statusOf(row, lap) : statusGarage,
+        status: row ? statusCodes[row.status] : statusGarage,
         best: lap,
         segmentBest: lap,
         eliminated: view.eliminated.includes(index),
@@ -441,22 +485,13 @@ export class SharedQualifying {
     return timing;
   }
 
-  private statusOf(row: TowerRow, lap: number): number {
-    if (!row.human) return lap > 0 ? statusDone : statusGarage;
-    return statusCodes[row.status];
-  }
-
-  private extras(index: number, lap: number) {
+  private extras(index: number) {
     const row = this.shown.rows.find((each) => each.index === index);
     if (!row)
       return {
         state: this.view?.eliminated.includes(index) ? "Knocked Out" : "Garage",
         sectors: [],
       };
-    if (!row.human)
-      return lap > 0
-        ? { state: "Finished", sectors: row.sectors }
-        : { state: "Garage", sectors: [] };
     return { state: stateLabels[row.status], sectors: row.sectors };
   }
 
@@ -464,7 +499,7 @@ export class SharedQualifying {
     if (this.refusal) return this.refusal;
     if (!view || view.phase === "loading")
       return "Waiting for every driver to load the circuit.";
-    if (view.phase === "countdown") return countdownNote(view, this.roomNow());
+    if (view.phase === "countdown") return this.countdownNote(view);
     if (this.knockedOut())
       return "You are knocked out. Follow the rest of qualifying on the timing screen.";
     if (this.run && !this.run.setup) return "Heading out…";
@@ -473,27 +508,34 @@ export class SharedQualifying {
     return this.lapNote();
   }
 
+  private countdownNote(view: RaceView): string {
+    const starts = `${this.nameOf(view.session)} starts in ${clockText((view.until ?? 0) - this.roomNow())}.`;
+    const format =
+      view.session === 0 ? formatLine(this.ctx.field.entrants.length) : "";
+    return [starts, format, lapRules].filter(Boolean).join(" ");
+  }
+
   private lapNote(): string {
     const mine = this.mine;
-    const position =
-      this.shown.timing.find((row) => row.index === 0)?.position ?? 0;
-    if (mine?.outcome === "claimed")
-      return "Lap done. The race room is checking it.";
-    if (mine?.outcome === "verified")
-      return `Your lap is official, P${String(position)}. Wait here for the others.`;
+    const own = this.shown.timing.find((row) => row.index === 0);
     if (mine?.outcome === "deleted")
-      return `Your lap was deleted: ${mine.reason ?? "it could not be checked"}.`;
-    return "Leave the pits, do an out lap to bring the tyres and battery up, then your next lap is timed. Every driver is out at the same time, each alone on their own track.";
+      return `Your laps were deleted: ${mine.reason ?? "they could not be checked"}.`;
+    if (!mine || mine.outcome === "running") return lapRules;
+    if (mine.outcome === "claimed")
+      return "Chequered flag. The race room is checking your best lap.";
+    return own && own.best > 0
+      ? `Your best lap is official, P${String(own.position)}. Wait here for the others.`
+      : "No timed lap this session. Wait here for the others.";
   }
 
   private paintGarage(timing = this.shown.timing): void {
     const view = this.view;
     const segment = view?.session ?? 0;
-    const danger = dangerLine(timing, segment);
+    const danger = this.cut(segment);
     const leader = rankedTiming(timing)[0]?.segmentBest ?? 0;
     this.garage.paint({
-      title: segmentNames[segment] ?? "Q",
-      subtitle: segmentSubtitle(segment),
+      title: this.nameOf(segment),
+      subtitle: sessionSubtitle(this.ctx.field.entrants.length, segment),
       clock: sessionClock(view, this.roomNow()),
       note: this.note(view),
       ready: this.canGo(),
@@ -504,7 +546,7 @@ export class SharedQualifying {
           this.ctx.field.entrants[row.index],
           danger,
           leader,
-          this.extras(this.ctx.seat.local(row.index), row.segmentBest),
+          this.extras(this.ctx.seat.local(row.index)),
         ),
       ),
     });
@@ -514,14 +556,13 @@ export class SharedQualifying {
     this.shownResults = view.session;
     this.setGarageOpen(false);
     this.ctx.music.play("menu");
-    const name = segmentNames[view.session] ?? "Q";
     showClassification(
       `${this.ctx.trackLabel} - Qualifying`,
-      `${name} Results`,
+      `${this.nameOf(view.session)} Results`,
       this.ctx.field.entrants,
       this.timing(),
       "qualifying",
-      view.session,
+      this.cut(view.session),
       [],
       [],
     );
@@ -529,7 +570,7 @@ export class SharedQualifying {
   }
 
   private resultsNote(view: RaceView): void {
-    const next = segmentNames[view.session + 1] ?? "The next session";
+    const next = this.names[view.session + 1] ?? "The next session";
     classificationNote(
       `${next} starts in ${clockText((view.until ?? 0) - this.roomNow())}`,
     );

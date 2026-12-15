@@ -52,15 +52,6 @@ export class RaceReplay {
     );
   }
 
-  simulate(session: number, knocked: number): LapResult[] {
-    this.reset();
-    this.module._sdSessionLoneRun(session, -1, 0, knocked);
-    return this.reader.all(
-      session,
-      this.plan.launch.session?.field.entrants.length ?? 0,
-    );
-  }
-
   private apply(index: number, entry: InputEntry): void {
     const values = new Float64Array(
       this.module.HEAPF64.buffer,
@@ -86,6 +77,6 @@ export class RaceReplay {
       this.apply(setup.index, entry);
     }
     if (until > tick) this.module._sdStep(until - tick);
-    return this.reader.lap(setup.index, setup.session, until);
+    return this.reader.lap(setup.index, until);
   }
 }

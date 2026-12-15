@@ -331,10 +331,14 @@ export class RaceEvent {
     return timeOf(this.hour() ?? this.track().hour) === "night";
   }
 
+  private session(): Settings["session"] {
+    return this.mode === "multiplayer" ? "weekend" : this.settings.session;
+  }
+
   private stage(): Stage | null {
-    const s = this.settings;
-    if (s.session === "practice") return null;
-    return s.session === "qualifying" ? "qualifying" : "race";
+    const session = this.session();
+    if (session === "practice") return null;
+    return session === "qualifying" ? "qualifying" : "race";
   }
 
   private plan(): WeatherPlan | null {
@@ -787,7 +791,9 @@ export class RaceEvent {
 
   private settingRows(): SettingRow[] {
     const s = this.settings;
-    const race = () => s.session === "race" || s.session === "weekend";
+    const solo = this.mode === "solo";
+    const race = () =>
+      this.session() === "race" || this.session() === "weekend";
     const rows: SettingRow[] = [
       {
         id: "session",
@@ -798,6 +804,7 @@ export class RaceEvent {
         set: (id) => {
           s.session = id as Settings["session"];
         },
+        shown: () => solo,
       },
       {
         id: "qualifying",
@@ -808,7 +815,7 @@ export class RaceEvent {
         set: (id) => {
           s.qualifying = id as Settings["qualifying"];
         },
-        shown: () => s.session === "weekend",
+        shown: () => solo && s.session === "weekend",
       },
       {
         id: "rivalLaps",
@@ -820,8 +827,9 @@ export class RaceEvent {
           s.rivalLaps = id as Settings["rivalLaps"];
         },
         shown: () =>
-          s.session === "qualifying" ||
-          (s.session === "weekend" && s.qualifying === "run"),
+          solo &&
+          (s.session === "qualifying" ||
+            (s.session === "weekend" && s.qualifying === "run")),
       },
       {
         id: "startSlot",
@@ -832,7 +840,7 @@ export class RaceEvent {
         set: (id) => {
           s.startSlot = Number(id);
         },
-        shown: () => s.session === "race" && this.mode === "solo",
+        shown: () => solo && s.session === "race",
       },
       {
         id: "laps",
@@ -852,12 +860,12 @@ export class RaceEvent {
         shown: race,
         note: (id) => this.distance(Number(id)),
       },
-      ...this.raceRows(race),
+      ...this.raceRows(race, solo),
     ];
     return rows.filter((row) => row.shown?.() ?? true);
   }
 
-  private raceRows(race: () => boolean): SettingRow[] {
+  private raceRows(race: () => boolean, solo: boolean): SettingRow[] {
     const s = this.settings;
     return [
       {
@@ -870,7 +878,7 @@ export class RaceEvent {
         set: (id) => {
           s.difficulty = Number(id);
         },
-        shown: () => s.session !== "practice",
+        shown: () => solo && s.session !== "practice",
       },
       {
         id: "compound",
@@ -1038,7 +1046,12 @@ export class RaceEvent {
       root,
       paint: () => {
         const weather = weatherOf(s);
-        const race = s.session === "race" || s.session === "weekend";
+        const session = this.session();
+        const race = session === "race" || session === "weekend";
+        const summary =
+          this.mode === "multiplayer"
+            ? `Qualifying + Race - ${String(s.laps)} Laps`
+            : sessionSummary(s);
         list.replaceChildren(
           iconLine(weatherSvg(weather.id, this.night()), this.weatherLine()),
           iconLine(
@@ -1048,9 +1061,7 @@ export class RaceEvent {
           iconLine(rowSvg("temp"), this.temperature()),
           iconLine(
             rowSvg("flag"),
-            race
-              ? `${sessionSummary(s)} · ${this.distance(s.laps)}`
-              : sessionSummary(s),
+            race ? `${summary} · ${this.distance(s.laps)}` : summary,
           ),
         );
         const compound =
@@ -1066,7 +1077,8 @@ export class RaceEvent {
     };
   }
 
-  card(): HTMLElement {
+  card(mode: EventMode): HTMLElement {
+    this.mode = mode;
     const summary = this.summary(this.track());
     summary.paint();
     void this.profile.then(summary.paint);

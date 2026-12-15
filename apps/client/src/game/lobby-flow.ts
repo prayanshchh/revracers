@@ -44,15 +44,11 @@ function nameOf(person: {
 }
 
 function roomSettings(settings: Settings): RaceSettings {
-  const { track, session, qualifying, rivalLaps, compound, tyreWear } =
-    settings;
-  const { startType, timeOfDay, clouds, rain, season } = settings;
-  const { laps, difficulty, weatherSeed, buildUp } = settings;
+  const { track, compound, tyreWear, startType } = settings;
+  const { timeOfDay, clouds, rain, season } = settings;
+  const { laps, weatherSeed, buildUp } = settings;
   return {
     track,
-    session,
-    qualifying,
-    rivalLaps,
     compound,
     tyreWear,
     startType,
@@ -61,7 +57,6 @@ function roomSettings(settings: Settings): RaceSettings {
     rain,
     season,
     laps,
-    difficulty,
     weatherSeed,
     buildUp,
   } as RaceSettings;

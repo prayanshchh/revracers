@@ -1,5 +1,13 @@
-const knockouts = [6, 6, 0];
-export const sessionCount = knockouts.length;
+const cutLines = [16, 10];
+export const qualifyingMinutes = 5;
+
+export function survivorCuts(drivers: number): number[] {
+  return cutLines.filter((cut) => cut < drivers);
+}
+
+export function sessionCount(drivers: number): number {
+  return survivorCuts(drivers).length + 1;
+}
 
 export interface Timed {
   index: number;
@@ -18,9 +26,13 @@ export function classify(rows: Timed[]): number[] {
     .map((row) => row.index);
 }
 
-export function knockedOut(order: number[], session: number): number[] {
-  const out = knockouts[session] ?? 0;
-  return out > 0 ? order.slice(Math.max(0, order.length - out)) : [];
+export function knockedOut(
+  order: number[],
+  session: number,
+  drivers: number,
+): number[] {
+  const cut = survivorCuts(drivers)[session];
+  return cut === undefined ? [] : order.slice(cut);
 }
 
 export function finalGrid(orders: number[][]): number[] {

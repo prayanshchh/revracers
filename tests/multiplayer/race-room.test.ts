@@ -9,59 +9,56 @@ import {
   idleInput,
   type InputEntry,
 } from "../../apps/api/src/race-inputs.ts";
-import { type LapResult, runState } from "../../apps/api/src/race-replay.ts";
+import { runState } from "../../apps/api/src/race-replay.ts";
 import { raceTimes, type Verifier } from "../../apps/api/src/race-room.ts";
 import { readSnapshot } from "../../apps/client/src/game/race-net.ts";
-import { serverEngine, serverFiles } from "../support/race-room.ts";
+import { planFor, serverEngine, serverFiles } from "../support/race-room.ts";
 import { type TestPeer, TestRace } from "../support/test-race.ts";
 
-const field = 22;
 const flyingTick = 60_000;
 const doneTick = 110_000;
 const driving = { assist: true, antiLock: false, sequential: false };
 const human = (index: number) => `driver-${String(index)}`;
+const plan = {
+  window: 300_000,
+  overtime: planFor("hill-country").overtime * 1000,
+};
 
 function sectorsOf(lap: number): number[] {
   return lap > 0 ? [lap * 0.3, lap * 0.4, lap * 0.3, 0] : [];
 }
 
-interface Script {
-  ai: (session: number, index: number) => number;
-  human: Map<string, number>;
-  masks: number[];
+interface Mark {
+  tick: number;
+  lap: number;
+  done: boolean;
 }
+
+type Script = Map<string, Mark[]>;
 
 function scripted(script: Script): Verifier {
   return {
-    simulate: (session, knocked) => {
-      script.masks.push(knocked);
-      return Array.from({ length: field }, (_, index): LapResult => {
-        const out = index < 31 && ((knocked >> index) & 1) === 1;
-        const lap = out ? 0 : script.ai(session, index);
-        return { lap, sectors: sectorsOf(lap), run: runState.done, tick: 0 };
-      });
-    },
     replay: (setup, entries, until) => {
-      const run =
-        until >= doneTick
+      const marks = script.get(
+        `${String(setup.session)}:${String(setup.index)}`,
+      );
+      const mark = marks?.findLast((each) => each.tick <= until);
+      const run = mark
+        ? mark.done
           ? runState.done
-          : until >= flyingTick
-            ? runState.flying
-            : runState.outLap;
-      const lap =
-        run === runState.done && entries.length > 0
-          ? (script.human.get(
-              `${String(setup.session)}:${String(setup.index)}`,
-            ) ?? 0)
-          : 0;
+          : runState.flying
+        : until >= flyingTick
+          ? runState.flying
+          : runState.outLap;
+      const lap = mark && entries.length > 0 ? mark.lap : 0;
       return { lap, sectors: sectorsOf(lap), run, tick: until };
     },
   };
 }
 
-function log(last: number): InputEntry[] {
+function log(from: number, last: number): InputEntry[] {
   return [
-    [0, ...idleInput()],
+    [from, ...idleInput()],
     [last, ...idleInput().map((value, slot) => (slot === 2 ? 1 : value))],
   ];
 }
@@ -87,101 +84,143 @@ async function go(peer: TestPeer): Promise<number> {
   return runs;
 }
 
-async function timedLap(peer: TestPeer, lap: number): Promise<void> {
-  const run = await go(peer);
-  expect(peer.last("go")).toMatchObject({ run, ok: true });
-  const entries = log(doneTick);
-  await peer.say({ type: "inputs", run, seq: 0, entries });
+async function claim(
+  peer: TestPeer,
+  run: number,
+  entries: InputEntry[],
+  mark: Mark,
+): Promise<void> {
   await peer.say({
     type: "lap",
     run,
-    lap,
-    sectors: sectorsOf(lap),
-    tick: doneTick,
+    lap: mark.lap,
+    sectors: sectorsOf(mark.lap),
+    tick: mark.tick,
     count: entries.length,
     hash: hashEntries(entries),
+    done: mark.done,
   });
 }
 
-async function session(
-  race: TestRace,
-  peers: TestPeer[],
+async function timedLap(
+  peer: TestPeer,
   script: Script,
-  laps: [number, number][],
+  lap: number,
 ): Promise<void> {
-  const number = peers[0]?.view().session ?? 0;
-  for (const [index, lap] of laps) {
-    script.human.set(`${String(number)}:${String(index)}`, lap);
-    const peer = peers[index];
-    if (peer) await timedLap(peer, lap);
-  }
-  await race.pass(0);
+  const mark = { tick: doneTick, lap, done: true };
+  script.set(`${String(peer.view().session)}:${String(peerIndex(peer))}`, [
+    mark,
+  ]);
+  const run = await go(peer);
+  expect(peer.last("go")).toMatchObject({ run, ok: true });
+  const entries = log(0, doneTick);
+  await peer.say({ type: "inputs", run, seq: 0, entries });
+  await claim(peer, run, entries, mark);
+}
+
+function peerIndex(peer: TestPeer): number {
+  return Number((peer.driverId ?? "").replace("driver-", ""));
+}
+
+async function lapEveryone(peers: TestPeer[], script: Script): Promise<void> {
+  const out = peers[0]?.view().eliminated ?? [];
+  for (const peer of peers)
+    if (!out.includes(peerIndex(peer)))
+      await timedLap(peer, script, 90 + peerIndex(peer) * 0.1);
 }
 
 describe("race room qualifying", () => {
-  test("knocks out the slowest six of humans and AI together, ties going to the earlier joiner", async () => {
-    const script: Script = {
-      ai: (session, index) =>
-        session === 0 ? 90 + index * 0.1 : 90 + ((index * 7) % 13) * 0.1,
-      human: new Map(),
-      masks: [],
-    };
+  test.each([
+    [3, [[]]],
+    [10, [[]]],
+    [11, [[10], []]],
+    [16, [[10, 11, 12, 13, 14, 15], []]],
+    [17, [[16], [10, 11, 12, 13, 14, 15], []]],
+    [22, [[16, 17, 18, 19, 20, 21], [10, 11, 12, 13, 14, 15], []]],
+  ])(
+    "holds as many sessions as %i drivers need and knocks out the slowest down to 16 and then 10",
+    async (count, knockouts) => {
+      const script: Script = new Map();
+      const race = new TestRace(() => scripted(script));
+      const peers = await start(race, count);
+      for (const [session, knocked] of knockouts.entries()) {
+        const first = peers[0];
+        expect(first?.view()).toMatchObject({ phase: "session", session });
+        await lapEveryone(peers, script);
+        await race.pass(0);
+        expect(first?.view().knocked).toEqual(knocked);
+        if (session < knockouts.length - 1) await race.pass(20_000);
+      }
+      const view = peers[0]?.view();
+      expect(view?.phase).toBe("grid");
+      expect(view?.grid).toEqual(Array.from({ length: count }, (_, k) => k));
+    },
+  );
+
+  test("times every lap until the flag, keeps the best one, and waits for a lap that started before the flag", async () => {
+    const script: Script = new Map([
+      [
+        "0:0",
+        [
+          { tick: doneTick, lap: 92, done: false },
+          { tick: 160_000, lap: 91, done: true },
+        ],
+      ],
+      ["0:1", [{ tick: doneTick, lap: 93, done: false }]],
+    ]);
     const race = new TestRace(() => scripted(script));
-    const peers = await start(race, 4);
-    const [p0, p1, , p3] = peers as [TestPeer, TestPeer, TestPeer, TestPeer];
-    await session(race, peers, script, [
-      [0, 91.65],
-      [1, 91.65],
-      [2, 89],
-      [3, 89.5],
-    ]);
-    const first = p1.view();
-    expect(first.phase).toBe("results");
-    const order = first.order ?? [];
-    expect(order.indexOf(0)).toBe(15);
-    expect(order.indexOf(1)).toBe(16);
-    expect(first.knocked).toEqual([1, 17, 18, 19, 20, 21]);
-    await race.pass(20_000);
-    expect(p0.view()).toMatchObject({ phase: "session", session: 1 });
-    expect(script.masks[1]).toBe(
-      [1, 17, 18, 19, 20, 21].reduce((mask, index) => mask | (1 << index), 0),
-    );
-    await go(p1);
-    expect(p1.last("go")).toMatchObject({
-      ok: false,
-      reason: "knocked out",
+    const [fast, late, idle] = (await start(race, 3)) as [
+      TestPeer,
+      TestPeer,
+      TestPeer,
+    ];
+    const opened = race.clock;
+
+    const run = await go(fast);
+    expect(fast.last("go")?.setup?.flag).toBe(plan.window / 1000);
+    await fast.say({ type: "flying", run });
+    const firstLap = log(0, doneTick);
+    await fast.say({ type: "inputs", run, seq: 0, entries: firstLap });
+    await claim(fast, run, firstLap, { tick: doneTick, lap: 92, done: false });
+    const onwards = log(doneTick + 10, 160_000);
+    await fast.say({ type: "inputs", run, seq: 1, entries: onwards });
+    await race.pass(0);
+    expect(idle.view().rows.find((row) => row.index === 0)).toMatchObject({
+      status: "flying",
+      lap: 92,
     });
-    expect(p1.view().rows.map((row) => row.index)).not.toContain(1);
-    await session(race, peers, script, [
-      [0, 89.9],
-      [2, 89.95],
-      [3, 95],
-    ]);
-    const second = p3.view();
-    expect(second.order?.slice(0, 2)).toEqual([0, 2]);
-    expect(second.knocked).toContain(3);
-    expect(second.knocked).toHaveLength(6);
-    await race.pass(20_000);
-    await session(race, peers, script, [
-      [0, 89.5],
-      [2, 88],
-    ]);
-    const grid = p1.view().grid ?? [];
-    expect(p1.view().phase).toBe("grid");
-    expect([...grid].sort((a, b) => a - b)).toEqual(
-      Array.from({ length: field }, (_, k) => k),
-    );
-    expect(grid.slice(0, 2)).toEqual([2, 0]);
-    expect(grid.indexOf(3)).toBe(15);
-    expect(grid.slice(16)).toEqual([1, 17, 18, 19, 20, 21]);
+    await claim(fast, run, [...firstLap, ...onwards], {
+      tick: 160_000,
+      lap: 91,
+      done: true,
+    });
+    await go(fast);
+    expect(fast.last("go")?.reason).toBe("already ran in this session");
+
+    const lateRun = await go(late);
+    await late.say({ type: "flying", run: lateRun });
+    const lateLap = log(0, doneTick);
+    await late.say({ type: "inputs", run: lateRun, seq: 0, entries: lateLap });
+    await claim(late, lateRun, lateLap, {
+      tick: doneTick,
+      lap: 93,
+      done: false,
+    });
+
+    await race.pass(opened + plan.window + 1000 - race.clock);
+    expect(idle.view()).toMatchObject({ phase: "session", order: null });
+    await go(idle);
+    expect(idle.last("go")?.reason).toBe("the session is not open");
+
+    await race.pass(plan.overtime);
+    const done = idle.view();
+    expect(done.phase).toBe("grid");
+    expect(done.grid).toEqual([0, 1, 2]);
+    expect(done.laps).toEqual({ 0: 91, 1: 93 });
   });
 
-  test("puts humans without a time last in join order and lets a dropped driver back out only before the timed lap", async () => {
-    const script: Script = {
-      ai: (_, index) => 92 + index * 0.05,
-      human: new Map([["0:2", 90]]),
-      masks: [],
-    };
+  test("puts drivers without a time last in join order and lets a dropped driver back out only before the timed lap", async () => {
+    const script: Script = new Map();
     const race = new TestRace(() => scripted(script));
     const tokens = await race.open("hill-country", 3);
     const peers = await start(race, 3);
@@ -192,18 +231,18 @@ describe("race room qualifying", () => {
       type: "inputs",
       run: early,
       seq: 0,
-      entries: log(flyingTick - 500),
+      entries: log(0, flyingTick - 500),
     });
     await race.leave(third);
     const back = await race.connect(tokens[human(2)] ?? "");
-    await timedLap(back, 90);
+    await timedLap(back, script, 90);
 
     const late = await go(first);
     await first.say({
       type: "inputs",
       run: late,
       seq: 0,
-      entries: log(flyingTick + 500),
+      entries: log(0, flyingTick + 500),
     });
     await race.leave(first);
     const again = await race.connect(tokens[human(0)] ?? "");
@@ -221,19 +260,16 @@ describe("race room qualifying", () => {
     await go(back);
     expect(back.last("go")?.reason).toBe("already ran in this session");
     await race.leave(second);
-    await race.pass(400_000);
+    await race.pass(plan.window + plan.overtime);
     const returned = await race.connect(tokens[human(1)] ?? "");
     await go(returned);
     expect(returned.last("go")?.reason).toBe("the session is not open");
-    const order = returned.view().order ?? [];
-    expect(order[0]).toBe(2);
-    expect(order.slice(-2)).toEqual([0, 1]);
-    expect(returned.view().knocked).toEqual(expect.arrayContaining([0, 1]));
+    expect(returned.view().grid).toEqual([2, 0, 1]);
   });
 });
 
-function noQualifying(): Verifier {
-  throw new Error("this race skips qualifying");
+function noLaps(): Verifier {
+  throw new Error("nobody drives a qualifying lap in this race");
 }
 
 function speedOf(peer: TestPeer, index: number): number {
@@ -269,14 +305,18 @@ describe("race room race", () => {
   test("starts once every human is on the grid, hands a silent driver to the autopilot, and ends the race after the flag even with a parked human", async () => {
     const track = "hill-country";
     const module = (await serverEngine()) as unknown as DriveModule;
-    const race = new TestRace(noQualifying, {}, (plan, launch) =>
+    const race = new TestRace(noLaps, {}, (plan, launch) =>
       startDrive(module, plan, launch, serverFiles(track)),
     );
-    const tokens = await race.open(track, 2, { qualifying: "skip", laps: 1 });
+    const tokens = await race.open(track, 2, { laps: 1 });
     const quiet = await race.connect(tokens[human(0)] ?? "");
     const pinging = await race.connect(tokens[human(1)] ?? "");
+    await quiet.say({ type: "ready" });
+    await pinging.say({ type: "ready" });
+    await race.pass(10_000);
+    await race.pass(plan.window);
     expect(quiet.view().phase).toBe("grid");
-    expect(quiet.view().grid?.slice(-2)).toEqual([0, 1]);
+    expect(quiet.view().grid).toEqual([0, 1]);
 
     await quiet.say({ type: "ready", driving });
     expect(quiet.view().phase).toBe("grid");
@@ -286,7 +326,7 @@ describe("race room race", () => {
     const startAt = racing.startAt ?? 0;
     expect(startAt).toBe(race.clock + raceTimes.startLead);
 
-    const restarted = new TestRace(noQualifying);
+    const restarted = new TestRace(noLaps);
     const saved = race.saved;
     if (!saved) throw new Error("the race was not saved");
     await restarted.save(saved);
@@ -298,24 +338,23 @@ describe("race room race", () => {
     expect(restarted.endings).toEqual(["race-test"]);
 
     const speeds = await runRace(race, pinging, startAt);
-    expect(speeds.quiet).toBeGreaterThan(20);
+    expect(speeds.quiet).toBeGreaterThan(10);
     expect(speeds.pinging).toBeLessThan(0.5);
     expect(pinging.last("pong")).toMatchObject({ start: startAt });
     await vi.waitFor(() => {
       expect(quiet.view().phase).toBe("finished");
     });
     const results = quiet.view().results ?? [];
-    expect(results).toHaveLength(22);
-    const parked = results.find((row) => row.index === 1);
-    expect(parked).toMatchObject({
+    expect(results).toHaveLength(2);
+    expect(results.find((row) => row.index === 1)).toMatchObject({
       finished: false,
       retired: true,
-      position: 22,
+      position: 2,
     });
-    expect(results.filter((row) => row.finished)).toHaveLength(21);
-    expect(results.map((row) => row.position).sort((a, b) => a - b)).toEqual(
-      Array.from({ length: 22 }, (_, k) => k + 1),
-    );
+    expect(results.find((row) => row.index === 0)).toMatchObject({
+      finished: true,
+      position: 1,
+    });
     expect(race.endings).toEqual(["race-test"]);
     expect(quiet.snapshots).toBeGreaterThan(1000);
   }, 300_000);

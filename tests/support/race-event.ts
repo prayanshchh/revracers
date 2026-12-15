@@ -16,6 +16,7 @@ async function stepBack(page: Page, label: string, value: string) {
 export async function startEvent(
   page: Page,
   earlier: Record<string, string> = {},
+  onSettings: () => Promise<void> = () => Promise.resolve(),
 ): Promise<void> {
   await expect(page.locator(".ev-circuits")).toBeVisible();
   await page.locator("[data-event=next]").click();
@@ -24,5 +25,6 @@ export async function startEvent(
   await expect(page.locator(".ev-settings")).toBeVisible();
   for (const [label, value] of Object.entries(earlier))
     await stepBack(page, label, value);
+  await onSettings();
   await page.locator("[data-event=start]").click();
 }

@@ -12,9 +12,6 @@ import { type SocketServer, socketServer } from "../support/socket-server.ts";
 
 const settings = {
   track: "dune-bay",
-  session: "race",
-  qualifying: "skip",
-  rivalLaps: "simulate",
   compound: "soft",
   tyreWear: "real",
   startType: "standing",
@@ -23,7 +20,6 @@ const settings = {
   rain: "none",
   season: "now",
   laps: 5,
-  difficulty: 90,
   weatherSeed: 42,
   buildUp: false,
 };

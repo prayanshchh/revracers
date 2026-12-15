@@ -18,6 +18,7 @@ import {
 import { nodeRaceModule } from "../../apps/api/src/race-rooms.ts";
 import { LinePilot } from "../../apps/client/src/game/line-pilot.ts";
 import { PitStop, steerCommand } from "../../apps/client/src/game/pitstop.ts";
+import { teams } from "../../apps/client/src/game/weekend.ts";
 import { layoutOf } from "./pit-drive.ts";
 import { repoRoot } from "./repo.ts";
 import { wasm } from "./speed-dreams.ts";
@@ -36,9 +37,6 @@ export const circuits = ["hill-country", "neon-boulevard", "dune-bay"];
 export function raceSettings(track: string): RaceSettings {
   return {
     track: track as RaceSettings["track"],
-    session: "weekend",
-    qualifying: "run",
-    rivalLaps: "simulate",
     compound: "medium",
     tyreWear: "real",
     startType: "standing",
@@ -47,13 +45,16 @@ export function raceSettings(track: string): RaceSettings {
     rain: "none",
     season: "now",
     laps: 10,
-    difficulty: 90,
     weatherSeed: 7,
     buildUp: false,
   };
 }
 
-const teams = ["meridian", "velza", "halden", "corvus"];
+const firstTeams = ["meridian", "velza", "halden", "corvus"];
+const teamSeats = [
+  ...firstTeams,
+  ...teams.map((team) => team.car).filter((car) => !firstTeams.includes(car)),
+];
 
 export function lobbyDrivers(count: number): Entrant[] {
   return Array.from({ length: count }, (_, k) => ({
@@ -62,7 +63,7 @@ export function lobbyDrivers(count: number): Entrant[] {
     lastName: `Number${String(k)}`,
     nationality: "GB",
     number: 10 + k,
-    team: teams[k % teams.length] ?? "velza",
+    team: teamSeats[k % teamSeats.length] ?? "velza",
   }));
 }
 
@@ -227,5 +228,5 @@ export function botRun(
     log.advance(frameSteps);
     if (stop?.(log) || reader.run() === runState.done) break;
   }
-  return { log, lap: reader.lap(setup.index, setup.session, log.tick) };
+  return { log, lap: reader.lap(setup.index, log.tick) };
 }

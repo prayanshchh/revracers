@@ -197,7 +197,7 @@ export class FrontEnd {
     const screen = this.screen();
     return {
       screen,
-      card: () => new RaceEvent(screen, this.settings).card(),
+      card: () => new RaceEvent(screen, this.settings).card("multiplayer"),
     };
   }
 

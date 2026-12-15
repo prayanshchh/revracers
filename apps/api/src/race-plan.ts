@@ -3,7 +3,6 @@ import { lapFuelFor, raceFuelLaps } from "../../client/src/game/energy.ts";
 import { StartLights } from "../../client/src/game/start-lights.ts";
 import { compoundIndex, wearScale } from "../../client/src/game/tyres.ts";
 import {
-  difficultyScale,
   planSharedField,
   type WeekendPlan,
 } from "../../client/src/game/weekend.ts";
@@ -20,6 +19,7 @@ import {
 } from "./engine-start.ts";
 import type { Entrant } from "./lobby.ts";
 import type { RaceSettings } from "./lobby-settings.ts";
+import { qualifyingMinutes } from "./race-standings.ts";
 
 export interface QuickRace {
   laps: number;
@@ -41,7 +41,6 @@ interface RaceDay {
   weather: WeatherPlan | null;
   lights: number;
   seed: number;
-  qualifying: boolean;
 }
 
 export type Launch = Omit<EngineLaunch, "now">;
@@ -53,6 +52,7 @@ export interface RacePlan {
   field: WeekendPlan;
   humans: { id: string; index: number }[];
   window: number;
+  overtime: number;
   race: RaceDay;
 }
 
@@ -85,8 +85,8 @@ const quickCountdown = 2;
 const quickInterval = 0.4;
 const standardSafetyCar = 2;
 const referenceSpeed = 56.7;
-const outLapShare = 1.6;
-const windowMargin = 90;
+const flagLapShare = 1.5;
+const steadyPace = 1;
 const wearShortestRace = 28;
 const raceRules = {
   safetyCar: 0,
@@ -163,10 +163,9 @@ function racerName(driver: Entrant): { name: string; code: string } {
   };
 }
 
-function sessionWindow(track: string): number {
+function lastLapTime(track: string): number {
   const length = circuits[track]?.length ?? 5500;
-  const lap = length / referenceSpeed;
-  return Math.round(lap * (1 + outLapShare) + windowMargin);
+  return Math.round((length / referenceSpeed) * flagLapShare);
 }
 
 export function planRace(
@@ -221,7 +220,6 @@ export function planRace(
       : null,
     lights: random(),
     seed: Math.floor(random() * 1_000_000) + 1,
-    qualifying: settings.qualifying === "run",
   };
   return {
     track: settings.track,
@@ -236,7 +234,7 @@ export function planRace(
       session: {
         kind: sessionKinds.qualifying,
         laps: settings.laps,
-        difficulty: difficultyScale(settings.difficulty),
+        difficulty: steadyPace,
         seed: Math.floor(random() * 1_000_000) + 1,
         reference: fieldReference,
         field,
@@ -246,7 +244,8 @@ export function planRace(
     conditions,
     field,
     humans: drivers.map((driver, index) => ({ id: driver.id, index })),
-    window: sessionWindow(settings.track),
+    window: qualifyingMinutes * 60,
+    overtime: lastLapTime(settings.track),
   };
 }
 
@@ -292,16 +291,6 @@ export function raceLaunch(plan: RacePlan, grid: number[]): Launch {
       },
     },
   };
-}
-
-export function backOfGrid(plan: RacePlan): number[] {
-  const humans = plan.humans.map((human) => human.index);
-  const rivals = plan.field.entrants
-    .map((entrant, index) => ({ index, speed: entrant.speed }))
-    .filter((row) => !humans.includes(row.index))
-    .sort((a, b) => b.speed - a.speed || a.index - b.index)
-    .map((row) => row.index);
-  return [...rivals, ...humans];
 }
 
 function setAttribute(section: string, name: string, value: string): string {

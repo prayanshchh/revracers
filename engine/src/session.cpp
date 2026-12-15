@@ -133,6 +133,7 @@ struct Timing
     double segmentBest = 0;
     double segmentBestAt = 0;
     double segmentTimes[segments] = {0, 0, 0};
+    double segmentSectors[maxSectors] = {0, 0, 0, 0};
     int knockedRank = 0;
     int pits = 0;
     bool finished = false;
@@ -219,6 +220,7 @@ std::vector<PassEvent> passLog;
 int finishers = 0;
 std::vector<int> pitCompounds;
 int onTrack = -1;
+double loneFlag = 0;
 std::vector<char> queued;
 std::vector<int> runOrder;
 bool chequered = false;
@@ -873,11 +875,19 @@ void recordRunLap(tSituation *s, int i, double lap, bool valid)
     t.lastLap = lap;
     if (!valid || lap <= 0)
         return;
+    if (t.bestLap == 0 || lap < t.bestLap)
+        t.bestLap = lap;
+    if (t.segmentTimes[segment] > 0 && lap >= t.segmentTimes[segment])
+        return;
     t.segmentBest = lap;
     t.segmentBestAt = s->currentTime;
     t.segmentTimes[segment] = lap;
-    if (t.bestLap == 0 || lap < t.bestLap)
-        t.bestLap = lap;
+    std::copy(t.sectorLast, t.sectorLast + maxSectors, t.segmentSectors);
+}
+
+bool flagShown(tSituation *s, const Timing &t)
+{
+    return loneFlag > 0 && s->currentTime - t.runStart >= loneFlag;
 }
 
 void endRun(tSituation *s, int i)
@@ -922,6 +932,11 @@ void followRun(tSituation *s, int i)
     t.laps = car->_laps;
     if (crossed && t.run == RUN_OUT && !sdAiInPitLaneAt(car->_distFromStartLine, car->_trkPos.toMiddle))
     {
+        if (flagShown(s, t))
+        {
+            endRun(s, i);
+            return;
+        }
         t.run = RUN_FLYING;
         t.status = STATUS_PUSH_LAP;
         if (!humanPlayer(s, i))
@@ -934,10 +949,12 @@ void followRun(tSituation *s, int i)
     if (crossed && t.run == RUN_FLYING)
     {
         recordRunLap(s, i, car->_lastLapTime, !sdStewardsLastLapInvalid(i));
+        if (loneFlag > 0 && !flagShown(s, t))
+            return;
         endRun(s, i);
         return;
     }
-    if (s->currentTime - t.runStart > runTimeout)
+    if (s->currentTime - t.runStart > runTimeout + loneFlag)
         endRun(s, i);
 }
 
@@ -1428,6 +1445,14 @@ EMSCRIPTEN_KEEPALIVE void sdQualifyingTimes(int index, double *out)
         out[i] = timing[index].segmentTimes[i];
 }
 
+EMSCRIPTEN_KEEPALIVE void sdRunBest(int index, double *out)
+{
+    const Timing &t = timing[index];
+    out[0] = t.segmentTimes[segment];
+    for (int k = 0; k < maxSectors; k++)
+        out[1 + k] = out[0] > 0 ? t.segmentSectors[k] : 0;
+}
+
 EMSCRIPTEN_KEEPALIVE int sdFieldSectors(double *out)
 {
     int n = (int)timing.size();
@@ -1510,11 +1535,12 @@ EMSCRIPTEN_KEEPALIVE int sdSessionPlayerRun()
     return sdSessionCarRun(sdViewCar());
 }
 
-EMSCRIPTEN_KEEPALIVE int sdSessionLoneRun(int number, int runner, int compound, int knocked)
+EMSCRIPTEN_KEEPALIVE int sdSessionLoneRun(int number, int runner, int compound, int knocked, double flag)
 {
     tSituation *s = ReInfo->s;
     if (kind != KIND_QUALIFYING || number < 0 || number >= segments || runner >= s->_ncars)
         return 0;
+    loneFlag = runner < 0 ? 0 : std::max(0.0, flag);
     rng.seed(seed + 7919u * (unsigned)(number + 1));
     for (int i = 0; i < s->_ncars; i++)
         timing[i].eliminated = i < 31 && ((knocked >> i) & 1);

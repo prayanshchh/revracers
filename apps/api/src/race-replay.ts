@@ -21,10 +21,10 @@ export interface ReplayModule extends EngineStart {
     runner: number,
     compound: number,
     knocked: number,
+    flag: number,
   ): number;
   _sdSessionInfo(out: number): void;
-  _sdQualifyingTimes(index: number, out: number): void;
-  _sdFieldSectors(out: number): number;
+  _sdRunBest(index: number, out: number): void;
 }
 
 export interface RaceFiles {
@@ -53,6 +53,7 @@ export interface RunSetup {
   index: number;
   compound: number;
   knocked: number;
+  flag: number;
   driving: Driving;
 }
 
@@ -73,11 +74,7 @@ export const runState = {
 
 const sessionFields = 13;
 const runField = 10;
-const sectorFields = 12;
 const sectorCount = 4;
-const lastSectors = 4;
-const sessionTail = 12;
-const maxCars = 32;
 
 export function knockedMask(indices: Iterable<number>): number {
   let mask = 0;
@@ -102,6 +99,7 @@ export function startRun(module: RunModule, setup: RunSetup): void {
     setup.index,
     setup.compound,
     setup.knocked,
+    setup.flag,
   );
   module._sdCarDriving(
     setup.index,
@@ -111,15 +109,29 @@ export function startRun(module: RunModule, setup: RunSetup): void {
   );
 }
 
+export const bestFields = 1 + sectorCount;
+
+export function runBest(
+  module: Pick<ReplayModule, "_sdRunBest" | "HEAPF64">,
+  index: number,
+  out: number,
+): { lap: number; sectors: number[] } {
+  module._sdRunBest(index, out);
+  const [lap = 0, ...sectors] = new Float64Array(
+    module.HEAPF64.buffer,
+    out,
+    bestFields,
+  );
+  return { lap, sectors: lap > 0 ? sectors : [] };
+}
+
 export class LapReader {
   private readonly info: number;
-  private readonly times: number;
-  private readonly sectors: number;
+  private readonly best: number;
 
   constructor(private readonly module: ReplayModule) {
     this.info = module._malloc(sessionFields * 8);
-    this.times = module._malloc(3 * 8);
-    this.sectors = module._malloc((maxCars * sectorFields + sessionTail) * 8);
+    this.best = module._malloc(bestFields * 8);
   }
 
   private doubles(pointer: number, count: number): Float64Array {
@@ -131,20 +143,7 @@ export class LapReader {
     return this.doubles(this.info, sessionFields)[runField] ?? 0;
   }
 
-  lap(index: number, session: number, tick: number): LapResult {
-    this.module._sdQualifyingTimes(index, this.times);
-    const lap = this.doubles(this.times, 3)[session] ?? 0;
-    const cars = this.module._sdFieldSectors(this.sectors);
-    const all = this.doubles(this.sectors, cars * sectorFields);
-    const from = index * sectorFields + lastSectors;
-    const sectors =
-      lap > 0 ? Array.from(all.slice(from, from + sectorCount)) : [];
-    return { lap, sectors, run: this.run(), tick };
-  }
-
-  all(session: number, count: number): LapResult[] {
-    return Array.from({ length: count }, (_, index) =>
-      this.lap(index, session, 0),
-    );
+  lap(index: number, tick: number): LapResult {
+    return { ...runBest(this.module, index, this.best), run: this.run(), tick };
   }
 }

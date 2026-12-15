@@ -2,9 +2,6 @@ import { type Body, checkInteger, Invalid } from "./validate.ts";
 
 const options = {
   track: ["hill-country", "neon-boulevard", "dune-bay"],
-  session: ["weekend", "race", "qualifying", "practice"],
-  qualifying: ["run", "skip"],
-  rivalLaps: ["simulate", "watch"],
   compound: ["soft", "medium", "hard", "inter", "wet"],
   tyreWear: ["off", "real", "raceLength"],
   startType: ["standing", "rolling"],
@@ -36,7 +33,6 @@ type Picked = { [K in keyof Options]: Options[K][number] };
 
 export interface RaceSettings extends Picked {
   laps: number;
-  difficulty: number;
   weatherSeed: number;
   buildUp: boolean;
 }
@@ -66,7 +62,6 @@ export function checkRaceSettings(body: Body): RaceSettings {
   return {
     ...picked(body),
     laps: checkInteger(body["laps"], "laps", 1, 100),
-    difficulty: checkInteger(body["difficulty"], "difficulty", 40, 110),
     weatherSeed: checkInteger(body["weatherSeed"], "weatherSeed", 0, 2 ** 31),
     buildUp,
   };

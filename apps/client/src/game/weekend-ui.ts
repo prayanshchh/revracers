@@ -284,7 +284,7 @@ export class GarageScreen {
   }
 }
 
-export function segmentSubtitle(segment: number): string {
+function segmentSubtitle(segment: number): string {
   const out = knockouts[segment] ?? 0;
   return out
     ? `One timed lap - bottom ${String(out)} knocked out`
@@ -384,14 +384,10 @@ function classificationRows(
   entrants: Entrant[],
   timing: CarTiming[],
   mode: "race" | "qualifying",
-  segment: number,
+  danger: number,
   penalties: string[],
 ): HTMLTableRowElement[] {
   const order = ranked(timing);
-  const danger =
-    mode === "qualifying" && knockouts[segment]
-      ? dangerFrom(timing, segment)
-      : Infinity;
   const fastest = fastestBest(timing);
   return order.map((row, index) => {
     const tr = classificationRow(
@@ -416,7 +412,7 @@ export function updateClassificationRows(
   const body = find("[data-results=laps]");
   body.classList.add("settled");
   body.replaceChildren(
-    ...classificationRows(entrants, timing, "race", 0, penalties),
+    ...classificationRows(entrants, timing, "race", Infinity, penalties),
   );
 }
 
@@ -426,7 +422,7 @@ export function showClassification(
   entrants: Entrant[],
   timing: CarTiming[],
   mode: "race" | "qualifying",
-  segment: number,
+  danger: number,
   penalties: string[],
   actions: ClassificationAction[],
 ): void {
@@ -446,7 +442,7 @@ export function showClassification(
   const body = find("[data-results=laps]");
   body.classList.remove("settled");
   body.replaceChildren(
-    ...classificationRows(entrants, timing, mode, segment, penalties),
+    ...classificationRows(entrants, timing, mode, danger, penalties),
   );
   body.parentElement?.classList.toggle("compact", timing.length > compactRows);
   find("[data-results=summary]").textContent = "";

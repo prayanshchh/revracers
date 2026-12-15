@@ -36,14 +36,14 @@ async function guest(
 async function hostRoom(
   page: Page,
   context: BrowserContext,
-  settings: Record<string, string> = {},
+  onSettings?: () => Promise<void>,
 ): Promise<string> {
   await seedPlayer(context);
   await page.goto("/?intro=off");
   await page.mouse.move(1, 1);
   await expect(page.locator(".front-hub")).toBeVisible({ timeout: 60_000 });
   await page.getByRole("button", { name: /Multiplayer/ }).click();
-  await startEvent(page, settings);
+  await startEvent(page, {}, onSettings);
   await expect(page.locator("body")).toHaveAttribute("data-lobby", "open", {
     timeout: 30_000,
   });
@@ -75,12 +75,23 @@ async function returningMate(
 test.describe("multiplayer lobby and race links", () => {
   test.setTimeout(240_000);
 
-  test("a host sets up a race from Multiplayer and gets a lobby with a link, a copy button and a QR code", async ({
+  test("a host sets up a qualifying-and-race event from Multiplayer with no AI or skip options and gets a lobby with a link, a copy button, a QR code and the qualifying format", async ({
     page,
     context,
     baseURL,
   }) => {
-    const code = await hostRoom(page, context);
+    const code = await hostRoom(page, context, async () => {
+      const rows = page.locator(".ev-settings [data-row]");
+      await expect(rows).toHaveCount(5);
+      expect(
+        await rows.evaluateAll((all) =>
+          all.map((row) => (row as HTMLElement).dataset["row"]),
+        ),
+      ).toEqual(["laps", "compound", "tyreWear", "startType", "buildUp"]);
+      await expect(page.locator(".ev-summary")).toContainText(
+        "Qualifying + Race",
+      );
+    });
     await expect(page.locator("[data-lobby=link]")).toHaveText(
       `${new URL(baseURL ?? "").host}/race/${code}`,
     );
@@ -90,8 +101,14 @@ test.describe("multiplayer lobby and race links", () => {
     await expect(me).toHaveAttribute("data-host", "true");
     await expect(me).toHaveAttribute("data-connected", "true");
     await expect(me.locator(".lobby-badges")).toContainText("Host");
-    await expect(page.locator(".lobby-slot.ai")).toHaveCount(21);
+    await expect(page.locator(".lobby-slot.open")).toHaveCount(21);
+    await expect(page.locator("[data-lobby=format]")).toHaveText(
+      "Qualifying: one 5-minute session",
+    );
     await expect(page.locator(".lobby-card")).toContainText("Starting on");
+    await expect(page.locator(".lobby-card")).toContainText(
+      "Qualifying + Race",
+    );
     const summary = await page.request.get(`/api/rooms/${code}`);
     expect(await summary.json()).toMatchObject({
       room: { drivers: 1, host: { firstName: "Asha", lastName: "Rao" } },
@@ -160,14 +177,17 @@ test.describe("multiplayer lobby and race links", () => {
   });
 
   if (lfsCheckedOut) {
-    test("a returning driver opening the link lands straight in the lobby, and once everyone is ready the host's start takes both drivers into Q1", async ({
+    test("a returning driver opening the link lands straight in the lobby, and once everyone is ready the host's start takes both drivers into their one qualifying session", async ({
       page,
       context,
       rival,
       baseURL,
     }) => {
-      const code = await hostRoom(page, context, { Qualifying: "Q1 Q2 Q3" });
+      const code = await hostRoom(page, context);
       const mate = await returningMate(rival, baseURL, code);
+      await expect(mate.page.locator("[data-lobby=format]")).toHaveText(
+        "Qualifying: one 5-minute session",
+      );
       expect(
         await mate.page.evaluate(
           () => (window as unknown as { lobbyStates: string[] }).lobbyStates,
@@ -195,7 +215,9 @@ test.describe("multiplayer lobby and race links", () => {
           "session",
           { timeout: 240_000 },
         );
-        await expect(each.locator("[data-garage=title]")).toHaveText("Q1");
+        await expect(each.locator("[data-garage=title]")).toHaveText(
+          "Qualifying",
+        );
         await expect(
           each.locator("[data-garage=rows] tr", { hasText: "Rao" }),
         ).toBeVisible();
