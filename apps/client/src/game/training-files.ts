@@ -1,3 +1,4 @@
+import { packedFile } from "./packed-files.ts";
 import pavement from "../../../../content/tracks/pavement.png?url";
 import trackBase from "../../../../content/tracks/hill-country/textures/source/asphalt_track_base_color.jpg?url";
 import trackNormal from "../../../../content/tracks/hill-country/textures/source/asphalt_track_normal.jpg?url";
@@ -18,20 +19,20 @@ import tecproUrl from "../../../../content/tracks/training-ground/textures/tecpr
 import terrainUrl from "../../../../content/tracks/training-ground/textures/terrain.webp?url";
 
 export const trainingMaps = {
-  asphaltBase: asphaltBaseFirstUrl,
-  asphaltNormal: asphaltNormalFirstUrl,
-  asphaltRoughness: asphaltRoughnessUrl,
-  streaks: streaksUrl,
+  asphaltBase: packedFile(asphaltBaseFirstUrl),
+  asphaltNormal: packedFile(asphaltNormalFirstUrl),
+  asphaltRoughness: packedFile(asphaltRoughnessUrl),
+  streaks: packedFile(streaksUrl),
   pavement,
-  concreteBase: concreteBaseUrl,
-  concreteNormal: concreteNormalUrl,
-  grassBase: grassBaseUrl,
-  grassNormal: grassNormalUrl,
-  paintNormal: paintNormalUrl,
-  paintRoughness: paintRoughnessUrl,
-  paintWhite: paintWhiteUrl,
-  tecpro: tecproUrl,
-  terrain: terrainUrl,
+  concreteBase: packedFile(concreteBaseUrl),
+  concreteNormal: packedFile(concreteNormalUrl),
+  grassBase: packedFile(grassBaseUrl),
+  grassNormal: packedFile(grassNormalUrl),
+  paintNormal: packedFile(paintNormalUrl),
+  paintRoughness: packedFile(paintRoughnessUrl),
+  paintWhite: packedFile(paintWhiteUrl),
+  tecpro: packedFile(tecproUrl),
+  terrain: packedFile(terrainUrl),
 };
 
 export const trainingUpgrades = {

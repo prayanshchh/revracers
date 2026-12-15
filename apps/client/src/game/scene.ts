@@ -2,7 +2,12 @@ import { fitStartGrid } from "./start-grid.ts";
 import { clubGuests } from "./desert-architecture.ts";
 import * as THREE from "three/webgpu";
 import { setCircuitRain } from "./circuit-materials.ts";
-import { type Circuit, circuitFiles, type NightLook } from "./circuits.ts";
+import {
+  type Circuit,
+  circuitFiles,
+  engineDownloads,
+  type NightLook,
+} from "./circuits.ts";
 import { liteCarFiles } from "./teams.ts";
 import { buildTrainingGround } from "./training-ground.ts";
 import { buildDesertCircuit } from "./desert-ground.ts";
@@ -79,6 +84,7 @@ import { ParkedBoxes } from "./pit-props.ts";
 import { expectDownloads } from "./asset-store.ts";
 import {
   releaseUploadedImages,
+  settleView,
   showLater,
   uploadEverything,
   uploadLater,
@@ -401,7 +407,12 @@ function presentRoots(
 }
 
 function lightFiles(circuit: Circuit, team: string): string[] {
-  return [...circuitFiles(circuit), ...trainingTextures, ...liteCarFiles(team)];
+  return [
+    ...engineDownloads(circuit),
+    ...circuitFiles(circuit),
+    ...trainingTextures,
+    ...liteCarFiles(team),
+  ];
 }
 
 export async function fetchJson<T>(url: string): Promise<T> {
@@ -476,7 +487,6 @@ function groundOf(
   circuit: Circuit,
   renderer: THREE.WebGPURenderer,
   loads: SharedLoads,
-  after: Promise<unknown>,
 ): Promise<THREE.Object3D> {
   const anisotropy = renderer.getMaxAnisotropy();
   if (loads.plan) {
@@ -488,7 +498,6 @@ function groundOf(
           plan,
           anisotropy,
           loads.radiance,
-          after,
         ),
     );
   }
@@ -501,7 +510,6 @@ function groundOf(
           cityData,
           anisotropy,
           loads.radiance,
-          after,
         ),
     );
   }
@@ -519,7 +527,6 @@ function groundOf(
       line as LinePath,
       anisotropy,
       loads.radiance,
-      after,
     ),
   );
 }
@@ -670,11 +677,7 @@ export function primeGround(
 }
 
 interface PitFrame extends TrackFrame {
-  pit?: {
-    shift: number;
-    boxDistance: number;
-    garageDistances?: number[];
-  } | null;
+  pit?: (PitLayout & { garageDistances?: number[] }) | null;
 }
 
 async function garagedCars(
@@ -790,13 +793,18 @@ export class Scene {
   private liveFrame: Float64Array | null = null;
   private liveDraw: [boolean, boolean, boolean, boolean] | null = null;
   private liveShown: boolean[] = [];
-  private readonly seen = {
+  private readonly forward = {
     intersectsSphere: (sphere: THREE.Sphere): boolean =>
       this.viewFrustum.intersectsSphere(sphere) ||
-      this.mirrorViews.some((view) => view.intersectsSphere(sphere)) ||
       (this.insetView?.intersectsSphere(sphere) ?? false),
     containsSphere: (sphere: THREE.Sphere): boolean =>
       frustumContains(this.viewFrustum, sphere),
+  };
+  private readonly seen = {
+    intersectsSphere: (sphere: THREE.Sphere): boolean =>
+      this.forward.intersectsSphere(sphere) ||
+      this.mirrorViews.some((view) => view.intersectsSphere(sphere)),
+    containsSphere: this.forward.containsSphere,
   };
   private readonly viewMatrix = new THREE.Matrix4();
   private warming = false;
@@ -850,6 +858,7 @@ export class Scene {
   }
 
   private constructor(
+    readonly pit: PitLayout | null,
     private readonly sky: SdSky,
     private readonly skyBox: SkyBox,
     private readonly people: Crowd | null,
@@ -983,10 +992,10 @@ export class Scene {
     const cover = coverOf(clouds);
     const loads = sharedLoads(renderer, light, circuit);
     const carLoad = loads.env.then((env) =>
-      GltfCar.load(team, renderer, env, !venue),
+      GltfCar.load(team, renderer, env, venue ? "race" : "school"),
     );
     const frameLoad = fetchJson<PitFrame>(circuit.frame);
-    const roadLoad = groundOf(circuit, renderer, loads, carLoad);
+    const roadLoad = groundOf(circuit, renderer, loads);
     const [
       skyBox,
       frame,
@@ -1049,6 +1058,7 @@ export class Scene {
       placeOnTrack(racingLine.root, frame, start),
     );
     const scene = new Scene(
+      frame.pit ?? null,
       new SdSky(local, circuit.day, frame.heading),
       skyBox,
       people,
@@ -1871,7 +1881,7 @@ export class Scene {
       this.camera.reversedDepth,
     );
     this.mirrorViews = this.car.mirrorViews();
-    this.culler.update(this.seen, this.sunlight.cascadeViews);
+    this.culler.update(this.seen, this.sunlight.cascadeViews, this.forward);
   }
 
   hideUnseenCrew(): void {
@@ -1912,6 +1922,7 @@ export class Scene {
     );
     this.warming = false;
     this.fieldCrews?.rest();
+    await settleView(renderer, draw);
     releaseCpuCopies(this.road, this.culler.retained());
     releaseUploadedImages(renderer, this.scene);
   }

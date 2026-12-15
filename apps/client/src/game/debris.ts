@@ -878,6 +878,8 @@ export class Debris {
   }
 
   update(time: number): void {
+    this.root.visible = this.spawns.some((spawn) => spawn.time <= time);
+    if (!this.root.visible) return;
     for (const piece of this.pieces) {
       const shown = piece.spawn.time <= time;
       piece.object.visible = shown;

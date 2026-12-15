@@ -1,3 +1,4 @@
+import { boostMode, ersModes, type EnergyInfo } from "./energy.ts";
 import { renderSVG } from "uqr";
 import {
   controlChannel,
@@ -15,6 +16,7 @@ import { padAddress, phoneSite } from "./pad-address.ts";
 
 const staleAfter = 0.6;
 const feedbackInterval = 0.1;
+const feedbackRefresh = 0.5;
 const connectTimeout = 15_000;
 const listenRetry = 2000;
 const listenRetryMax = 60_000;
@@ -36,15 +38,6 @@ export interface PadInput {
   steer: number;
   throttle: number;
   brake: number;
-}
-
-interface PadFeedback {
-  speed: number;
-  gear: number;
-  rumble: number;
-  battery: number;
-  mode: string;
-  boost: boolean;
 }
 
 export interface PadCommands {
@@ -101,6 +94,8 @@ export class PadLink {
   private sequence = -1;
   private receivedAt = -Infinity;
   private sentAt = -Infinity;
+  private sampledAt = -Infinity;
+  private lastFeedback = "";
   private seen = 0;
   private linked = false;
   private listening: AbortController | null = null;
@@ -161,12 +156,37 @@ export class PadLink {
     return { ...this.totals };
   }
 
-  feedback(now: number, state: PadFeedback): void {
+  feedback(
+    now: number,
+    speed: number,
+    gear: number,
+    rumble: number,
+    energy: EnergyInfo,
+  ): void {
     const control = this.phone?.control;
-    if (now - this.sentAt < feedbackInterval || control?.readyState !== "open")
+    if (
+      now - this.sampledAt < feedbackInterval ||
+      control?.readyState !== "open"
+    )
+      return;
+    this.sampledAt = now;
+    const next = JSON.stringify({
+      speed: Math.round(speed),
+      gear,
+      rumble,
+      battery: Math.round((energy.battery / energy.capacity) * 100) / 100,
+      mode: ersModes[energy.mode]?.label ?? "",
+      boost: energy.mode === boostMode,
+    });
+    if (
+      !rumble &&
+      next === this.lastFeedback &&
+      now - this.sentAt < feedbackRefresh
+    )
       return;
     this.sentAt = now;
-    control.send(JSON.stringify(state));
+    this.lastFeedback = next;
+    control.send(next);
   }
 
   private rememberPhone(): void {
@@ -293,6 +313,8 @@ export class PadLink {
     this.centered = null;
     this.counters = null;
     this.sequence = -1;
+    this.sampledAt = -Infinity;
+    this.sentAt = -Infinity;
     this.receivedAt = -Infinity;
     this.setConnected(true);
     if (old) this.replace(old);
@@ -322,26 +344,30 @@ export class PadLink {
   private receive(data: unknown): void {
     if (!(data instanceof ArrayBuffer) || data.byteLength < inputBytes) return;
     const floats = Math.min(packetFloats, Math.floor(data.byteLength / 4));
-    const values = Array.from(new Float32Array(data, 0, floats));
+    const values = new Float32Array(data, 0, floats);
     const value = (i: number) => values[i] ?? 0;
     if (value(8) <= this.sequence) return;
     this.sequence = value(8);
     this.input = { steer: value(0), throttle: value(1), brake: value(2) };
     this.steering = values[9] ?? null;
     this.centered = values[10] ?? null;
-    this.count(values.slice(3, 8));
+    this.count(values);
     this.receivedAt = performance.now() / 1000;
   }
 
-  private count(next: number[]): void {
+  private count(values: Float32Array): void {
     const last = this.counters;
-    this.counters = next.map((value, i) =>
-      Math.max(value, last?.[i] ?? -Infinity),
-    );
-    if (!last) return;
+    if (!last) {
+      this.counters = Array.from(values.subarray(3, 8));
+      return;
+    }
     commandNames.forEach((name, i) => {
-      const pressed = (next[i] ?? 0) - (last[i] ?? 0);
-      if (pressed > 0) this.totals[name] += pressed;
+      const next = values[i + 3] ?? 0;
+      const pressed = next - (last[i] ?? 0);
+      if (pressed > 0) {
+        this.totals[name] += pressed;
+        last[i] = next;
+      }
     });
   }
 

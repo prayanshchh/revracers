@@ -25,7 +25,7 @@ import { type CarStatus, Mfd, type StrategyView } from "./mfd.ts";
 import { traceTime } from "./field-timing.ts";
 import { weatherCall, type WeatherInfo } from "./weather.ts";
 import { MiniMap, type TrackMap } from "./minimap.ts";
-import { putData, putHidden, putText } from "./hud-dom.ts";
+import { putData, putHidden, putStyle, putText } from "./hud-dom.ts";
 import type { HudPart } from "./settings.ts";
 import { type StartLights, startLightCount } from "./start-lights.ts";
 import {
@@ -441,7 +441,7 @@ export class Hud {
       position.replaceChildren(String(mine.position), of);
     }
     if (this.options.qualifying)
-      this.find("session").textContent = segmentNames[info.segment] ?? "Q";
+      putText(this.find("session"), segmentNames[info.segment] ?? "Q");
     this.minimap.field(cars);
   }
 
@@ -657,7 +657,7 @@ export class Hud {
   }
 
   setWingChoice(replace: boolean): void {
-    this.find("wing-change").textContent = replace ? "Replace +8s" : "Keep";
+    putText(this.find("wing-change"), replace ? "Replace +8s" : "Keep");
   }
 
   setTyreChoice(compound: number): void {
@@ -779,7 +779,7 @@ export class Hud {
     ranked.forEach((entry, i) => {
       const row = entry.row;
       if (!row) return;
-      row.root.style.order = String(i);
+      putStyle(row.root, "order", String(i));
       putText(row.pos, String(i + 1));
       const isMe = row.root.dataset["me"] === "1";
       row.root.classList.toggle(

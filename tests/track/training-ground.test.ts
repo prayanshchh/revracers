@@ -7,6 +7,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { gunzipSync } from "node:zlib";
 import { afterAll, describe, expect, test } from "vitest";
 import {
   type LinePath,
@@ -381,6 +382,15 @@ async function drift(): Promise<Drift> {
 }
 
 describe.runIf(existsSync(wasm))("Training Ground physics", () => {
+  test("the separate school download restores the exact physics track", () => {
+    const data = readFileSync(
+      path.join(path.dirname(wasm), "training-ground.track"),
+    );
+    const source = readFileSync(path.join(directory, "training-ground.xml"));
+    expect(gunzipSync(data).equals(source)).toBe(true);
+    expect(data.length).toBeLessThan(source.length / 50);
+  });
+
   test("the road you see is where Speed Dreams drives, all the way round the lap", async () => {
     const { across, along, length } = await drift();
     expect(across).toBeLessThan(0.3);

@@ -1,5 +1,6 @@
+import { compactTrace, expandTrace } from "../../apps/trace-codec.ts";
 import { randomBytes } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import {
   createApi,
   type Db,
@@ -7,10 +8,12 @@ import {
   migrate,
 } from "../../apps/api/src/index.ts";
 import { LapTrace } from "../../apps/client/src/game/laptrace.ts";
+import { driverOutbox } from "../../apps/client/src/game/api.ts";
 import {
   decodeTrace,
   type Deliver,
   Outbox,
+  lapReference,
   RaceLog,
 } from "../../apps/client/src/game/race-log.ts";
 
@@ -74,6 +77,99 @@ describe("a lap from the game reaches the database and comes back as a delta", (
     return (await response.json()) as T;
   };
 
+  test.each(["a lost reply", "a rate limit", "a request timeout"])(
+    "one request saves the session, lap and best, including a retry after %s",
+    async (failure) => {
+      const store = memoryStore();
+      const id = crypto.randomUUID();
+      const key = "revracers.outbox.player";
+      const track = "dune-bay";
+      const car = "revracer-26";
+      store.setItem("revracers.player", authorization.slice(7));
+      const calls: string[] = [];
+      vi.stubGlobal("localStorage", store);
+      vi.stubGlobal("window", {
+        addEventListener: vi.fn(),
+        setInterval: vi.fn(),
+      });
+      vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
+        calls.push(path);
+        if (calls.length === 1 && failure !== "a lost reply")
+          return new Response(null, {
+            status: failure === "a rate limit" ? 429 : 408,
+          });
+        const response = await app.request(path, init);
+        if (calls.length === 1) throw new Error("lost reply");
+        return response;
+      });
+      try {
+        const outbox = driverOutbox("player");
+        const log = new RaceLog(outbox, {
+          id,
+          track,
+          car,
+          team: "corvus",
+          kind: "race",
+          plannedLaps: 2,
+          conditions: {},
+          startedAt: new Date().toISOString(),
+        });
+        const trace = new LapTrace(length, boundaries);
+        const lap = driveLap(trace, 1, 1);
+        if (!lap || !trace.reference) throw new Error("missing first lap");
+        log.lap(lap, "medium");
+        const best = lapReference(trace.reference);
+        log.personalBest(best);
+        await outbox.flush();
+        const path = `/api/sessions/${id}/laps/1/record`;
+        expect(calls).toEqual([path]);
+        expect(outbox.pending).toBe(3);
+        expect(store.getItem(key)).toContain(best.trace);
+        const restored = driverOutbox("player");
+        await restored.flush();
+        expect(restored.pending).toBe(0);
+        expect(calls).toEqual([path, path]);
+        const stored = await read<{ session: { lapTimes: unknown[] } }>(
+          `/api/profile/sessions/${id}`,
+        );
+        expect(stored.session.lapTimes).toHaveLength(1);
+        expect(await read(`/api/references/${track}/${car}`)).toMatchObject({
+          reference: best,
+        });
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  test("a practice lap stored from deltas still reaches both old and new clients intact", async () => {
+    const track = new LapTrace(length, boundaries);
+    driveLap(track, 1, 1);
+    const best = track.reference;
+    if (!best) throw new Error("missing reference lap");
+    const { trace, ...timing } = lapReference(best);
+    const traceDeltas = compactTrace(trace);
+    const url = "/api/references/neon-boulevard/revracer-26";
+    const upload = (data: string | null) =>
+      app.request(url, {
+        method: "PUT",
+        headers: { authorization, "content-type": "application/json" },
+        body: JSON.stringify({ ...timing, traceDeltas: data }),
+      });
+    expect((await upload("///////")).status).toBe(400);
+    expect((await upload("A".repeat(75_001))).status).toBe(400);
+    expect((await upload(traceDeltas)).status).toBe(200);
+    const original = await read<{ reference: { trace: string } }>(url);
+    const small = await read<{ reference: { traceDeltas: string } }>(
+      url + "?trace=delta",
+    );
+    expect(original.reference.trace).toBe(trace);
+    expect(expandTrace(small.reference.traceDeltas)).toBe(trace);
+    expect(JSON.stringify(small).length).toBeLessThan(
+      JSON.stringify(original).length / 3,
+    );
+  });
+
   test("second session starts with the stored best and shows real sector gaps", async () => {
     const race = {
       id: crypto.randomUUID(),
@@ -99,7 +195,7 @@ describe("a lap from the game reaches the database and comes back as a delta", (
     const best = first.reference;
     expect(best).not.toBeNull();
     if (!best) return;
-    log.personalBest(best);
+    log.personalBest(lapReference(best));
     log.finish();
     await outbox.flush();
     expect(outbox.pending).toBe(0);

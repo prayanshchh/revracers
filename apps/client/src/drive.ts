@@ -17,7 +17,6 @@ import "./controls.css";
 import * as THREE from "three/webgpu";
 import {
   boostMode,
-  ersModes,
   fuelMixes,
   nextErsMode,
   OvertakeDetector,
@@ -36,12 +35,7 @@ import {
   type SessionPlan,
   setupSource,
 } from "./game/engine.ts";
-import {
-  currentDriver,
-  type Driver,
-  driverOutbox,
-  rememberDriver,
-} from "./game/api.ts";
+import { type Driver, driverOutbox, rememberDriver } from "./game/api.ts";
 import { fieldStrategies } from "./game/ai-strategy.ts";
 import { playBuildUp, type Weather } from "./game/buildup.ts";
 import {
@@ -78,7 +72,7 @@ import { InstantReplay } from "./game/instant-replay.ts";
 import { LapTrace } from "./game/laptrace.ts";
 import { Menu, type MenuAction } from "./game/menu.ts";
 import type { CarStatus } from "./game/mfd.ts";
-import { type PadCommands, PadLink } from "./game/pad.ts";
+import { type PadCommands, type PadInput, PadLink } from "./game/pad.ts";
 import { PhotoMode } from "./game/photo-mode.ts";
 import { PitWall, type PitWallContext } from "./game/pit-wall.ts";
 import { PlayerError, playerMessage } from "./game/player-error.ts";
@@ -158,15 +152,20 @@ import { dropEarly } from "./game/early.ts";
 import {
   freshPlayer,
   gameAudio,
-  schoolDriver,
+  startingDriver,
   schoolFirst,
 } from "./game/school-early.ts";
 import { gpuDevice } from "./game/gpu-device.ts";
 import { handOverStill, stillSeen, stillSkipped } from "./game/school-still.ts";
 import { fitStage } from "./game/stage.ts";
-import { claimDownloads, demand, settle } from "./game/asset-store.ts";
+import {
+  claimDownloads,
+  demand,
+  fetchAhead,
+  settle,
+} from "./game/asset-store.ts";
 import { releaseUploadedImages, useRenderer } from "./game/preload.ts";
-import { raceFiles } from "./game/race-files.ts";
+import { earlyRaceFiles, raceFiles } from "./game/race-files.ts";
 import {
   dropPrimes,
   eventFiles,
@@ -267,7 +266,7 @@ function entryScript(html: string): string | undefined {
 }
 
 function liveEntry(): Promise<string | undefined> {
-  return fetch("/", { cache: "no-store" })
+  return fetch("/", { cache: "no-cache" })
     .then((response) => (response.ok ? response.text() : ""))
     .catch(() => "")
     .then(entryScript);
@@ -725,12 +724,11 @@ function closedPit(length: number): PitLayout {
   };
 }
 
-async function pitLayout(
+function pitLayout(
   engine: Engine,
   field: WeekendPlan | null,
-  circuit: Circuit,
-): Promise<PitLayout> {
-  const { pit } = await fetchJson<{ pit: PitLayout | null }>(circuit.frame);
+  pit: PitLayout | null,
+): PitLayout {
   if (!pit) return closedPit(engine.trackLength());
   return field ? { ...pit, boxDistance: engine.playerBox() } : pit;
 }
@@ -749,7 +747,7 @@ function afterFrames(count: number): Promise<void> {
 }
 
 function warmInBackground(
-  mirrorsWarm: boolean,
+  venue: boolean,
   event: Settings,
   renderer: THREE.WebGPURenderer,
   scene: Scene,
@@ -762,14 +760,14 @@ function warmInBackground(
       });
     });
   };
-  if (!mirrorsWarm)
+  if (!venue)
     void afterFrames(2)
       .then(() => scene.warmRest(renderer, draw))
       .then(() => scene.compileMirrors(renderer))
       .catch(() => undefined);
   void scene
     .finishCar()
-    .then(() => warmGame(event, release))
+    .then(() => warmGame(venue ? null : event, release))
     .catch(() => undefined);
 }
 
@@ -1090,7 +1088,7 @@ async function signIn(
   settings: Settings,
   music: Music,
 ): Promise<Entry> {
-  const known = await (schoolDriver() ?? currentDriver());
+  const known = await startingDriver();
   if (known?.onboarded === true && tutorialStatus() === null)
     rememberTutorial("skipped");
   if (autostart) return { driver: known, tutorial: false };
@@ -1126,10 +1124,10 @@ async function enter(
 ): Promise<Started> {
   const autostart = consumeAutostart(params);
   const asked = consumeTutorial(params);
-  const early = schoolDriver();
-  if (early && (asked || !autostart)) return schoolEntry(early, asked);
+  const early = startingDriver();
+  if (schoolFirst() && (asked || !autostart)) return schoolEntry(early, asked);
   const entry = asked
-    ? { driver: await (early ?? currentDriver()), tutorial: true }
+    ? { driver: await early, tutorial: true }
     : await signIn(autostart, renderer, settings, music);
   void redeployed(entry.tutorial);
   return {
@@ -1317,7 +1315,9 @@ async function main(): Promise<void> {
       ? null
       : loadReference(known, settings.track, car.car),
   );
-  await installTrack(module, circuit.engineFiles);
+  const installing = installTrack(module, circuit.engineFiles);
+  fetchAhead(earlyRaceFiles(circuit, car.id));
+  await installing;
   showLoading(entry.tutorial, track.label);
   const engine = Engine.start(
     module,
@@ -1340,8 +1340,11 @@ async function main(): Promise<void> {
     settings.clouds,
     circuit,
   );
-  const soundStart = GameSound.start(gameAudio());
-  const scene = await sceneLoad;
+  const [scene, { turns }, sound] = await Promise.all([
+    sceneLoad,
+    fetchJson<{ turns: CourseTurn[] }>(circuit.map),
+    GameSound.start(gameAudio()),
+  ]);
   dropPrimes();
   const driver = await entry.driver;
   const log = raceLog(driver, settings, stage);
@@ -1355,7 +1358,6 @@ async function main(): Promise<void> {
     engine.sectorBoundaries(),
     reference,
   );
-  const { turns } = await fetchJson<{ turns: CourseTurn[] }>(circuit.map);
   let wall: PitWall | null = null;
   const hud = new Hud(
     hudRoot,
@@ -1401,7 +1403,6 @@ async function main(): Promise<void> {
   );
   wall = pitWall;
   const pad = padLink();
-  const sound = await soundStart;
 
   let frameStale = true;
   let renderScale = 1;
@@ -1650,7 +1651,7 @@ async function main(): Promise<void> {
   window.addEventListener("keydown", onKey(true));
   window.addEventListener("keyup", onKey(false));
 
-  const layout = await pitLayout(engine, field, circuit);
+  const layout = pitLayout(engine, field, scene.pit);
   const pit = new PitStop(layout, settings.pitExperience === "broadcast");
   scene.placePit(layout, (d, l) => engine.trackPoint(d, l));
   parkTeamBoxes(scene, engine, layout, circuit.ground === "glb");
@@ -1726,8 +1727,8 @@ async function main(): Promise<void> {
   };
 
   const watchBest = bestLapWatcher(trace, (best) => {
-    rememberReference(driver, settings.track, car.car, best);
-    log?.personalBest(best);
+    const saved = rememberReference(driver, settings.track, car.car, best);
+    log?.personalBest(saved);
   });
   const finishRace = (status: CarStatus) => {
     ended = true;
@@ -1749,18 +1750,23 @@ async function main(): Promise<void> {
     const gap = trace.delta(distance, frame[frameIndex.curLapTime] ?? 0);
     if (detector.crossing(distance, gap)) engine.armOvertake();
   };
-  const pitButton = (now: number) => {
-    const padInput = pad.current(now);
+  let pitDriving = false;
+  const pitButton = (padInput: PadInput | null) => {
     const brakeDown = (padInput?.brake ?? 0) > 0.5;
     const pressed = pitPressed || (brakeDown && !padBrakeWas);
     padBrakeWas = brakeDown;
     pitPressed = false;
-    return { padInput, pressed };
+    return pressed;
   };
   let servedTyre: number | null = null;
   const freshTyre = () => servedTyre ?? controls.tyre();
-  const applyPit = (frame: Float64Array, now: number, steward: StewardCar) => {
-    const { padInput, pressed } = pitButton(now);
+  const applyPit = (
+    frame: Float64Array,
+    now: number,
+    steward: StewardCar,
+    padInput: PadInput | null,
+  ) => {
+    const pressed = pitButton(padInput);
     pit.setPenalty(pitPenaltyFor(steward));
     const replaceWing = controls.wingChange();
     hud.setWingChoice(replaceWing);
@@ -1771,10 +1777,8 @@ async function main(): Promise<void> {
     engine.playerPit(...pitReport(control));
     engine.speedLimit(control.limit);
     engine.pitHold(control.hold);
-    engine.analog(
-      control.drive ? steerToward(frame, control.drive) : padInput,
-      control.drive !== null,
-    );
+    if (control.drive) engine.analog(steerToward(frame, control.drive), true);
+    else if (pitDriving) engine.analog(padInput);
     if (control.serviceNow) {
       servedTyre = tyre;
       replay.pitStop(
@@ -1852,7 +1856,6 @@ async function main(): Promise<void> {
   const beepLights = () => {
     if (lightCue.next(hud.litLights)) sound.startLight();
   };
-  let pitDriving = false;
   const clock = (now: number) => (coach ? coach.time(now) : now);
   const teach = (
     now: number,
@@ -1873,10 +1876,11 @@ async function main(): Promise<void> {
   };
   const step = (now: number) => {
     controls.pad(pad.pressed());
-    if (!pitDriving) engine.analog(pad.current(now));
+    const input = pad.current(now);
+    if (!pitDriving) engine.analog(input);
     const frame = engine.update(clock(now));
     const steward = engine.stewardCar(0);
-    const control = applyPit(frame, now, steward);
+    const control = applyPit(frame, now, steward, input);
     pitDriving = control.drive !== null;
     watchStewards(steward, now);
     const rc = watchRaceControl();
@@ -1898,14 +1902,7 @@ async function main(): Promise<void> {
       now,
       tyreRoughness(tyres),
     );
-    pad.feedback(now, {
-      speed: speedKph,
-      gear: frame[frameIndex.gear] ?? 0,
-      rumble,
-      battery: energy.battery / energy.capacity,
-      mode: ersModes[energy.mode]?.label ?? "",
-      boost: energy.mode === boostMode,
-    });
+    pad.feedback(now, speedKph, frame[frameIndex.gear] ?? 0, rumble, energy);
     scene.setWeather(weather);
     if (now - damageClock > damagePeriod) {
       damageClock = now;
@@ -1925,11 +1922,8 @@ async function main(): Promise<void> {
     scene.updateGravel(frame, audio.wheels, engine.carsGravel(gravelCars));
     scene.updatePit(control, frame, freshTyre());
     engine.obstacles(scene.crewPosts(control.drive === null));
-    scene.marks.update(
-      frame,
-      engine.wheelGrip(),
-      audio.wheels.map((w) => w.surface),
-    );
+    const surfaces = audio.wheels.map((wheel) => wheel.surface);
+    scene.marks.update(frame, engine.wheelGrip(), surfaces);
     sound.update(audio);
     const status = engine.carStatus();
     hud.update(frame, info, tyres, energy, status, now, steward, weather);
@@ -1941,7 +1935,7 @@ async function main(): Promise<void> {
       now,
       {
         frame,
-        surfaces: audio.wheels.map((wheel) => wheel.surface),
+        surfaces,
         boost: energy.mode === boostMode,
         status,
         tyres,

@@ -279,9 +279,9 @@ const wheelInside = 0.565;
 
 function onWheel(x: number, y: number, z: number): boolean {
   if (Math.abs(y) < wheelInside) return false;
-  return wheelCentres.some(
-    ([cx, cz]) => Math.hypot(x - cx, z - cz) < wheelReach,
-  );
+  for (const [cx, cz] of wheelCentres)
+    if (Math.hypot(x - cx, z - cz) < wheelReach) return true;
+  return false;
 }
 
 function zoneAt(gx: number, gy: number, gz: number, arms: boolean): number {
@@ -289,10 +289,12 @@ function zoneAt(gx: number, gy: number, gz: number, arms: boolean): number {
   const y = gx;
   const z = gy;
   if (onWheel(x, y, z)) return 0;
-  const found = zoneSpecs.findIndex(
-    (spec) => (arms || !spec.arm) && spec.inside(x, y, z),
-  );
-  return found + 1;
+  let zone = 0;
+  for (const spec of zoneSpecs) {
+    zone++;
+    if ((arms || !spec.arm) && spec.inside(x, y, z)) return zone;
+  }
+  return 0;
 }
 
 function seedAt(zone: number, gx: number, gy: number, gz: number): number {
@@ -301,16 +303,19 @@ function seedAt(zone: number, gx: number, gy: number, gz: number): number {
 
 type Positions = THREE.BufferAttribute | THREE.InterleavedBufferAttribute;
 
-function centroid(position: Positions, corner: number[]): Point {
-  let x = 0;
-  let y = 0;
-  let z = 0;
-  for (const v of corner) {
-    x += position.getX(v) / 3;
-    y += position.getY(v) / 3;
-    z += position.getZ(v) / 3;
+function centroid(
+  position: Positions,
+  indices: number[],
+  first: number,
+  centre: THREE.Vector3,
+): void {
+  centre.set(0, 0, 0);
+  for (let i = first; i < first + 3; i++) {
+    const v = indices[i] ?? 0;
+    centre.x += position.getX(v) / 3;
+    centre.y += position.getY(v) / 3;
+    centre.z += position.getZ(v) / 3;
   }
-  return [x, y, z];
 }
 
 function tears(zone: number): boolean {
@@ -331,25 +336,26 @@ function splitTriangles(
   const extra: number[] = [];
   const values: number[] = [];
   const copies = new Map<number, number>();
-  const total = () => zones.length + extra.length;
+  const centre = new THREE.Vector3();
   for (let t = 0; t < indices.length; t += 3) {
-    const corner = [indices[t] ?? 0, indices[t + 1] ?? 0, indices[t + 2] ?? 0];
-    const [cx, cy, cz] = centroid(position, corner);
-    const zone = zoneAt(cx, cy, cz, arms);
+    centroid(position, indices, t, centre);
+    const { x, y, z } = centre;
+    const zone = zoneAt(x, y, z, arms);
     const own = tears(zone);
-    const value = own ? zone + seedAt(zone, cx, cy, cz) : zone;
-    corner.forEach((v, k) => {
-      if (!own && zones[v] === value) return;
-      const key = own ? -1 - t * 3 - k : v * 64 + zone;
+    const value = own ? zone + seedAt(zone, x, y, z) : zone;
+    for (let i = t; i < t + 3; i++) {
+      const v = indices[i] ?? 0;
+      if (!own && zones[v] === value) continue;
+      const key = v * 64 + zone;
       let copy = own ? undefined : copies.get(key);
       if (copy === undefined) {
-        copy = total();
+        copy = zones.length + extra.length;
         if (!own) copies.set(key, copy);
         extra.push(v);
         values.push(value);
       }
-      indices[t + k] = copy;
-    });
+      indices[i] = copy;
+    }
   }
   return { extra, values };
 }
@@ -360,12 +366,18 @@ function grow(geometry: THREE.BufferGeometry, extra: number[]): void {
   for (const [name, source] of Object.entries(geometry.attributes)) {
     const size = source.itemSize;
     const array = new Float32Array(total * size);
-    for (let v = 0; v < count; v++)
-      for (let k = 0; k < size; k++)
-        array[v * size + k] = source.getComponent(v, k);
+    if (
+      source instanceof THREE.BufferAttribute &&
+      source.array instanceof Float32Array &&
+      !source.normalized
+    )
+      array.set(source.array);
+    else
+      for (let v = 0; v < count; v++)
+        for (let k = 0; k < size; k++)
+          array[v * size + k] = source.getComponent(v, k);
     extra.forEach((from, i) => {
-      for (let k = 0; k < size; k++)
-        array[(count + i) * size + k] = source.getComponent(from, k);
+      array.copyWithin((count + i) * size, from * size, (from + 1) * size);
     });
     geometry.setAttribute(name, new THREE.BufferAttribute(array, size));
   }

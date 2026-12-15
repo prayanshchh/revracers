@@ -1,4 +1,11 @@
 import { currentPhase } from "./download-phase.ts";
+import {
+  hrefOf,
+  packedFile,
+  packedMember,
+  primeGroup,
+  savedGroup,
+} from "./packed-files.ts";
 import { takeEarly } from "./early.ts";
 
 interface Transfer {
@@ -34,6 +41,7 @@ const storeName = "revracers-assets";
 let store: Promise<Cache | null> | null = null;
 const transfers = new Map<string, Transfer>();
 let queue: string[] = [];
+let warming = new Set<string>();
 let lanes = 0;
 let held = false;
 const failures = new Map<string, number>();
@@ -41,10 +49,6 @@ const failures = new Map<string, number>();
 function requestUrl(input: RequestInfo | URL): URL {
   if (input instanceof Request) return new URL(input.url);
   return new URL(input, location.href);
-}
-
-function hrefOf(url: string): string {
-  return new URL(url, location.href).href;
 }
 
 function wireShare(path: string): number {
@@ -86,12 +90,23 @@ function assetStore(): Promise<Cache | null> {
   return store;
 }
 
+export async function assetSaved(url: string): Promise<boolean> {
+  const kept = await assetStore();
+  return !!(await kept?.match(hrefOf(url)).catch(() => undefined));
+}
+
 async function forgetOldAssets(): Promise<void> {
   const kept = await assetStore();
   if (!kept) return;
-  for (const request of await kept.keys())
-    if (sizes[new URL(request.url).pathname] === undefined)
+  const entries = await kept.keys();
+  const saved = new Set(entries.map((request) => request.url));
+  for (const request of entries) {
+    const { url } = request;
+    const replacement = packedFile(url);
+    const grouped = replacement !== url && saved.has(hrefOf(replacement));
+    if (grouped || sizes[new URL(url).pathname] === undefined)
       await kept.delete(request);
+  }
 }
 
 function eachMeter(visit: (meter: Meter) => void): void {
@@ -181,7 +196,9 @@ function begin(
     refuse = reject;
   });
   const save = async (): Promise<boolean> => {
-    const response = await request(abort.signal);
+    const reusable = savedGroup(href, kept);
+    const existing = reusable && (await reusable);
+    const response = existing ?? (await request(abort.signal));
     if (response.status !== 200 || !response.body) {
       serve(response);
       return false;
@@ -277,8 +294,14 @@ async function keptFetch(
   if (arriving) return arriving;
   const hit = await kept.match(url.href).catch(() => undefined);
   if (hit) return counted(hit, url, phase);
-  const started = await sharedTransfer(url, phase);
-  if (started) return started;
+  for (
+    let active = transfers.get(url.href);
+    active;
+    active = transfers.get(url.href)
+  ) {
+    const started = await joined(url, active, phase);
+    if (started) return started;
+  }
   const { served } = begin(url.href, kept, false, () =>
     plainFetch(input, init),
   );
@@ -309,22 +332,36 @@ globalThis.fetch = async (input, init) => {
   const url = requestUrl(input);
   const held = takeHeld(url, input, init);
   if (held) return counted(await held, url, phase);
-  if (buildAsset(url, input, init)) return keptFetch(url, phase, input, init);
+  if (buildAsset(url, input, init))
+    return packedMember(url) ?? keptFetch(url, phase, input, init);
   return counted(await plainFetch(input, init), url, phase);
 };
 
+async function waitForCancellation(href: string): Promise<void> {
+  const active = transfers.get(href);
+  if (active?.dropped) await active.stored;
+}
+
 async function saveQueued(href: string): Promise<void> {
   const kept = await assetStore();
-  if (!kept || transfers.has(href)) return;
+  if (!kept) return;
+  await waitForCancellation(href);
+  if (transfers.has(href)) return;
   if (await kept.match(href).catch(() => undefined)) return;
+  if (!warming.has(href) || transfers.has(href) || held) return;
   const { transfer, served } = begin(href, kept, true, (signal) =>
     plainFetch(href, { priority: "low", signal }),
   );
   served.catch(() => undefined);
   if ((await transfer.stored) || transfer.dropped) return;
+  retryQueued(href);
+}
+
+function retryQueued(href: string): void {
   const failed = (failures.get(href) ?? 0) + 1;
   failures.set(href, failed);
-  if (failed < laneTries && !queue.includes(href)) queue.push(href);
+  if (failed < laneTries && warming.has(href) && !queue.includes(href))
+    queue.push(href);
 }
 
 function pump(): void {
@@ -346,10 +383,12 @@ function storable(urls: string[]): string[] {
 }
 
 export function fetchAhead(urls: string[]): void {
+  if (urls.length === 0) return;
   void assetStore().then(async (kept) => {
     if (!kept) return;
     for (const href of storable(urls)) {
-      if (transfers.has(href)) continue;
+      await waitForCancellation(href);
+      if (transfers.has(href) || primeGroup(href)) continue;
       if (await kept.match(href).catch(() => undefined)) continue;
       if (transfers.has(href)) continue;
       begin(href, kept, true, () => plainFetch(href)).served.catch(
@@ -359,16 +398,7 @@ export function fetchAhead(urls: string[]): void {
   });
 }
 
-export function warm(urls: string[], first = false): void {
-  const wanted = storable(urls);
-  queue = [...new Set(first ? [...wanted, ...queue] : [...queue, ...wanted])];
-  pump();
-}
-
-export function demand(urls: string[]): void {
-  const wanted = new Set(storable(urls));
-  held = true;
-  const dropped: string[] = [];
+function stopUnused(wanted: Set<string>): void {
   for (const [href, transfer] of transfers)
     if (
       transfer.background &&
@@ -377,9 +407,34 @@ export function demand(urls: string[]): void {
     ) {
       transfer.dropped = true;
       transfer.stop();
-      dropped.push(href);
     }
-  queue = [...new Set([...dropped, ...queue])];
+}
+
+export function savingData(): boolean {
+  const device = navigator as Navigator & {
+    connection?: { saveData?: boolean };
+  };
+  return device.connection?.saveData === true;
+}
+
+export function warm(urls: string[]): void {
+  const wanted = new Set(storable(urls));
+  if (
+    wanted.size === warming.size &&
+    [...wanted].every((href) => warming.has(href))
+  )
+    return;
+  stopUnused(wanted);
+  warming = wanted;
+  queue = [...wanted];
+  pump();
+}
+
+export function demand(urls: string[]): void {
+  held = true;
+  warming.clear();
+  queue = [];
+  stopUnused(new Set(storable(urls)));
 }
 
 export function settle(): void {

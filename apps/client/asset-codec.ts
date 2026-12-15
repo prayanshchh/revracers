@@ -4,6 +4,7 @@ import sharp from "sharp";
 type Extensions = Record<string, unknown>;
 
 interface BufferView {
+  target?: number;
   buffer: number;
   byteOffset?: number;
   byteLength: number;
@@ -12,6 +13,8 @@ interface BufferView {
 }
 
 interface Accessor {
+  count: number;
+  byteOffset?: number;
   bufferView?: number;
   componentType: number;
   type: string;
@@ -179,7 +182,7 @@ function rgba(image: Uint8Array): Promise<Buffer> {
   return sharp(image).toColourspace("srgb").ensureAlpha().raw().toBuffer();
 }
 
-function webpReady(png: Uint8Array, colourTagsMatter: boolean): boolean {
+export function webpReady(png: Uint8Array, colourTagsMatter: boolean): boolean {
   const info = pngInfo(png);
   if (!info || info.depth !== 8 || info.chunks.has("iCCP")) return false;
   if (info.width > webpLimit || info.height > webpLimit) return false;
@@ -206,6 +209,37 @@ function elementSize(accessor: Accessor): number {
     (components[accessor.type] ?? 0) *
     (componentBytes[accessor.componentType] ?? 0)
   );
+}
+
+function plainIndexBuffer(view: BufferView): boolean {
+  return view.target === 34963 && !view.byteStride && !view.extensions;
+}
+
+function mixedIndices(indices: Accessor[]): boolean {
+  return (
+    new Set(indices.map(elementSize)).size > 1 &&
+    indices.every((a) => !a.sparse && a.type === "SCALAR")
+  );
+}
+
+function separateIndexWidths(gltf: Gltf): void {
+  const views = gltf.bufferViews ?? [];
+  for (const [index, view] of views.slice().entries()) {
+    if (!plainIndexBuffer(view)) continue;
+    const indices = (gltf.accessors ?? []).filter(
+      (a) => a.bufferView === index,
+    );
+    if (!mixedIndices(indices)) continue;
+    for (const [i, accessor] of indices.entries()) {
+      accessor.bufferView = i === 0 ? index : views.length;
+      views[accessor.bufferView] = {
+        ...view,
+        byteOffset: (view.byteOffset ?? 0) + (accessor.byteOffset ?? 0),
+        byteLength: accessor.count * elementSize(accessor),
+      };
+      accessor.byteOffset = 0;
+    }
+  }
 }
 
 function addUse(
@@ -433,6 +467,7 @@ export async function packGlb(bytes: Uint8Array): Promise<Uint8Array | null> {
   const { json: gltf, bin } = readGlb(bytes);
   if (!packable(gltf)) return null;
   await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready]);
+  separateIndexWidths(gltf);
   const uses = viewUses(gltf);
   const packing: Packing = {
     gltf,

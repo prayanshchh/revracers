@@ -579,6 +579,7 @@ export class FrontEnd {
   }
 
   async hub(driver: Driver): Promise<HubChoice> {
+    this.settings.car = driver.team ?? this.settings.car;
     this.studio.frame(framings.hub);
     this.showCar(driver.team ?? teams[0]?.id ?? "", false);
     return new Promise((resolve) => {

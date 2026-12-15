@@ -24,8 +24,8 @@ import {
 } from "three/tsl";
 import { type CarEnvironment, useEnvironment } from "./carpaint.ts";
 import { carFile } from "./teams.ts";
-import { replaceImage, swapLater } from "./upgrades.ts";
-import { loadPicture, releaseOnceUploaded } from "./preload.ts";
+import { swapLater } from "./upgrades.ts";
+import { releaseOnceUploaded } from "./preload.ts";
 import { screenBump } from "./track-surface.ts";
 import { compounds } from "./tyres.ts";
 import { tyreField } from "./frame-layout.ts";
@@ -201,22 +201,6 @@ function grooves(
 
 export function spinBlur(radiansPerSecond: number, seconds: number): number {
   return Math.min(Math.abs(radiansPerSecond) * seconds * shutter, turn) / turn;
-}
-
-function conditionMap(after: Promise<unknown> | null): THREE.Texture {
-  const full = carFile("shared", "tyre-condition.png");
-  const map = new THREE.Texture();
-  if (!after) swapLater(map, full);
-  else
-    void after
-      .then(() => loadPicture(full))
-      .then(
-        (image) => {
-          replaceImage(map, image);
-        },
-        () => undefined,
-      );
-  return map;
 }
 
 function tyreMap(
@@ -764,6 +748,10 @@ function buildMaterial(
 
 const shared = new WeakMap<CarEnvironment, THREE.Material>();
 
+export function disposeTyres(env: CarEnvironment): void {
+  shared.get(env)?.dispose();
+}
+
 export function tyreMaterial(
   env: CarEnvironment,
   anisotropy: number,
@@ -772,23 +760,26 @@ export function tyreMaterial(
   const known = shared.get(env);
   if (known) return known;
   const full = carFile("shared", "tyre.png");
-  let settle: () => void = () => undefined;
-  const settled = new Promise<void>((resolve) => {
-    settle = resolve;
-  });
+  const condition = carFile("shared", "tyre-condition.png");
+  const loader = new THREE.TextureLoader();
   const tread = releaseOnceUploaded(
-    new THREE.TextureLoader().load(
-      lite ? carFile("shared", "lite/tyre.jpg") : full,
-      settle,
-      undefined,
-      settle,
-    ),
+    loader.load(lite ? carFile("shared", "lite/tyre.jpg") : full),
   );
+  const wear = lite
+    ? new THREE.Texture()
+    : releaseOnceUploaded(loader.load(condition));
   const material = buildMaterial(
     tyreMap(tread, anisotropy, lite ? full : undefined),
-    tyreMap(conditionMap(lite ? null : settled), anisotropy),
+    tyreMap(wear, anisotropy, lite ? condition : undefined),
   );
   useEnvironment(material, env, reflection);
+  const release = () => {
+    material.removeEventListener("dispose", release);
+    if (shared.get(env) === material) shared.delete(env);
+    tread.dispose();
+    wear.dispose();
+  };
+  material.addEventListener("dispose", release);
   shared.set(env, material);
   return material;
 }

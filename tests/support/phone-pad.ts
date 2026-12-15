@@ -534,12 +534,15 @@ export class Phone {
         .split("\r\n")
         .filter((line) => !line.startsWith("a=candidate"))
         .join("\r\n");
-    await this.context.route("**/api/pad/*/offers", async (route) => {
-      const body = route.request().postDataJSON() as { sdp: string };
-      await route.continue({
-        postData: JSON.stringify({ sdp: strip(body.sdp) }),
-      });
-    });
+    await this.context.route(
+      (url) => /^\/api\/pad\/[^/]+\/offers$/.test(url.pathname),
+      async (route) => {
+        const body = route.request().postDataJSON() as { sdp: string };
+        await route.continue({
+          postData: JSON.stringify({ sdp: strip(body.sdp) }),
+        });
+      },
+    );
     await this.context.route("**/api/pad/*/answers/*", async (route) => {
       const response = await route.fetch();
       if (response.status() !== 200) {

@@ -16,12 +16,13 @@ import {
   time,
   vec3,
 } from "three/tsl";
-import { type CarEnvironment, carEnvironment } from "./carpaint.ts";
-import { finishAll, renderDisplay } from "./display.ts";
+import { carEnvironment } from "./carpaint.ts";
+import { disposeDisplay, finishAll, renderDisplay } from "./display.ts";
 import { GltfCar, gltfToSdCar } from "./gltf.ts";
 import { teamModel } from "./grid.ts";
-import { downloadsFromNow } from "./asset-store.ts";
+import { downloadsFromNow, savingData } from "./asset-store.ts";
 import { teams } from "./teams.ts";
+import { disposeTyres } from "./tyre-paint.ts";
 
 const hiResDelayMs = 350;
 const studioCompound = 1;
@@ -151,15 +152,16 @@ export class Studio {
   private readonly stand = new THREE.Group();
   private readonly lods = new Map<string, THREE.Object3D>();
   private readonly mirrored = new Map<string, THREE.Object3D>();
-  private readonly env: CarEnvironment;
+  private readonly env: ReturnType<typeof carEnvironment>;
   private hero: Hero | null = null;
   private selected = "";
-  private request = 0;
+  private request?: AbortController;
   private timer = 0;
   private running = false;
   private framing: StudioFraming = framings.empty;
   private readonly eye = new THREE.Vector3(...framings.empty.eye);
   private readonly target = new THREE.Vector3(...framings.empty.target);
+  private readonly goal = new THREE.Vector3();
   private shift = { x: 0, y: 0 };
   private slide = 0;
   private lastFrame = 0;
@@ -209,8 +211,17 @@ export class Studio {
     this.teamsShare ??= downloadsFromNow();
     const known = this.arriving.get(team);
     if (known) return known;
-    const arriving = teamModel(team, this.env).then(
+    const preview = this.arriving.size === 0 || savingData();
+    const arriving = teamModel(
+      team,
+      this.env,
+      preview ? "preview" : "grid",
+    ).then(
       (model) => {
+        if (!this.arriving.has(team)) {
+          this.releaseModels([model]);
+          return;
+        }
         finishAll(model);
         this.lods.set(team, this.placed(model, 1));
         this.mirrored.set(team, this.placed(model.clone(), -1));
@@ -222,6 +233,7 @@ export class Studio {
   }
 
   private preloadTeams(): void {
+    if (this.framing !== framings.team || savingData()) return;
     for (const team of teams) void this.teamReady(team.id);
   }
 
@@ -245,23 +257,29 @@ export class Studio {
   }
 
   async select(team: string, enter = true): Promise<void> {
+    this.request?.abort();
+    this.request = new AbortController();
+    const { signal } = this.request;
+    window.clearTimeout(this.timer);
     await this.teamReady(team);
+    if (signal.aborted) return;
     this.preloadTeams();
     this.showCar = true;
-    if (team === this.selected) return;
-    this.selected = team;
-    this.request += 1;
-    const request = this.request;
-    window.clearTimeout(this.timer);
-    this.dropHero();
-    this.mountLod(team);
-    if (enter) this.slide = 1;
+    if (this.hero?.team === team) return;
+    if (team !== this.selected) {
+      this.selected = team;
+      this.dropHero();
+      this.mountLod(team);
+      if (enter) this.slide = 1;
+    }
     this.timer = window.setTimeout(() => {
-      this.mountHero(team, request).catch(() => undefined);
+      this.mountHero(team, signal).catch(() => undefined);
     }, hiResDelayMs);
   }
 
   hideCar(): void {
+    window.clearTimeout(this.timer);
+    this.request?.abort();
     this.showCar = false;
   }
 
@@ -273,9 +291,15 @@ export class Studio {
     if (reflection) this.stand.add(reflection);
   }
 
-  private async mountHero(team: string, request: number): Promise<void> {
-    const car = await GltfCar.load(team, this.renderer, this.env);
-    if (request !== this.request) {
+  private async mountHero(team: string, signal: AbortSignal): Promise<void> {
+    const car = await GltfCar.load(
+      team,
+      this.renderer,
+      this.env,
+      "studio",
+      signal,
+    );
+    if (signal.aborted) {
       car.dispose();
       return;
     }
@@ -328,8 +352,8 @@ export class Studio {
 
   private ease(dt: number): void {
     const blend = 1 - Math.exp(-framingEase * dt);
-    this.eye.lerp(new THREE.Vector3(...this.framing.eye), blend);
-    this.target.lerp(new THREE.Vector3(...this.framing.target), blend);
+    this.eye.lerp(this.goal.fromArray(this.framing.eye), blend);
+    this.target.lerp(this.goal.fromArray(this.framing.target), blend);
     this.shift.x += (this.framing.shiftX - this.shift.x) * blend;
     this.shift.y += (this.framing.shiftY - this.shift.y) * blend;
     this.slide *= Math.exp(-slideEase * dt);
@@ -343,7 +367,8 @@ export class Studio {
     this.stand.visible = this.showCar;
     this.stand.position.y = this.slide * slideDistance;
     const sway = Math.sin(now / 5200) * 0.12;
-    this.camera.position.copy(this.eye).add(new THREE.Vector3(0, sway, 0));
+    this.camera.position.copy(this.eye);
+    this.camera.position.y += sway;
     this.camera.lookAt(this.target);
     const canvas = this.renderer.domElement;
     const width = canvas.clientWidth;
@@ -357,33 +382,40 @@ export class Studio {
       height,
     );
     this.mirrorTick = (this.mirrorTick + 1) % mirrorEvery;
-    if (this.mirrorTick === 0)
+    if (this.showCar && this.mirrorTick === 0)
       this.hero?.car.renderAuxiliary(this.renderer, this.scene);
     renderDisplay(this.renderer, this.scene, this.camera);
   }
 
-  dispose(): void {
-    this.stop();
-    window.clearTimeout(this.timer);
-    this.request += 1;
-    this.dropHero();
-    this.stand.clear();
+  private releaseModels(models: Iterable<THREE.Object3D>): void {
     const seen = new Set<unknown>();
     const release = (resource: { dispose: () => void }) => {
       if (seen.has(resource)) return;
       seen.add(resource);
       resource.dispose();
     };
-    for (const model of this.lods.values())
+    for (const model of models)
       model.traverse((object) => {
         if (!(object instanceof THREE.Mesh)) return;
         release(object.geometry as THREE.BufferGeometry);
         const material = object.material as THREE.MeshStandardMaterial;
         if (material.map) release(material.map);
+        if (material.roughnessMap) release(material.roughnessMap);
         release(material);
       });
+  }
+
+  dispose(): void {
+    this.stop();
+    this.hideCar();
+    this.arriving.clear();
+    this.dropHero();
+    this.stand.clear();
+    this.releaseModels([this.scene, ...this.lods.values()]);
     this.lods.clear();
     this.mirrored.clear();
-    this.env.texture.dispose();
+    disposeTyres(this.env);
+    this.env.dispose();
+    disposeDisplay();
   }
 }

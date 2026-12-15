@@ -1,4 +1,5 @@
 import "./pad.css";
+import { activeRepeatMs, InputUpdates } from "./pad-updates.ts";
 import {
   controlChannel,
   delay,
@@ -24,7 +25,6 @@ const minTilt = 0.3;
 const degrees = Math.PI / 180;
 const vibrateFrom = 0.15;
 const vibratePulse = 60;
-const resendAfter = 12;
 const maxBuffered = 1024;
 const openTimeout = 10_000;
 const lostAfter = 3000;
@@ -167,11 +167,12 @@ class PhoneLink {
     void this.run();
   }
 
-  send(data: Float32Array<ArrayBuffer>): void {
+  send(updates: InputUpdates, now: number): void {
     const input = this.input;
     if (input?.readyState !== "open" || input.bufferedAmount > maxBuffered)
       return;
-    input.send(data);
+    const data = updates.take(now);
+    if (data) input.send(data);
   }
 
   private stopped(): boolean {
@@ -292,13 +293,16 @@ class Pad {
   private boostPresses = 0;
   private boosting = false;
   private boostTapAt = -Infinity;
+  private pendingBoost: boolean | null = null;
   private ersPresses = 0;
   private pagePresses = 0;
   private wingPresses = 0;
   private tyrePresses = 0;
   private recenters = 0;
   private recentering = false;
-  private sequence = 0;
+  private updates = new InputUpdates();
+  private drawnSteer = NaN;
+  private readonly drawnPedals = { gas: NaN, brake: NaN };
   private sentAt = 0;
 
   constructor(room: string) {
@@ -505,7 +509,11 @@ class Pad {
         "Press P on your computer and scan the code again.",
         true,
       );
-    else if (state === "live") element("notice").hidden = true;
+    else if (state === "live") {
+      element("notice").hidden = true;
+      this.updates = new InputUpdates();
+      this.send();
+    }
   }
 
   private showReplaced(): void {
@@ -531,11 +539,14 @@ class Pad {
       `Batt ${String(Math.round(Number(message.battery) * 100))}%`;
     const boost = "boost" in message && message.boost === true;
     if (!boost) element("ers-mode").textContent = String(message.mode);
-    if (performance.now() - this.boostTapAt > boostSettle)
-      this.showBoost(boost);
+    if (performance.now() - this.boostTapAt < boostSettle)
+      this.pendingBoost = boost;
+    else this.showBoost(boost);
   }
 
   private showBoost(on: boolean): void {
+    this.pendingBoost = null;
+    if (this.boosting === on) return;
     this.boosting = on;
     element("boost").setAttribute("aria-pressed", String(on));
   }
@@ -648,13 +659,22 @@ class Pad {
 
   private tick(time: number): void {
     this.updateCalibration(time);
-    if (performance.now() - this.sentAt >= resendAfter) this.send();
-    for (const pedal of ["gas", "brake"] as const)
-      this.fills[pedal].style.height = `${String(this.pedals[pedal] * 100)}%`;
-    this.wheel.setAttribute(
-      "transform",
-      `rotate(${String(-this.steer * 90)} 100 100)`,
-    );
+    if (this.pendingBoost !== null && time - this.boostTapAt >= boostSettle)
+      this.showBoost(this.pendingBoost);
+    if (performance.now() - this.sentAt >= activeRepeatMs) this.send();
+    for (const pedal of ["gas", "brake"] as const) {
+      const value = this.pedals[pedal];
+      if (value === this.drawnPedals[pedal]) continue;
+      this.drawnPedals[pedal] = value;
+      this.fills[pedal].style.height = `${String(value * 100)}%`;
+    }
+    if (this.drawnSteer !== this.steer) {
+      this.drawnSteer = this.steer;
+      this.wheel.setAttribute(
+        "transform",
+        `rotate(${String(-this.steer * 90)} 100 100)`,
+      );
+    }
     requestAnimationFrame((next) => {
       this.tick(next);
     });
@@ -687,22 +707,18 @@ class Pad {
     const now = performance.now();
     this.advancePedals(now);
     this.sentAt = now;
-    this.sequence += 1;
-    this.link.send(
-      new Float32Array([
-        this.steer,
-        this.pedals.gas,
-        this.pedals.brake,
-        this.boostPresses,
-        this.ersPresses,
-        this.pagePresses,
-        this.wingPresses,
-        this.tyrePresses,
-        this.sequence,
-        sensitivities[this.sensitivity] ?? 1,
-        this.recenters,
-      ]),
-    );
+    const { packet } = this.updates;
+    packet[0] = this.steer;
+    packet[1] = this.pedals.gas;
+    packet[2] = this.pedals.brake;
+    packet[3] = this.boostPresses;
+    packet[4] = this.ersPresses;
+    packet[5] = this.pagePresses;
+    packet[6] = this.wingPresses;
+    packet[7] = this.tyrePresses;
+    packet[9] = sensitivities[this.sensitivity] ?? 1;
+    packet[10] = this.recenters;
+    this.link.send(this.updates, now);
   }
 }
 

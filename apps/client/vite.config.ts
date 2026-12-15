@@ -46,6 +46,11 @@ export default defineConfig({
       : {}),
     license: { fileName: "third-party-licenses.md" },
     rollupOptions: {
+      output: {
+        codeSplitting: {
+          groups: [{ name: "three", test: /[/\\]node_modules[/\\]three[/\\]/ }],
+        },
+      },
       input: hostedServer
         ? { index: page("index") }
         : { index: page("index"), phonepad: page("phonepad") },

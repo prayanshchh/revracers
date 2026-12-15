@@ -1,3 +1,5 @@
+import originalPavement from "../../../../content/tracks/pavement.png?url&no-inline";
+import PavementWorker from "./pavement-worker.ts?worker&inline";
 import * as THREE from "three/webgpu";
 import { DefaultLoadingManager } from "three/webgpu";
 import "./asset-store.ts";
@@ -41,8 +43,18 @@ interface UploadedTextures {
 
 const releasable = new Set<THREE.Texture>();
 
+function forgetTexture(texture: THREE.Texture): void {
+  releasable.delete(texture);
+  texture.removeEventListener("dispose", cancelledUpload);
+}
+
+function cancelledUpload(this: THREE.Texture): void {
+  forgetTexture(this);
+}
+
 export function releaseOnceUploaded<T extends THREE.Texture>(texture: T): T {
   releasable.add(texture);
+  texture.addEventListener("dispose", cancelledUpload);
   return texture;
 }
 
@@ -113,8 +125,10 @@ export function releaseUploadedImages(
 ): void {
   slotTextures(scene);
   const uploaded = uploadedBy(renderer);
-  for (const texture of releasable) release(texture, uploaded);
-  releasable.clear();
+  for (const texture of releasable) {
+    release(texture, uploaded);
+    forgetTexture(texture);
+  }
 }
 
 let gpu: THREE.WebGPURenderer | null = null;
@@ -132,14 +146,45 @@ function uploadArrived(): void {
   for (const texture of releasable) {
     if (!(texture.source.data instanceof ImageBitmap)) continue;
     gpu.initTexture(texture);
-    if (release(texture, uploaded)) releasable.delete(texture);
+    if (release(texture, uploaded)) forgetTexture(texture);
   }
 }
 
-export async function loadPicture(url: string): Promise<ImageBitmap> {
+async function pavementPicture(url: string): Promise<ImageBitmap> {
+  const worker = new PavementWorker();
+  return new Promise<ImageBitmap>((resolve, reject) => {
+    worker.onmessage = (event: MessageEvent<ImageBitmap | null>) => {
+      if (event.data) resolve(event.data);
+      else reject(new Error("cannot restore pavement"));
+    };
+    worker.onerror = () => {
+      reject(new Error("cannot start pavement decoder"));
+    };
+    void fetchImage(url)
+      .then((blob) => {
+        worker.postMessage(blob);
+      })
+      .catch(reject);
+  }).finally(() => {
+    worker.terminate();
+  });
+}
+
+async function fetchImage(url: string): Promise<Blob> {
   const response = await fetch(url);
   if (!response.ok) throw new Error(`failed to load ${url}`);
-  return createImageBitmap(await response.blob(), {
+  return response.blob();
+}
+
+export async function loadPicture(url: string): Promise<ImageBitmap> {
+  if (url.endsWith(".pave")) {
+    try {
+      return await pavementPicture(url);
+    } catch {
+      return loadPicture(originalPavement);
+    }
+  }
+  return createImageBitmap(await fetchImage(url), {
     premultiplyAlpha: "none",
     colorSpaceConversion: "none",
   });
@@ -261,9 +306,14 @@ export async function uploadEverything(
     drawEverything(scene, draw, pass);
   });
   pipelinesReady();
-  drawEverything(scene, draw, pass);
   await loaded();
   drawEverything(scene, draw, pass);
+}
+
+export async function settleView(
+  renderer: THREE.WebGPURenderer,
+  draw: () => void,
+): Promise<void> {
   for (let frame = 0; frame < settleFrames; frame += 1) draw();
   await (
     renderer.backend as unknown as GpuBackend

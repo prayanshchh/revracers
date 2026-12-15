@@ -62,7 +62,7 @@ jobs:
         if: steps.tip.outputs.stale != 'true'
         with:
           path: apps/client/node_modules/.vite/revracers-assets
-          key: packed-assets-${{ hashFiles('.lfs-files', 'apps/client/asset-codec.ts', 'apps/client/asset-pack.ts') }}
+          key: packed-assets-${{ hashFiles('.lfs-files', 'apps/client/*-codec.ts', 'apps/client/asset-pack.ts', 'apps/client/hill-model.ts', 'apps/client/src/game/hill-materials.ts', 'apps/client/src/game/pavement-pack.ts', 'tools/track/pavement.cpp') }}
           restore-keys: packed-assets-
       - run: node tools/deploy.mjs
         if: steps.tip.outputs.stale != 'true'

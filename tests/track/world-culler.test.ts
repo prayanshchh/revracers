@@ -68,6 +68,25 @@ describe("world culler in-place mode", () => {
     expect(mesh.geometry.drawRange.count).toBe(3 * 6);
   });
 
+  test("skips both collapsed ends without moving the middle triangles", () => {
+    const mesh = strip();
+    const original = indexOf(mesh);
+    const culled = new CulledMesh(mesh, cellSize, true);
+    culled.update({
+      intersectsSphere: ({ center, radius }) =>
+        center.x + radius > 600 && center.x - radius < 1100,
+    });
+    expect(mesh.geometry.drawRange).toEqual({ start: 18, count: 18 });
+    expect(indexOf(mesh).slice(18, 36)).toEqual(original.slice(18, 36));
+    culled.update(seenBelow(-1));
+    expect(mesh.geometry.drawRange).toEqual({ start: 0, count: 0 });
+    culled.update(seenBelow(Infinity));
+    expect(mesh.geometry.drawRange).toEqual({
+      start: 0,
+      count: original.length,
+    });
+  });
+
   test("hides the mesh when nothing is in view", () => {
     const mesh = strip();
     const culled = new CulledMesh(mesh, cellSize, true);
@@ -98,6 +117,46 @@ describe("world culler in-place mode", () => {
 });
 
 describe("world culler compact mode", () => {
+  test.each([16, 32])(
+    "preserves interleaved runs with %i-bit indices",
+    (bits) => {
+      const mesh = strip();
+      const vertices = indexOf(mesh);
+      const order = [3, 0, 5, 4, 3, 0, 8, 1, 9, 4];
+      const indices = order.flatMap((column, i) => {
+        const first = column * 6 + (i % 2) * 3;
+        return vertices.slice(first, first + 3);
+      });
+      const Attribute =
+        bits === 16 ? THREE.Uint16BufferAttribute : THREE.Uint32BufferAttribute;
+      mesh.geometry.setIndex(new Attribute(indices, 1));
+      const culled = new CulledMesh(mesh, cellSize, false);
+      for (const limit of [1000, 200, 0, 600, Infinity]) {
+        culled.update(seenBelow(limit));
+        const visible = indices.filter(
+          (vertex) => Math.floor(vertex / 4) * cellSize < limit,
+        );
+        expect(mesh.geometry.drawRange).toEqual({
+          start: 0,
+          count: visible.length,
+        });
+        expect(indexOf(mesh).slice(0, visible.length)).toEqual(visible);
+      }
+    },
+  );
+
+  test("shrinking a visible prefix only changes the draw length", () => {
+    const mesh = strip();
+    const culled = new CulledMesh(mesh, cellSize, false);
+    culled.update(seenBelow(1000));
+    expect(mesh.geometry.drawRange.count).toBe(30);
+    expect(mesh.geometry.index?.updateRanges).toEqual([]);
+    culled.update(seenBelow(Infinity));
+    expect(mesh.geometry.index?.updateRanges).toEqual([
+      { start: 30, count: 30 },
+    ]);
+  });
+
   test("keeps only visible triangles in their original order", () => {
     const mesh = strip();
     const original = indexOf(mesh);
@@ -294,6 +353,60 @@ describe("world culler narrow views", () => {
   const narrowOf = (root: THREE.Group, mesh: THREE.Mesh) =>
     root.children.find((child) => child !== mesh) as THREE.Mesh;
 
+  test("large opaque sections stay in place across turns and mirror views without rewriting the index", () => {
+    const { root, mesh } = placed();
+    const length = 18000;
+    const original = indexOf(mesh);
+    const data = Uint32Array.from(
+      { length: columns * length },
+      (_, at) => original[Math.floor(at / length) * 6 + (at % 6)] ?? 0,
+    );
+    const index = new THREE.BufferAttribute(data, 1);
+    mesh.geometry.setIndex(index);
+    const culled = new CulledMesh(mesh, cellSize, false);
+    culled.addNarrowView();
+    const groups = (item: THREE.Mesh) =>
+      item.geometry.groups.map(({ start, count }) => [
+        start / length,
+        count / length,
+      ]);
+    const sees = (parity: number) => ({
+      intersectsSphere: (sphere: THREE.Sphere) =>
+        sphere.radius > 100 ||
+        Math.floor(sphere.center.x / cellSize) % 2 === parity,
+    });
+    culled.update(seenBelow(Infinity), sees(0));
+    expect(groups(mesh)).toEqual([
+      [0, 1],
+      [2, 1],
+      [4, 1],
+      [6, 1],
+      [8, 1],
+    ]);
+    culled.focus(seenBelow(500));
+    expect(groups(narrowOf(root, mesh))).toEqual([[0, 3]]);
+    culled.focus(null);
+    culled.update(sees(1));
+    expect(groups(mesh)).toEqual([
+      [1, 1],
+      [3, 1],
+      [5, 1],
+      [7, 1],
+      [9, 1],
+    ]);
+    culled.update(seenBelow(-1));
+    expect(mesh.visible).toBe(false);
+    culled.focus(seenBelow(500));
+    expect(narrowOf(root, mesh).visible).toBe(true);
+    expect(groups(narrowOf(root, mesh))).toEqual([[0, 3]]);
+    culled.focus(null);
+    expect(mesh.visible).toBe(false);
+    culled.update(seenBelow(Infinity));
+    expect(groups(mesh)).toEqual([[0, columns]]);
+    expect(index.version).toBe(0);
+    expect(index.updateRanges).toEqual([]);
+  });
+
   test("draws every triangle of the cells the narrow view sees", () => {
     const { root, mesh } = placed();
     const culled = new CulledMesh(mesh, cellSize, true);
@@ -317,6 +430,29 @@ describe("world culler narrow views", () => {
         if (inView) expect(drawn.has(i)).toBe(true);
     }
     expect(drawn.size).toBeLessThan(columns * 6);
+  });
+
+  test("the mirror uses the compacted offsets when hidden columns disappear and return", () => {
+    const { root, mesh } = placed();
+    const culled = new CulledMesh(mesh, cellSize, false);
+    culled.addNarrowView();
+    const focus = () => {
+      culled.focus({
+        intersectsSphere: ({ center, radius }) =>
+          center.x + radius > 800 && center.x - radius < 1190,
+      });
+      const groups = narrowOf(root, mesh).geometry.groups.slice();
+      culled.focus(null);
+      return groups;
+    };
+    culled.update({
+      intersectsSphere: ({ center, radius }) => center.x + radius > 600,
+    });
+    expect(focus()).toEqual([{ start: 6, count: 12, materialIndex: 0 }]);
+    culled.update(seenBelow(Infinity));
+    expect(focus()).toEqual([{ start: 24, count: 12, materialIndex: 0 }]);
+    culled.update(seenBelow(500));
+    expect(focus()).toEqual([]);
   });
 
   test("hands the scene back to the main mesh after the narrow render", () => {
@@ -374,6 +510,38 @@ describe("world culler shadow cascades", () => {
       xs.push(position.getX(index.getX(i)));
     return xs;
   };
+
+  test("a reused shadow skips visibility work and catches up on the next redraw", () => {
+    const root = wall();
+    const culler = new WorldCuller(root, [2]);
+    culler.bake();
+    const main = { intersectsSphere: () => true };
+    let redraw = true;
+    let x = 0;
+    let checks = 0;
+    const shadow = {
+      needsUpdate: () => redraw,
+      intersectsSphere: (sphere: THREE.Sphere) => {
+        checks++;
+        return Math.abs(sphere.center.x - x) < sphere.radius + 150;
+      },
+    };
+    culler.update(main, [shadow]);
+    const [mesh] = casters(root, 2);
+    if (!mesh) throw new Error("missing shadow caster");
+    expect(drawnX(mesh)).toContain(0);
+    x = 3000;
+    checks = 0;
+    redraw = false;
+    culler.update(main, [shadow]);
+    expect(checks).toBe(0);
+    expect(drawnX(mesh)).toContain(0);
+    redraw = true;
+    culler.update(main, [shadow]);
+    expect(checks).toBeGreaterThan(0);
+    expect(Math.min(...drawnX(mesh))).toBeGreaterThan(2600);
+    expect(drawnX(mesh)).toContain(2999.5);
+  });
 
   test("gives each cascade its own caster culled by that cascade alone", () => {
     const root = wall();

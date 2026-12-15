@@ -1,3 +1,4 @@
+import { packedFile } from "./packed-files.ts";
 import hillFrame from "../../../../content/tracks/hill-country/sd-frame.json?url";
 import hillMap from "../../../../content/tracks/hill-country/circuit-map.json?url";
 import hillLine from "../../../../content/tracks/hill-country/racing-line.json?url";
@@ -23,6 +24,7 @@ import duneTrees from "../../../../content/tracks/dune-bay/trees.bin?url";
 import duneXml from "../../../../content/tracks/dune-bay/dune-bay.xml?url";
 import duneAi from "../../wasm/dune-bay-ai.txt?url";
 import trainingFrame from "../../../../content/tracks/training-ground/sd-frame.json?url";
+import trainingXml from "../../wasm/training-ground.track?url";
 import trainingMap from "../../../../content/tracks/training-ground/circuit-map.json?url";
 import trainingLine from "../../../../content/tracks/training-ground/racing-line.json?url";
 import trainingTrack from "../../../../content/tracks/training-ground/track.json?url";
@@ -34,9 +36,10 @@ import type { Species } from "./scenery-trees.ts";
 import type { CompactSky } from "./skybox.ts";
 import type { Lessons } from "./tutorial.ts";
 
-interface EngineFile {
+export interface EngineFile {
   path: string;
   url: string;
+  compression?: "gzip";
 }
 
 type CircuitGround = "glb" | "training" | "street" | "desert";
@@ -158,9 +161,9 @@ const circuits: Circuit[] = [
       },
     },
     venue: true,
-    trees: hillTrees,
+    trees: packedFile(hillTrees),
     skyline: hillSkyline,
-    parked: hillCars,
+    parked: packedFile(hillCars),
     flora: ["liveoak", "juniper", "mesquite", "cedarelm"],
     season: "autumn",
   },
@@ -238,7 +241,13 @@ const circuits: Circuit[] = [
     ground: "training",
     city: null,
     plan: null,
-    engineFiles: [],
+    engineFiles: [
+      {
+        path: "tracks/circuit/training-ground/training-ground.xml",
+        url: trainingXml,
+        compression: "gzip",
+      },
+    ],
     frame: trainingFrame,
     map: trainingMap,
     racingLine: trainingLine,
@@ -257,10 +266,6 @@ const circuits: Circuit[] = [
     season: "summer",
   },
 ];
-
-export function venues(): Circuit[] {
-  return circuits.filter((circuit) => circuit.venue);
-}
 
 export function circuitOf(id: string): Circuit {
   const circuit = circuits.find((c) => c.id === id) ?? circuits[0];

@@ -47,6 +47,13 @@ function screenTarget(renderer: THREE.WebGPURenderer) {
   return screen;
 }
 
+export function disposeDisplay(): void {
+  if (!screen) return;
+  screen.target.dispose();
+  (screen.quad.material as THREE.Material).dispose();
+  screen = null;
+}
+
 export function renderDisplay(
   renderer: THREE.WebGPURenderer,
   scene: THREE.Scene,

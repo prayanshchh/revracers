@@ -22,6 +22,22 @@ function firstDifference(a: Uint8Array, b: Uint8Array): number {
 }
 
 describe("flashback history", () => {
+  test("a single changed bit in any of the last four words marks a page for rewind", () => {
+    const heap = new Uint8Array(8 * page);
+    heap.fill(0xff, 4 * page);
+    const history = new HeapHistory(() => heap);
+    for (let index = 0; index < 8; index++) {
+      const at = (index + 1) * page - 1 - (index % 4) * 4;
+      heap[at] = (heap[at] ?? 0) ^ 0x80;
+    }
+    history.tick(1, 1, () => 1);
+    expect(history.trackedPages).toBe(8);
+    const expected = heap.slice();
+    heap.fill(3);
+    history.rewind(1, 2);
+    expect(firstDifference(heap, expected)).toBe(-1);
+  });
+
   test("a buffer filling page by page keeps recent flashback points", () => {
     const heap = new Uint8Array(64 * page);
     for (let i = 0; i < 10 * page; i++) heap[i] = (i * 31 + 7) & 0xff;

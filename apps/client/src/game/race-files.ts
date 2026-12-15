@@ -3,6 +3,7 @@ import roadUrl from "../../../../content/tracks/hill-country/road.glb?url";
 import { type Circuit, circuitFiles, engineDownloads } from "./circuits.ts";
 import { crowdAtlas, crowdFiles } from "./crowd.ts";
 import { desertFiles } from "./desert-ground.ts";
+import { gridFile } from "./car-files.ts";
 import { groundFiles } from "./road.ts";
 import {
   boulevard,
@@ -63,6 +64,23 @@ function fleetOf(team: string, rivals: string[]): string[] {
     : teams.map((each) => each.id);
 }
 
+function playerFiles(team: string): string[] {
+  return [
+    ...playerParts.map((part) => carFile(team, part)),
+    ...tyreParts.map((part) => carFile("shared", part)),
+  ];
+}
+
+export function earlyRaceFiles(circuit: Circuit, team: string): string[] {
+  if (!circuit.venue) return [];
+  return [
+    ...(circuit.ground === "glb" ? [roadUrl] : []),
+    gridFile(team, "lod.glb"),
+    ...playerFiles(team),
+    ...(builtFiles(circuit) ?? venueFiles),
+  ];
+}
+
 export function sceneFiles(
   circuit: Circuit,
   team: string,
@@ -75,10 +93,9 @@ export function sceneFiles(
     ...(circuit.skyline ? [circuit.skyline] : []),
     ...(circuit.parked ? [circuit.parked] : []),
     ...treeDownloads(treeKinds(circuit)),
-    ...playerParts.map((part) => carFile(team, part)),
-    ...tyreParts.map((part) => carFile("shared", part)),
+    ...playerFiles(team),
     ...fleetOf(team, rivals).flatMap((each) =>
-      fieldParts.map((part) => carFile(each, part)),
+      fieldParts.map((part) => gridFile(each, part)),
     ),
   ];
 }
@@ -91,7 +108,7 @@ export function raceFiles(
   return [
     ...engineDownloads(circuit),
     ...sceneFiles(circuit, team, rivals),
-    ...fleetOf(team, rivals).map((each) => carFile(each, "crew.jpg")),
+    ...fleetOf(team, rivals).map((each) => gridFile(each, "crew.jpg")),
     ...(builtFiles(circuit)
       ? Object.values(
           circuit.ground === "street" ? streetUpgrades : trainingUpgrades,

@@ -145,7 +145,9 @@ function environmentPixels(): Uint16Array {
   return pixels;
 }
 
-export function carEnvironment(renderer: THREE.WebGPURenderer): CarEnvironment {
+export function carEnvironment(
+  renderer: THREE.WebGPURenderer,
+): CarEnvironment & { dispose(): void } {
   const source = new THREE.DataTexture(
     environmentPixels(),
     envWidth,
@@ -162,7 +164,14 @@ export function carEnvironment(renderer: THREE.WebGPURenderer): CarEnvironment {
   const generator = new THREE.PMREMGenerator(renderer);
   const target = generator.fromEquirectangular(source);
   generator.dispose();
-  return { texture: target.texture, rotation: studioEnvRotation };
+  source.dispose();
+  return {
+    texture: target.texture,
+    rotation: studioEnvRotation,
+    dispose: () => {
+      target.dispose();
+    },
+  };
 }
 
 export function useEnvironment(

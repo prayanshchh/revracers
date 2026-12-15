@@ -1,3 +1,4 @@
+import { replacedBaked } from "./hill-materials.ts";
 import * as THREE from "three/webgpu";
 import {
   box,
@@ -47,8 +48,6 @@ const hookDrop = 2.5;
 const hookLine = 0.12;
 const coarse = 6;
 const bucketSize = 64;
-const replacedBaked =
-  /^(billboard_|prop_crane|stand_|columns$|roofs$|distance_|gantry_(boards|steel)$|light_panel$)/;
 const loftedBaked = /^prop_(dark|steel)$/;
 const bakedCeiling = 8;
 const bakedRows = 12;
@@ -177,13 +176,19 @@ export function craneParts(
   return { body, dark };
 }
 
-const lookups = new WeakMap<Station[], Map<number, Station[]>>();
+interface StationIndex {
+  grid: Map<number, Station[]>;
+  samples: Station[];
+  candidates: Map<number, Station[]>;
+}
+
+const lookups = new WeakMap<Station[], StationIndex>();
 
 function bucket(x: number, z: number): number {
   return Math.floor(x / bucketSize) * 4096 + Math.floor(z / bucketSize);
 }
 
-function lookupOf(list: Station[]): Map<number, Station[]> {
+function lookupOf(list: Station[]): StationIndex {
   const known = lookups.get(list);
   if (known) return known;
   const made = new Map<number, Station[]>();
@@ -195,46 +200,66 @@ function lookupOf(list: Station[]): Map<number, Station[]> {
     if (held) held.push(station);
     else made.set(key, [station]);
   }
-  lookups.set(list, made);
-  return made;
+  const index = {
+    grid: made,
+    samples: list.filter((_, i) => i % coarse === 0),
+    candidates: new Map<number, Station[]>(),
+  };
+  lookups.set(list, index);
+  return index;
 }
 
-interface Nearest {
-  station: Station | null;
-  reach: number;
+function distanceSquared(station: Station, x: number, z: number): number {
+  return (station.x - x) ** 2 + (station.z - z) ** 2;
 }
 
-function closest(
-  found: Nearest,
-  held: Station[],
-  every: number,
-  x: number,
-  z: number,
-): void {
-  for (let i = 0; i < held.length; i += every) {
-    const station = held[i];
-    if (!station) continue;
-    const distance = (station.x - x) ** 2 + (station.z - z) ** 2;
-    if (distance < found.reach) {
-      found.reach = distance;
-      found.station = station;
+function closest(stations: Station[], x: number, z: number): Station | null {
+  let best = null;
+  let reach = Infinity;
+  for (const station of stations) {
+    const gap = distanceSquared(station, x, z);
+    if (gap < reach) {
+      reach = gap;
+      best = station;
     }
   }
+  return best;
 }
 
-function nearest(list: Station[], x: number, z: number): Station | null {
-  const lookup = lookupOf(list);
-  const found: Nearest = { station: null, reach: Infinity };
-  let any = false;
+function nearby(index: StationIndex, x: number, z: number): Station[] {
+  const local: Station[] = [];
   for (let dx = -1; dx <= 1; dx++)
     for (let dz = -1; dz <= 1; dz++) {
-      const held = lookup.get(bucket(x + dx * bucketSize, z + dz * bucketSize));
-      if (!held) continue;
-      any = true;
-      closest(found, held, 1, x, z);
+      const held = index.grid.get(
+        bucket(x + dx * bucketSize, z + dz * bucketSize),
+      );
+      if (held) local.push(...held);
     }
-  if (!any) closest(found, list, coarse, x, z);
-  return found.station;
+  return local.length ? local : index.samples;
+}
+
+const tileSize = bucketSize / 4;
+const tileDiagonal = Math.SQRT2 * tileSize;
+function nearest(list: Station[], x: number, z: number): Station | null {
+  const index = lookupOf(list);
+  const column = Math.floor(x / tileSize);
+  const row = Math.floor(z / tileSize);
+  const key = column * 65536 + row;
+  let candidates = index.candidates.get(key);
+  if (!candidates) {
+    const cx = (column + 0.5) * tileSize;
+    const cz = (row + 0.5) * tileSize;
+    const local = nearby(index, cx, cz);
+    const best = closest(local, cx, cz);
+    if (!best) return null;
+    const reach =
+      (Math.sqrt(distanceSquared(best, cx, cz)) + tileDiagonal) ** 2;
+    candidates = local.filter(
+      (station) => distanceSquared(station, cx, cz) <= reach,
+    );
+    index.candidates.set(key, candidates);
+  }
+  return closest(candidates, x, z);
 }
 
 export function locate(

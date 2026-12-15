@@ -33,6 +33,12 @@ export interface SpeedDreams {
 export const wasm = path.join(repoRoot, "apps/client/wasm/speed-dreams.js");
 
 const trackFiles: Record<string, [string, string][]> = {
+  "training-ground": [
+    [
+      "content/tracks/training-ground/training-ground.xml",
+      "tracks/circuit/training-ground/training-ground.xml",
+    ],
+  ],
   "hill-country": [
     [
       "content/tracks/hill-country/hill-country.xml",

@@ -26,3 +26,15 @@ export function mergedMesh(
   for (const part of parts) part.dispose();
   return new THREE.Mesh(geometry, material);
 }
+
+export function instancedGeometry(
+  shape: THREE.BufferGeometry,
+  count: number,
+): THREE.InstancedBufferGeometry {
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.setIndex(shape.index);
+  for (const [name, data] of Object.entries(shape.attributes))
+    geometry.setAttribute(name, data);
+  geometry.instanceCount = count;
+  return geometry;
+}

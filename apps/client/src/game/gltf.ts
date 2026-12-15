@@ -35,6 +35,7 @@ import type {
 } from "./carpaint.ts";
 import { frameIndex } from "./frame-layout.ts";
 import { gltfLoader } from "./gltf-loader.ts";
+import { gridFile } from "./car-files.ts";
 import { mergedMesh, placedCopy } from "./merge.ts";
 import { bounceMatrix } from "./rumble.ts";
 import { RearFlap } from "./rear-flap.ts";
@@ -155,16 +156,20 @@ interface Wheel {
   slump: WheelSlump;
 }
 
+type CarUse = "school" | "studio" | "race";
+
 async function carModels(
   team: string,
-  lite: boolean,
+  use: CarUse,
 ): Promise<[GLTF, GLTF | null]> {
   const loader = gltfLoader();
-  if (lite)
+  if (use === "school")
     return [await loader.loadAsync(carFile(team, "lite/car.bin")), null];
   return Promise.all([
     loader.loadAsync(carFile(team, "car.glb")),
-    loader.loadAsync(carFile(team, "lod.glb")),
+    use === "race"
+      ? loader.loadAsync(gridFile(team, "lod.glb"))
+      : Promise.resolve(null),
   ]);
 }
 
@@ -361,11 +366,14 @@ export class GltfCar {
     team: string,
     renderer: THREE.WebGPURenderer,
     env: CarEnvironment,
-    lite = false,
+    use: CarUse,
+    signal?: AbortSignal,
   ): Promise<GltfCar> {
+    const lite = use === "school";
     const car = new GltfCar();
     const anisotropy = renderer.getMaxAnisotropy();
-    const [gltf, lod] = await carModels(team, lite);
+    const [gltf, lod] = await carModels(team, use);
+    signal?.throwIfAborted();
     car.textures = carTextures(team, anisotropy, lite);
     const materials = carMaterials(car.textures, env, car.rearView);
     car.materials = materials;
@@ -373,8 +381,10 @@ export class GltfCar {
     car.sharedTyres = tyres;
     car.dress(gltf.scene, materials, tyres);
     car.fitArms(gltf.scene.getObjectByName("steering-wheel"));
-    car.zoned = makeDamageable(gltf.scene, car.damage, withinChassis);
-    gltf.scene.traverse((part) => car.loadedParts.add(part));
+    if (use !== "studio") {
+      car.zoned = makeDamageable(gltf.scene, car.damage, withinChassis);
+      gltf.scene.traverse((part) => car.loadedParts.add(part));
+    }
     fitLamps(gltf.scene, car.lamps);
     car.flap = RearFlap.find(gltf.scene);
     const axes = car.axes;
@@ -389,24 +399,28 @@ export class GltfCar {
     car.root.add(car.model);
     car.fitWheels(gltf.scene, tyres);
     car.measureWheels();
-    car.wheelPieces = car.wheels.map((wheel, i) =>
+    car.steeringWheel = gltf.scene.getObjectByName("steering-wheel") ?? null;
+    car.driverHead = gltf.scene.getObjectByName("driver-head") ?? null;
+    if (use !== "studio") car.prepareRaceWheels();
+    return car;
+  }
+
+  private prepareRaceWheels(): void {
+    this.wheelPieces = this.wheels.map((wheel, i) =>
       gltfWheelPiece(
         wheel.pivot,
-        car.radii[i] ?? lostWheelRadius,
+        this.radii[i] ?? lostWheelRadius,
         lostWheelWidth,
       ),
     );
-    car.steeringWheel = gltf.scene.getObjectByName("steering-wheel") ?? null;
-    car.driverHead = gltf.scene.getObjectByName("driver-head") ?? null;
-    car.visualAxleMid =
-      ((car.wheels[0]?.rest.z ?? 0) + (car.wheels[2]?.rest.z ?? 0)) / 2;
-    car.visualWheelHeight =
-      car.wheels.reduce((sum, w) => sum + w.rest.y, 0) / car.wheels.length;
-    car.contacts = car.wheels.map(() => ({
+    this.visualAxleMid =
+      ((this.wheels[0]?.rest.z ?? 0) + (this.wheels[2]?.rest.z ?? 0)) / 2;
+    this.visualWheelHeight =
+      this.wheels.reduce((sum, w) => sum + w.rest.y, 0) / this.wheels.length;
+    this.contacts = this.wheels.map(() => ({
       centre: new THREE.Vector3(),
       axis: new THREE.Vector3(),
     }));
-    return car;
   }
 
   private fitArms(wheel: THREE.Object3D | undefined): THREE.Object3D | null {

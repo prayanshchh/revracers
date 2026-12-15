@@ -1,32 +1,36 @@
 import * as THREE from "three/webgpu";
 
 const minTriangles = 5000;
+const compactTriangles = 15000;
+const groupedTriangles = 45000;
+const aheadMargin = 60;
 const smallMeshRadius = 300;
 const smallCell = 60;
 const largeCell = 200;
+const cellsAcross = 64;
 const forestCell = 200;
 const staleShare = 0.25;
 const instanceStride = 16;
 
 interface Cell {
+  id: number;
   sphere: THREE.Sphere;
   size: number;
   visible: boolean;
   shown: boolean;
+  first: number;
   end: number;
   runs: number[];
   seen: number;
 }
 
-interface RunOrder {
-  starts: Int32Array;
-  ends: Int32Array;
-  cells: Cell[];
-}
-
 export interface SphereTest {
   intersectsSphere(sphere: THREE.Sphere): boolean;
   containsSphere?(sphere: THREE.Sphere): boolean;
+}
+
+export interface ShadowView extends SphereTest {
+  needsUpdate?(): boolean;
 }
 
 export function frustumContains(
@@ -49,6 +53,7 @@ interface Node {
 
 const leafCells = 8;
 const viewGroups = 6;
+const splitGap = 12000;
 const narrowCellLimit = 4096;
 const boundSlack = 1e-6;
 
@@ -64,10 +69,12 @@ function cellKey(x: number, z: number, cell: number): number {
 
 class CellSet {
   readonly cells: Cell[] = [];
+  spans = new Uint32Array();
   private readonly lookup = new Map<number, number>();
 
   twin(): CellSet {
     const twin = new CellSet();
+    twin.spans = this.spans;
     for (const cell of this.cells)
       twin.cells.push({
         ...cell,
@@ -85,10 +92,12 @@ class CellSet {
       at = this.cells.length;
       this.lookup.set(key, at);
       this.cells.push({
+        id: at,
         sphere: new THREE.Sphere(),
         size: 0,
         visible: true,
         shown: true,
+        first: Infinity,
         end: 0,
         runs: [],
         seen: 0,
@@ -99,6 +108,7 @@ class CellSet {
 
   private sorted: Cell[] = [];
   private nodes: Node[] = [];
+  private readonly bounds = new THREE.Sphere();
   private readonly tally: Tally = { entered: false, stale: 0, total: 0 };
 
   bake(matrix: THREE.Matrix4): void {
@@ -155,7 +165,7 @@ class CellSet {
     return sphere;
   }
 
-  gather(view: SphereTest, stamp: number): void {
+  gather(view: SphereTest, stamp: number, fullIndex: boolean): void {
     if (this.nodes.length === 0 && this.cells.length > 0) this.build();
     let at = 0;
     while (at < this.nodes.length) {
@@ -170,35 +180,18 @@ class CellSet {
       }
       for (let i = node.first; i < node.last; i++) {
         const cell = this.sorted[i] as Cell;
-        if (cell.shown && view.intersectsSphere(cell.sphere)) cell.seen = stamp;
+        if ((fullIndex || cell.shown) && view.intersectsSphere(cell.sphere))
+          cell.seen = stamp;
       }
       at = node.next;
     }
-  }
-
-  runOrder(): RunOrder {
-    const extents = this.cells.map((cell) => {
-      let start = Infinity;
-      let end = 0;
-      for (let r = 0; r < cell.runs.length; r += 2) {
-        start = Math.min(start, cell.runs[r] ?? 0);
-        end = Math.max(end, (cell.runs[r] ?? 0) + (cell.runs[r + 1] ?? 0));
-      }
-      return { start, end, cell };
-    });
-    extents.sort((a, b) => a.start - b.start);
-    return {
-      starts: Int32Array.from(extents, (extent) => extent.start),
-      ends: Int32Array.from(extents, (extent) => extent.end),
-      cells: extents.map((extent) => extent.cell),
-    };
   }
 
   get cellCount(): number {
     return this.cells.length;
   }
 
-  look(frustum: SphereTest): boolean {
+  look(frustum: SphereTest, margin = 0): boolean {
     if (this.nodes.length === 0 && this.cells.length > 0) this.build();
     const tally = this.tally;
     tally.entered = false;
@@ -206,7 +199,20 @@ class CellSet {
     tally.total = 0;
     let at = 0;
     while (at < this.nodes.length) at = this.visit(at, frustum);
+    if (margin > 0 && this.changed()) this.includeNearby(frustum, margin);
     return this.changed();
+  }
+
+  private includeNearby(frustum: SphereTest, margin: number): void {
+    const { bounds, tally } = this;
+    if (tally.entered) for (const node of this.nodes) node.quiet = false;
+    for (const cell of this.cells) {
+      if (cell.visible || (!tally.entered && !cell.shown)) continue;
+      bounds.copy(cell.sphere);
+      bounds.radius += margin;
+      cell.visible = frustum.intersectsSphere(bounds);
+      if (cell.shown && cell.visible) tally.stale -= cell.size;
+    }
   }
 
   private changed(): boolean {
@@ -266,6 +272,7 @@ function widestAxis(cells: Cell[]): "x" | "y" | "z" {
 
 function addRun(cell: Cell, start: number, count: number): void {
   const last = cell.runs.length - 2;
+  if (last < 0) cell.first = start;
   if (
     last >= 0 &&
     (cell.runs[last] ?? 0) + (cell.runs[last + 1] ?? 0) === start
@@ -344,12 +351,11 @@ function boundCell(
   cell.sphere.radius = Math.sqrt(furthest);
 }
 
-function seenSpans(order: RunOrder, stamp: number): [number, number][] {
+function seenSpans(cells: Cell[], stamp: number): [number, number][] {
   const spans: [number, number][] = [];
-  for (let i = 0; i < order.starts.length; i++) {
-    if (order.cells[i]?.seen !== stamp) continue;
-    const start = order.starts[i] ?? 0;
-    const end = order.ends[i] ?? 0;
+  for (const cell of cells) {
+    if (cell.seen !== stamp) continue;
+    const { first: start, end } = cell;
     const last = spans[spans.length - 1];
     if (last && start <= last[1]) last[1] = Math.max(last[1], end);
     else spans.push([start, end]);
@@ -380,6 +386,22 @@ function capped(merged: [number, number][]): [number, number][] {
   return result;
 }
 
+function selectedSpans(set: CellSet): [number, number][] {
+  const { cells, spans } = set;
+  for (const cell of cells) cell.shown = cell.visible;
+  const selected: [number, number][] = [];
+  for (let i = 0; i + 2 < spans.length; i += 2) {
+    const cell = cells[Number(spans[i + 1])] as Cell;
+    if (!cell.shown) continue;
+    const first = Number(spans[i]);
+    const end = Number(spans[i + 2]);
+    const last = selected[selected.length - 1];
+    if (last && first - last[1] < splitGap) last[1] = end;
+    else selected.push([first, end]);
+  }
+  return capped(selected);
+}
+
 function markUpload(
   index: THREE.BufferAttribute,
   start: number,
@@ -396,7 +418,8 @@ function flipCells(
   source: Uint16Array | Uint32Array | Float32Array,
   target: THREE.TypedArray,
   upload: (start: number, count: number) => void,
-): number {
+): [number, number] {
+  let first = source.length;
   let end = 0;
   for (const cell of cells) {
     if (cell.visible !== cell.shown) {
@@ -410,9 +433,12 @@ function flipCells(
       }
       cell.shown = cell.visible;
     }
-    if (cell.shown) end = Math.max(end, cell.end);
+    if (cell.shown) {
+      first = Math.min(first, cell.first);
+      end = Math.max(end, cell.end);
+    }
   }
-  return end;
+  return [Math.min(first, end), end];
 }
 
 function meanOf(
@@ -436,35 +462,40 @@ function binned(
   const { array, stride, offset } = points;
   const at = (i: number) => (source[i] ?? 0) * stride + offset;
   const set = new CellSet();
+  const spans: number[] = [];
+  let last: Cell | null = null;
   for (let i = 0; i < source.length; i += 3) {
     const corners: [number, number, number] = [at(i), at(i + 1), at(i + 2)];
     const cell = set.slot(
       cellKey(meanOf(array, corners, 0), meanOf(array, corners, 2), cellSize),
     );
+    if (cell !== last) spans.push(i, cell.id);
+    last = cell;
     addRun(cell, i, 3);
   }
+  spans.push(source.length);
+  set.spans = Uint32Array.from(spans);
   for (const cell of set.cells) boundCell(cell, points, source);
   return set;
 }
 
-function cellOrder(set: CellSet, triangles: number): Cell[] {
-  const order = new Array<Cell>(triangles);
-  for (const cell of set.cells)
-    for (let r = 0; r < cell.runs.length; r += 2) {
-      const first = (cell.runs[r] ?? 0) / 3;
-      const count = (cell.runs[r + 1] ?? 0) / 3;
-      for (let i = 0; i < count; i++) order[first + i] = cell;
-    }
-  return order;
+function moved(cell: Cell, count: number, previous: number): boolean {
+  return cell.visible && (!cell.shown || count !== previous);
+}
+
+function appendSpan(cell: Cell, count: number, size: number): number {
+  if (!cell.visible) return count;
+  cell.first = Math.min(cell.first, count);
+  cell.end = count + size;
+  return cell.end;
 }
 
 export class CulledMesh {
   private readonly set: CellSet;
-  private readonly source: Uint16Array | Uint32Array;
+  private source: Uint16Array | Uint32Array;
   private readonly index: THREE.BufferAttribute;
-  private readonly order: Cell[];
   private narrow: THREE.Mesh | null = null;
-  private runOrder: RunOrder | null = null;
+  private grouped = false;
   private stamp = 0;
   private shown = true;
 
@@ -481,7 +512,6 @@ export class CulledMesh {
       like?.cellSize === cellSize
         ? like.set.twin()
         : binned(mesh.geometry.getAttribute("position"), this.source, cellSize);
-    this.order = inPlace ? [] : cellOrder(this.set, this.source.length / 3);
     mesh.frustumCulled = false;
   }
 
@@ -490,7 +520,7 @@ export class CulledMesh {
   }
 
   keep(kept: Set<unknown>): void {
-    kept.add(this.index);
+    if (!this.grouped) kept.add(this.index);
   }
 
   addNarrowView(): void {
@@ -511,7 +541,19 @@ export class CulledMesh {
     copy.visible = false;
     this.mesh.parent?.add(copy);
     this.narrow = copy;
-    this.runOrder = this.set.runOrder();
+    const { material } = this.mesh;
+    if (
+      this.inPlace ||
+      this.index.count < groupedTriangles * 3 ||
+      Array.isArray(material) ||
+      material.transparent
+    )
+      return;
+    this.grouped = true;
+    this.source = new Uint16Array();
+    this.mesh.material = [material];
+    this.mesh.geometry.clearGroups();
+    this.mesh.geometry.addGroup(0, this.index.count, 0);
   }
 
   focus(view: SphereTest | null): void {
@@ -523,19 +565,17 @@ export class CulledMesh {
       return;
     }
     this.stamp += 1;
-    this.set.gather(view, this.stamp);
+    this.set.gather(view, this.stamp, this.grouped);
     const { geometry } = narrow;
     geometry.clearGroups();
-    const order = this.runOrder;
-    if (!order) return;
-    for (const [start, end] of capped(seenSpans(order, this.stamp)))
+    for (const [start, end] of capped(seenSpans(this.set.cells, this.stamp)))
       geometry.addGroup(start, end - start, 0);
     this.shown = this.mesh.visible;
     this.mesh.visible = false;
     narrow.visible = geometry.groups.length > 0;
   }
 
-  private collapse(): number {
+  private collapse(): [number, number] {
     return flipCells(
       this.set.cells,
       this.source,
@@ -546,29 +586,53 @@ export class CulledMesh {
     );
   }
 
-  private compact(): number {
+  private compact(): [number, number] {
     const target = this.index.array;
     const { source } = this;
-    for (const cell of this.set.cells) cell.shown = cell.visible;
+    const { cells, spans } = this.set;
+    for (const cell of cells) cell.first = Infinity;
     let count = 0;
-    for (let triangle = 0; triangle < this.order.length; triangle++) {
-      if (!this.order[triangle]?.shown) continue;
-      const i = triangle * 3;
-      target[count++] = source[i] ?? 0;
-      target[count++] = source[i + 1] ?? 0;
-      target[count++] = source[i + 2] ?? 0;
+    let oldCount = 0;
+    let start = -1;
+    let first = Infinity;
+    let end = 0;
+    for (let i = 0; i < spans.length - 1; i += 2) {
+      const at = Number(spans[i]);
+      const size = Number(spans[i + 2]) - at;
+      const cell = cells[Number(spans[i + 1])] as Cell;
+      if (moved(cell, count, oldCount)) {
+        if (start < 0) start = at;
+        first = Math.min(first, count);
+        end = count + size;
+      } else if (start >= 0) {
+        target.set(source.subarray(start, at), count - (at - start));
+        start = -1;
+      }
+      if (cell.shown) oldCount += size;
+      count = appendSpan(cell, count, size);
     }
-    this.index.clearUpdateRanges();
-    markUpload(this.index, 0, count);
-    return count;
+    if (start >= 0)
+      target.set(source.subarray(start), count - (source.length - start));
+    for (const cell of cells) cell.shown = cell.visible;
+    if (end > first) markUpload(this.index, first, end - first);
+    return [0, count];
   }
 
-  update(frustum: SphereTest): void {
-    if (!this.set.look(frustum)) return;
-    const count = this.inPlace ? this.collapse() : this.compact();
-    this.index.needsUpdate = true;
-    this.mesh.geometry.setDrawRange(0, count);
-    this.mesh.visible = count > 0;
+  update(frustum: SphereTest, forward = frustum): void {
+    const margin = this.narrow && !this.inPlace ? aheadMargin : 0;
+    if (!this.set.look(this.grouped ? forward : frustum, margin)) return;
+    if (this.grouped) {
+      const { geometry } = this.mesh;
+      geometry.clearGroups();
+      for (const [start, end] of selectedSpans(this.set))
+        geometry.addGroup(start, end - start, 0);
+      this.mesh.visible = geometry.groups.length > 0;
+      return;
+    }
+    const [first, end] = this.inPlace ? this.collapse() : this.compact();
+    if (this.index.updateRanges.length) this.index.needsUpdate = true;
+    this.mesh.geometry.setDrawRange(first, end - first);
+    this.mesh.visible = end > first;
   }
 }
 
@@ -609,7 +673,7 @@ export class CulledForest {
   update(frustum: SphereTest): void {
     if (!this.set.look(frustum)) return;
     const { instanceMatrix } = this.mesh;
-    const end = flipCells(
+    const [, end] = flipCells(
       this.set.cells,
       this.source,
       instanceMatrix.array,
@@ -674,9 +738,12 @@ export class WorldCuller {
     const { index, boundingSphere } = mesh.geometry;
     if (!index || index.count / 3 < minTriangles) return;
     const radius = boundingSphere?.radius ?? 0;
-    const cell = radius < smallMeshRadius ? smallCell : largeCell;
+    const cell =
+      radius < smallMeshRadius
+        ? smallCell
+        : Math.max(largeCell, (radius * 2) / cellsAcross);
     if (radius < cell) return;
-    const seen = new CulledMesh(mesh, cell, true);
+    const seen = new CulledMesh(mesh, cell, index.count < compactTriangles * 3);
     if (mesh.castShadow) {
       let like = seen;
       const reach = this.nearCaster(mesh);
@@ -710,11 +777,12 @@ export class WorldCuller {
       if (item instanceof CulledMesh) item.focus(view);
   }
 
-  update(main: SphereTest, cascades: SphereTest[]): void {
-    for (const item of this.seen) item.update(main);
+  update(main: SphereTest, cascades: ShadowView[], forward = main): void {
+    for (const item of this.seen) item.update(main, forward);
     this.cast.forEach((items, cascade) => {
       const view = cascades[cascade];
-      if (view) for (const item of items) item.update(view);
+      if (!view || view.needsUpdate?.() === false) return;
+      for (const item of items) item.update(view);
     });
   }
 }

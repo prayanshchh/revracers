@@ -5,6 +5,7 @@ import {
   type DeliveryResult,
   Outbox,
   type PendingCall,
+  lapReference,
   RaceLog,
 } from "../../apps/client/src/game/race-log.ts";
 
@@ -194,7 +195,9 @@ describe("RaceLog", () => {
 
   test("a personal best sends its sectors and an exact sum", async () => {
     const { calls, log } = recording();
-    log.personalBest({ trace: [0, 1, 2], sectors: [30.0004, 31.5, 30.623] });
+    log.personalBest(
+      lapReference({ trace: [0, 1, 2], sectors: [30.0004, 31.5, 30.623] }),
+    );
     await settled();
     expect(calls[0]?.path).toBe(`/api/references/${race.track}/${race.car}`);
     expect(calls[0]?.body).toMatchObject({

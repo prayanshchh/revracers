@@ -1,8 +1,18 @@
+import { instancedGeometry } from "./merge.ts";
 import * as THREE from "three/webgpu";
-import { attribute, float, mix, vec3 } from "three/tsl";
+import {
+  attribute,
+  float,
+  Fn,
+  mat3,
+  mix,
+  normalLocal,
+  positionLocal,
+  vec3,
+} from "three/tsl";
 
 export const parkedStride = 6;
-const regionSize = 800;
+const regionSize = 400;
 
 interface Body {
   length: number;
@@ -174,7 +184,20 @@ function parkedMaterial(): THREE.MeshStandardNodeMaterial {
     metalness: 0.25,
   });
   const tint = attribute("glazed", "float");
-  paint.colorNode = mix(vec3(1), vec3(0.06, 0.075, 0.095), tint.mul(0.9));
+  const origin = attribute("parkOrigin", "vec4");
+  const colour = attribute("parkColour", "vec4");
+  paint.positionNode = Fn(() => {
+    const rotation = mat3(
+      vec3(origin.w, 0, colour.w.negate()),
+      vec3(0, 1, 0),
+      vec3(colour.w, 0, origin.w),
+    );
+    normalLocal.assign(rotation.mul(normalLocal).normalize());
+    return rotation.mul(positionLocal).add(origin.xyz);
+  })();
+  paint.colorNode = mix(vec3(1), vec3(0.06, 0.075, 0.095), tint.mul(0.9)).mul(
+    colour.xyz,
+  );
   paint.roughnessNode = mix(float(0.42), float(0.06), tint);
   paint.metalnessNode = mix(float(0.25), float(0.6), tint);
   return paint;
@@ -187,13 +210,10 @@ function field(values: Float32Array, at: number): number {
 interface Parked {
   at: THREE.Vector3;
   turn: number;
-  body: Body;
-  kind: number;
   paint: [number, number, number];
 }
 
 function parkedAt(values: Float32Array, source: number): Parked {
-  const kind = Math.round(field(values, source + 4));
   return {
     at: new THREE.Vector3(
       field(values, source),
@@ -201,8 +221,6 @@ function parkedAt(values: Float32Array, source: number): Parked {
       -field(values, source + 1),
     ),
     turn: field(values, source + 3),
-    body: bodies[kind] ?? sedan,
-    kind,
     paint: paints[Math.round(field(values, source + 5))] ?? [0.5, 0.5, 0.5],
   };
 }
@@ -219,8 +237,12 @@ function grouped(
   key: (source: number) => string,
 ): Map<string, number[]> {
   const groups = new Map<string, number[]>();
-  for (let i = 0; i + parkedStride <= values.length; i += parkedStride)
-    groups.set(key(i), [...(groups.get(key(i)) ?? []), i]);
+  for (let i = 0; i + parkedStride <= values.length; i += parkedStride) {
+    const id = key(i);
+    const group = groups.get(id) ?? [];
+    group.push(i);
+    groups.set(id, group);
+  }
   return groups;
 }
 
@@ -241,30 +263,38 @@ function region(
   group.position.copy(origin);
   const byKind = new Map<number, number[]>();
   for (const source of indices) {
-    const kind = parkedAt(values, source).kind;
-    byKind.set(kind, [...(byKind.get(kind) ?? []), source]);
+    const kind = Math.round(field(values, source + 4));
+    const sources = byKind.get(kind) ?? [];
+    sources.push(source);
+    byKind.set(kind, sources);
   }
-  const matrix = new THREE.Matrix4();
-  const turn = new THREE.Quaternion();
-  const yAxis = new THREE.Vector3(0, 1, 0);
-  const unit = new THREE.Vector3(1, 1, 1);
-  const colour = new THREE.Color();
   for (const [kind, sources] of byKind) {
     const shell = shells[kind] ?? shells[0];
     if (!shell) continue;
-    const mesh = new THREE.InstancedMesh(shell, shade, sources.length);
+    const geometry = instancedGeometry(shell, sources.length);
+    const places = new THREE.InstancedBufferAttribute(
+      new Float32Array(sources.length * 4),
+      4,
+    );
+    const colours = new THREE.InstancedBufferAttribute(
+      new Float32Array(sources.length * 4),
+      4,
+    );
+    const bounds = new THREE.Sphere();
     sources.forEach((source, k) => {
       const car = parkedAt(values, source);
-      turn.setFromAxisAngle(yAxis, car.turn);
-      mesh.setMatrixAt(
-        k,
-        matrix.compose(car.at.clone().sub(origin), turn, unit),
-      );
-      mesh.setColorAt(k, colour.setRGB(...car.paint));
+      const at = car.at.sub(origin);
+      places.setXYZW(k, at.x, at.y, at.z, Math.cos(car.turn));
+      colours.setXYZW(k, ...car.paint, Math.sin(car.turn));
+      bounds.expandByPoint(at);
     });
-    mesh.computeBoundingSphere();
-    mesh.castShadow = false;
-    mesh.receiveShadow = false;
+    if (!shell.boundingSphere) shell.computeBoundingSphere();
+    const body = shell.boundingSphere;
+    if (body) bounds.radius += body.center.length() + body.radius;
+    geometry.boundingSphere = bounds;
+    geometry.setAttribute("parkOrigin", places);
+    geometry.setAttribute("parkColour", colours);
+    const mesh = new THREE.Mesh(geometry, shade);
     mesh.name = "parked cars";
     group.add(mesh);
   }

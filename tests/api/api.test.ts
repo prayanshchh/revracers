@@ -37,6 +37,34 @@ const backends: [string, () => Db][] = [
 const newKey = () => randomBytes(32).toString("base64url");
 const uuid = () => crypto.randomUUID();
 
+test("one Worker router keeps concurrent requests on their own database connections", async () => {
+  const routes = createApi();
+  const first = embeddedDb();
+  const second = embeddedDb();
+  const key = newKey();
+  const join = async (db: Db) => {
+    const response = await routes.request(
+      "/api/players",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ key }),
+      },
+      { db },
+    );
+    const { driver } = (await response.json()) as { driver: { id: string } };
+    return driver.id;
+  };
+  try {
+    await Promise.all([migrate(first), migrate(second)]);
+    const [a, b] = await Promise.all([join(first), join(second)]);
+    expect(a).not.toBe(b);
+    expect(await Promise.all([join(second), join(first)])).toEqual([b, a]);
+  } finally {
+    await Promise.all([first.close(), second.close()]);
+  }
+});
+
 describe.each(backends)("api on %s", (_name, open) => {
   let db: Db;
   let app: ReturnType<typeof createApi>;
@@ -260,6 +288,37 @@ describe.each(backends)("api on %s", (_name, open) => {
   });
 
   describe("laps", () => {
+    test("a combined lap validates the whole input and enforces session ownership", async () => {
+      const driver = await signedUp();
+      const other = await signedUp();
+      const id = uuid();
+      const url = `/api/sessions/${id}/laps/1/record`;
+      const body = {
+        session: session(),
+        lap: lap(90_000, [30_000, 30_000, 30_000]),
+      };
+      expect((await client().call("PUT", url, body)).status).toBe(401);
+      expect(
+        (await driver.call("PUT", url, { ...body, reference: {} })).status,
+      ).toBe(400);
+      for (const trace of ["A", "AA=="]) {
+        const { track, car } = body.session;
+        const timing = { ...body.lap, trace };
+        const reference = { track, car, timing };
+        const reply = await driver.call("PUT", url, { ...body, reference });
+        expect(reply.status).toBe(400);
+        expect(await reply.json()).toMatchObject({ field: "trace" });
+      }
+      expect(
+        (await driver.call("GET", `/api/profile/sessions/${id}`)).status,
+      ).toBe(404);
+      expect((await driver.call("PUT", url, body)).status).toBe(200);
+      expect((await other.call("PUT", url, body)).status).toBe(404);
+      expect((await other.call("PUT", url, { lap: body.lap })).status).toBe(
+        404,
+      );
+    });
+
     test("resending a lap after a lost reply does not duplicate it", async () => {
       const driver = await signedUp();
       const id = await startSession(driver);
@@ -411,6 +470,40 @@ describe.each(backends)("api on %s", (_name, open) => {
       );
       const stored = await driver.json<Stored>("GET", url);
       expect(stored.reference?.trace).toBe(trace);
+    });
+
+    test("reuses an unchanged private trace and revalidates sector improvements", async () => {
+      const driver = await signedUp();
+      const id = await startSession(driver);
+      await driver.json(
+        "PUT",
+        url,
+        reference(90_000, [30_000, 30_000, 30_000]),
+      );
+      const first = await driver.call("GET", url);
+      const tag = first.headers.get("etag");
+      expect(tag).toBeTruthy();
+      expect(first.headers.get("cache-control")).toBe("private, no-cache");
+      expect(first.headers.get("vary")).toBe("Authorization");
+      const check = { "if-none-match": tag ?? "" };
+      const same = await driver.call("GET", url, undefined, check);
+      expect(same.status).toBe(304);
+      expect(await same.text()).toBe("");
+      await driver.json(
+        "PUT",
+        `/api/sessions/${id}/laps/1`,
+        lap(91_000, [29_000, 30_000, 32_000]),
+      );
+      const updated = await driver.call("GET", url, undefined, check);
+      expect(updated.status).toBe(200);
+      expect(updated.headers.get("etag")).not.toBe(tag);
+      expect(await updated.json()).toMatchObject({
+        reference: { trace, bestSectorsMs: [29_000, 30_000, 30_000] },
+      });
+      const other = await signedUp();
+      expect(
+        await (await other.call("GET", url, undefined, check)).json(),
+      ).toEqual({ reference: null });
     });
 
     test("only a faster lap replaces the reference", async () => {

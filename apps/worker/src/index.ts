@@ -23,6 +23,7 @@ const padWait = 20_000;
 const oldGameHold = 270_000;
 const oldPhoneHold = 270_000;
 const noGame = 404;
+const routes = createApi();
 let migrated = false;
 
 export class PadRoom extends DurableObject<Env> {
@@ -111,7 +112,7 @@ async function api(
       await migrate(db);
       migrated = true;
     }
-    return await createApi(db).fetch(request);
+    return await routes.fetch(request, { db });
   } finally {
     ctx.waitUntil(db.close());
   }

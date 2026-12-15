@@ -44,7 +44,7 @@ const raceOnly = [
   /^\/assets\/crowd-[\w-]+\.bin$/,
   /^\/assets\/hill-country-[\w-]+\.xml$/,
   /^\/assets\/cockpit-[\w-]+\.bin$/,
-  /^\/assets\/lod-[\w-]+\.bin$/,
+  /^\/assets\/(grid|lod)-[\w-]+\.(bin|glb)$/,
   /^\/loading\//,
 ];
 
@@ -182,12 +182,33 @@ test.describe("first visit", () => {
         const bytes = content.reduce((sum, file) => sum + file.bytes, 0);
         expect(content.length).toBeGreaterThan(10);
         expect(bytes).toBeLessThan(contentBudget);
+        expect(
+          content.filter((file) => file.path.endsWith(".track")),
+        ).toHaveLength(1);
+        expect(
+          content.filter((file) => file.path.endsWith(".pack")),
+        ).toHaveLength(1);
+        expect(
+          content.filter((file) => file.path.endsWith(".pave")),
+        ).toHaveLength(1);
         for (const file of files)
           for (const pattern of raceOnly)
             expect(file.path, "a race file on the first screen").not.toMatch(
               pattern,
             );
       });
+
+    test("the original pavement still loads if the packed tile cannot be decoded", async ({
+      page,
+    }) => {
+      const fallback = page.waitForResponse(/\/pavement-[\w-]+\.png$/);
+      await page.route(/\.pave$/, (route) =>
+        route.fulfill({ body: "bad tile" }),
+      );
+      await page.goto("/?debug");
+      expect((await fallback).ok()).toBe(true);
+      await running(page);
+    });
 
     test("a new player's first frame builds its shaders side by side instead of one after another", async ({
       page,
@@ -279,7 +300,7 @@ test.describe("first visit", () => {
               /\/road-[\w-]+\.glb$/,
               /\/car-[\w-]+\.glb$/,
               /\/circuit-clear-[\w-]+\.hdr$/,
-              /\/lod-[\w-]+\.glb$/,
+              /\/grid-[\w-]+\.bin$/,
             ].every((pattern) => paths.some((path) => pattern.test(path)));
           },
           { timeout: 240_000, intervals: [2000] },

@@ -1,24 +1,17 @@
-import { warm } from "./asset-store.ts";
-import { circuitOf, engineDownloads, venues } from "./circuits.ts";
+import { savingData, warm } from "./asset-store.ts";
+import { circuitOf, engineDownloads } from "./circuits.ts";
 import { startHour } from "./event-art.ts";
 import type { WebGPURenderer } from "three/webgpu";
 import { forgetPrimed } from "./prime.ts";
 import { raceFiles, sceneFiles } from "./race-files.ts";
 import { groundPrimes, primeGround } from "./scene.ts";
 import { carOf, type Settings, tracks } from "./settings.ts";
-import {
-  primeSky,
-  skyDownloads,
-  skyFor,
-  skyNames,
-  skyPrimes,
-} from "./skybox.ts";
-import { musicFiles } from "./sound/music.ts";
-import { upgradeAll, upgradeFiles } from "./upgrades.ts";
+import { primeSky, skyFor, skyPrimes } from "./skybox.ts";
+import { upgradeAll } from "./upgrades.ts";
 
 function skyOf(settings: Settings, trackHour: number, now: Date): string[] {
   const hour = startHour(settings.timeOfDay, trackHour, now);
-  return hour === null ? skyDownloads(["circuit"]) : skyFor(hour);
+  return hour === null ? [] : skyFor(hour);
 }
 
 export function eventFiles(settings: Settings, now = new Date()): string[] {
@@ -43,19 +36,10 @@ export function loadingFiles(settings: Settings, now = new Date()): string[] {
   ];
 }
 
-function everyRace(team: string): string[] {
-  return [
-    ...venues().flatMap((circuit) => raceFiles(circuit, team, [])),
-    ...skyDownloads(["circuit"]),
-    ...musicFiles(),
-    ...skyDownloads([...skyNames]),
-  ];
-}
-
 export type EventStep = "hub" | "circuits" | "conditions" | "settings";
 
 export function warmEvent(settings: Settings): void {
-  warm(eventFiles(settings), true);
+  warm(savingData() ? [] : eventFiles(settings));
 }
 
 export function dropPrimes(): void {
@@ -68,7 +52,7 @@ export function primeEvent(
   step: EventStep,
 ): void {
   const track = tracks.find((each) => each.id === settings.track);
-  if (!track || step === "hub" || step === "circuits") return;
+  if (!track || step === "hub" || step === "circuits" || savingData()) return;
   const circuit = circuitOf(track.id);
   const hour = startHour(settings.timeOfDay, track.hour, new Date());
   const sky = step === "settings" && hour !== null;
@@ -82,14 +66,9 @@ export function primeEvent(
 }
 
 export async function warmGame(
-  settings: Settings,
+  settings: Settings | null,
   upgraded: () => void,
 ): Promise<void> {
-  const files = [
-    ...upgradeFiles(),
-    ...eventFiles(settings),
-    ...everyRace(carOf(settings).id),
-  ];
   if ((await upgradeAll()) > 0) upgraded();
-  warm(files);
+  if (settings) warmEvent(settings);
 }

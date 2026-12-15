@@ -1,5 +1,11 @@
+import { compactTrace, expandTrace } from "../../../trace-codec.ts";
 import { PlayerError } from "./player-error.ts";
-import { type Deliver, Outbox } from "./race-log.ts";
+import {
+  type Deliver,
+  type PendingCall,
+  type LapReference,
+  Outbox,
+} from "./race-log.ts";
 
 export interface Driver {
   id: string;
@@ -19,12 +25,12 @@ export interface DriverProfile {
   team: string;
 }
 
-export interface ServerReference {
-  timeMs: number;
-  sectorsMs: number[];
+export interface ServerReference extends LapReference {
   bestSectorsMs: number[];
-  trace: string;
 }
+
+type WireReference =
+  ServerReference | (Omit<ServerReference, "trace"> & { traceDeltas: string });
 
 export interface PersonalBest {
   track: string;
@@ -117,7 +123,10 @@ async function request<T>(
       : {
           method,
           signal,
-          headers: headers(true),
+          headers:
+            path === "/api/players"
+              ? { "content-type": "application/json" }
+              : headers(true),
           body: JSON.stringify(body),
         };
   const response = await fetch(path, init).catch(() => {
@@ -147,12 +156,14 @@ export const api = {
       .driver;
   },
   async reference(track: string, car: string): Promise<ServerReference | null> {
-    return (
-      await request<{ reference: ServerReference | null }>(
-        "GET",
-        `/api/references/${track}/${car}`,
-      )
-    ).reference;
+    const { reference } = await request<{ reference: WireReference | null }>(
+      "GET",
+      `/api/references/${track}/${car}?trace=delta`,
+    );
+    if (!reference || "trace" in reference) return reference;
+    const { traceDeltas, ...rest } = reference;
+    const trace = expandTrace(traceDeltas);
+    return trace ? { ...rest, trace } : null;
   },
   profile(): Promise<ProfileSummary> {
     return request("GET", "/api/profile");
@@ -173,15 +184,64 @@ export const api = {
   },
 };
 
+function uploadBody(call: PendingCall): unknown {
+  if (!call.path.startsWith("/api/references/")) return call.body;
+  const reference = call.body as Partial<LapReference> | null;
+  if (typeof reference?.trace !== "string") return call.body;
+  const { trace, ...rest } = reference;
+  const traceDeltas = compactTrace(trace);
+  return traceDeltas ? { ...rest, traceDeltas } : call.body;
+}
+
+const lapPath = /^\/api\/sessions\/[\da-f-]+\/laps\/\d+$/i;
+const bestPath = /^\/api\/references\/([a-z0-9-]+)\/([a-z0-9-]+)$/;
+
+function queuedBest(next: PendingCall | undefined) {
+  if (next?.method !== "PUT") return undefined;
+  const best = bestPath.exec(next.path);
+  return best
+    ? { track: best[1], car: best[2], timing: uploadBody(next) }
+    : undefined;
+}
+
+function combineLap(queue: readonly PendingCall[]) {
+  const [first, second] = queue;
+  if (first?.method !== "PUT" || second?.method !== "PUT") return null;
+  const opening = second.path.startsWith(first.path + "/laps/");
+  const lap = opening ? second : first;
+  if (!lapPath.test(lap.path)) return null;
+  const following = 1 + Number(opening);
+  const reference = queuedBest(queue[following]);
+  const count = following + Number(!!reference);
+  if (count < 2) return null;
+  const call: PendingCall = {
+    method: "PUT",
+    path: lap.path + "/record",
+    body: {
+      session: opening ? first.body : undefined,
+      lap: lap.body,
+      reference,
+    },
+  };
+  return { call, count };
+}
+
 const deliver: Deliver = async (call) => {
-  const response = await fetch(call.path, {
-    method: call.method,
-    signal: AbortSignal.timeout(requestTimeoutMs),
-    headers: headers(true),
-    body: JSON.stringify(call.body),
-  });
+  const send = (body: unknown) =>
+    fetch(call.path, {
+      method: call.method,
+      signal: AbortSignal.timeout(requestTimeoutMs),
+      headers: headers(true),
+      body: JSON.stringify(body),
+    });
+  const payload = uploadBody(call);
+  let response = await send(payload);
+  if (response.status === 400 && payload !== call.body)
+    response = await send(call.body);
   if (response.ok) return "done";
-  return response.status >= 500 || response.status === 401 ? "retry" : "drop";
+  return response.status >= 500 || [401, 408, 429].includes(response.status)
+    ? "retry"
+    : "drop";
 };
 
 const retrySeconds = 30;
@@ -217,6 +277,7 @@ export function driverOutbox(driverId: string): Outbox {
     `revracers.outbox.${driverId}`,
     localStorage,
     deliver,
+    combineLap,
   );
   window.addEventListener("online", () => {
     void outbox.flush();

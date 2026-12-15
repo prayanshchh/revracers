@@ -12,9 +12,15 @@ import { promisify } from "node:util";
 import { brotliCompress, constants } from "node:zlib";
 import type { Plugin, Rolldown } from "vite";
 import { losslessWebp, packGlb, pngInfo } from "./asset-codec.ts";
+import { packPavement } from "./pavement-codec.ts";
+import { hillModel, hillSources } from "./hill-model.ts";
 import { packSky } from "./sky-codec.ts";
+import { crowdBounds } from "./crowd-bounds.ts";
+import { groupAssets } from "./asset-groups.ts";
+import type { AssetGroup } from "./src/game/packed-files.ts";
 
 const packVersion = "1";
+const modelVersion = "2";
 const packable = /\.(?:glb|png|hdr)\?url$/;
 const compressible = /\.(?:glb|hdr|bin)$/;
 const unchanged = "unchanged";
@@ -39,11 +45,35 @@ async function store(file: string, bytes: Uint8Array): Promise<void> {
   await rename(temporary, file);
 }
 
-function pack(source: Buffer): Promise<Uint8Array | null> {
+async function pack(
+  source: Buffer,
+  hill: Awaited<ReturnType<typeof hillSources>> | null,
+): Promise<Uint8Array | null> {
   if (pngInfo(source)) return losslessWebp(source, true);
   const magic = source.subarray(0, 4).toString("latin1");
   if (magic.startsWith("#?")) return packSky(source);
-  return magic === "glTF" ? packGlb(source) : Promise.resolve(null);
+  if (magic !== "glTF") return null;
+  return packGlb(hill ? await hillModel(source, hill) : source);
+}
+
+async function packingMode(file: string, source: Buffer) {
+  const hill =
+    file.endsWith("/tracks/hill-country/road.glb") &&
+    source.toString("latin1", 0, 4) === "glTF"
+      ? await hillSources()
+      : null;
+  const pavement =
+    file.endsWith("/tracks/pavement.png") && pngInfo(source)
+      ? await readFile(new URL("./wasm/pavement.wasm", import.meta.url))
+      : null;
+  const kind = pavement
+    ? digest("stone", pavement)
+    : hill
+      ? digest("hill-v3", Buffer.concat(Object.values(hill)))
+      : path.extname(file) === ".glb"
+        ? `glb:${modelVersion}`
+        : path.extname(file);
+  return { hill, pavement, kind };
 }
 
 class AssetCache {
@@ -59,15 +89,18 @@ class AssetCache {
 
   async packed(file: string): Promise<string | null> {
     const source = await readFile(file);
-    const folder = this.entry("packed", digest(path.extname(file), source));
+    const { hill, pavement, kind } = await packingMode(file, source);
+    const folder = this.entry("packed", digest(kind, source));
     if (await stored(path.join(folder, unchanged))) return null;
     const name = path
       .basename(file)
-      .replace(/\.png$/, ".webp")
+      .replace(/\.png$/, pavement ? ".pave" : ".webp")
       .replace(/\.hdr$/, "-sky.webp");
     const target = path.join(folder, name);
     if (await stored(target)) return target;
-    const bytes = await pack(source);
+    const bytes = pavement
+      ? await packPavement(source, pavement)
+      : await pack(source, hill);
     await store(
       bytes ? target : path.join(folder, unchanged),
       bytes ?? new Uint8Array([1]),
@@ -105,7 +138,7 @@ class AssetCache {
   }
 }
 
-function assetBytes(asset: Rolldown.OutputAsset): Uint8Array {
+function assetBytes(asset: Pick<Rolldown.OutputAsset, "source">): Uint8Array {
   return typeof asset.source === "string"
     ? Buffer.from(asset.source)
     : asset.source;
@@ -113,11 +146,17 @@ function assetBytes(asset: Rolldown.OutputAsset): Uint8Array {
 
 export function assetPack(): Plugin {
   let cache = new AssetCache("");
+  let groups: AssetGroup[] = [];
   const packing = new Map<string, Promise<string | null>>();
   return {
     name: "revracers-asset-pack",
     apply: "build",
     enforce: "pre",
+    async config() {
+      return {
+        define: { __CROWD_BOUNDS__: JSON.stringify(await crowdBounds()) },
+      };
+    },
     configResolved(config) {
       cache = new AssetCache(path.join(config.cacheDir, "revracers-assets"));
     },
@@ -133,23 +172,46 @@ export function assetPack(): Plugin {
       const packed = await packing.get(file);
       return packed ? `${packed}?url` : resolved;
     },
+    transformIndexHtml: {
+      order: "post",
+      handler(_html, context) {
+        if (!groups.length || context.path !== "/index.html") return [];
+        return [
+          {
+            tag: "script",
+            attrs: { type: "application/json", "data-asset-groups": true },
+            children: JSON.stringify(groups),
+            injectTo: "head",
+          },
+        ];
+      },
+    },
     generateBundle: {
       order: "pre",
       async handler(_options, bundle) {
         const assets = Object.values(bundle).filter(
-          (file): file is Rolldown.OutputAsset =>
-            file.type === "asset" && compressible.test(file.fileName),
+          (file): file is Rolldown.OutputAsset => file.type === "asset",
         );
+        const packed = groupAssets(assets);
+        groups = packed.map((group) => group.index);
+        const archives = packed.map(({ index, bytes }) => ({
+          fileName: `assets/${index.file}`,
+          source: bytes,
+        }));
+        for (const archive of archives)
+          this.emitFile({ type: "asset", ...archive });
         await Promise.all(
-          assets.map(async (asset) => {
-            const squeezed = await cache.brotli(assetBytes(asset));
-            if (squeezed)
-              this.emitFile({
-                type: "asset",
-                fileName: `${asset.fileName}.br`,
-                source: squeezed,
-              });
-          }),
+          [...assets, ...archives]
+            .filter((asset) => compressible.test(asset.fileName))
+            .map(async (asset) => {
+              const squeezed = await cache.brotli(assetBytes(asset));
+              if (squeezed)
+                this.emitFile({
+                  type: "asset",
+                  fileName: `${asset.fileName}.br`,
+                  source: squeezed,
+                });
+            }),
         );
         await cache.prune();
       },

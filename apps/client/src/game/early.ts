@@ -1,8 +1,12 @@
+import { hrefOf, releaseGroups } from "./packed-files.ts";
 const early = new Map<string, Promise<Response>>();
 const nativeFetch = globalThis.fetch.bind(globalThis);
 
-async function buffered(url: string): Promise<Response> {
-  const response = await nativeFetch(url);
+async function buffered(
+  url: string,
+  priority: RequestPriority,
+): Promise<Response> {
+  const response = await nativeFetch(url, { priority });
   return new Response(await response.arrayBuffer(), {
     status: response.status,
     statusText: response.statusText,
@@ -10,24 +14,17 @@ async function buffered(url: string): Promise<Response> {
   });
 }
 
-function holdEarly(urls: string[]): Promise<unknown>[] {
-  const pending: Promise<unknown>[] = [];
+export function fetchEarly(
+  urls: string[],
+  priority: RequestPriority = "auto",
+): void {
   for (const url of urls) {
-    const href = new URL(url, location.href).href;
+    const href = hrefOf(url);
     if (early.has(href)) continue;
-    const held = buffered(href);
+    const held = buffered(href, priority);
     held.catch(() => undefined);
     early.set(href, held);
-    pending.push(held.catch(() => undefined));
   }
-  return pending;
-}
-
-export function fetchEarly(...waves: string[][]): void {
-  void waves.reduce<Promise<unknown>>(
-    (previous, wave) => previous.then(() => Promise.all(holdEarly(wave))),
-    Promise.resolve(),
-  );
 }
 
 export function takeEarly(href: string): Promise<Response> | null {
@@ -39,4 +36,5 @@ export function takeEarly(href: string): Promise<Response> | null {
 
 export function dropEarly(): void {
   early.clear();
+  releaseGroups();
 }

@@ -119,6 +119,8 @@ pnpm run test       # Vitest, including engine tests against the WebAssembly bui
 pnpm run test:e2e   # Playwright browser tests
 ```
 
+See [measuring game performance](docs/performance.md) to compare startup time, downloads and GPU work between builds.
+
 ## Credits and licence
 
 RevRacers code is free software under the [GNU General Public License v3.0 or later](LICENSE). It includes Speed Dreams, which is licensed under the GNU GPL v2 or later.
