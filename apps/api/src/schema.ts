@@ -82,4 +82,9 @@ export const migrations = [
     ADD COLUMN IF NOT EXISTS legacy_sectors boolean NOT NULL DEFAULT false;
   UPDATE laps SET legacy_sectors = true WHERE track = 'hill-country';
   `,
+  `
+  ALTER TABLE laps ADD COLUMN IF NOT EXISTS flashback boolean NOT NULL DEFAULT false;
+  CREATE INDEX IF NOT EXISTS laps_leaderboard
+    ON laps (track, car, driver_id, time_ms) WHERE valid AND NOT flashback;
+  `,
 ];

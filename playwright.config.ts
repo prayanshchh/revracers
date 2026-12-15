@@ -32,7 +32,11 @@ export default defineConfig({
     baseURL: "http://127.0.0.1:4173",
     channel: "chrome",
     launchOptions: {
-      args: process.platform === "linux" ? softwareGpuArguments : [],
+      args: [
+        "--mute-audio",
+        "--disable-speech-api",
+        ...(process.platform === "linux" ? softwareGpuArguments : []),
+      ],
     },
   },
   projects: [

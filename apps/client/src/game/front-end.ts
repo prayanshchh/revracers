@@ -2,11 +2,11 @@ import { api, type Driver, type DriverProfile, rememberDriver } from "./api.ts";
 import { ControlsScreen } from "./controls-panel.ts";
 import { CreditsScreen } from "./credits-screen.ts";
 import { button, el, loading, prompt } from "./dom.ts";
-import { countries, countryName, flagUrl, guessCountry } from "./flags.ts";
+import { countries, countryName, flagImage, guessCountry } from "./flags.ts";
 import { playerMessage } from "./player-error.ts";
-import { ProfileScreen } from "./profile-screen.ts";
+import { LeaderboardScreen } from "./leaderboard-screen.ts";
 import { type EventPick, type FootPrompt, RaceEvent } from "./race-event.ts";
-import { type Settings, trackOf } from "./settings.ts";
+import { carOf, type Settings, trackOf } from "./settings.ts";
 import { LoadBar } from "./load-bar.ts";
 import { framings, type Studio } from "./studio.ts";
 import type { EventStep } from "./warm-cache.ts";
@@ -37,13 +37,6 @@ type Keys = Record<string, () => void>;
 
 function errorText(error: unknown): string {
   return playerMessage(error, "Something went wrong. Try again.");
-}
-
-function flagImage(code: string | null, className = "flag"): HTMLImageElement {
-  const image = el("img", className);
-  image.src = flagUrl(code);
-  image.alt = countryName(code);
-  return image;
 }
 
 function heading(tag: string, title: string, detail = ""): HTMLElement {
@@ -608,12 +601,17 @@ export class FrontEnd {
         },
       },
       {
-        label: "Lap Records",
-        detail: "Personal bests, sectors and past sessions",
+        label: "Leaderboards",
+        detail: "Every driver's fastest lap at each circuit",
         run: () => {
-          void new ProfileScreen(driver).run().then(() => {
-            reopen(driver);
-          });
+          void new LeaderboardScreen(
+            carOf(this.settings).car,
+            this.settings.track,
+          )
+            .run()
+            .then(() => {
+              reopen(driver);
+            });
           this.keys = {};
         },
       },
