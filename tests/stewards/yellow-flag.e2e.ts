@@ -98,6 +98,16 @@ if (process.platform !== "linux") {
     expect(
       await strip.evaluate((node) => node.scrollWidth <= node.clientWidth),
     ).toBe(true);
+    const box = await strip.boundingBox();
+    const label = await page.locator("[data-hud=rc-label]").boundingBox();
+    expect(
+      Math.abs(
+        (label?.x ?? 0) +
+          (label?.width ?? 0) / 2 -
+          (box?.x ?? 0) -
+          (box?.width ?? 0) / 2,
+      ),
+    ).toBeLessThan(2);
     await expect(page.locator("[data-hud=steward-detail]")).toContainText(
       "Keep your delta positive",
     );

@@ -639,6 +639,7 @@ button {
 
 .tower-status {
   display: flex;
+  justify-content: center;
   width: 302px;
   box-sizing: border-box;
   padding: 6px 14px;
