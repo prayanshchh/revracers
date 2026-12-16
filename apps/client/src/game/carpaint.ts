@@ -23,6 +23,7 @@ import {
   vec2,
   vec3,
   vec4,
+  renderGroup,
 } from "three/tsl";
 import { type CarLamps, lampMaterials } from "./lamps.ts";
 import { carFile } from "./teams.ts";
@@ -342,7 +343,7 @@ function weave(): Weave {
   return { tone, gloss };
 }
 
-export const carWetness = uniform(0);
+export const carWetness = uniform(0).setGroup(renderGroup);
 const skyward = cameraViewMatrix.mul(vec4(0, 0, 1, 0)).xyz;
 
 function beads() {
@@ -634,11 +635,11 @@ export interface CarMaterials {
   heat: { value: number };
 }
 
-const rev = uniform(0);
-const brakeHeat = uniform(0);
-export const rainLight = uniform(0);
+const rev = uniform(0).setGroup(renderGroup);
+const brakeHeat = uniform(0).setGroup(renderGroup);
+export const rainLight = uniform(0).setGroup(renderGroup);
 const lampColour = new THREE.Color(26, 1.4, 1.0);
-const brakeLamp = uniform(0);
+const brakeLamp = uniform(0).setGroup(renderGroup);
 brakeLamp.onObjectUpdate(({ object }) => {
   brakeLamp.value =
     (object?.userData as { lamps?: CarLamps } | undefined)?.lamps?.lit ?? 0;

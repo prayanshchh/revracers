@@ -24,6 +24,7 @@ import {
   vec2,
   vec3,
   vec4,
+  renderGroup,
 } from "three/tsl";
 import table from "../../../../content/scenery/trees/trees.json";
 import { releaseOnceUploaded } from "./preload.ts";
@@ -89,10 +90,10 @@ export function treeDownloads(kinds: Species[]): string[] {
   ]);
 }
 
-const eyeModel = uniform(new THREE.Vector3());
-const sunModel = uniform(new THREE.Vector3(0, 1, 0));
-const sunLight = uniform(new THREE.Color(1, 1, 1));
-const shadowRing = uniform(1);
+const eyeModel = uniform(new THREE.Vector3()).setGroup(renderGroup);
+const sunModel = uniform(new THREE.Vector3(0, 1, 0)).setGroup(renderGroup);
+const sunLight = uniform(new THREE.Color(1, 1, 1)).setGroup(renderGroup);
+const shadowRing = uniform(1).setGroup(renderGroup);
 
 interface Instances {
   place: THREE.InstancedBufferAttribute;

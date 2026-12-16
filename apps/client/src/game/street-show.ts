@@ -1,5 +1,13 @@
 import * as THREE from "three/webgpu";
-import { float, floor, fract, texture, uniform, vec2 } from "three/tsl";
+import {
+  float,
+  floor,
+  fract,
+  renderGroup,
+  texture,
+  uniform,
+  vec2,
+} from "three/tsl";
 import showUrl from "../../../../content/tracks/neon-boulevard/textures/night-show.mp4?url";
 
 export function nightShow() {
@@ -11,7 +19,7 @@ export function nightShow() {
   const map = new THREE.VideoTexture(video);
   map.colorSpace = THREE.SRGBColorSpace;
   map.flipY = false;
-  const live = uniform(0);
+  const live = uniform(0).setGroup(renderGroup);
   const resume = () => {
     if (document.hidden) video.pause();
     else

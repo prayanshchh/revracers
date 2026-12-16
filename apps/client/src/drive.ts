@@ -164,6 +164,7 @@ import {
   fetchAhead,
   settle,
 } from "./game/asset-store.ts";
+import { refreshAsphalt } from "./game/asphalt-pack.ts";
 import { releaseUploadedImages, useRenderer } from "./game/preload.ts";
 import { earlyRaceFiles, raceFiles } from "./game/race-files.ts";
 import {
@@ -393,6 +394,7 @@ function drawer(renderer: THREE.WebGPURenderer, scene: Scene): () => void {
   return () => {
     scene.commitMoves();
     scene.hideUnseenCrew();
+    refreshAsphalt(renderer);
     atmosphere.update(scene.atmosphere);
     atmosphere.render();
     scene.renderAuxiliary(renderer);

@@ -7,6 +7,7 @@ import {
   smoothstep,
   texture,
   uniform,
+  renderGroup,
 } from "three/tsl";
 
 export type Season = "spring" | "summer" | "autumn" | "winter";
@@ -65,11 +66,19 @@ const seasonsByMonth: Season[] = [
   "winter",
 ];
 
-export const turfTint = uniform(new THREE.Color(...looks.autumn.turf));
-export const turfDryness = uniform(looks.autumn.dryness);
-export const foliageTint = uniform(new THREE.Color(...looks.autumn.foliage));
-export const foliageTurning = uniform(looks.autumn.turning);
-export const foliageTurned = uniform(new THREE.Color(...looks.autumn.turned));
+export const turfTint = uniform(new THREE.Color(...looks.autumn.turf)).setGroup(
+  renderGroup,
+);
+export const turfDryness = uniform(looks.autumn.dryness).setGroup(renderGroup);
+export const foliageTint = uniform(
+  new THREE.Color(...looks.autumn.foliage),
+).setGroup(renderGroup);
+export const foliageTurning = uniform(looks.autumn.turning).setGroup(
+  renderGroup,
+);
+export const foliageTurned = uniform(
+  new THREE.Color(...looks.autumn.turned),
+).setGroup(renderGroup);
 
 export function seasonOf(
   choice: string,
@@ -158,8 +167,8 @@ function noiseMap(): THREE.DataTexture {
   return map;
 }
 
-const cloudShare = uniform(0);
-const cloudOffset = uniform(new THREE.Vector2());
+const cloudShare = uniform(0).setGroup(renderGroup);
+const cloudOffset = uniform(new THREE.Vector2()).setGroup(renderGroup);
 let cloudField: THREE.DataTexture | null = null;
 
 export function cloudShade(): THREE.Node<"float"> {

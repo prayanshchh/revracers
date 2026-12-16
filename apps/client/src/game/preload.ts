@@ -3,6 +3,7 @@ import PavementWorker from "./pavement-worker.ts?worker&inline";
 import * as THREE from "three/webgpu";
 import { DefaultLoadingManager } from "three/webgpu";
 import "./asset-store.ts";
+import { packAsphalt } from "./asphalt-pack.ts";
 
 const settleFrames = 3;
 let loading = 0;
@@ -307,6 +308,7 @@ export async function uploadEverything(
   });
   pipelinesReady();
   await loaded();
+  packAsphalt(renderer);
   drawEverything(scene, draw, pass);
 }
 

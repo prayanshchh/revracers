@@ -1,4 +1,5 @@
 import * as THREE from "three/webgpu";
+import { type Scatter, ScatterCuller, scatterOf } from "./scatter-culler.ts";
 
 const minTriangles = 5000;
 const compactTriangles = 15000;
@@ -8,9 +9,8 @@ const smallMeshRadius = 300;
 const smallCell = 60;
 const largeCell = 200;
 const cellsAcross = 64;
-const forestCell = 200;
+const scatterCell = 80;
 const staleShare = 0.25;
-const instanceStride = 16;
 
 interface Cell {
   id: number;
@@ -636,57 +636,6 @@ export class CulledMesh {
   }
 }
 
-export class CulledForest {
-  private readonly set = new CellSet();
-  private readonly source: Float32Array;
-
-  constructor(private readonly mesh: THREE.InstancedMesh) {
-    this.source = (mesh.instanceMatrix.array as Float32Array).slice();
-    const bounds = mesh.geometry.boundingSphere;
-    if (!bounds) throw new Error("forest mesh has no bounds");
-    const matrix = new THREE.Matrix4();
-    const placed = new THREE.Sphere();
-    const boxes = new Map<Cell, THREE.Box3>();
-    for (let i = 0; i < mesh.count; i++) {
-      mesh.getMatrixAt(i, matrix);
-      placed.copy(bounds).applyMatrix4(matrix);
-      const cell = this.set.slot(
-        cellKey(placed.center.x, placed.center.z, forestCell),
-      );
-      addRun(cell, i * instanceStride, instanceStride);
-      const box = boxes.get(cell) ?? new THREE.Box3();
-      box.union(placed.getBoundingBox(new THREE.Box3()));
-      boxes.set(cell, box);
-    }
-    boxes.forEach((box, cell) => box.getBoundingSphere(cell.sphere));
-    mesh.frustumCulled = false;
-  }
-
-  bake(): void {
-    this.set.bake(this.mesh.matrixWorld);
-  }
-
-  keep(kept: Set<unknown>): void {
-    kept.add(this.mesh.instanceMatrix);
-  }
-
-  update(frustum: SphereTest): void {
-    if (!this.set.look(frustum)) return;
-    const { instanceMatrix } = this.mesh;
-    const [, end] = flipCells(
-      this.set.cells,
-      this.source,
-      instanceMatrix.array,
-      (start, count) => {
-        instanceMatrix.addUpdateRange(start, count);
-      },
-    );
-    instanceMatrix.needsUpdate = true;
-    this.mesh.count = end / instanceStride;
-    this.mesh.visible = end > 0;
-  }
-}
-
 function copyPlacement(from: THREE.Mesh, to: THREE.Mesh): void {
   to.name = from.name;
   to.position.copy(from.position);
@@ -713,7 +662,8 @@ function casterCopy(mesh: THREE.Mesh, layer: number): THREE.Mesh {
 }
 
 export class WorldCuller {
-  private readonly seen: (CulledMesh | CulledForest)[] = [];
+  private readonly seen: CulledMesh[] = [];
+  private readonly scattered: ScatterCuller[] = [];
   private readonly cast: CulledMesh[][];
 
   constructor(
@@ -732,7 +682,7 @@ export class WorldCuller {
 
   private add(mesh: THREE.Mesh): void {
     if (mesh instanceof THREE.InstancedMesh) {
-      this.seen.push(new CulledForest(mesh as THREE.InstancedMesh));
+      this.scatter([scatterOf(mesh as THREE.InstancedMesh, scatterCell)]);
       return;
     }
     const { index, boundingSphere } = mesh.geometry;
@@ -757,28 +707,36 @@ export class WorldCuller {
     this.seen.push(seen);
   }
 
+  scatter(scattered: Scatter[]): void {
+    for (const item of scattered) this.scattered.push(new ScatterCuller(item));
+  }
+
+  private get items(): (CulledMesh | ScatterCuller)[] {
+    return [...this.seen, ...this.cast.flat(), ...this.scattered];
+  }
+
   bake(): void {
-    for (const item of [...this.seen, ...this.cast.flat()]) item.bake();
+    for (const item of this.items) item.bake();
   }
 
   retained(): Set<unknown> {
     const kept = new Set<unknown>();
-    for (const item of [...this.seen, ...this.cast.flat()]) item.keep(kept);
+    for (const item of this.items) item.keep(kept);
     return kept;
   }
 
   narrowViews(): void {
-    for (const item of this.seen)
-      if (item instanceof CulledMesh) item.addNarrowView();
+    for (const item of this.seen) item.addNarrowView();
   }
 
   focus(view: SphereTest | null): void {
-    for (const item of this.seen)
-      if (item instanceof CulledMesh) item.focus(view);
+    for (const item of this.seen) item.focus(view);
+    for (const item of this.scattered) item.focus(view !== null);
   }
 
   update(main: SphereTest, cascades: ShadowView[], forward = main): void {
     for (const item of this.seen) item.update(main, forward);
+    for (const item of this.scattered) item.update(main, forward);
     this.cast.forEach((items, cascade) => {
       const view = cascades[cascade];
       if (!view || view.needsUpdate?.() === false) return;

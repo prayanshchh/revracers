@@ -28,6 +28,7 @@ import {
   smoothstep,
   sin,
   fract,
+  renderGroup,
 } from "three/tsl";
 
 export interface CityData {
@@ -48,7 +49,7 @@ export interface CityData {
   landmarks?: Landmarks;
 }
 
-export const cityGlow = uniform(0);
+export const cityGlow = uniform(0).setGroup(renderGroup);
 
 const monorailWidth = 0.9;
 const monorailDepth = 1.7;

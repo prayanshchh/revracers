@@ -7,6 +7,7 @@ import {
   uv,
   positionWorld,
   texture,
+  renderGroup,
   uniform,
   vec2,
   vec3,
@@ -534,7 +535,7 @@ function lampRack(style: MastStyle) {
 export class Floodlights {
   readonly root = new THREE.Group();
   placed: THREE.Object3D | null = null;
-  readonly glow = uniform(0);
+  readonly glow = uniform(0).setGroup(renderGroup);
   readonly cover: THREE.Node<"float">;
   private readonly map: THREE.DataTexture;
 

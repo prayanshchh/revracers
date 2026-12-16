@@ -1,8 +1,4 @@
 import * as THREE from "three/webgpu";
-import {
-  mergeGeometries,
-  mergeVertices,
-} from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { CarEnvironment } from "./carpaint.ts";
 import {
   type CarLamps,
@@ -40,7 +36,13 @@ import {
 } from "./debris.ts";
 import { teamModel } from "./grid.ts";
 import { RearFlap } from "./rear-flap.ts";
-import { simplified, simplifiedBody, Simplifier } from "./simplify.ts";
+import {
+  FieldWheels,
+  rimColour,
+  wheelCount,
+  type WheelShape,
+} from "./field-wheels.ts";
+import { simplifiedBody, Simplifier } from "./simplify.ts";
 import type { Simplify } from "./simplify-jobs.ts";
 import type { TyreMount } from "./tyre-stones.ts";
 import { compounds } from "./tyres.ts";
@@ -53,12 +55,12 @@ import {
   tyreLook,
 } from "./tyre-paint.ts";
 
-const wheelCount = 4;
 const drawDistance = 900;
 const wheelDistance = 220;
 const shadowDistance = 90;
 const shortestFrame = 1 / 240;
 const longestFrame = 1 / 20;
+const carReach = 4;
 const wheelParts = new Set(["tyre", "rim"]);
 const referenceHeight = 2160;
 
@@ -66,13 +68,6 @@ function matrix(): THREE.Group {
   const object = new THREE.Group();
   object.matrixAutoUpdate = false;
   return object;
-}
-
-interface WheelShape {
-  meshes: THREE.Mesh[];
-  centre: THREE.Vector3;
-  radius: number;
-  width: number;
 }
 
 interface Template {
@@ -111,7 +106,6 @@ interface FieldCar {
   wheelPieces: WheelPiece[];
   lost: boolean[];
   spinning: boolean;
-  staticWheels: THREE.Object3D[];
   lamps: CarLamps;
   pastLamps: PastLamps;
   flaps: RearFlap[];
@@ -122,7 +116,6 @@ interface FieldCar {
 
 const scratch = new THREE.Matrix4();
 const sdToGltf = gltfToSdCar.clone().invert();
-const staticWheelsName = "static-wheels";
 const noSlump = wheelSlump(0, true, true);
 const lifted = new THREE.Matrix4();
 
@@ -205,108 +198,14 @@ function wheelShapes(model: THREE.Object3D): WheelShape[] {
   });
 }
 
-interface Weld {
-  merged: THREE.BufferGeometry;
-  welded: THREE.BufferGeometry;
-  levels: Map<number, Promise<THREE.BufferGeometry>>;
-}
-
-const welds: Weld[] = [];
-
-function sameValues(
-  a: THREE.BufferGeometry,
-  b: THREE.BufferGeometry,
-  name: string,
-): boolean {
-  const first = a.getAttribute(name).array;
-  const second = b.getAttribute(name).array;
-  if (first.length !== second.length) return false;
-  for (let i = 0; i < first.length; i++)
-    if (first[i] !== second[i]) return false;
-  return true;
-}
-
-function sameShape(a: THREE.BufferGeometry, b: THREE.BufferGeometry): boolean {
-  const names = Object.keys(a.attributes);
-  return (
-    !a.index &&
-    !b.index &&
-    names.length === Object.keys(b.attributes).length &&
-    names.every(
-      (name) =>
-        b.hasAttribute(name) &&
-        a.getAttribute(name).itemSize === b.getAttribute(name).itemSize &&
-        sameValues(a, b, name),
-    )
-  );
-}
-
-function weldOf(merged: THREE.BufferGeometry): Weld {
-  const known = welds.find((weld) => sameShape(weld.merged, merged));
-  if (known) return known;
-  const weld = { merged, welded: mergeVertices(merged), levels: new Map() };
-  welds.push(weld);
-  return weld;
-}
-
-async function weldedWheels(
-  merged: THREE.BufferGeometry,
-  error: number,
-  run: Simplify,
-): Promise<THREE.BufferGeometry> {
-  const weld = weldOf(merged);
-  const known = weld.levels.get(error);
-  const level = known ?? simplified(weld.welded, error, run);
-  if (!known) {
-    weld.levels.set(error, level);
-    level.catch(() => weld.levels.delete(error));
-  }
-  return (await level).clone();
-}
-
-function staticWheels(
-  wheels: WheelShape[],
-  error: number,
-  run: Simplify,
-): Promise<THREE.Mesh[]> {
-  const groups = new Map<THREE.Material, THREE.BufferGeometry[]>();
-  for (const shape of wheels)
-    for (const mesh of shape.meshes) {
-      const material = mesh.material as THREE.Material;
-      const placed = mesh.geometry
-        .clone()
-        .applyMatrix4(gltfToSdCar)
-        .translate(shape.centre.x, shape.centre.y, shape.centre.z);
-      groups.set(material, [...(groups.get(material) ?? []), placed]);
-    }
-  return Promise.all(
-    Array.from(groups, async ([material, parts]) => {
-      const merged = mergeGeometries(parts);
-      for (const part of parts) part.dispose();
-      const mesh = new THREE.Mesh(
-        await weldedWheels(merged, error, run),
-        material,
-      );
-      mesh.name = staticWheelsName;
-      return mesh;
-    }),
-  );
-}
-
 function detailModels(
   body: THREE.Object3D,
-  wheels: WheelShape[],
   run: Simplify,
 ): Promise<THREE.Object3D[]> {
   return Promise.all(
-    detailLevels.map(async ({ error, spinning }) => {
-      const [simple, fixed] = await Promise.all([
-        simplifiedBody(body, error, run),
-        spinning ? [] : staticWheels(wheels, error, run),
-      ]);
+    detailLevels.map(async ({ error }) => {
       const level = new THREE.Group();
-      level.add(simple);
-      if (fixed.length > 0) level.add(...fixed);
+      level.add(await simplifiedBody(body, error, run));
       return level;
     }),
   );
@@ -335,11 +234,32 @@ async function loadTemplate(
   return {
     body,
     wheels,
-    levels: await detailModels(body, wheels, run),
+    levels: await detailModels(body, run),
     pieces,
     axleMid: mean((shape) => shape.centre.x),
     wheelHeight: mean((shape) => shape.centre.z),
   };
+}
+
+async function fieldParts(
+  teams: string[],
+  env: CarEnvironment,
+  run: Simplify,
+): Promise<{ templates: Template[]; wheels: FieldWheels | null }> {
+  const loads = new Map<string, Promise<Template>>();
+  for (const team of teams)
+    if (!loads.has(team)) loads.set(team, loadTemplate(team, env, run));
+  const templates = await Promise.all(
+    teams.flatMap((team) => loads.get(team) ?? []),
+  );
+  const [first] = templates;
+  const rims = templates.flatMap(({ wheels: [shape] }) =>
+    shape ? [rimColour(shape)] : [],
+  );
+  const wheels = first
+    ? await FieldWheels.make(first.wheels, rims, env, run)
+    : null;
+  return { templates, wheels };
 }
 
 export class FieldCars {
@@ -352,28 +272,25 @@ export class FieldCars {
   private updatedAt = 0;
   private lampTime = 0;
   private viewHeight = referenceHeight;
+  private readonly bounds = new THREE.Sphere(new THREE.Vector3(), carReach);
+
+  private constructor(private readonly wheels: FieldWheels | null) {
+    if (wheels) this.root.add(...wheels.meshes);
+  }
 
   static async load(teams: string[], env: CarEnvironment): Promise<FieldCars> {
-    const field = new FieldCars();
-    const unique = [...new Set(teams)];
     const simplifier = new Simplifier();
-    const templates = new Map(
-      await Promise.all(
-        unique.map(
-          async (team) =>
-            [team, await loadTemplate(team, env, simplifier.run)] as [
-              string,
-              Template,
-            ],
-        ),
-      ).finally(() => {
-        simplifier.close();
-      }),
-    );
-    for (const team of teams) {
-      const template = templates.get(team);
-      if (!template) throw new Error(`no field model for ${team}`);
-      field.cars.push(field.build(template, team));
+    const { templates, wheels } = await fieldParts(
+      teams,
+      env,
+      simplifier.run,
+    ).finally(() => {
+      simplifier.close();
+    });
+    const field = new FieldCars(wheels);
+    for (const [i, team] of teams.entries()) {
+      const template = templates[i];
+      if (template) field.cars.push(field.build(template, team));
     }
     return field;
   }
@@ -391,24 +308,14 @@ export class FieldCars {
       part.traverse((object) => {
         if ((object.userData as { damage?: DamageLook }).damage)
           object.userData = { ...object.userData, damage };
-        const material = (object as THREE.Mesh).material as
-          THREE.Material | undefined;
-        if (material?.name === "tyre") object.userData = { tyre: look };
       });
     const lamps = carLamps();
     for (const part of [body, ...levels]) fitLamps(part, lamps);
     for (const level of levels) level.visible = false;
-    const staticWheels: THREE.Object3D[] = [];
-    for (const level of levels)
-      level.traverse((object) => {
-        if (object.name === staticWheelsName) staticWheels.push(object);
-      });
     model.add(body, ...levels, contact);
     root.add(model);
     const looks = template.wheels.map((_, i) => tyreLook(i));
-    const wheels = template.wheels.map((shape, i) =>
-      this.buildWheel(shape, root, looks[i] ?? look),
-    );
+    const wheels = template.wheels.map((shape) => this.buildWheel(shape, root));
     const casters: THREE.Mesh[] = [];
     root.traverse((object) => {
       const mesh = object as THREE.Mesh;
@@ -441,7 +348,6 @@ export class FieldCars {
       pieces: template.pieces,
       lost: looks.map(() => false),
       spinning: true,
-      staticWheels,
       wheelPieces: template.wheels.map((shape, i) => ({
         parts: shape.meshes.map((mesh) => ({
           geometry: mesh.geometry,
@@ -464,20 +370,8 @@ export class FieldCars {
     };
   }
 
-  private buildWheel(
-    shape: WheelShape,
-    root: THREE.Group,
-    look: TyreLook,
-  ): WheelNode {
+  private buildWheel(shape: WheelShape, root: THREE.Group): WheelNode {
     const spin = matrix();
-    for (const mesh of shape.meshes) {
-      const copy = mesh.clone();
-      copy.matrixAutoUpdate = false;
-      copy.matrix.copy(gltfToSdCar);
-      if ((mesh.material as THREE.Material).name === "tyre")
-        copy.userData = { tyre: look };
-      spin.add(copy);
-    }
     const pivot = matrix();
     pivot.matrix.makeTranslation(shape.centre);
     pivot.add(spin);
@@ -544,7 +438,6 @@ export class FieldCars {
     car.lost = car.lost.map((_, i) =>
       wheelGone(state[partIndex.suspension + i] ?? 0),
     );
-    this.showWheels(car);
     car.looks.forEach((look, i) => {
       const at = partCount + i * tyreState;
       setTreadFinish(look, state, at);
@@ -568,11 +461,28 @@ export class FieldCars {
   crewMounts(index: number): TyreMount[] | null {
     const car = this.cars[index - 1];
     if (!car) return null;
-    return car.wheels.map((wheel, i) => ({
-      spin: wheel.spin,
+    return car.wheels.map(({ spin }, i) => ({
+      spin,
+      wheel: this.looseWheel(spin, car.wheelPieces[i]),
       radius: car.radius,
       width: car.wheelPieces[i]?.width ?? 0.3,
     }));
+  }
+
+  private looseWheel(
+    spin: THREE.Object3D,
+    piece: WheelPiece | undefined,
+  ): THREE.Group {
+    const wheel = matrix();
+    wheel.matrix.copy(spin.matrix);
+    for (const part of piece?.parts ?? []) {
+      const mesh = new THREE.Mesh(part.geometry, part.material);
+      mesh.matrixAutoUpdate = false;
+      mesh.matrix.copy(part.matrix);
+      mesh.userData = { ...part.userData };
+      wheel.add(mesh);
+    }
+    return wheel;
   }
 
   setPitService(
@@ -585,12 +495,7 @@ export class FieldCars {
     if (!car) return;
     car.lift.heave = heave;
     car.lift.pitch = pitch;
-    const changed = off.some((gone, i) => gone !== car.off[i]);
     car.off = [...off];
-    car.wheels.forEach((wheel, i) => {
-      wheel.spin.visible = !car.off[i];
-    });
-    if (changed) this.showWheels(car);
   }
 
   damageOf(index: number): DamageLook | null {
@@ -621,15 +526,30 @@ export class FieldCars {
       level.visible = detail === i + 1;
     });
     car.spinning = detail === 0 || detailLevels[detail - 1]?.spinning === true;
-    this.showWheels(car);
   }
 
-  private showWheels(car: FieldCar): void {
-    const missing = car.lost.includes(true) || car.off.includes(true);
-    for (const wheels of car.staticWheels) wheels.visible = !missing;
-    car.wheels.forEach((wheel, i) => {
-      wheel.pivot.visible = (car.spinning || missing) && car.lost[i] !== true;
+  commitWheels(
+    view: { intersectsSphere(sphere: THREE.Sphere): boolean },
+    camera: THREE.Camera,
+  ): void {
+    const { wheels } = this;
+    if (!wheels) return;
+    wheels.begin(this.eye.setFromMatrixPosition(camera.matrixWorld));
+    this.cars.forEach((car, i) => {
+      if (!car.root.visible) return;
+      this.bounds.center.setFromMatrixPosition(car.root.matrixWorld);
+      if (!car.shadowOn && !view.intersectsSphere(this.bounds)) return;
+      const gone = car.lost.map((lost, k) => lost || car.off[k] === true);
+      if (car.spinning || gone.includes(true))
+        wheels.spin(
+          i,
+          car.wheels.map(({ spin }, k) => (gone[k] ? null : spin)),
+          car.looks,
+          car.shadowOn,
+        );
+      else wheels.carry(i, car.detail - 1, car.model, car.look, car.shadowOn);
     });
+    wheels.commit();
   }
 
   stepLamps(data: Float64Array, time: number): void {

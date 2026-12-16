@@ -1,5 +1,6 @@
 import { instancedGeometry } from "./merge.ts";
 import { packedFile } from "./packed-files.ts";
+import { type Scatter, scatterOf } from "./scatter-culler.ts";
 import * as THREE from "three/webgpu";
 import { alphaTestedOrder } from "./road.ts";
 import { skyIrradiance, SkyLitMaterial } from "./sky-ambient.ts";
@@ -26,6 +27,7 @@ import {
   vec2,
   vec3,
   vec4,
+  renderGroup,
 } from "three/tsl";
 import albedoUrl from "../../../../content/scenery/crowd/people.webp?url";
 import crowdFile from "../../../../content/tracks/hill-country/crowd.bin?url";
@@ -46,6 +48,7 @@ import {
 
 const stride = 8;
 const tileSize = 250;
+const patchSize = 80;
 const personHeight = 2;
 const personWidth = 1;
 const bobHeight = 0.05;
@@ -61,7 +64,7 @@ export const standingFrom = (atlasColumns * atlasRows) / views / 2;
 export const plainSprites = standingFrom - cowboyCells;
 const bounceFill = 0.5;
 const lampFill = 0.22;
-export const crowdLamps = uniform(0);
+export const crowdLamps = uniform(0).setGroup(renderGroup);
 const bounceFacing = 0.75;
 const fanColours: [string, number][] = [
   ["#f2f2f0", 20],
@@ -132,6 +135,7 @@ const flagGrip = 1.35;
 const flagPole = 1.25;
 const flagSegments = [10, 4] as const;
 const flagWave = 0.12;
+const flagReach = flagPole + flagSize[0];
 const flagRate = 5.5;
 const flagPairs = [
   ["#ff7a1a", "#1b1b1d"],
@@ -168,13 +172,13 @@ function roll(index: number, salt: number): number {
   return x - Math.floor(x);
 }
 
-const eyeModel = uniform(new THREE.Vector3());
+const eyeModel = uniform(new THREE.Vector3()).setGroup(renderGroup);
 const cheerSlots = 4;
 const cheerCars = Array.from(
   { length: cheerSlots },
   () => new THREE.Vector3(0, -1e5, 0),
 );
-const cheerModel = uniformArray(cheerCars, "vec3");
+const cheerModel = uniformArray(cheerCars, "vec3").setGroup(renderGroup);
 const viewEdges = [0.3, 0.9] as const;
 const viewStagger = 0.16;
 
@@ -382,7 +386,7 @@ function flagPair(person: number): [THREE.Color, THREE.Color] {
   return [new THREE.Color(a), new THREE.Color(b)];
 }
 
-function flags(values: Float32Array): THREE.InstancedMesh {
+function flags(values: Float32Array): Scatter {
   const chosen: number[] = [];
   for (let i = 0; i < values.length; i += stride) {
     const share = (values[i + 3] ?? 0) >= 1 ? fanFlagShare : flagShare;
@@ -416,10 +420,18 @@ function flags(values: Float32Array): THREE.InstancedMesh {
     matrix.makeTranslation(x, up + flagGrip, -north);
     mesh.setMatrixAt(i, matrix);
   });
-  mesh.computeBoundingSphere();
   mesh.receiveShadow = true;
   mesh.castShadow = false;
-  return mesh;
+  return {
+    mesh,
+    attributes: [mesh.instanceMatrix, place, colours, second],
+    cell: patchSize,
+    bound: (instance, sphere) => {
+      sphere.center.fromBufferAttribute(place, instance);
+      sphere.center.y += flagGrip;
+      sphere.radius = flagReach;
+    },
+  };
 }
 
 function seating(
@@ -614,7 +626,7 @@ function chairGeometry(): THREE.BufferGeometry {
   return geometry;
 }
 
-function chairs(values: Float32Array): THREE.InstancedMesh | null {
+function chairs(values: Float32Array): Scatter | null {
   const chosen: number[] = [];
   for (let i = 0; i < values.length; i += stride)
     if ((values[i + 3] ?? 0) >= 2) chosen.push(i);
@@ -649,13 +661,12 @@ function chairs(values: Float32Array): THREE.InstancedMesh | null {
     const colour = pickWeighted(roll(person, 23), chairColours);
     tint.setXYZ(i, colour.r, colour.g, colour.b);
   });
-  mesh.computeBoundingSphere();
   mesh.receiveShadow = true;
   mesh.castShadow = false;
-  return mesh;
+  return scatterOf(mesh, patchSize, [tint]);
 }
 
-function umbrellas(values: Float32Array): THREE.InstancedMesh | null {
+function umbrellas(values: Float32Array): Scatter | null {
   const chosen: number[] = [];
   for (let i = 0; i < values.length; i += stride)
     if ((values[i + 3] ?? 0) >= 1 && roll(i / stride, 11) < umbrellaShare)
@@ -694,14 +705,14 @@ function umbrellas(values: Float32Array): THREE.InstancedMesh | null {
     const colour = pickWeighted(roll(person, 17), umbrellaColours);
     tint.setXYZ(i, colour.r, colour.g, colour.b);
   });
-  mesh.computeBoundingSphere();
   mesh.receiveShadow = true;
   mesh.castShadow = false;
-  return mesh;
+  return scatterOf(mesh, patchSize, [tint]);
 }
 
 export class Crowd {
   readonly root = new THREE.Group();
+  readonly scattered: Scatter[] = [];
   private readonly inverse = new THREE.Matrix4();
   private readonly scratch = new THREE.Vector3();
 
@@ -787,11 +798,9 @@ export class Crowd {
       mesh.castShadow = false;
       crowd.root.add(mesh);
     }
-    crowd.root.add(flags(values));
-    const shades = umbrellas(values);
-    if (shades) crowd.root.add(shades);
-    const seats = chairs(values);
-    if (seats) crowd.root.add(seats);
+    for (const item of [flags(values), umbrellas(values), chairs(values)])
+      if (item) crowd.scattered.push(item);
+    for (const { mesh } of crowd.scattered) crowd.root.add(mesh);
     return crowd;
   }
 

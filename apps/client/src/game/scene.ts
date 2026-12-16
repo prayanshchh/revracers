@@ -400,6 +400,11 @@ function rainLightLevel(weather: WeatherInfo, time: number): number {
   return Math.sin(time * Math.PI * 2 * rainLightHertz) > 0 ? 1 : 0.12;
 }
 
+function settle(object: THREE.Object3D): void {
+  object.static =
+    object instanceof THREE.Mesh && !(object instanceof THREE.InstancedMesh);
+}
+
 function presentRoots(
   ...items: ({ root: THREE.Object3D } | null)[]
 ): THREE.Object3D[] {
@@ -947,6 +952,7 @@ export class Scene {
     this.scene.updateMatrixWorld(true);
     this.scene.matrixWorldAutoUpdate = false;
     culler.bake();
+    track.traverse(settle);
   }
 
   private drawCar(current: boolean, driver: boolean, onboard: boolean): void {
@@ -1043,6 +1049,8 @@ export class Scene {
     const placed = placeOnTrack(road, frame, start);
     placed.updateMatrixWorld(true);
     const culler = new WorldCuller(road, cascadeLayers, casterCascades);
+    for (const spread of [people, parked])
+      if (spread) culler.scatter(spread.scattered);
     cityGlow.value = light.lamps;
     crowdLamps.value = light.lamps;
     const floodlights =
@@ -1777,6 +1785,7 @@ export class Scene {
     for (const root of this.presentOnly()) root.visible = false;
     this.field?.showPast(cars, eye, frame[frameIndex.time] ?? 0);
     this.commitPoses();
+    this.field?.commitWheels(this.seen, eye);
   }
 
   posePresent(): void {
@@ -1882,6 +1891,7 @@ export class Scene {
     );
     this.mirrorViews = this.car.mirrorViews();
     this.culler.update(this.seen, this.sunlight.cascadeViews, this.forward);
+    this.field?.commitWheels(this.seen, this.camera);
   }
 
   hideUnseenCrew(): void {

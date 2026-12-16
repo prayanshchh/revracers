@@ -1,12 +1,15 @@
 import * as THREE from "three/webgpu";
 import { describe, expect, test } from "vitest";
 import {
-  CulledForest,
   CulledMesh,
   frustumContains,
   type SphereTest,
   WorldCuller,
 } from "../../apps/client/src/game/world-culler.ts";
+import {
+  ScatterCuller,
+  scatterOf,
+} from "../../apps/client/src/game/scatter-culler.ts";
 
 const cellSize = 200;
 const columns = 10;
@@ -184,44 +187,95 @@ describe("world culler uploads", () => {
   });
 });
 
-describe("world culler forest", () => {
-  function forest(): THREE.InstancedMesh {
-    const geometry = new THREE.PlaneGeometry(2, 2);
-    geometry.computeBoundingSphere();
-    const mesh = new THREE.InstancedMesh(geometry, undefined, columns);
-    for (let i = 0; i < columns; i++)
-      mesh.setMatrixAt(
-        i,
-        new THREE.Matrix4().makeTranslation(i * cellSize + 100, 0, 100),
-      );
-    return mesh;
+describe("scattered instances", () => {
+  const count = 3000;
+
+  function random(seed: number): () => number {
+    let state = seed;
+    return () => {
+      state = (state * 1664525 + 1013904223) % 4294967296;
+      return state / 4294967296;
+    };
   }
 
-  test("zeroes hidden trees in place so later trees keep their slots", () => {
-    const mesh = forest();
-    const original = Array.from(mesh.instanceMatrix.array);
-    const culled = new CulledForest(mesh);
-    culled.update({
-      intersectsSphere: (sphere) =>
-        sphere.center.x - sphere.radius < 400 ||
-        sphere.center.x + sphere.radius > 1500,
-    });
-    const now = Array.from(mesh.instanceMatrix.array);
-    expect(now.slice(0, 32)).toEqual(original.slice(0, 32));
-    expect(now.slice(32, 48).every((value) => value === 0)).toBe(true);
-    expect(now.slice(16 * 9, 16 * 10)).toEqual(original.slice(16 * 9, 16 * 10));
-    expect(mesh.count).toBe(columns);
-  });
+  function scattered() {
+    const next = random(11);
+    const mesh = new THREE.InstancedMesh(
+      new THREE.PlaneGeometry(2, 2),
+      undefined,
+      count,
+    );
+    const names = new THREE.InstancedBufferAttribute(
+      new Float32Array(count),
+      1,
+    );
+    for (let i = 0; i < count; i++) {
+      const [x, y, z] = [next() * 3000, next() * 20, next() * 3000];
+      mesh.setMatrixAt(i, new THREE.Matrix4().makeTranslation(x, y, z));
+      names.setX(i, i);
+    }
+    const placed = mesh.instanceMatrix.array.slice();
+    const culler = new ScatterCuller(scatterOf(mesh, 80, [names]));
+    return { mesh, names, placed, culler };
+  }
 
-  test("restores every tree and trims trailing hidden ones", () => {
-    const mesh = forest();
-    const original = Array.from(mesh.instanceMatrix.array);
-    const culled = new CulledForest(mesh);
-    culled.update(seenBelow(450));
-    expect(mesh.count).toBe(2);
-    culled.update({ intersectsSphere: () => true });
-    expect(Array.from(mesh.instanceMatrix.array)).toEqual(original);
-    expect(mesh.count).toBe(columns);
+  function within(x: number, z: number, reach: number) {
+    return {
+      intersectsSphere: ({ center, radius }: THREE.Sphere) =>
+        Math.hypot(center.x - x, center.z - z) < reach + radius,
+    };
+  }
+
+  function upload(gpu: Float32Array, attribute: THREE.BufferAttribute): void {
+    for (const { start, count: size } of attribute.updateRanges)
+      gpu.set(attribute.array.slice(start, start + size), start);
+    attribute.clearUpdateRanges();
+  }
+
+  test("draws everything in sight, main view first, each with its own placement and tint", () => {
+    const { mesh, names, placed, culler } = scattered();
+    const matrices = new Float32Array(mesh.instanceMatrix.array);
+    const tints = new Float32Array(names.array);
+    let fewest = count;
+    for (let step = 0; step < 80; step++) {
+      const ahead = within(step * 40, 1500 + Math.sin(step / 5) * 900, 350);
+      const rear = within(step * 40 - 500, 1500, 300);
+      const seen = {
+        intersectsSphere: (sphere: THREE.Sphere) =>
+          ahead.intersectsSphere(sphere) || rear.intersectsSphere(sphere),
+      };
+      culler.update(seen, ahead);
+      upload(matrices, mesh.instanceMatrix);
+      upload(tints, names);
+      const drawn = (view: SphereTest) => {
+        const shown = new Set<number>();
+        const misplaced: number[] = [];
+        for (let i = 0; i < mesh.count; i++) {
+          const name = Number(tints[i]);
+          shown.add(name);
+          for (let k = 0; k < 16; k++)
+            if (matrices[i * 16 + k] !== placed[name * 16 + k])
+              misplaced.push(name);
+        }
+        const missing: number[] = [];
+        const sphere = new THREE.Sphere(new THREE.Vector3(), Math.SQRT2);
+        for (let i = 0; i < count; i++) {
+          sphere.center.fromArray(placed, i * 16 + 12);
+          if (view.intersectsSphere(sphere) && !shown.has(i)) missing.push(i);
+        }
+        expect({ misplaced, missing, twice: mesh.count - shown.size }).toEqual({
+          misplaced: [],
+          missing: [],
+          twice: 0,
+        });
+      };
+      drawn(ahead);
+      fewest = Math.min(fewest, mesh.count);
+      culler.focus(true);
+      drawn(seen);
+      culler.focus(false);
+    }
+    expect(fewest).toBeLessThan(count / 4);
   });
 });
 

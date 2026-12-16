@@ -6,6 +6,7 @@ import {
 } from "./sky-ambient.ts";
 import { HDRLoader } from "three/examples/jsm/loaders/HDRLoader.js";
 import {
+  renderGroup,
   asin,
   atan,
   exp,
@@ -381,21 +382,25 @@ function chooseSky(
 export class SkyBox {
   readonly mesh: THREE.Mesh;
   readonly environmentRotation = new THREE.Euler();
-  readonly overcast = uniform(0);
-  readonly overcastLight = uniform(1);
-  readonly cloudTime = uniform(0);
-  readonly broken = uniform(0);
-  private readonly sunAt = uniform(new THREE.Vector3(0, 0, 1));
+  readonly overcast = uniform(0).setGroup(renderGroup);
+  readonly overcastLight = uniform(1).setGroup(renderGroup);
+  readonly cloudTime = uniform(0).setGroup(renderGroup);
+  readonly broken = uniform(0).setGroup(renderGroup);
+  private readonly sunAt = uniform(new THREE.Vector3(0, 0, 1)).setGroup(
+    renderGroup,
+  );
   readonly night: THREE.UniformNode<"float", number>;
-  private readonly kappa = uniform(0);
-  readonly tint = uniform(clearTint.clone());
-  readonly haze = uniform(clearHaze.clone());
-  readonly veilLow = uniform(hazeTint.clone());
-  readonly veilHigh = uniform(hazeAloft.clone());
-  readonly photoTint = uniform(new THREE.Vector3(1, 1, 1));
-  readonly milk = uniform(0);
-  readonly milkLift = uniform(0);
-  readonly milkPower = uniform(1);
+  private readonly kappa = uniform(0).setGroup(renderGroup);
+  readonly tint = uniform(clearTint.clone()).setGroup(renderGroup);
+  readonly haze = uniform(clearHaze.clone()).setGroup(renderGroup);
+  readonly veilLow = uniform(hazeTint.clone()).setGroup(renderGroup);
+  readonly veilHigh = uniform(hazeAloft.clone()).setGroup(renderGroup);
+  readonly photoTint = uniform(new THREE.Vector3(1, 1, 1)).setGroup(
+    renderGroup,
+  );
+  readonly milk = uniform(0).setGroup(renderGroup);
+  readonly milkLift = uniform(0).setGroup(renderGroup);
+  readonly milkPower = uniform(1).setGroup(renderGroup);
   private readonly rotation = new THREE.Matrix4();
   private readonly nightZenith: THREE.Vector3;
   private readonly nightHorizon: THREE.Vector3;
@@ -428,7 +433,7 @@ export class SkyBox {
       this.photoTint.value.set(...day.photo);
       [this.milk.value, this.milkLift.value, this.milkPower.value] = day.milk;
     }
-    this.night = uniform(nightShare);
+    this.night = uniform(nightShare).setGroup(renderGroup);
     this.nightZenith = look ? new THREE.Vector3(...look.zenith) : nightZenith;
     this.nightHorizon = look
       ? new THREE.Vector3(...look.horizon)

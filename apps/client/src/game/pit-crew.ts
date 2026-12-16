@@ -816,7 +816,7 @@ export class PitCrew {
     this.wheelMatrices.push(...mounts.map(() => new THREE.Matrix4()));
     this.props.fitTyres(
       mounts,
-      mounts.map((mount) => fittedLook(mount.spin)),
+      mounts.map((mount) => fittedLook(mount.wheel)),
       this.fresh,
     );
   }

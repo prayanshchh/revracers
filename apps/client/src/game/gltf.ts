@@ -555,6 +555,7 @@ export class GltfCar {
   tyreMounts(): TyreMount[] {
     return this.wheels.map((wheel, i) => ({
       spin: wheel.spin,
+      wheel: wheel.spin,
       radius: this.radii[i] ?? 0,
       width: this.widths[i] ?? 0,
     }));

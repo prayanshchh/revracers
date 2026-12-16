@@ -1,5 +1,7 @@
 import type * as THREE from "three/webgpu";
 import {
+  Fn,
+  If,
   dFdx,
   dFdy,
   float,
@@ -15,9 +17,12 @@ import {
   uv,
   vec2,
   vec3,
+  vec4,
 } from "three/tsl";
 
 type Plane = THREE.Node<"vec2">;
+
+const faintest = 1 / 256;
 
 function offset(cell: Plane) {
   const seed = hash(cell.x.add(65536)).mul(1048576).add(cell.y).add(65536);
@@ -33,19 +38,31 @@ export function pavementSamples(at: Plane) {
   const pair = mix(local, local.oneMinus(), upper);
   const barycentric = vec3(pair.x.add(pair.y).oneMinus(), pair);
   const blend = barycentric.mul(barycentric);
-  const weights = blend.div(blend.dot(vec3(1))).toVar();
-  const a = offset(cell.add(upper));
-  const b = offset(cell.add(vec2(lower, upper)));
-  const c = offset(cell.add(vec2(upper, lower)));
-  const dx = dFdx(at).toVar();
-  const dy = dFdy(at).toVar();
-  return (map: THREE.Texture) => {
-    const read = (shift: Plane) => texture(map, at.add(shift)).grad(dx, dy).rgb;
-    return read(a)
-      .mul(weights.x)
-      .add(read(b).mul(weights.y))
-      .add(read(c).mul(weights.z));
-  };
+  const heard = blend.mul(step(blend.dot(vec3(1)).mul(faintest), blend));
+  const weights = heard.div(heard.dot(vec3(1)));
+  const places = [
+    offset(cell.add(upper)),
+    offset(cell.add(vec2(lower, upper))),
+    offset(cell.add(vec2(upper, lower))),
+  ].map((shift) => at.add(shift));
+  const across = dFdx(at);
+  const along = dFdy(at);
+  return (map: THREE.Texture): THREE.Node<"vec4"> =>
+    Fn(() => {
+      const share = weights.toVar();
+      const parts = [share.x, share.y, share.z];
+      const held = places.map((place) => place.toVar());
+      const dx = across.toVar();
+      const dy = along.toVar();
+      const sum = vec4(0).toVar();
+      held.forEach((place, i) => {
+        const weight = parts[i] ?? float(0);
+        If(weight.greaterThan(0), () => {
+          sum.addAssign(texture(map, place).grad(dx, dy).mul(weight));
+        });
+      });
+      return sum;
+    })();
 }
 
 export function roadWear(map: THREE.Texture) {
