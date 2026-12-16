@@ -146,6 +146,35 @@ export class CellSet {
     }
   }
 
+  arrange(index: Uint16Array | Uint32Array): void {
+    const { cells } = this;
+    const place = curveOver(cells);
+    const ranked = cells.map((cell) => [place(cell), cell] as const);
+    ranked.sort(([a], [b]) => a - b);
+    const source = index.slice();
+    const spans = new Uint32Array(cells.length * 2 + 1);
+    let at = 0;
+    ranked.forEach(([, cell], i) => {
+      const { runs } = cell;
+      cell.id = i;
+      cell.first = at;
+      for (let r = 0; r < runs.length; r += 2) {
+        const start = runs[r] ?? 0;
+        const count = runs[r + 1] ?? 0;
+        index.set(source.subarray(start, start + count), at);
+        at += count;
+      }
+      cell.end = at;
+      cell.runs = [cell.first, at - cell.first];
+      cells[i] = cell;
+      spans.set([cell.first, i], i * 2);
+    });
+    spans[cells.length * 2] = at;
+    this.spans = spans;
+    this.lookup.clear();
+    this.nodes = [];
+  }
+
   get cellCount(): number {
     return this.cells.length;
   }
@@ -219,6 +248,39 @@ export class CellSet {
       if (!visible) tally.stale += cell.size;
     }
   }
+}
+
+const curveSteps = 256;
+
+function alongCurve(column: number, row: number): number {
+  let x = column;
+  let y = row;
+  let along = 0;
+  for (let half = curveSteps / 2; half > 0; half /= 2) {
+    const right = (x & half) > 0 ? 1 : 0;
+    const upper = (y & half) > 0 ? 1 : 0;
+    along += half * half * ((3 * right) ^ upper);
+    if (upper) continue;
+    if (right) {
+      x = curveSteps - 1 - x;
+      y = curveSteps - 1 - y;
+    }
+    [x, y] = [y, x];
+  }
+  return along;
+}
+
+function curveOver(cells: Cell[]): (cell: Cell) => number {
+  const box = new THREE.Box3();
+  for (const cell of cells) box.expandByPoint(cell.sphere.center);
+  const { min } = box;
+  const size = box.getSize(new THREE.Vector3());
+  const step = (curveSteps - 1) / Math.max(size.x, size.z, 1e-6);
+  return ({ sphere: { center } }) =>
+    alongCurve(
+      Math.floor((center.x - min.x) * step),
+      Math.floor((center.z - min.z) * step),
+    );
 }
 
 function widestAxis(cells: Cell[]): "x" | "y" | "z" {

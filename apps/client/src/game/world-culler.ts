@@ -18,8 +18,8 @@ const groupedTriangles = 45000;
 const aheadMargin = 60;
 const smallMeshRadius = 300;
 const smallCell = 60;
-const largeCell = 200;
-const cellsAcross = 64;
+const largeCell = 80;
+const cellsAcross = 96;
 const scatterCell = 80;
 
 export interface ShadowView extends SphereTest {
@@ -238,6 +238,7 @@ export class CulledMesh {
       return;
     this.grouped = true;
     this.source = new Uint16Array();
+    this.set.arrange(this.index.array as Uint16Array | Uint32Array);
     this.mesh.material = [material];
     this.mesh.geometry.clearGroups();
     this.mesh.geometry.addGroup(0, this.index.count, 0);
