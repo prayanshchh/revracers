@@ -229,6 +229,8 @@ const shadowSoftness = 1.5;
 const floodShadow = 0.45;
 const cascadeEnds = [24, 90, 340, 1600];
 const cascadePeriods = [1, 2, 4, 8];
+const cascadeTurns = [0, 1, 2, 5];
+const busyMirrorTurns = [0, 1, 3, 5];
 const cascadePixels = [4096, 4096, 2048, 2048];
 const casterMargin = 6;
 export const shadowOnlyLayer = 1;
@@ -1471,7 +1473,7 @@ export class Sunlight {
   private readonly tint = uniform(new THREE.Color()).setGroup(renderGroup);
   readonly direction = new THREE.Vector3();
   private readonly cascades: CSMShadowNode;
-  private tick = 0;
+  tick = 0;
   private scale = 1;
   private readonly reach = new THREE.Sphere();
 
@@ -1586,16 +1588,23 @@ export class Sunlight {
       if (shadow) shadow.needsUpdate = true;
   }
 
-  private schedule(): void {
+  private schedule(mirrorEvery: number): void {
     this.tick++;
+    const turns = mirrorEvery > 2 ? cascadeTurns : busyMirrorTurns;
     this.cascades.lights.forEach(({ shadow }, index) => {
       if (!shadow) return;
       const period = cascadePeriods[index] ?? 1;
-      shadow.autoUpdate = (this.tick + index) % period === 0;
+      shadow.autoUpdate = this.tick % period === turns[index];
     });
   }
 
-  update(state: SkyState, eyeX: number, eyeY: number, eyeZ: number): void {
+  update(
+    state: SkyState,
+    eyeX: number,
+    eyeY: number,
+    eyeZ: number,
+    mirrorEvery: number,
+  ): void {
     const [sx, sy] = state.sunPosition;
     const azimuth = Math.atan2(sy - eyeY, sx - eyeX);
     const level = Math.cos(this.elevation);
@@ -1612,6 +1621,6 @@ export class Sunlight {
       .add(this.sun.target.position);
     this.sun.intensity = this.intensity * this.scale;
     this.tint.value.copy(this.sun.color).multiplyScalar(this.sun.intensity);
-    this.schedule();
+    this.schedule(mirrorEvery);
   }
 }

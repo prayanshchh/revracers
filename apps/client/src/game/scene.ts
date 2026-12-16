@@ -805,10 +805,14 @@ export class Scene {
     containsSphere: (sphere: THREE.Sphere): boolean =>
       frustumContains(this.viewFrustum, sphere),
   };
+  private readonly backward = {
+    intersectsSphere: (sphere: THREE.Sphere): boolean =>
+      this.mirrorViews.some((view) => view.intersectsSphere(sphere)),
+  };
   private readonly seen = {
     intersectsSphere: (sphere: THREE.Sphere): boolean =>
       this.forward.intersectsSphere(sphere) ||
-      this.mirrorViews.some((view) => view.intersectsSphere(sphere)),
+      this.backward.intersectsSphere(sphere),
     containsSphere: this.forward.containsSphere,
   };
   private readonly viewMatrix = new THREE.Matrix4();
@@ -1051,6 +1055,7 @@ export class Scene {
     const culler = new WorldCuller(road, cascadeLayers, casterCascades);
     for (const spread of [people, parked])
       if (spread) culler.scatter(spread.scattered);
+    if (skyline) culler.add(skyline.mesh);
     cityGlow.value = light.lamps;
     crowdLamps.value = light.lamps;
     const floodlights =
@@ -1670,7 +1675,7 @@ export class Scene {
     );
     this.sunlight.freeze();
     if (this.warming && this.crew) this.crew.root.visible = true;
-    this.car.renderAuxiliary(renderer, this.scene);
+    this.car.renderAuxiliary(renderer, this.scene, this.sunlight.tick);
   }
 
   setDash(info: HudInfo): void {
@@ -1870,7 +1875,7 @@ export class Scene {
       eyeY,
       eyeZ,
     ];
-    this.sunlight.update(sky, focusX, focusY, focusZ);
+    this.sunlight.update(sky, focusX, focusY, focusZ, this.car.mirrorEvery);
     this.atmosphere.sunDirection.copy(this.sunlight.direction);
     this.skyBox.update(this.sunlight.direction, eyeX, eyeY, this.scene);
   }
@@ -1890,7 +1895,12 @@ export class Scene {
       this.camera.reversedDepth,
     );
     this.mirrorViews = this.car.mirrorViews();
-    this.culler.update(this.seen, this.sunlight.cascadeViews, this.forward);
+    this.culler.update(
+      this.seen,
+      this.sunlight.cascadeViews,
+      this.forward,
+      this.backward,
+    );
     this.field?.commitWheels(this.seen, this.camera);
   }
 

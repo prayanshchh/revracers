@@ -2,6 +2,7 @@ import * as THREE from "three/webgpu";
 import {
   attribute,
   cameraPosition,
+  cameraProjectionMatrix,
   cross,
   float,
   fract,
@@ -10,10 +11,13 @@ import {
   max,
   mix,
   normalize,
+  positionGeometry,
+  screenSize,
+  select,
   smoothstep,
   texture,
   uniform,
-  uv,
+  varying,
   vec2,
   vec3,
   vec4,
@@ -76,6 +80,7 @@ const sprayNearFrom = 0.95;
 const sprayNearTo = 3.6;
 const sprayWaterFloor = 0.04;
 const sprayTexture = 128;
+const puffNarrowest = 0.69;
 const sprayEmitters = [
   [-2.05, -0.74, 0.34],
   [-2.05, 0.74, 0.34],
@@ -333,6 +338,32 @@ function puffTexture(): THREE.DataTexture {
   return map;
 }
 
+function puffGeometry(): THREE.BufferGeometry {
+  const reach = Math.tan(Math.PI / 8) / 2;
+  const corners = [
+    [0.5, -reach],
+    [0.5, reach],
+    [reach, 0.5],
+    [-reach, 0.5],
+    [-0.5, reach],
+    [-0.5, -reach],
+    [-reach, -0.5],
+    [reach, -0.5],
+  ];
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute(
+      corners.flatMap((corner) => [...corner, 0]),
+      3,
+    ),
+  );
+  geometry.setIndex(
+    corners.slice(2).flatMap((_, k) => [0, k + 1, k + 2]),
+  );
+  return geometry;
+}
+
 export class Spray {
   readonly root: THREE.InstancedMesh;
   private readonly puffs: (Puff | undefined)[] = [];
@@ -371,8 +402,6 @@ export class Spray {
     const centre = instancedBufferAttribute(this.centre, "vec4" as const);
     const look = instancedBufferAttribute(this.look, "vec4" as const);
     const scatter = instancedBufferAttribute(this.scatter, "float" as const);
-    const cloud = texture(puffTexture(), uv());
-    const puff = cloud.r.add(cloud.g.mul(look.w).mul(1.7)).min(1);
     const toPuff = centre.xyz.sub(cameraPosition);
     const reach = length(toPuff);
     const near = smoothstep(
@@ -382,24 +411,39 @@ export class Spray {
     );
     const pull = centre.w.mul(spritePull).min(reach.mul(spritePullReach));
     const shrink = reach.sub(pull).div(reach.max(0.001));
+    const pixels = centre.w
+      .div(reach.max(0.001))
+      .mul(cameraProjectionMatrix.mul(vec4(0, 1, 0, 0)).y)
+      .mul(screenSize.y)
+      .mul(puffNarrowest / 2);
+    const corner = select(
+      pixels.lessThan(sprayTexture),
+      vec2(0.5).div(positionGeometry.xy.abs()),
+      vec2(1),
+    );
+    const at = varying(positionGeometry.xy.mul(corner).add(0.5));
+    const cloud = texture(puffTexture(), at);
+    const stream = varying(look.w.mul(1.7));
+    const puff = cloud.r.add(cloud.g.mul(stream)).min(1);
     material.positionNode = cameraPosition.add(toPuff.mul(shrink));
     material.scaleNode = vec2(
-      float(1).sub(look.w.mul(0.31)),
+      float(1).sub(look.w.mul(1 - puffNarrowest)),
       look.w.mul(0.56).add(1),
     )
       .mul(centre.w)
-      .mul(shrink);
+      .mul(shrink)
+      .mul(corner)
+      .mul(select(near.greaterThan(0), float(1), float(0)));
     material.rotationNode = look.y;
-    material.colorNode = vec4(
+    const lit = varying(
       this.tint
-        .mul(mix(float(0.68), float(1.18), uv().y))
-        .add(vec3(0.74, 0.043, 0.021).mul(scatter))
-        .mul(cloud.g.mul(0.85).add(1)),
-      1,
+        .mul(mix(float(0.68), float(1.18), at.y))
+        .add(vec3(0.74, 0.043, 0.021).mul(scatter)),
     );
-    material.opacityNode = look.x.mul(puff).mul(near);
+    material.colorNode = vec4(lit.mul(cloud.g.mul(0.85).add(1)), 1);
+    material.opacityNode = varying(look.x.mul(near)).mul(puff);
     const mesh = new THREE.InstancedMesh(
-      new THREE.PlaneGeometry(1, 1),
+      puffGeometry(),
       material,
       sprayCapacity,
     );

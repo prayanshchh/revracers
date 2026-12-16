@@ -238,20 +238,19 @@ describe("scattered instances", () => {
     const matrices = new Float32Array(mesh.instanceMatrix.array);
     const tints = new Float32Array(names.array);
     let fewest = count;
+    let fewestBehind = count;
     for (let step = 0; step < 80; step++) {
       const ahead = within(step * 40, 1500 + Math.sin(step / 5) * 900, 350);
       const rear = within(step * 40 - 500, 1500, 300);
-      const seen = {
-        intersectsSphere: (sphere: THREE.Sphere) =>
-          ahead.intersectsSphere(sphere) || rear.intersectsSphere(sphere),
-      };
-      culler.update(seen, ahead);
+      culler.update(ahead, rear);
       upload(matrices, mesh.instanceMatrix);
       upload(tints, names);
       const drawn = (view: SphereTest) => {
         const shown = new Set<number>();
         const misplaced: number[] = [];
-        for (let i = 0; i < mesh.count; i++) {
+        const { firstInstance } = mesh as { firstInstance?: number };
+        const from = firstInstance ?? 0;
+        for (let i = from; i < from + mesh.count; i++) {
           const name = Number(tints[i]);
           shown.add(name);
           for (let k = 0; k < 16; k++)
@@ -273,10 +272,12 @@ describe("scattered instances", () => {
       drawn(ahead);
       fewest = Math.min(fewest, mesh.count);
       culler.focus(true);
-      drawn(seen);
+      drawn(rear);
+      fewestBehind = Math.min(fewestBehind, mesh.count);
       culler.focus(false);
     }
     expect(fewest).toBeLessThan(count / 4);
+    expect(fewestBehind).toBeLessThan(count / 4);
   });
 });
 

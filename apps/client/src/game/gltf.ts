@@ -316,7 +316,6 @@ export class GltfCar {
   private later: string | null = null;
   private zoned = new Set<THREE.Material>();
   private textures: CarTextures | null = null;
-  private auxFrame = 0;
   private mirrorsShown = false;
   private rearShown = false;
   private onboard = true;
@@ -722,11 +721,17 @@ export class GltfCar {
     return this.mirrorsShown || this.rearShown ? [this.viewOf(this.rear)] : [];
   }
 
-  renderAuxiliary(renderer: THREE.WebGPURenderer, scene: THREE.Scene): void {
+  get mirrorEvery(): number {
+    return mirrorInterval * (this.mirrorsShown ? 1 : hudOnlyInterval);
+  }
+
+  renderAuxiliary(
+    renderer: THREE.WebGPURenderer,
+    scene: THREE.Scene,
+    tick: number,
+  ): void {
     if (!this.mirrorsShown && !this.rearShown) return;
-    this.auxFrame++;
-    const every = mirrorInterval * (this.mirrorsShown ? 1 : hudOnlyInterval);
-    if (this.auxFrame % every !== 0) return;
+    if (tick % this.mirrorEvery !== 0) return;
     this.root.updateWorldMatrix(true, true);
     const previous = renderer.getRenderTarget();
     this.drawMirror(renderer, scene, this.rear, this.viewOf(this.rear));

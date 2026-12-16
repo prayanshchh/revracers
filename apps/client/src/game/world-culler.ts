@@ -379,7 +379,7 @@ export class WorldCuller {
     for (const mesh of meshes) this.add(mesh);
   }
 
-  private add(mesh: THREE.Mesh): void {
+  add(mesh: THREE.Mesh): void {
     if (mesh instanceof THREE.InstancedMesh) {
       this.scatter([scatterOf(mesh as THREE.InstancedMesh, scatterCell)]);
       return;
@@ -415,9 +415,14 @@ export class WorldCuller {
     for (const item of this.scattered) item.focus(view !== null);
   }
 
-  update(main: SphereTest, cascades: ShadowView[], forward = main): void {
+  update(
+    main: SphereTest,
+    cascades: ShadowView[],
+    forward = main,
+    backward = main,
+  ): void {
     for (const item of this.seen) item.update(main, forward);
-    for (const item of this.scattered) item.update(main, forward);
+    for (const item of this.scattered) item.update(forward, backward);
     cascades.forEach((view, cascade) => {
       if (view.needsUpdate?.() === false) return;
       for (const field of this.casters) field.update(cascade, view);

@@ -11,6 +11,7 @@ import {
   step,
   vec3,
 } from "three/tsl";
+import { welded } from "./weld.ts";
 
 interface Tower {
   outline: number[];
@@ -132,7 +133,7 @@ class Geometry {
       new THREE.Float32BufferAttribute(this.levels, 1),
     );
     geometry.computeBoundingSphere();
-    return geometry;
+    return welded(geometry);
   }
 }
 
@@ -455,6 +456,7 @@ function material(): THREE.MeshStandardNodeMaterial {
 
 export class Skyline {
   readonly root = new THREE.Group();
+  readonly mesh: THREE.Mesh;
 
   private constructor(plan: SkylinePlan) {
     const geometry = new Geometry();
@@ -470,6 +472,7 @@ export class Skyline {
     mesh.castShadow = false;
     mesh.receiveShadow = false;
     mesh.name = "skyline";
+    this.mesh = mesh;
     this.root.add(mesh, conductors(strung));
   }
 

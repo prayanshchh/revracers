@@ -1,15 +1,14 @@
 import * as THREE from "three/webgpu";
+import type { SphereTest } from "./cell-set.ts";
+import { welded } from "./weld.ts";
 
 const nearMargin = 60;
 const staleShare = 0.25;
 
-interface SphereTest {
-  intersectsSphere(sphere: THREE.Sphere): boolean;
-}
-
-const hidden = 0;
-const behind = 1;
-const ahead = 2;
+const ahead = 1;
+const behind = 2;
+const both = ahead | behind;
+const layout = [ahead, both, behind];
 
 interface Patch {
   sphere: THREE.Sphere;
@@ -39,6 +38,7 @@ export function scatterOf(
   cell: number,
   tints: THREE.BufferAttribute[] = [],
 ): Scatter {
+  mesh.geometry = welded(mesh.geometry);
   if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
   const shape = mesh.geometry.boundingSphere as THREE.Sphere;
   return {
@@ -74,13 +74,20 @@ function cellsOf(scatter: Scatter, count: number): Cell[] {
   return [...cells.values()];
 }
 
+interface Span {
+  from: number;
+  end: number;
+}
+
+type Ranged = THREE.Mesh & { firstInstance?: number };
+
 export class ScatterCuller {
-  private readonly mesh: THREE.Mesh;
+  private readonly mesh: Ranged;
   private readonly patches: Patch[] = [];
   private readonly columns: Column[];
   private readonly reach = new THREE.Sphere();
-  private near: number;
-  private total: number;
+  private readonly main: Span;
+  private readonly mirror: Span;
 
   constructor(scatter: Scatter) {
     const { mesh, attributes } = scatter;
@@ -93,8 +100,8 @@ export class ScatterCuller {
         from: order.length,
         size: instances.length,
         at: order.length,
-        zone: ahead,
-        needed: ahead,
+        zone: both,
+        needed: both,
       });
       for (const instance of instances) order.push(instance);
     }
@@ -111,8 +118,8 @@ export class ScatterCuller {
       array.set(source);
       return { attribute, source };
     });
-    this.near = count;
-    this.total = count;
+    this.main = { from: 0, end: count };
+    this.mirror = { from: 0, end: count };
     mesh.frustumCulled = false;
   }
 
@@ -126,57 +133,65 @@ export class ScatterCuller {
   }
 
   focus(mirror: boolean): void {
-    this.show(mirror ? this.total : this.near);
+    this.show(mirror ? this.mirror : this.main);
   }
 
-  update(seen: SphereTest, forward: SphereTest): void {
-    if (!this.outgrown(seen, forward)) return;
+  update(forward: SphereTest, backward: SphereTest): void {
+    if (!this.outgrown(forward, backward)) return;
     for (const patch of this.patches) {
       this.reach.copy(patch.sphere);
       this.reach.radius += nearMargin;
-      patch.needed = zoneOf(this.reach, seen, forward);
+      patch.needed = zoneOf(this.reach, forward, backward);
     }
     this.lay();
-    this.show(this.near);
+    this.show(this.main);
   }
 
-  private outgrown(seen: SphereTest, forward: SphereTest): boolean {
-    let stale = 0;
+  private outgrown(forward: SphereTest, backward: SphereTest): boolean {
+    let staleAhead = 0;
+    let staleBehind = 0;
     for (const { sphere, zone, size } of this.patches) {
-      const needed = zoneOf(sphere, seen, forward);
-      if (needed > zone) return true;
-      if (zone === ahead && needed < zone) stale += size;
+      const needed = zoneOf(sphere, forward, backward);
+      if (needed & ~zone) return true;
+      const spare = zone & ~needed;
+      if (spare & ahead) staleAhead += size;
+      if (spare & behind) staleBehind += size;
     }
-    return stale > this.near * staleShare;
+    const { main, mirror } = this;
+    return (
+      staleAhead > (main.end - main.from) * staleShare ||
+      staleBehind > (mirror.end - mirror.from) * staleShare
+    );
   }
 
   private lay(): void {
-    const changed = { first: Infinity, end: 0 };
-    this.near = this.place(ahead, 0, changed);
-    this.total = this.place(behind, this.near, changed);
+    const changed = { from: Infinity, end: 0 };
+    const ends = [0];
+    for (const zone of layout)
+      ends.push(this.place(zone, ends[ends.length - 1] ?? 0, changed));
+    const [, onlyAhead = 0, shared = 0, total = 0] = ends;
+    this.main.end = shared;
+    this.mirror.from = onlyAhead;
+    this.mirror.end = total;
     for (const patch of this.patches) patch.zone = patch.needed;
-    if (changed.end <= changed.first) return;
+    if (changed.end <= changed.from) return;
     for (const { attribute } of this.columns) {
       const { itemSize } = attribute;
       attribute.addUpdateRange(
-        changed.first * itemSize,
-        (changed.end - changed.first) * itemSize,
+        changed.from * itemSize,
+        (changed.end - changed.from) * itemSize,
       );
       attribute.needsUpdate = true;
     }
   }
 
-  private place(
-    zone: number,
-    start: number,
-    changed: { first: number; end: number },
-  ): number {
+  private place(zone: number, start: number, changed: Span): number {
     let at = start;
     for (const patch of this.patches) {
       if (patch.needed !== zone) continue;
-      if (patch.zone === hidden || patch.at !== at) {
+      if (patch.zone === 0 || patch.at !== at) {
         this.copy(patch, at);
-        changed.first = Math.min(changed.first, at);
+        changed.from = Math.min(changed.from, at);
         changed.end = Math.max(changed.end, at + patch.size);
       }
       patch.at = at;
@@ -198,8 +213,10 @@ export class ScatterCuller {
     }
   }
 
-  private show(count: number): void {
+  private show({ from, end }: Span): void {
     const { mesh } = this;
+    const count = end - from;
+    mesh.firstInstance = from;
     if (mesh instanceof THREE.InstancedMesh) mesh.count = count;
     else (mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = count;
     mesh.visible = count > 0;
@@ -208,9 +225,11 @@ export class ScatterCuller {
 
 function zoneOf(
   sphere: THREE.Sphere,
-  seen: SphereTest,
   forward: SphereTest,
+  backward: SphereTest,
 ): number {
-  if (forward.intersectsSphere(sphere)) return ahead;
-  return seen.intersectsSphere(sphere) ? behind : hidden;
+  return (
+    (forward.intersectsSphere(sphere) ? ahead : 0) |
+    (backward.intersectsSphere(sphere) ? behind : 0)
+  );
 }
