@@ -47,6 +47,7 @@ export class SkidMarks {
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
+      forceSinglePass: true,
       polygonOffset: true,
       polygonOffsetFactor: 3,
       polygonOffsetUnits: 12,

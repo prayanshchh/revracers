@@ -1178,6 +1178,7 @@ export function surface(
     emissiveMap: source.emissiveMap,
     emissiveIntensity: source.emissiveIntensity,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
     alphaTest: alphaCutoffs[source.name] ?? 0,
     alphaToCoverage:
       source.name.endsWith("fence") || source.name in alphaCutoffs,

@@ -25,6 +25,7 @@ function spray() {
     depthWrite: false,
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
   });
   const travel = uv().y;
   const phase = positionLocal.z.mul(0.082);
