@@ -1,9 +1,10 @@
 import * as THREE from "three/webgpu";
 import { describe, expect, test } from "vitest";
+import type { SphereTest } from "../../apps/client/src/game/cell-set.ts";
+import type { ListedMesh } from "../../apps/client/src/game/listed-mesh.ts";
 import {
   CulledMesh,
   frustumContains,
-  type SphereTest,
   WorldCuller,
 } from "../../apps/client/src/game/world-culler.ts";
 import {
@@ -559,9 +560,11 @@ describe("world culler shadow cascades", () => {
   const drawnX = (mesh: THREE.Mesh) => {
     const index = mesh.geometry.index as THREE.BufferAttribute;
     const position = mesh.geometry.getAttribute("position");
+    const { starts, counts, size } = (mesh as ListedMesh).drawList;
     const xs: number[] = [];
-    for (let i = 0; i < mesh.geometry.drawRange.count; i += 3)
-      xs.push(position.getX(index.getX(i)));
+    for (let run = 0; run < size; run++)
+      for (let i = 0; i < (counts[run] ?? 0); i += 3)
+        xs.push(position.getX(index.getX((starts[run] ?? 0) + i)));
     return xs;
   };
 
@@ -621,5 +624,73 @@ describe("world culler shadow cascades", () => {
     expect(Math.min(...farX)).toBeGreaterThan(2300);
     expect(nearX).toContain(0);
     expect(farX.some((x) => x > 2990)).toBe(true);
+  });
+
+  test("casts every triangle in reach once, where its mesh stands", () => {
+    const root = new THREE.Group();
+    const triangles = (count: number, size: number, shift: number) => {
+      const points = Array.from(
+        { length: count * 9 },
+        (_, i) => ((i * 7919) % 997) * (size / 997) + shift,
+      );
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute(
+        "position",
+        new THREE.Float32BufferAttribute(points, 3),
+      );
+      geometry.setIndex(Array.from({ length: count * 3 }, (_, i) => i));
+      geometry.computeBoundingSphere();
+      const mesh = new THREE.Mesh(geometry);
+      mesh.castShadow = true;
+      root.add(mesh);
+      return mesh;
+    };
+    const big = triangles(6000, 3000, 0);
+    const small = triangles(50, 80, 400);
+    small.position.set(10, 20, 30);
+    small.rotation.set(0.4, 1.1, -0.3);
+    const silent = triangles(40, 60, 100);
+    silent.castShadow = false;
+    root.updateMatrixWorld(true);
+    const cornersOf = (mesh: THREE.Mesh) => {
+      const position = mesh.geometry.getAttribute("position");
+      return Array.from({ length: position.count }, (_, i) =>
+        new THREE.Vector3()
+          .fromBufferAttribute(position, i)
+          .applyMatrix4(mesh.matrixWorld),
+      );
+    };
+    const keys = (corners: THREE.Vector3[]) =>
+      Array.from({ length: corners.length / 3 }, (_, t) =>
+        corners
+          .slice(t * 3, t * 3 + 3)
+          .map(({ x, y, z }) => [x, y, z].map((v) => v.toFixed(2)).join())
+          .join(" "),
+      ).sort();
+    const bigCorners = keys(cornersOf(big));
+    const smallCorners = keys(cornersOf(small));
+    const culler = new WorldCuller(root, [2, 3], (mesh) =>
+      mesh === big ? 1 : 2,
+    );
+    culler.bake();
+    const everywhere = { intersectsSphere: () => true };
+    culler.update(everywhere, [everywhere, everywhere]);
+    const drawn = (layer: number) => {
+      const [mesh] = casters(root, layer) as ListedMesh[];
+      if (!mesh) throw new Error("missing caster");
+      const index = mesh.geometry.index as THREE.BufferAttribute;
+      const all = cornersOf(mesh);
+      const { starts, counts, size } = mesh.drawList;
+      const corners: THREE.Vector3[] = [];
+      for (let run = 0; run < size; run++)
+        for (let i = 0; i < (counts[run] ?? 0); i++)
+          corners.push(
+            all[index.getX((starts[run] ?? 0) + i)] as THREE.Vector3,
+          );
+      return keys(corners);
+    };
+    expect(drawn(2)).toEqual([...bigCorners, ...smallCorners].sort());
+    expect(drawn(3)).toEqual(smallCorners);
+    expect([big, small, silent].some((mesh) => mesh.castShadow)).toBe(false);
   });
 });
