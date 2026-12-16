@@ -50,7 +50,6 @@ import apronBUrl from "../../../../content/tracks/hill-country/textures/baked/ap
 import apronCUrl from "../../../../content/tracks/hill-country/textures/baked/apron_c.png?url";
 import runoff from "../../../../content/tracks/hill-country/source/runoff.json";
 import pavementUrl from "../../../../content/tracks/pavement.png?url";
-import { bumpOf, grainOf, packedAsphalt } from "./asphalt-pack.ts";
 import { paintedFinish, roadWear, pavementSamples } from "./pavement.ts";
 import streaksUrl from "../../../../content/tracks/hill-country/textures/baked/asphalt_streaks.png?url";
 import terrainUrl from "../../../../content/tracks/hill-country/textures/baked/terrain_albedo.jpg?url";
@@ -97,7 +96,6 @@ export const groundFiles = [
 const asphaltDark = 0.165;
 const asphaltLight = 0.22;
 const asphaltMean = 0.0152;
-const asphaltBumps = 0.39;
 const asphaltContrast = 0.365;
 const asphaltTint = vec3(1.0, 0.967, 0.875);
 const streakStrength = 0.11;
@@ -777,8 +775,11 @@ function rubber() {
   return exp(line.x.div(rubberWidth).pow(2).negate()).mul(line.y);
 }
 
-function asphaltGrain(level: THREE.Node<"float">) {
-  const grain = level.div(asphaltMean).sub(1);
+function asphaltGrain(sample: THREE.Node<"vec3">) {
+  const grain = sample
+    .dot(vec3(1 / 3))
+    .div(asphaltMean)
+    .sub(1);
   const visible = smoothstep(0.069, 0.0045, fwidth(uv()).length());
   const contrast = visible.mul(0.72).add(0.28).mul(asphaltContrast);
   return grain.clamp(-0.82, 1.14).mul(contrast).add(1);
@@ -798,42 +799,6 @@ function brakingRubber(band: THREE.Node<"float">, streak: THREE.Node<"float">) {
     .mul(0.79)
     .add(tyre.mul(braking.mul(0.42).add(0.07)).mul(drag).mul(feather))
     .min(1);
-}
-
-interface AsphaltSample {
-  grain: THREE.Node<"float">;
-  normal: THREE.Node<"vec3"> | null;
-  roughness: THREE.Node<"float"> | null;
-}
-
-function asphaltSample(
-  source: THREE.MeshStandardMaterial,
-  map: THREE.Texture,
-  baked: BakedGround | null,
-): AsphaltSample {
-  const sample = pavementSamples(uv());
-  const { normalMap: bumps, roughnessMap } = source;
-  if (!roughnessMap)
-    return {
-      grain: sample(map).rgb.dot(vec3(1 / 3)),
-      normal: bumps
-        ? (normalMap(
-            sample(bumps).rgb,
-            vec2(asphaltBumps),
-          ) as unknown as THREE.Node<"vec3">)
-        : null,
-      roughness: null,
-    };
-  const pack = packedAsphalt(
-    { map, normalMap: bumps, roughnessMap },
-    !baked?.natural,
-  );
-  const packed = sample(pack).toVar();
-  return {
-    grain: grainOf(packed),
-    normal: bumps ? bumpOf(packed, asphaltBumps) : null,
-    roughness: packed.a,
-  };
 }
 
 function shadeRoad(
@@ -857,11 +822,16 @@ function shadeRoad(
   if (race) hillGround.add(material);
   const band = race ? brakingRubber(rubber(), streak) : rubber();
   const detail = asphaltDetail(!race);
-  const surface = asphaltSample(source, source.map, baked);
-  const grain = asphaltGrain(surface.grain);
+  const sample = pavementSamples(uv());
+  const grain = asphaltGrain(sample(source.map));
   const colour = baked.natural ? hillAsphalt.mul(grazing()) : vec3(1);
   const wear = roadWear(baked.pavement);
-  const stone = surface.normal ?? normalView;
+  const stone = source.normalMap
+    ? (normalMap(
+        sample(source.normalMap),
+        vec2(0.39),
+      ) as unknown as THREE.Node<"vec3">)
+    : normalView;
   material.normalNode = screenBump(wear.relief, 1)
     .add(stone.sub(normalView))
     .normalize();
@@ -874,9 +844,9 @@ function shadeRoad(
     .mul(asphaltTint)
     .mul(float(1).add(streak.sub(0.5).mul(streakStrength)))
     .mul(float(1).sub(band.mul(rubberDarkening)));
-  if (surface.roughness)
-    material.roughnessNode = surface.roughness
-      .sub(0.74)
+  if (source.roughnessMap)
+    material.roughnessNode = sample(source.roughnessMap)
+      .g.sub(0.74)
       .mul(0.41)
       .add(0.74)
       .mul(float(1).sub(band.mul(rubberSmoothing)))
@@ -892,8 +862,8 @@ function shadePaved(
 ): void {
   if (!source.map) return;
   const shade = source.name.includes("apron") ? apronShade : 1;
-  const paving = asphaltSample(source, source.map, baked);
-  material.colorNode = asphaltGrain(paving.grain)
+  const sample = pavementSamples(uv());
+  material.colorNode = asphaltGrain(sample(source.map))
     .mul(float(asphaltLight * shade))
     .mul(asphaltTint)
     .mul(baked?.natural ? hillAsphalt.mul(grazing()) : vec3(1));
@@ -910,7 +880,8 @@ function shadePaved(
       .add(0.965);
     material.colorNode = material.colorNode.mul(detail.tone).mul(joint);
   }
-  if (paving.roughness) material.roughnessNode = paving.roughness;
+  if (source.roughnessMap)
+    material.roughnessNode = sample(source.roughnessMap).g;
 }
 
 function grassDetailFrom(source: THREE.MeshStandardMaterial) {
