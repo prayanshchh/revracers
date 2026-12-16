@@ -233,6 +233,9 @@ const cascadeTurns = [0, 1, 2, 5];
 const busyMirrorTurns = [0, 1, 3, 5];
 const cascadePixels = [4096, 4096, 2048, 2048];
 const casterMargin = 6;
+const casterSize = 4;
+const shadowDrop = 4;
+const cascadeBlend = 0.96;
 export const shadowOnlyLayer = 1;
 export const alphaTestedOrder = 1;
 const shadowMask = (1 << 0) | (1 << shadowOnlyLayer);
@@ -1531,6 +1534,16 @@ export class Sunlight {
   floodlit(cover: THREE.Node<"float">): void {
     (this.sun as { colorNode?: THREE.Node }).colorNode = this.tint.mul(cover);
     this.sun.shadow.intensity = floodShadow;
+  }
+
+  clearOf(camera: THREE.Camera): number {
+    const cascade = this.cascades.lights.findIndex(
+      ({ shadow }) => shadow?.camera === camera,
+    );
+    const start = cascadeEnds[cascade - 1];
+    if (start === undefined) return 0;
+    const shadow = shadowDrop / Math.tan(this.elevation);
+    return start * cascadeBlend - casterSize - shadow;
   }
 
   refit(): void {

@@ -112,6 +112,7 @@ interface FieldCar {
   team: string;
   lift: { heave: number; pitch: number };
   off: boolean[];
+  distance: number;
 }
 
 const scratch = new THREE.Matrix4();
@@ -367,6 +368,7 @@ export class FieldCars {
       team,
       lift: { heave: 0, pitch: 0 },
       off: looks.map(() => false),
+      distance: Infinity,
     };
   }
 
@@ -510,6 +512,10 @@ export class FieldCars {
     return this.cars[index - 1]?.wheelPieces ?? [];
   }
 
+  castFrom(nearest: number): void {
+    for (const car of this.cars) car.model.visible = car.distance >= nearest;
+  }
+
   hide(hidden: boolean): void {
     this.root.visible = !hidden;
   }
@@ -616,6 +622,7 @@ export class FieldCars {
     spread: number,
   ): void {
     const distance = this.distanceOf(data, at);
+    car.distance = distance;
     const shown =
       (data[at + carField.visible] ?? 0) !== 0 && distance < drawDistance;
     car.root.visible = shown;
