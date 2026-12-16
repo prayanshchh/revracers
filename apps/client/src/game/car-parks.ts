@@ -1,3 +1,4 @@
+import { flatVarying, flatWelded } from "./flat-weld.ts";
 import { instancedGeometry } from "./merge.ts";
 import type { Scatter } from "./scatter-culler.ts";
 import * as THREE from "three/webgpu";
@@ -7,7 +8,6 @@ import {
   Fn,
   mat3,
   mix,
-  normalLocal,
   positionLocal,
   vec3,
 } from "three/tsl";
@@ -72,20 +72,15 @@ type Corner = [number, number, number];
 
 class Shell {
   readonly positions: number[] = [];
-  readonly normals: number[] = [];
   readonly glass: number[] = [];
   readonly index: number[] = [];
 
   quad(corners: Corner[], tinted: number): void {
     const [a, b, c, d] = corners;
     if (!a || !b || !c || !d) return;
-    const u = new THREE.Vector3(...b).sub(new THREE.Vector3(...a));
-    const v = new THREE.Vector3(...d).sub(new THREE.Vector3(...a));
-    const normal = u.cross(v).normalize();
     const first = this.positions.length / 3;
     for (const p of [a, b, c, d]) {
       this.positions.push(...p);
-      this.normals.push(normal.x, normal.y, normal.z);
       this.glass.push(tinted);
     }
     this.index.push(first, first + 1, first + 2, first, first + 2, first + 3);
@@ -126,10 +121,6 @@ class Shell {
     geometry.setAttribute(
       "position",
       new THREE.Float32BufferAttribute(this.positions, 3),
-    );
-    geometry.setAttribute(
-      "normal",
-      new THREE.Float32BufferAttribute(this.normals, 3),
     );
     geometry.setAttribute(
       "glazed",
@@ -176,15 +167,16 @@ function shellOf(body: Body): THREE.BufferGeometry {
     1,
     true,
   );
-  return shell.build();
+  return flatWelded(shell.build(), ["glazed"]);
 }
 
 function parkedMaterial(): THREE.MeshStandardNodeMaterial {
   const paint = new THREE.MeshStandardNodeMaterial({
     roughness: 0.4,
     metalness: 0.25,
+    flatShading: true,
   });
-  const tint = attribute("glazed", "float");
+  const tint = flatVarying(attribute<"float">("glazed", "float"));
   const origin = attribute("parkOrigin", "vec4");
   const colour = attribute("parkColour", "vec4");
   paint.positionNode = Fn(() => {
@@ -193,7 +185,6 @@ function parkedMaterial(): THREE.MeshStandardNodeMaterial {
       vec3(0, 1, 0),
       vec3(colour.w, 0, origin.w),
     );
-    normalLocal.assign(rotation.mul(normalLocal).normalize());
     return rotation.mul(positionLocal).add(origin.xyz);
   })();
   paint.colorNode = mix(vec3(1), vec3(0.06, 0.075, 0.095), tint.mul(0.9)).mul(
