@@ -223,22 +223,29 @@ export class RainStreaks {
     const side = normalize(cross(along, toEye)).mul(
       distance.mul(layer.pixelWidth).mul(mass.mul(0.54).add(0.7)),
     );
-    material.positionNode = centre
-      .add(along.mul(corner.y.sub(0.5)))
-      .add(side.mul(corner.x.sub(0.5).mul(2)));
+    const near = smoothstep(layer.nearFrom, layer.nearTo, distance).mul(
+      smoothstep(box.z * 0.95, box.z * 0.6, distance),
+    );
+    material.positionNode = select(
+      near.greaterThan(0),
+      centre
+        .add(along.mul(corner.y.sub(0.5)))
+        .add(side.mul(corner.x.sub(0.5).mul(2))),
+      this.eye,
+    );
     const across = float(1).sub(corner.x.sub(0.5).abs().mul(2));
     const fadeEnds = smoothstep(0, 0.58, corner.y).mul(
       smoothstep(1, 0.87, corner.y),
     );
-    const near = smoothstep(layer.nearFrom, layer.nearTo, distance).mul(
-      smoothstep(box.z * 0.95, box.z * 0.6, distance),
+    const strength = varying(
+      mass
+        .mul(0.78)
+        .add(0.37)
+        .mul(near)
+        .mul(float(layer.minimum).div(span).sqrt().min(1)),
     );
     material.colorNode = vec4(this.brightness, 1);
-    material.opacityNode = across
-      .mul(fadeEnds)
-      .mul(mass.mul(0.78).add(0.37))
-      .mul(near)
-      .mul(float(layer.minimum).div(span).sqrt().min(1));
+    material.opacityNode = across.mul(fadeEnds).mul(strength);
     this.mesh = new THREE.Mesh(geometry, material);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 3;
