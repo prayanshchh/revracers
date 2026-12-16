@@ -1,5 +1,14 @@
 import * as THREE from "three/webgpu";
-import { dot, float, normalMap, texture, uv, vec2, vec3, vec4 } from "three/tsl";
+import {
+  dot,
+  float,
+  normalMap,
+  texture,
+  uv,
+  vec2,
+  vec3,
+  vec4,
+} from "three/tsl";
 
 export interface AsphaltMaps {
   map: THREE.Texture;
@@ -105,8 +114,7 @@ export function packedAsphalt(
 }
 
 export function packAsphalt(renderer: THREE.WebGPURenderer): void {
-  for (const pack of packs)
-    if (pack.ready && pack.stale) pack.draw(renderer);
+  for (const pack of packs) if (pack.ready && pack.stale) pack.draw(renderer);
 }
 
 export function refreshAsphalt(renderer: THREE.WebGPURenderer): void {

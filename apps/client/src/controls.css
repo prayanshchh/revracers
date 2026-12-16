@@ -238,3 +238,174 @@ span[data-key][hidden] {
   background: rgb(46 48 64 / 78%);
   border-radius: 6px;
 }
+
+.controls-tabs {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 6px;
+}
+
+.controls-tabs .tab {
+  padding: 6px 18px;
+  border: 1px solid rgb(255 255 255 / 25%);
+  border-radius: 3px;
+  background: rgb(255 255 255 / 6%);
+  color: #cfd1db;
+  font: inherit;
+  font-size: 19px;
+  font-weight: 800;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.controls-tabs .tab.active {
+  border-color: #f2f3f6;
+  background: #f2f3f6;
+  color: #15161c;
+}
+
+.controls-tabs .btn-glyph {
+  border-radius: 4px;
+  color: #cfd1db;
+}
+
+.front-heading .controls-tabs p {
+  margin: 0 0 0 18px;
+}
+
+.pad-head,
+.pad-row {
+  grid-template-columns: 1fr 260px;
+}
+
+.pad-row.tuning {
+  cursor: ew-resize;
+}
+
+.pad-tune {
+  position: relative;
+  height: 24px;
+  border: 1px solid rgb(255 255 255 / 18%);
+  border-radius: 3px;
+  background: rgb(0 0 0 / 28%);
+  overflow: hidden;
+}
+
+.pad-tune .fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--fill, 0%);
+  background: rgb(255 255 255 / 30%);
+}
+
+.pad-row.focus .pad-tune .fill {
+  background: #f6f774;
+}
+
+.pad-tune output {
+  position: relative;
+  display: block;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 22px;
+  mix-blend-mode: difference;
+}
+
+.pad-row.changed .ctl-label::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f6f774;
+}
+
+.pad-monitor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background: rgb(0 0 0 / 22%);
+}
+
+.controls-side .pad-state {
+  font-size: 17px;
+}
+
+.controls-side .pad-held {
+  min-height: 1.15em;
+  color: #b9bcc8;
+  font-size: 15px;
+}
+
+.pad-meter {
+  display: grid;
+  grid-template-columns: 90px 1fr;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  color: #b9bcc8;
+}
+
+.pad-meter i {
+  position: relative;
+  height: 10px;
+  border-radius: 5px;
+  background: rgb(255 255 255 / 12%);
+  overflow: hidden;
+}
+
+.pad-meter i::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--a, 0) * 100%);
+  width: calc((var(--b, 0) - var(--a, 0)) * 100%);
+  background: #f6f774;
+}
+
+.pad-meter.centred i::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgb(255 255 255 / 40%);
+}
+
+[data-pad-input],
+.pad-cap {
+  font-weight: 800;
+}
+
+[data-pad-input="A"],
+[data-pad-cap="A"] {
+  color: #3fbf5f;
+}
+
+[data-pad-input="B"],
+[data-pad-cap="B"] {
+  color: #e1463c;
+}
+
+[data-pad-input="X"],
+[data-pad-cap="X"] {
+  color: #4f8fef;
+}
+
+[data-pad-input="Y"],
+[data-pad-cap="Y"] {
+  color: #e8c53c;
+}
+
+.btn-glyph[data-pad-input] {
+  border-radius: 13px;
+}
+
+kbd.pad-cap {
+  min-width: 32px;
+  padding: 0 6px;
+}

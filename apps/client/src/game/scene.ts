@@ -631,6 +631,17 @@ async function venueExtras(
   return { people, crews };
 }
 
+function cullScatter(
+  culler: WorldCuller,
+  people: Crowd | null,
+  parked: CarParks | null,
+  skyline: Skyline | null,
+): void {
+  for (const spread of [people, parked])
+    if (spread) culler.scatter(spread.scattered);
+  if (skyline) culler.add(skyline.mesh);
+}
+
 function otherTeams(team: string, rivals: string[]): string[] {
   return [...new Set(rivals)].filter((rival) => rival !== team);
 }
@@ -642,6 +653,19 @@ function fieldCrewsFor(
   return field && crews.length > 1
     ? new FieldCrews(crews.slice(1), field)
     : null;
+}
+
+function standingCars(
+  circuit: Circuit,
+  engine: Engine,
+  team: string,
+  road: Promise<THREE.Object3D>,
+  frame: Promise<PitFrame>,
+  loads: SharedLoads,
+): Promise<GridCars> {
+  return circuit.ground === "street" || circuit.ground === "desert"
+    ? garagedCars(engine, road, frame, loads)
+    : parkedGrid(engine, team, loads);
 }
 
 async function parkedGrid(
@@ -1038,9 +1062,7 @@ export class Scene {
       carLoad,
       loads.track,
       venue && rivals.length === 0
-        ? circuit.ground === "street" || circuit.ground === "desert"
-          ? garagedCars(engine, roadLoad, frameLoad, loads)
-          : parkedGrid(engine, team, loads)
+        ? standingCars(circuit, engine, team, roadLoad, frameLoad, loads)
         : null,
       rivals.length > 0
         ? loads.env.then((env) => FieldCars.load(rivals, env))
@@ -1053,9 +1075,7 @@ export class Scene {
     const placed = placeOnTrack(road, frame, start);
     placed.updateMatrixWorld(true);
     const culler = new WorldCuller(road, cascadeLayers, casterCascades);
-    for (const spread of [people, parked])
-      if (spread) culler.scatter(spread.scattered);
-    if (skyline) culler.add(skyline.mesh);
+    cullScatter(culler, people, parked, skyline);
     cityGlow.value = light.lamps;
     crowdLamps.value = light.lamps;
     const floodlights =

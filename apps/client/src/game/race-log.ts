@@ -147,6 +147,7 @@ export interface RaceInfo {
 
 export class RaceLog {
   private opened = false;
+  private flashback = false;
 
   constructor(
     private readonly outbox: Outbox,
@@ -174,8 +175,14 @@ export class RaceLog {
         sectorsMs: result.sectors.map(sectorMs),
         compound,
         valid: result.valid,
+        flashback: this.flashback,
       },
     });
+    this.flashback = false;
+  }
+
+  rewound(): void {
+    this.flashback = true;
   }
 
   personalBest(reference: LapReference): void {

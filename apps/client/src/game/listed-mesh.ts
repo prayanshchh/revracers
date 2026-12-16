@@ -1,6 +1,6 @@
 import * as THREE from "three/webgpu";
 
-export class DrawList {
+class DrawList {
   readonly starts: number[] = [];
   readonly counts: number[] = [];
   readonly instances: number[] = [];

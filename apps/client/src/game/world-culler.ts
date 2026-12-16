@@ -299,18 +299,21 @@ export class CulledMesh {
     return [0, count];
   }
 
+  private regroup(): void {
+    const { geometry } = this.mesh;
+    geometry.clearGroups();
+    for (const [start, end] of selectedSpans(this.set))
+      geometry.addGroup(start, end - start, 0);
+    this.mesh.visible = geometry.groups.length > 0;
+  }
+
   update(frustum: SphereTest, forward = frustum): void {
-    const roomy = this.narrow && !this.inPlace && !this.grouped;
-    const margin = roomy ? aheadMargin : 0;
-    if (!this.set.look(this.grouped ? forward : frustum, margin)) return;
     if (this.grouped) {
-      const { geometry } = this.mesh;
-      geometry.clearGroups();
-      for (const [start, end] of selectedSpans(this.set))
-        geometry.addGroup(start, end - start, 0);
-      this.mesh.visible = geometry.groups.length > 0;
+      if (this.set.look(forward)) this.regroup();
       return;
     }
+    const margin = this.narrow && !this.inPlace ? aheadMargin : 0;
+    if (!this.set.look(frustum, margin)) return;
     const [first, end] = this.inPlace ? this.collapse() : this.compact();
     if (this.index.updateRanges.length) this.index.needsUpdate = true;
     this.mesh.geometry.setDrawRange(first, end - first);

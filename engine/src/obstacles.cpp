@@ -98,15 +98,17 @@ void block(tCar *car, const Outline &box, const Post &post)
 
 void sdObstaclesStep(tSituation *s)
 {
-    if (posts.empty() || s->_ncars < 1 || sdPlayerAutopilot())
+    if (posts.empty())
         return;
-    tCarElt *elt = s->cars[0];
-    if (elt->_state & RM_CAR_STATE_NO_SIMU)
-        return;
-    tCar *car = &SimCarTable[0];
-    Outline box = outlineOf(car);
-    for (const Post &post : posts)
-        block(car, box, post);
+    for (int i = 0; i < s->_ncars; i++)
+    {
+        if (!sdCarHuman(i) || (s->cars[i]->_state & RM_CAR_STATE_NO_SIMU))
+            continue;
+        tCar *car = &SimCarTable[i];
+        Outline box = outlineOf(car);
+        for (const Post &post : posts)
+            block(car, box, post);
+    }
 }
 
 extern "C" {

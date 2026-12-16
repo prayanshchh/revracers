@@ -11,6 +11,7 @@ export default tseslint.config(
       "**/dist/**",
       "build/**",
       "apps/client/wasm/**",
+      "apps/api/wasm/**",
       "apps/worker/worker-configuration.d.ts",
       ".wrangler/**",
       "test-results/**",

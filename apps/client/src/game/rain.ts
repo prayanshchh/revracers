@@ -365,9 +365,7 @@ function puffGeometry(): THREE.BufferGeometry {
       3,
     ),
   );
-  geometry.setIndex(
-    corners.slice(2).flatMap((_, k) => [0, k + 1, k + 2]),
-  );
+  geometry.setIndex(corners.slice(2).flatMap((_, k) => [0, k + 1, k + 2]));
   return geometry;
 }
 

@@ -2,11 +2,8 @@
 
 #include "game.h"
 
-static tfuiKeyCallback keyCallback = nullptr;
-
-void GfuiKeyEventRegisterCurrent(tfuiKeyCallback onKeyAction)
+void GfuiKeyEventRegisterCurrent(tfuiKeyCallback)
 {
-    keyCallback = onKeyAction;
 }
 
 int GfuiScreenIsActive(void *screen)
@@ -24,13 +21,6 @@ void GfScrGetSize(int *scrW, int *scrH, int *viewW, int *viewH)
     *scrH = 720;
     *viewW = 1280;
     *viewH = 720;
-}
-
-void sdKeyEvent(int key, int state)
-{
-    sdInputKey(key, state);
-    if (keyCallback)
-        keyCallback(key, 0, state);
 }
 
 static tMouseInfo mouseInfo = {640, 360, {0}};

@@ -109,58 +109,6 @@ test.describe("driver onboarding", () => {
     await restarted.context.close();
   });
 
-  test("lap records show what the database holds for this driver", async ({
-    page,
-    context,
-  }) => {
-    const headers = await seedPlayer(context);
-    const session = crypto.randomUUID();
-    await context.request.put(`/api/sessions/${session}`, {
-      headers,
-      data: {
-        track: "hill-country",
-        car: "revracer-26",
-        team: "corvus",
-        kind: "race",
-        plannedLaps: 2,
-        startedAt: new Date().toISOString(),
-      },
-    });
-    await context.request.put(`/api/sessions/${session}/laps/1`, {
-      headers,
-      data: {
-        timeMs: 95000,
-        sectorsMs: [30000, 35000, 30000],
-        compound: "soft",
-      },
-    });
-    await context.request.put(`/api/sessions/${session}/laps/2`, {
-      headers,
-      data: {
-        timeMs: 94000,
-        sectorsMs: [29000, 35500, 29500],
-        compound: "soft",
-      },
-    });
-
-    await page.goto("/?intro=off");
-    await page.mouse.move(1, 1);
-    await expect(page.locator(".front-hub")).toBeVisible({ timeout: 60_000 });
-    await page.getByRole("button", { name: /Lap Records/ }).click();
-
-    const body = page.locator(".records-body");
-    await expect(body).toContainText("1:34.000");
-    await expect(body).toContainText("1:33.500");
-    await page.locator(".records-session").first().click();
-    await expect(page.locator(".records-table tbody tr")).toHaveCount(2);
-    await expect(page.locator(".records-table")).toContainText("+1.000");
-
-    await page.keyboard.press("Escape");
-    await expect(page.locator(".records-session")).toHaveCount(1);
-    await page.keyboard.press("Escape");
-    await expect(page.locator(".front-hub")).toBeVisible();
-  });
-
   test("another browser is a different player and never sees this driver", async ({
     page,
     context,

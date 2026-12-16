@@ -28,12 +28,28 @@
         "name": "PAD_ROOMS",
         "class_name": "PadRoom",
       },
+      {
+        "name": "LOBBIES",
+        "class_name": "RaceLobby",
+      },
+      {
+        "name": "RACE_ROOMS",
+        "class_name": "RaceRoom",
+      },
     ],
   },
   "migrations": [
     {
       "tag": "v1",
       "new_sqlite_classes": ["PadRoom"],
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["RaceLobby"],
+    },
+    {
+      "tag": "v3",
+      "new_sqlite_classes": ["RaceRoom"],
     },
   ],
   "hyperdrive": [

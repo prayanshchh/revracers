@@ -439,7 +439,7 @@ void sdTyresReset(tCarElt *car)
     }
     state.baseRearDiff = SimCarTable[car->index].transmission.differential[TRANS_REAR_DIFF].type;
     state.lastLap = car->_laps;
-    bool picked = car->index == 0 && startCompound >= 0;
+    bool picked = sdCarHumanSeat(car->index) && startCompound >= 0;
     int start = std::max(0, startCompound);
     if (!picked && !sdWeatherWetCompound(start))
         start = sdWeatherIdealCompound(sdWeatherCarWater(car), start);
@@ -547,9 +547,19 @@ void sdTyreCrush(int index, int wheel, double amount)
     tyre.shred = std::min(1.0, tyre.shred + amount);
 }
 
-bool sdTyreFlat(int wheel)
+void sdTyresSave(int index, SdStateOut &out)
 {
-    return isFlat(field[0].tyres[wheel]);
+    out.put(&field[index], sizeof(CarTyres));
+}
+
+void sdTyresLoad(int index, SdStateIn &in)
+{
+    in.get(&field[index], sizeof(CarTyres));
+}
+
+bool sdTyreFlat(int index, int wheel)
+{
+    return isFlat(field[index].tyres[wheel]);
 }
 
 double sdTyresFrontLift(int index)
@@ -579,7 +589,7 @@ void sdTyresStep(tCarElt *elt, double dt)
     const Compound &c = compounds[state.fitted];
     state.flailClock += dt;
     bool rearFlat = isFlat(state.tyres[REAR_RGT]) || isFlat(state.tyres[REAR_LFT]);
-    bool player = elt->index == 0;
+    bool player = sdCarHumanSeat(elt->index);
     if (player)
         car->transmission.differential[TRANS_REAR_DIFF].type = rearFlat ? DIFF_SPOOL : state.baseRearDiff;
     for (int i = 0; i < 4; i++)
@@ -621,12 +631,12 @@ EMSCRIPTEN_KEEPALIVE void sdTyresConfigure(int compound, double scale)
 
 EMSCRIPTEN_KEEPALIVE void sdTyresFit(int compound, double temperature, double wear)
 {
-    fit(field[0], compound, temperature, wear);
+    fit(field[sdViewCar()], compound, temperature, wear);
 }
 
 EMSCRIPTEN_KEEPALIVE void sdTyreDamage(int wheel, double cut, double flat)
 {
-    Tyre &tyre = field[0].tyres[wheel];
+    Tyre &tyre = field[sdViewCar()].tyres[wheel];
     tyre.cut = cut;
     tyre.flat = flat;
 }
@@ -665,9 +675,10 @@ EMSCRIPTEN_KEEPALIVE int sdCarsGravel(double *out, int limit)
 
 EMSCRIPTEN_KEEPALIVE void sdTyresInfo(double *out)
 {
-    const CarTyres &state = field[0];
-    tCar *car = &SimCarTable[0];
-    tCarElt *elt = ReInfo->s->cars[0];
+    int view = sdViewCar();
+    const CarTyres &state = field[view];
+    tCar *car = &SimCarTable[view];
+    tCarElt *elt = ReInfo->s->cars[view];
     const Compound &c = compounds[state.fitted];
     out[0] = state.fitted;
     out[1] = state.age;

@@ -230,7 +230,7 @@ export function controlOf(action: ControlAction): Control {
   return { ...specs[action], id: action };
 }
 
-function canShare(a: ControlAction, b: ControlAction): boolean {
+export function canShare(a: ControlAction, b: ControlAction): boolean {
   return sharing.some((pair) => pair.includes(a) && pair.includes(b));
 }
 
@@ -465,17 +465,17 @@ function storage(): Storage | null {
   }
 }
 
-function load(): string | null {
+export function loadText(key: string): string | null {
   try {
-    return storage()?.getItem(storageKey) ?? null;
+    return storage()?.getItem(key) ?? null;
   } catch {
     return null;
   }
 }
 
-function save(text: string): void {
+export function saveText(key: string, text: string): void {
   try {
-    storage()?.setItem(storageKey, text);
+    storage()?.setItem(key, text);
   } catch {
     return;
   }
@@ -491,7 +491,7 @@ export class KeyBindingStore {
   private readonly listeners = new Set<() => void>();
 
   constructor() {
-    this.bindings = readBindings(load());
+    this.bindings = readBindings(loadText(storageKey));
   }
 
   get current(): Readonly<Bindings> {
@@ -500,7 +500,7 @@ export class KeyBindingStore {
 
   replace(next: Bindings): void {
     this.bindings = copy(next);
-    save(writeBindings(this.bindings));
+    saveText(storageKey, writeBindings(this.bindings));
     this.notify();
   }
 

@@ -57,16 +57,58 @@ static std::vector<tReCarInfo> carInfo;
 static tModInfo humanModInfo[10];
 static std::vector<FieldEntry> fieldEntries;
 static FieldEntry playerEntry = {"You", "YOU", "", 0, 1, 0, 1.0, 1.0, 1.0};
-static bool playerAutopilot = false;
+static std::vector<char> humanSeats(1, 1);
+static std::vector<char> autopilots;
+static std::vector<char> puppets;
+static int viewCar = 0;
+static tRobotItf humanRobot;
+static int humansLoaded = 0;
 
-bool sdPlayerAutopilot()
+static bool flagOf(const std::vector<char> &flags, int index)
 {
-    return playerAutopilot;
+    return index >= 0 && index < (int)flags.size() && flags[index];
 }
+
+static void setFlag(std::vector<char> &flags, int index, bool on)
+{
+    if ((int)flags.size() <= index)
+        flags.resize(index + 1, 0);
+    flags[index] = on;
+}
+
+bool sdCarHumanSeat(int index)
+{
+    return flagOf(humanSeats, index);
+}
+
+bool sdCarAutopilot(int index)
+{
+    return flagOf(autopilots, index);
+}
+
+bool sdCarPuppet(int index)
+{
+    return flagOf(puppets, index);
+}
+
+bool sdCarHuman(int index)
+{
+    return sdCarHumanSeat(index) && !sdCarAutopilot(index);
+}
+
+int sdViewCar()
+{
+    return ReInfo && viewCar < ReInfo->s->_ncars ? viewCar : 0;
+}
+
+static const FieldEntry &entryOf(int index)
+{
+    return index == 0 ? playerEntry : fieldEntries[index - 1];
+}
+
 static double frame[SD_FRAME_SIZE];
 static double simuTick = RCM_MAX_DT_SIMU;
 static double clockNow = 0.0;
-static double playerDriveTime = 0.0;
 static int damageLimit = 0;
 
 int sdDamageLimit()
@@ -108,39 +150,71 @@ static void prepareTiming(tCarElt *elt)
     elt->_bestLapTimeAtTrackPosition = (float *)malloc(elt->_trackPositionCount * sizeof(float));
 }
 
-static tCarElt *loadHumanCar(const char *carName)
+static void aiNewRace(int, tCarElt *, tSituation *)
+{
+}
+
+static void nameCar(tCarElt *elt, const FieldEntry &entry)
+{
+    strncpy(elt->_name, entry.name.c_str(), MAX_NAME_LEN - 1);
+    strncpy(elt->_sname, entry.name.c_str(), MAX_NAME_LEN - 1);
+    strncpy(elt->_cname, entry.code.c_str(), 3);
+    strncpy(elt->_teamname, entry.team.c_str(), MAX_NAME_LEN - 1);
+}
+
+static void *startCar(tCarElt *elt, int index, const char *carName)
+{
+    elt->_driveSkill = -1.0f;
+    strncpy(elt->_carName, carName, MAX_NAME_LEN - 1);
+    elt->_skillLevel = ROOKIE;
+    elt->_startRank = index;
+    elt->_pos = index + 1;
+    elt->_remainingLaps = ReInfo->s->_totLaps;
+    return carParams(carName, elt);
+}
+
+static tCarElt *loadHumanCar(int index, const FieldEntry &entry, const char *carName)
 {
     const int robotIdx = humanModInfo[0].index;
     tRobotItf *curRobot = (tRobotItf *)calloc(1, sizeof(tRobotItf));
-    humanModInfo[0].fctInit(robotIdx, (void *)curRobot);
+    if (humansLoaded == 0)
+    {
+        humanModInfo[0].fctInit(robotIdx, (void *)curRobot);
+        humanRobot = *curRobot;
+    }
+    else
+    {
+        *curRobot = humanRobot;
+        curRobot->rbNewRace = aiNewRace;
+    }
+    humansLoaded++;
 
     char path[256];
     void *robhdle = GfParmReadFileLocal("drivers/human/human.xml", GFPARM_RMODE_STD);
     snprintf(path, sizeof(path), "%s/%s/%d", ROB_SECT_ROBOTS, ROB_LIST_INDEX, robotIdx);
 
-    tCarElt *elt = &(ReInfo->carList[0]);
+    tCarElt *elt = &(ReInfo->carList[index]);
     GF_TAILQ_INIT(&(elt->_penaltyList));
     elt->_driverType = RM_DRV_HUMAN;
     elt->_networkPlayer = 0;
-    elt->index = 0;
+    elt->index = index;
     elt->robot = curRobot;
     elt->_paramsHandle = robhdle;
     elt->_driverIndex = robotIdx;
     elt->_moduleIndex = robotIdx;
     strncpy(elt->_modName, "human", MAX_NAME_LEN - 1);
-    strncpy(elt->_name, GfParmGetStr(robhdle, path, ROB_ATTR_NAME, "none"), MAX_NAME_LEN - 1);
-    strncpy(elt->_sname, GfParmGetStr(robhdle, path, ROB_ATTR_SNAME, "none"), MAX_NAME_LEN - 1);
-    strncpy(elt->_cname, GfParmGetStr(robhdle, path, ROB_ATTR_CODE, "---"), 3);
-    strncpy(elt->_teamname, GfParmGetStr(robhdle, path, ROB_ATTR_TEAM, "none"), MAX_NAME_LEN - 1);
-    elt->_driveSkill = -1.0f;
-    strncpy(elt->_carName, carName, MAX_NAME_LEN - 1);
-    elt->_raceNumber = (int)GfParmGetNum(robhdle, path, ROB_ATTR_RACENUM, (char *)NULL, 0);
-    elt->_skillLevel = ROOKIE;
-    elt->_startRank = 0;
-    elt->_pos = 1;
-    elt->_remainingLaps = ReInfo->s->_totLaps;
+    if (index == 0)
+    {
+        strncpy(elt->_name, GfParmGetStr(robhdle, path, ROB_ATTR_NAME, "none"), MAX_NAME_LEN - 1);
+        strncpy(elt->_sname, GfParmGetStr(robhdle, path, ROB_ATTR_SNAME, "none"), MAX_NAME_LEN - 1);
+        strncpy(elt->_cname, GfParmGetStr(robhdle, path, ROB_ATTR_CODE, "---"), 3);
+        strncpy(elt->_teamname, GfParmGetStr(robhdle, path, ROB_ATTR_TEAM, "none"), MAX_NAME_LEN - 1);
+        elt->_raceNumber = (int)GfParmGetNum(robhdle, path, ROB_ATTR_RACENUM, (char *)NULL, 0);
+    }
+    else
+        nameCar(elt, entry);
 
-    void *carhdle = carParams(carName, elt);
+    void *carhdle = startCar(elt, index, carName);
     if (!carhdle)
         return nullptr;
 
@@ -152,6 +226,7 @@ static tCarElt *loadHumanCar(const char *carName)
     handle = NULL;
 
     curRobot->rbNewTrack(elt->_driverIndex, ReInfo->track, carhdle, &handle, ReInfo->s);
+    sdInputSetup(index, handle);
     if (handle && handle != carhdle)
     {
         if (GfParmCheckHandle(carhdle, handle))
@@ -171,10 +246,6 @@ static tCarElt *loadHumanCar(const char *carName)
     return elt;
 }
 
-static void aiNewRace(int, tCarElt *, tSituation *)
-{
-}
-
 static tCarElt *loadAiCar(int index, const FieldEntry &entry, const char *carName)
 {
     tRobotItf *robot = (tRobotItf *)calloc(1, sizeof(tRobotItf));
@@ -189,17 +260,8 @@ static tCarElt *loadAiCar(int index, const FieldEntry &entry, const char *carNam
     elt->_driverIndex = index;
     elt->_moduleIndex = index;
     strncpy(elt->_modName, "ai", MAX_NAME_LEN - 1);
-    strncpy(elt->_name, entry.name.c_str(), MAX_NAME_LEN - 1);
-    strncpy(elt->_sname, entry.name.c_str(), MAX_NAME_LEN - 1);
-    strncpy(elt->_cname, entry.code.c_str(), 3);
-    strncpy(elt->_teamname, entry.team.c_str(), MAX_NAME_LEN - 1);
-    elt->_driveSkill = -1.0f;
-    strncpy(elt->_carName, carName, MAX_NAME_LEN - 1);
-    elt->_skillLevel = ROOKIE;
-    elt->_startRank = index;
-    elt->_pos = index + 1;
-    elt->_remainingLaps = ReInfo->s->_totLaps;
-    void *carhdle = carParams(carName, elt);
+    nameCar(elt, entry);
+    void *carhdle = startCar(elt, index, carName);
     if (!carhdle)
         return nullptr;
     char path[256];
@@ -407,21 +469,12 @@ static void manageCar(tCarElt *car)
     car->_distRaced = (car->_laps - 1) * ReInfo->track->length + car->_distFromStartLine;
 }
 
-static void drivePlayer(tSituation *s, double limit)
+static bool humanDriven(int index)
 {
-    tCarElt *car = s->cars[0];
-    double tick = s->deltaTime;
-    double since = s->currentTime - playerDriveTime;
-    s->deltaTime = since > 0 && since < limit ? since : limit;
-    sdInputUpdate(car, s->deltaTime);
-    if ((car->_state & RM_CAR_STATE_NO_SIMU) == 0)
-        car->robot->rbDrive(car->robot->index, car, s);
-    sdInputLaunch(car, s);
-    sdInputApplyHold(car);
-    sdCarStatusDriveLimit(car);
-    s->deltaTime = tick;
-    playerDriveTime = s->currentTime;
+    return sdCarHumanSeat(index) && !(sdCarAutopilot(index) && sdFieldActive());
 }
+
+static std::vector<char> freshInputs;
 
 static void runOneStep(double deltaTimeIncrement)
 {
@@ -451,25 +504,30 @@ static void runOneStep(double deltaTimeIncrement)
 
     s->accelTime = s->currentTime;
 
-    bool freshInput = sdInputFresh();
+    freshInputs.assign(s->_ncars, 0);
+    for (int i = 0; i < s->_ncars; i++)
+        if (sdCarHumanSeat(i))
+            freshInputs[i] = sdInputFresh(i);
     if ((s->currentTime - pCurrReInfo->_reLastRobTime) >= RCM_MAX_DT_ROBOTS)
     {
         s->deltaTime = s->currentTime - pCurrReInfo->_reLastRobTime;
         sdStewardsTick(s, s->deltaTime);
         sdRaceControlTick(s, s->deltaTime);
         sdSessionTick(s);
-        bool playerOnAi = playerAutopilot && sdFieldActive();
-        if (!playerOnAi)
-            drivePlayer(s, s->deltaTime);
-        for (int i = playerOnAi ? 0 : 1; i < s->_ncars; i++)
+        for (int i = 0; i < s->_ncars; i++)
         {
-            if ((s->cars[i]->_state & RM_CAR_STATE_NO_SIMU) != 0)
+            if (sdCarPuppet(i))
                 continue;
-            sdAiDrive(i, s->cars[i], s);
+            if (humanDriven(i))
+                sdInputDrive(s->cars[i], s, s->deltaTime);
+            else if ((s->cars[i]->_state & RM_CAR_STATE_NO_SIMU) == 0)
+                sdAiDrive(i, s->cars[i], s);
         }
         if (sdRaceControlHolding(s))
-            for (int i = playerOnAi ? 0 : 1; i < s->_ncars; i++)
+            for (int i = 0; i < s->_ncars; i++)
             {
+                if (humanDriven(i) || sdCarPuppet(i))
+                    continue;
                 s->cars[i]->_brakeCmd = 1.0f;
                 s->cars[i]->_clutchCmd = 1.0f;
             }
@@ -477,9 +535,11 @@ static void runOneStep(double deltaTimeIncrement)
             sdCarStatusDriveLimit(s->cars[i]);
         pCurrReInfo->_reLastRobTime = s->currentTime;
     }
-    else if (freshInput && !(playerAutopilot && sdFieldActive()))
+    else
     {
-        drivePlayer(s, RCM_MAX_DT_ROBOTS);
+        for (int i = 0; i < s->_ncars; i++)
+            if (freshInputs[i] && humanDriven(i))
+                sdInputDrive(s->cars[i], s, RCM_MAX_DT_ROBOTS);
     }
 
     sdWeatherStep(s, deltaTimeIncrement);
@@ -502,6 +562,33 @@ static void runOneStep(double deltaTimeIncrement)
     sdSessionAfterStep(s);
 }
 
+static void runCarStep(int index)
+{
+    tSituation *s = ReInfo->s;
+    tCarElt *car = s->cars[index];
+    s->currentTime += simuTick;
+    s->accelTime = s->currentTime;
+    bool fresh = sdInputFresh(index);
+    if ((s->currentTime - ReInfo->_reLastRobTime) >= RCM_MAX_DT_ROBOTS)
+    {
+        s->deltaTime = s->currentTime - ReInfo->_reLastRobTime;
+        if (humanDriven(index))
+            sdInputDrive(car, s, s->deltaTime);
+        sdCarStatusDriveLimit(car);
+        ReInfo->_reLastRobTime = s->currentTime;
+    }
+    else if (fresh && humanDriven(index))
+        sdInputDrive(car, s, RCM_MAX_DT_ROBOTS);
+    sdTyresStep(car, simuTick);
+    sdEnergyStep(car, simuTick);
+    sdCarStatusPrepare(car);
+    SimUpdateSingleCar(index, simuTick, s);
+    car->_engineTempWater = SimCarTable[index].engine.temp_water;
+    sdCarStatusStep(car, simuTick);
+}
+
+static double resimClock[4];
+
 static double raceCountdown = 0.0;
 
 static void startRace()
@@ -511,6 +598,8 @@ static void startRace()
     {
         tRobotItf *robot = s->cars[i]->robot;
         robot->rbNewRace(robot->index, s->cars[i], s);
+        if (sdCarHumanSeat(i))
+            sdInputNewRace(s->cars[i], humanModInfo[0].index);
     }
 
     SimUpdate(s, RCM_MAX_DT_SIMU);
@@ -538,7 +627,7 @@ static void startRace()
 
 static void fillFrame()
 {
-    tCarElt *car = ReInfo->s->cars[0];
+    tCarElt *car = ReInfo->s->cars[sdViewCar()];
     frame[SD_TIME] = ReInfo->s->currentTime;
     sdCarTumblePose(car->index, car, &frame[SD_POSMAT]);
     for (int i = 0; i < 4; i++)
@@ -623,8 +712,82 @@ extern "C" {
 EMSCRIPTEN_KEEPALIVE void sdFieldClear()
 {
     fieldEntries.clear();
-    playerAutopilot = false;
+    humanSeats.assign(1, 1);
+    autopilots.clear();
+    puppets.clear();
+    viewCar = 0;
     sdSessionClearPlans();
+}
+
+EMSCRIPTEN_KEEPALIVE void sdFieldHuman(int index, int on)
+{
+    if (index < 0)
+        return;
+    bool was = sdCarHumanSeat(index);
+    setFlag(humanSeats, index, on != 0);
+    if (on && !was && ReInfo && index < ReInfo->s->_ncars)
+        sdInputNewRace(ReInfo->s->cars[index], humanModInfo[0].index);
+}
+
+EMSCRIPTEN_KEEPALIVE int sdCarDriving(int index, int assist, int antiLock, int sequential)
+{
+    if (!ReInfo || index < 0 || index >= ReInfo->s->_ncars || !sdCarHumanSeat(index))
+        return 0;
+    sdInputDriving(ReInfo->s->cars[index], humanModInfo[0].index, assist != 0, antiLock != 0, sequential != 0);
+    return 1;
+}
+
+EMSCRIPTEN_KEEPALIVE void sdFieldView(int index)
+{
+    if (index >= 0)
+        viewCar = index;
+}
+
+EMSCRIPTEN_KEEPALIVE void sdFieldPuppet(int index, int on)
+{
+    if (index >= 0)
+        setFlag(puppets, index, on != 0);
+}
+
+EMSCRIPTEN_KEEPALIVE void sdRaceClock(double *out)
+{
+    out[0] = ReInfo->s->currentTime;
+    out[1] = ReInfo->_reLastRobTime;
+}
+
+EMSCRIPTEN_KEEPALIVE void sdCarResimBegin(double currentTime, double lastRobot)
+{
+    tSituation *s = ReInfo->s;
+    resimClock[0] = s->currentTime;
+    resimClock[1] = s->accelTime;
+    resimClock[2] = s->deltaTime;
+    resimClock[3] = ReInfo->_reLastRobTime;
+    s->currentTime = currentTime;
+    ReInfo->_reLastRobTime = lastRobot;
+}
+
+EMSCRIPTEN_KEEPALIVE void sdCarResimStep(int index)
+{
+    if (ReInfo && index >= 0 && index < ReInfo->s->_ncars)
+        runCarStep(index);
+}
+
+EMSCRIPTEN_KEEPALIVE void sdCarResimEnd()
+{
+    tSituation *s = ReInfo->s;
+    s->currentTime = resimClock[0];
+    s->accelTime = resimClock[1];
+    s->deltaTime = resimClock[2];
+    ReInfo->_reLastRobTime = resimClock[3];
+}
+
+EMSCRIPTEN_KEEPALIVE void sdFieldCarAutopilot(int index, int on)
+{
+    if (index < 0)
+        return;
+    setFlag(autopilots, index, on != 0);
+    if (on && ReInfo && index < ReInfo->s->_ncars && sdFieldActive() && ReInfo->s->currentTime > 0)
+        sdAiTakeOver(index);
 }
 
 EMSCRIPTEN_KEEPALIVE void sdFieldAdd(const char *name, const char *code, const char *team, int garage, int seat, int slot, double pace, double racePace, double racecraft)
@@ -641,14 +804,13 @@ EMSCRIPTEN_KEEPALIVE void sdFieldPlayer(int garage, int seat, int slot)
 
 EMSCRIPTEN_KEEPALIVE void sdFieldAutopilot(int on)
 {
-    playerAutopilot = on != 0;
-    if (playerAutopilot && ReInfo && sdFieldActive() && ReInfo->s->currentTime > 0)
-        sdAiTakeOver(0);
+    sdFieldCarAutopilot(sdViewCar(), on);
 }
 
 EMSCRIPTEN_KEEPALIVE double sdFieldPlayerBox()
 {
-    return sdFieldStopBox(playerEntry.garage, playerEntry.seat);
+    const FieldEntry &entry = entryOf(sdViewCar());
+    return sdFieldStopBox(entry.garage, entry.seat);
 }
 
 EMSCRIPTEN_KEEPALIVE void sdFieldPits(double *out)
@@ -701,7 +863,7 @@ EMSCRIPTEN_KEEPALIVE void sdCars(double *out)
 
 EMSCRIPTEN_KEEPALIVE void sdPlayerSlowTo(double speed)
 {
-    sdCarSlowTo(0, speed);
+    sdCarSlowTo(sdViewCar(), speed);
 }
 
 EMSCRIPTEN_KEEPALIVE void sdTimeScale(double scale)
@@ -805,7 +967,6 @@ EMSCRIPTEN_KEEPALIVE int sdInit(const char *trackCategory, const char *trackName
     welcomeIn.itfVerMajor = 1;
     welcomeIn.itfVerMinor = 0;
     welcomeIn.name = "human";
-    sdInputConfigure();
     moduleWelcome(&welcomeIn, &welcomeOut);
     if (moduleInitialize(humanModInfo))
         return -2;
@@ -818,11 +979,17 @@ EMSCRIPTEN_KEEPALIVE int sdInit(const char *trackCategory, const char *trackName
         GfParmWriteFile(NULL, robhdle, "human");
     }
     std::string carName = GfParmGetStr(robhdle, buf, ROB_ATTR_CAR, "revracer-26");
-    if (!loadHumanCar(carName.c_str()))
-        return -3;
-    for (int i = 1; i < carCount; i++)
-        if (!loadAiCar(i, fieldEntries[i - 1], carName.c_str()))
+    humansLoaded = 0;
+    for (int i = 0; i < carCount; i++)
+    {
+        if (sdCarHumanSeat(i))
+        {
+            if (!loadHumanCar(i, entryOf(i), carName.c_str()))
+                return -3;
+        }
+        else if (!loadAiCar(i, entryOf(i), carName.c_str()))
             return -4;
+    }
 
     SimInit(s->_ncars, ReInfo->track);
     bool hasModel = sdAiLoadTrack(ReInfo->track);
@@ -842,7 +1009,7 @@ EMSCRIPTEN_KEEPALIVE int sdInit(const char *trackCategory, const char *trackName
         }
         for (int i = 0; i < carCount; i++)
         {
-            const FieldEntry &entry = i == 0 ? playerEntry : fieldEntries[i - 1];
+            const FieldEntry &entry = entryOf(i);
             double distance = 0, lateral = 0, x = 0, y = 0, yaw = 0;
             bool grid = sdSessionStartPlace(i, entry.slot, sdFieldBay(entry.garage, entry.seat), &distance, &lateral);
             if (grid && sdAiGridPose(entry.slot, &x, &y, &yaw))
@@ -887,7 +1054,7 @@ EMSCRIPTEN_KEEPALIVE void sdPracticeGridSlot(int slot)
 
 EMSCRIPTEN_KEEPALIVE void sdKey(int key, int state)
 {
-    sdKeyEvent(key, state);
+    sdInputKey(key, state);
 }
 
 EMSCRIPTEN_KEEPALIVE int sdUpdate(double now)
@@ -927,7 +1094,7 @@ EMSCRIPTEN_KEEPALIVE double *sdFrame()
 
 EMSCRIPTEN_KEEPALIVE void sdTelemetry(double *out)
 {
-    tCarElt *car = ReInfo->s->cars[0];
+    tCarElt *car = ReInfo->s->cars[sdViewCar()];
     out[0] = car->_speed_x;
     out[1] = car->_speed_y;
     out[2] = car->_yaw_rate;
@@ -949,25 +1116,33 @@ EMSCRIPTEN_KEEPALIVE void sdTelemetry(double *out)
     sdInputState(&out[32]);
 }
 
-EMSCRIPTEN_KEEPALIVE void sdPitService(double fuel, int frontWing)
+EMSCRIPTEN_KEEPALIVE void sdCarPitService(int index, double fuel, int frontWing, int compound)
 {
-    tCarElt *car = ReInfo->s->cars[0];
-    double repaired = frontWing ? sdCarStatusReplaceWing() : 0.0;
+    if (!ReInfo || index < 0 || index >= ReInfo->s->_ncars)
+        return;
+    tCarElt *car = ReInfo->s->cars[index];
+    double repaired = frontWing ? sdCarStatusReplaceWing(index) : 0.0;
     car->pitcmd.fuel = (tdble)std::max(0.0, fuel - car->_fuel);
     car->pitcmd.repair = (tdble)(car->_dammage * repaired);
     car->pitcmd.tireChange = tCarPitCmd::ALL;
     car->pitcmd.tiresetChange = tCarPitCmd::NON_CHANGE;
     SimReConfig(car);
-    sdStewardsNoteService(0);
-    sdTyresService(0, sdPitCompound());
+    sdStewardsNoteService(index);
+    sdTyresService(index, compound);
     car->pitcmd.fuel = 0;
     car->pitcmd.repair = 0;
     car->pitcmd.tireChange = tCarPitCmd::NONE;
 }
 
+EMSCRIPTEN_KEEPALIVE void sdPitService(double fuel, int frontWing)
+{
+    int view = sdViewCar();
+    sdCarPitService(view, fuel, frontWing, sdPitCompound(view));
+}
+
 EMSCRIPTEN_KEEPALIVE void sdAudio(double *out)
 {
-    tCarElt *car = ReInfo->s->cars[0];
+    tCarElt *car = ReInfo->s->cars[sdViewCar()];
     for (int i = 0; i < 4; i++)
     {
         double *w = &out[i * 5];
@@ -1039,7 +1214,7 @@ EMSCRIPTEN_KEEPALIVE void sdTrackInfo(double *out)
 
 EMSCRIPTEN_KEEPALIVE void sdCarInfo(double *out)
 {
-    tCarElt *car = ReInfo->s->cars[0];
+    tCarElt *car = ReInfo->s->cars[sdViewCar()];
     for (int i = 0; i < 4; i++)
     {
         out[i * 3] = car->_rimRadius(i) + car->_tireHeight(i);
@@ -1090,22 +1265,22 @@ EMSCRIPTEN_KEEPALIVE void sdCarInfo(double *out)
 
 EMSCRIPTEN_KEEPALIVE const char *sdCarParamStr(const char *path, const char *key)
 {
-    return GfParmGetStr(ReInfo->s->cars[0]->_carHandle, path, key, "");
+    return GfParmGetStr(ReInfo->s->cars[sdViewCar()]->_carHandle, path, key, "");
 }
 
 EMSCRIPTEN_KEEPALIVE double sdCarParamNum(const char *path, const char *key, double def)
 {
-    return GfParmGetNum(ReInfo->s->cars[0]->_carHandle, path, key, NULL, (tdble)def);
+    return GfParmGetNum(ReInfo->s->cars[sdViewCar()]->_carHandle, path, key, NULL, (tdble)def);
 }
 
 EMSCRIPTEN_KEEPALIVE int sdCarParamCount(const char *path)
 {
-    return GfParmGetEltNb(ReInfo->s->cars[0]->_carHandle, path);
+    return GfParmGetEltNb(ReInfo->s->cars[sdViewCar()]->_carHandle, path);
 }
 
 EMSCRIPTEN_KEEPALIVE const char *sdCarName()
 {
-    return ReInfo->s->cars[0]->_carName;
+    return ReInfo->s->cars[sdViewCar()]->_carName;
 }
 
 EMSCRIPTEN_KEEPALIVE int sdCarLimits(const char *carName, const char *path, const char *key, const char *unit, double *out)
@@ -1133,7 +1308,7 @@ EMSCRIPTEN_KEEPALIVE int sdCarLimits(const char *carName, const char *path, cons
 
 EMSCRIPTEN_KEEPALIVE void sdHudInfo(double *out)
 {
-    tCarElt *car = ReInfo->s->cars[0];
+    tCarElt *car = ReInfo->s->cars[sdViewCar()];
     out[0] = car->_fuel;
     out[1] = car->_tank;
     out[2] = car->_dammage;

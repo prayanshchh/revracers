@@ -8,6 +8,7 @@ import {
   trainingGround,
 } from "./circuits.ts";
 import { fetchEarly } from "./early.ts";
+import { onRaceLink } from "./race-link.ts";
 import { showStill } from "./school-still.ts";
 import { openAudio } from "./sound/open-audio.ts";
 import { trainingMaps, trainingTextures } from "./training-files.ts";
@@ -56,9 +57,10 @@ let audio: AudioContext | null = null;
 
 function schoolAhead(params: URLSearchParams): boolean {
   ahead ??=
-    newcomer() ||
-    params.has("tutorial") ||
-    stored(sessionStorage, "revracers.tutorialRun") === "1";
+    !onRaceLink() &&
+    (newcomer() ||
+      params.has("tutorial") ||
+      stored(sessionStorage, "revracers.tutorialRun") === "1");
   return ahead;
 }
 
@@ -84,6 +86,7 @@ export function openingShow(): boolean {
   const school = schoolAhead(params);
   const show =
     !school &&
+    !onRaceLink() &&
     stored(sessionStorage, openingKey) !== "1" &&
     stored(sessionStorage, "revracers.autostart") !== "1" &&
     !params.has("autostart") &&

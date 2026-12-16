@@ -6,7 +6,7 @@ function element(name: string): HTMLElement {
   return found;
 }
 
-const link = new PadLink(element("panel"), element("badge"));
+const link = new PadLink(element("panel"));
 Object.assign(window, {
   padGame: { input: () => link.current(performance.now() / 1000) },
 });

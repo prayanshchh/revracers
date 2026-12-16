@@ -1,4 +1,7 @@
 import { compactTrace, expandTrace } from "../../../trace-codec.ts";
+import type { RoomSummary, TicketAnswer } from "../../../api/src/lobby.ts";
+import type { RaceSettings } from "../../../api/src/lobby-settings.ts";
+import type { Leaderboard } from "../../../api/src/store.ts";
 import { PlayerError } from "./player-error.ts";
 import {
   type Deliver,
@@ -6,6 +9,8 @@ import {
   type LapReference,
   Outbox,
 } from "./race-log.ts";
+
+export type { BoardEntry, Leaderboard } from "../../../api/src/store.ts";
 
 export interface Driver {
   id: string;
@@ -32,7 +37,7 @@ export interface ServerReference extends LapReference {
 type WireReference =
   ServerReference | (Omit<ServerReference, "trace"> & { traceDeltas: string });
 
-export interface PersonalBest {
+interface PersonalBest {
   track: string;
   car: string;
   team: string;
@@ -47,32 +52,6 @@ export interface ProfileSummary {
   bests: PersonalBest[];
 }
 
-export interface SessionSummary {
-  id: string;
-  kind: "practice" | "race";
-  track: string;
-  team: string;
-  plannedLaps: number | null;
-  conditions: Record<string, unknown>;
-  startedAt: string;
-  finished: boolean;
-  laps: number;
-  bestMs: number;
-  totalMs: number;
-}
-
-export interface LapRow {
-  lap: number;
-  timeMs: number;
-  sectorsMs: (number | null)[];
-  compound: string | null;
-  valid: boolean;
-}
-
-export interface SessionDetail extends SessionSummary {
-  lapTimes: LapRow[];
-}
-
 export class ApiError extends PlayerError {
   constructor(
     message: string,
@@ -84,6 +63,8 @@ export class ApiError extends PlayerError {
 }
 
 const unreachable = "The server could not be reached.";
+const gone = 404;
+const refused = 409;
 const requestTimeoutMs = 10_000;
 const playerKeyName = "revracers.player";
 
@@ -111,30 +92,33 @@ function headers(json: boolean): Record<string, string> {
   };
 }
 
+function requestInit(method: string, path: string, body: unknown): RequestInit {
+  const signal = AbortSignal.timeout(requestTimeoutMs);
+  if (body === undefined) return { method, signal, headers: headers(false) };
+  const joining = path === "/api/players";
+  return {
+    method,
+    signal,
+    headers: joining ? { "content-type": "application/json" } : headers(true),
+    body: JSON.stringify(body),
+  };
+}
+
 async function request<T>(
   method: string,
   path: string,
   body?: unknown,
+  answered: number[] = [],
 ): Promise<T> {
-  const signal = AbortSignal.timeout(requestTimeoutMs);
-  const init: RequestInit =
-    body === undefined
-      ? { method, signal, headers: headers(false) }
-      : {
-          method,
-          signal,
-          headers:
-            path === "/api/players"
-              ? { "content-type": "application/json" }
-              : headers(true),
-          body: JSON.stringify(body),
-        };
-  const response = await fetch(path, init).catch(() => {
-    throw new ApiError(unreachable, 0, null);
-  });
+  const response = await fetch(path, requestInit(method, path, body)).catch(
+    () => {
+      throw new ApiError(unreachable, 0, null);
+    },
+  );
   const payload = (await response.json().catch(() => null)) as
     (T & { error?: string; field?: string }) | null;
-  if (!response.ok || payload === null)
+  const fine = response.ok || answered.includes(response.status);
+  if (!fine || payload === null)
     throw new ApiError(
       payload?.error ?? unreachable,
       response.status,
@@ -142,6 +126,31 @@ async function request<T>(
     );
   return payload;
 }
+
+export const roomApi = {
+  async create(settings: RaceSettings): Promise<string> {
+    return (await request<{ code: string }>("POST", "/api/rooms", settings))
+      .code;
+  },
+  async summary(code: string): Promise<RoomSummary | null> {
+    const answer = await request<{ room?: RoomSummary }>(
+      "GET",
+      `/api/rooms/${code}`,
+      undefined,
+      [gone],
+    );
+    return answer.room ?? null;
+  },
+  async ticket(code: string): Promise<TicketAnswer | null> {
+    const answer = await request<TicketAnswer | { error: string }>(
+      "POST",
+      `/api/rooms/${code}/tickets`,
+      undefined,
+      [gone, refused],
+    );
+    return "ticket" in answer || "refused" in answer ? answer : null;
+  },
+};
 
 export const api = {
   async join(): Promise<Driver> {
@@ -168,19 +177,13 @@ export const api = {
   profile(): Promise<ProfileSummary> {
     return request("GET", "/api/profile");
   },
-  sessions(
-    before: string | null,
-  ): Promise<{ sessions: SessionSummary[]; next: string | null }> {
-    const query = before ? `?before=${encodeURIComponent(before)}` : "";
-    return request("GET", `/api/profile/sessions${query}`);
-  },
-  async session(id: string): Promise<SessionDetail> {
-    return (
-      await request<{ session: SessionDetail }>(
-        "GET",
-        `/api/profile/sessions/${id}`,
-      )
-    ).session;
+  leaderboard(
+    track: string,
+    car: string,
+    offset: number,
+  ): Promise<Leaderboard> {
+    const query = offset > 0 ? `?offset=${String(offset)}` : "";
+    return request("GET", `/api/leaderboards/${track}/${car}${query}`);
   },
 };
 

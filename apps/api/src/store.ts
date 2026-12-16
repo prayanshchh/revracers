@@ -148,8 +148,9 @@ export async function addLap(
        WHERE id = $1 AND driver_id = $2
      ), saved AS (
        INSERT INTO laps (session_id, lap, driver_id, track, car, time_ms,
-         sector_ms, compound, valid)
-       SELECT id, $3, driver_id, track, car, $4, $5::integer[], $6, $7 FROM owned
+         sector_ms, compound, valid, flashback)
+       SELECT id, $3, driver_id, track, car, $4, $5::integer[], $6, $7, $8
+       FROM owned
        ON CONFLICT (session_id, lap) DO NOTHING
      )
      SELECT 1 FROM owned`,
@@ -161,6 +162,7 @@ export async function addLap(
       body.sectorsMs,
       body.compound,
       body.valid,
+      body.flashback,
     ],
   );
   return owned.length > 0;
@@ -420,5 +422,118 @@ export async function sessionDetail(
       compound: lap.compound,
       valid: lap.valid,
     })),
+  };
+}
+
+export interface BoardEntry {
+  position: number;
+  firstName: string | null;
+  lastName: string | null;
+  nationality: string | null;
+  number: number | null;
+  timeMs: number;
+  compound: string | null;
+  setAt: string;
+  you: boolean;
+}
+
+export interface Leaderboard {
+  drivers: number;
+  entries: BoardEntry[];
+  you: BoardEntry | null;
+  next: number | null;
+}
+
+interface BoardRow {
+  drivers: number;
+  driver_id: string | null;
+  position: number | null;
+  first_name: string | null;
+  last_name: string | null;
+  nationality: string | null;
+  number: number | null;
+  time_ms: number;
+  compound: string | null;
+  set_at: Date | string;
+}
+
+const cleanLap =
+  "l.valid AND NOT l.flashback AND array_position(l.sector_ms, NULL) IS NULL";
+
+export async function rankingScore(db: Db, driverId: string): Promise<number> {
+  const rows = await db.query<{ score: number | null }>(
+    `WITH best AS (
+       SELECT DISTINCT ON (l.track, l.car, l.driver_id) l.track, l.car,
+         l.driver_id, l.time_ms, l.set_at
+       FROM laps l JOIN drivers d ON d.id = l.driver_id
+       WHERE ${cleanLap}
+       ORDER BY l.track, l.car, l.driver_id, l.time_ms, l.set_at
+     ), ranked AS (
+       SELECT driver_id,
+         row_number() OVER (PARTITION BY track, car
+           ORDER BY time_ms, set_at, driver_id) AS position,
+         count(*) OVER (PARTITION BY track, car) AS drivers
+       FROM best
+     )
+     SELECT sum((drivers - position + 1)::float8 / drivers) AS score
+     FROM ranked WHERE driver_id = $1::uuid`,
+    [driverId],
+  );
+  return rows[0]?.score ?? 0;
+}
+
+export async function leaderboard(
+  db: Db,
+  track: string,
+  car: string,
+  viewer: string | null,
+  offset: number,
+  limit: number,
+): Promise<Leaderboard> {
+  const rows = await db.query<BoardRow>(
+    `WITH best AS (
+       SELECT DISTINCT ON (l.driver_id) l.driver_id, l.time_ms, l.compound,
+         l.set_at
+       FROM laps l
+       WHERE l.track = $1 AND l.car = $2 AND ${cleanLap}
+       ORDER BY l.driver_id, l.time_ms, l.set_at
+     ), ranked AS (
+       SELECT b.*, d.first_name, d.last_name, d.nationality, d.number,
+         row_number() OVER (ORDER BY b.time_ms, b.set_at, b.driver_id)::int
+           AS position
+       FROM best b JOIN drivers d ON d.id = b.driver_id
+     )
+     SELECT t.drivers, r.* FROM (SELECT count(*)::int AS drivers FROM ranked) t
+     LEFT JOIN ranked r
+       ON (r.position > $3 AND r.position <= $3 + $4) OR r.driver_id = $5::uuid
+     ORDER BY r.position`,
+    [track, car, offset, limit, viewer],
+  );
+  const drivers = rows[0]?.drivers ?? 0;
+  const entries = rows.flatMap((row): BoardEntry[] =>
+    row.position === null
+      ? []
+      : [
+          {
+            position: row.position,
+            firstName: row.first_name,
+            lastName: row.last_name,
+            nationality: row.nationality,
+            number: row.number,
+            timeMs: row.time_ms,
+            compound: row.compound,
+            setAt: iso(row.set_at),
+            you: row.driver_id === viewer,
+          },
+        ],
+  );
+  const end = offset + limit;
+  return {
+    drivers,
+    entries: entries.filter(
+      (entry) => entry.position > offset && entry.position <= end,
+    ),
+    you: entries.find((entry) => entry.you) ?? null,
+    next: end < drivers ? end : null,
   };
 }

@@ -4,6 +4,8 @@ import { createMiddleware } from "hono/factory";
 import { etag } from "hono/etag";
 import { keyHash } from "./auth.ts";
 import type { Db } from "./server-db.ts";
+import { type Lobbies, MemoryLobbies } from "./lobby-room.ts";
+import { lobbyRoutes, type PlayerEnv as Env } from "./lobby-routes.ts";
 import { padRoutes } from "./pad.ts";
 import { PadRooms, RoomsFull } from "./pad-rooms.ts";
 import {
@@ -13,6 +15,8 @@ import {
   driverForKey,
   finishSession,
   joinPlayer,
+  leaderboard,
+  rankingScore,
   listSessions,
   loadReference,
   profileSummary,
@@ -21,7 +25,6 @@ import {
   updateProfile,
 } from "./store.ts";
 import {
-  type Body,
   checkDate,
   checkId,
   checkInteger,
@@ -31,31 +34,21 @@ import {
   checkReference,
   checkSession,
   checkSlug,
-  Invalid,
   invalidAnswer,
+  objectBody,
+  readBody,
 } from "./validate.ts";
 
 const bearer = /^Bearer ([A-Za-z0-9_-]{43})$/;
 const defaultPageSize = 20;
+const boardPageSize = 50;
 const maxPageSize = 50;
-
-type Env = { Bindings: { db: Db }; Variables: { driver: Driver } };
+const maxOffset = 1_000_000;
 
 export interface ApiOptions {
   padRooms?: PadRooms;
   padWait?: number;
-}
-
-function objectBody(body: unknown): Body {
-  if (typeof body !== "object" || body === null || Array.isArray(body))
-    throw new Invalid("Send a JSON object.", "body");
-  return body as Body;
-}
-
-async function readBody(c: Context): Promise<Body> {
-  if (!c.req.header("content-type")?.startsWith("application/json"))
-    throw new Invalid("Send JSON.", "body");
-  return objectBody(await c.req.json().catch(() => null));
+  lobbies?: Lobbies;
 }
 
 function bestLap(value: unknown) {
@@ -68,10 +61,19 @@ function bestLap(value: unknown) {
   };
 }
 
-function pageSize(value: string | undefined): number {
+function pageSize(
+  value: string | undefined,
+  fallback = defaultPageSize,
+): number {
   return value === undefined
-    ? defaultPageSize
+    ? fallback
     : checkInteger(Number(value), "limit", 1, maxPageSize);
+}
+
+function offsetOf(value: string | undefined): number {
+  return value === undefined
+    ? 0
+    : checkInteger(Number(value), "offset", 0, maxOffset);
 }
 
 function param(c: Context, name: string): string {
@@ -90,13 +92,23 @@ export function createApi(fixedDb?: Db, options: ApiOptions = {}): Hono<Env> {
 
   padRoutes(app, options.padRooms ?? new PadRooms(), options.padWait ?? 20_000);
 
-  const knownPlayer = createMiddleware<Env>(async (c, next) => {
+  const playerOf = async (c: Context<Env>): Promise<Driver | null> => {
     const key = bearer.exec(c.req.header("authorization") ?? "")?.[1];
-    const driver = key ? await driverForKey(database(c), keyHash(key)) : null;
+    return key ? driverForKey(database(c), keyHash(key)) : null;
+  };
+
+  const knownPlayer = createMiddleware<Env>(async (c, next) => {
+    const driver = await playerOf(c);
     if (!driver) return c.json({ error: "Unknown player." }, 401);
     c.set("driver", driver);
     await next();
     return undefined;
+  });
+
+  lobbyRoutes(app, options.lobbies ?? new MemoryLobbies(), {
+    known: knownPlayer,
+    viewer: playerOf,
+    rating: (c, driverId) => rankingScore(database(c), driverId),
   });
 
   app.post("/api/players", async (c) => {
@@ -207,6 +219,24 @@ export function createApi(fixedDb?: Db, options: ApiOptions = {}): Hono<Env> {
       checkReference(await readBody(c)),
     );
     return c.json({ stored });
+  });
+
+  app.get("/api/leaderboards/:track/:car", async (c) => {
+    const track = checkSlug(param(c, "track"), "track");
+    const car = checkSlug(param(c, "car"), "car");
+    const offset = offsetOf(c.req.query("offset"));
+    const limit = pageSize(c.req.query("limit"), boardPageSize);
+    const viewer = await playerOf(c);
+    return c.json(
+      await leaderboard(
+        database(c),
+        track,
+        car,
+        viewer?.id ?? null,
+        offset,
+        limit,
+      ),
+    );
   });
 
   app.get("/api/profile", async (c) =>

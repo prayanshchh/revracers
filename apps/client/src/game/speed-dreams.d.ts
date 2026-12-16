@@ -1,5 +1,7 @@
+type EngineStartCalls = import("../../../api/src/engine-start.ts").EngineStart;
+
 declare module "*/wasm/speed-dreams.js" {
-  export interface SpeedDreamsModule {
+  export interface SpeedDreamsModule extends EngineStartCalls {
     HEAPF64: Float64Array;
     HEAPF32: Float32Array;
     cwrap(
@@ -64,28 +66,56 @@ declare module "*/wasm/speed-dreams.js" {
       returns: "number",
       args: ["string"],
     ): (path: string) => number;
-    _sdFieldClear(): void;
-    _sdFieldPlayer(garage: number, seat: number, slot: number): void;
     _sdFieldAutopilot(on: number): void;
+    _sdAiLine(sample: number, out: number): void;
+    _sdAiLineCount(): number;
+    _sdFieldCarAutopilot(index: number, on: number): void;
+    _sdCarInput(index: number, values: number): number;
+    _sdCarAids(index: number, assist: number, antiLock: number): void;
+    _sdCarStateSize(index: number): number;
+    _sdCarStateRead(index: number, out: number): number;
+    _sdCarStateWrite(index: number, data: number): number;
+    _sdCarStateHash(index: number, out: number): void;
+    _sdCarPhysicsHash(index: number, out: number): void;
+    _sdAiFuel(index: number, litres: number): void;
+    _sdSessionShared(on: number): void;
+    _sdCarStateAdopt(index: number, state: number): number;
+    _sdCarsNet(out: number): number;
+    _sdCarsPose(values: number, count: number): void;
+    _sdFieldPuppet(index: number, on: number): void;
+    _sdRaceClock(out: number): void;
+    _sdRaceControlShare(out: number): void;
+    _sdRaceControlImpose(values: number): void;
+    _sdCarResimBegin(currentTime: number, lastRobot: number): void;
+    _sdCarResimStep(index: number): void;
+    _sdCarResimEnd(): void;
+    _sdCarPitService(
+      index: number,
+      fuel: number,
+      frontWing: number,
+      compound: number,
+    ): void;
+    _sdAiCarPit(index: number, phase: number, serviceLeft: number): void;
+    _sdSessionCarRun(index: number): number;
+    _sdSessionCarStartTyres(index: number, compound: number): number;
+    _sdSessionCarPitCompound(index: number, compound: number): void;
+    _sdSessionLoneRun(
+      segment: number,
+      runner: number,
+      compound: number,
+      knocked: number,
+      flag: number,
+    ): number;
+    _sdCarDriving(
+      index: number,
+      assist: number,
+      antiLock: number,
+      sequential: number,
+    ): number;
     _sdFieldPlayerBox(): number;
     _sdFieldPits(out: number): void;
     _sdPitTeamBox(garage: number): number;
     _sdObstacles(circles: number, count: number): void;
-    _sdPracticeGridSlot(slot: number): void;
-    _sdFieldPlan(
-      index: number,
-      speed: number,
-      raceSpeed: number,
-      power: number,
-    ): void;
-    _sdFieldStint(index: number, compound: number, from: number): void;
-    _sdSessionConfigure(
-      kind: number,
-      laps: number,
-      difficulty: number,
-      seed: number,
-    ): void;
-    _sdSessionReference(lap: number): void;
     _sdSessionInfo(out: number): void;
     _sdAiPlayerLaneClear: () => number;
     _sdAiPlayerBoxTaken: () => number;
@@ -96,9 +126,9 @@ declare module "*/wasm/speed-dreams.js" {
     _sdSessionPlayerRun(): number;
     _sdSessionPitCompound(compound: number): void;
     _sdQualifyingTimes(index: number, out: number): void;
+    _sdRunBest(index: number, out: number): void;
     _sdTiming(out: number): void;
     _sdSessionGrid(out: number): number;
-    _sdStewardsLights(interval: number): void;
     _sdStewardsMessages(out: number, max: number, after: number): number;
     _sdSessionPasses(out: number, max: number, from: number): number;
     _sdFieldSectors(out: number): number;
@@ -106,12 +136,6 @@ declare module "*/wasm/speed-dreams.js" {
     _sdSessionStartTyres(compound: number): number;
     _sdStewardsCar(index: number, out: number): void;
     _sdStewardsFlags(out: number, max: number): number;
-    _sdRaceControlConfigure(
-      safetyCar: number,
-      redFlags: number,
-      rollingStart: number,
-    ): void;
-    _sdRaceControlInterventions(on: number): void;
     _sdRaceControlInfo(out: number): void;
     _sdSafetyCarPose(out: number): number;
     _sdCars(out: number): void;
@@ -133,11 +157,9 @@ declare module "*/wasm/speed-dreams.js" {
     _sdHudInfo(out: number): void;
     _sdAudio(out: number): void;
     _sdTrackSectors(out: number, max: number): number;
-    _sdInputAssist(on: number): void;
-    _sdRaceCountdown(seconds: number): void;
-    _sdInputAntiLock(on: number): void;
     _sdInputSpeedLimit(metresPerSecond: number): void;
     _sdInputSteerDirect(on: number): void;
+    _sdInputStick(on: number): void;
     _sdInputPitHold(on: number): void;
     _sdPitService(fuel: number, frontWing: number): void;
     _sdInputAnalog(
@@ -146,9 +168,6 @@ declare module "*/wasm/speed-dreams.js" {
       throttle: number,
       brake: number,
     ): void;
-    _sdTyresConfigure(compound: number, scale: number): void;
-    _sdWeatherConfigure(dynamic: number, startLevel: number): void;
-    _sdWeatherShift(at: number, level: number): void;
     _sdWeatherInfo(out: number): void;
     _sdResync(now: number): void;
     _sdInputRelease(): void;
@@ -164,12 +183,6 @@ declare module "*/wasm/speed-dreams.js" {
       lateral: number,
       speed: number,
     ): void;
-    _sdEnergyConfigure(
-      race: number,
-      mode: number,
-      mix: number,
-      assist: number,
-    ): void;
     _sdEnergyMode(mode: number): void;
     _sdEnergyFuelMix(mix: number): void;
     _sdEnergyOvertake(armed: number): void;
@@ -177,7 +190,6 @@ declare module "*/wasm/speed-dreams.js" {
     _sdEnergyInfo(out: number): void;
     _sdCarStatus(out: number): void;
     _sdEnergyDifferential(percent: number): void;
-    _sdEnergyStraight(assisted: number, armed: number): void;
     _sdCarName(): number;
     _sdViewKey(key: number, ctrl: number): number;
     _sdViewResize(width: number, height: number): void;

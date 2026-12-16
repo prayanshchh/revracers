@@ -17,7 +17,7 @@ function hoseChains(): THREE.Vector3[][] {
     );
     spin.position.set(ahead, carShape.tracks[c] ?? 0, carShape.hubHeight);
     car.add(spin);
-    return { spin, radius: 0.36, width: 0.3 };
+    return { spin, wheel: spin, radius: 0.36, width: 0.3 };
   });
   props.fitTyres(
     mounts,

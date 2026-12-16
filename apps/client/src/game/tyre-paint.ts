@@ -318,7 +318,7 @@ export function elementOf<T extends "vec4" | "mat4">(
 ): THREE.Node<T> {
   const list = uniformArray(values, type);
   list.setGroup(renderGroup);
-  return list.element(index) as unknown as THREE.Node<T>;
+  return list.element(index);
 }
 
 export class TyreLooks {

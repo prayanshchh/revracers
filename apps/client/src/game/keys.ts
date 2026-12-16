@@ -1,3 +1,4 @@
+import { inputSlot } from "../../../api/src/race-inputs.ts";
 import type { ControlAction } from "./key-bindings.ts";
 
 const scancodeMask = 1 << 30;
@@ -18,6 +19,19 @@ const engineKeys: Partial<Record<ControlAction, number>> = {
   gearUp: "e".charCodeAt(0),
   gearDown: "q".charCodeAt(0),
 };
+
+const keySlots = new Map<number, number>([
+  [sdlUp, inputSlot.accelerate],
+  [sdlDown, inputSlot.decelerate],
+  [sdlLeft, inputSlot.left],
+  [sdlRight, inputSlot.right],
+  ["e".charCodeAt(0), inputSlot.gearUp],
+  ["q".charCodeAt(0), inputSlot.gearDown],
+]);
+
+export function keySlot(code: number): number | undefined {
+  return keySlots.get(code);
+}
 
 export const cameraKey = "c".charCodeAt(0);
 

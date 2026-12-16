@@ -12,6 +12,8 @@ function dockerRunning(): boolean {
   }
 }
 
+const raceRoomPort = 8799;
+
 const softwareGpuArguments = [
   "--enable-unsafe-webgpu",
   "--enable-features=Vulkan",
@@ -32,7 +34,11 @@ export default defineConfig({
     baseURL: "http://127.0.0.1:4173",
     channel: "chrome",
     launchOptions: {
-      args: process.platform === "linux" ? softwareGpuArguments : [],
+      args: [
+        "--mute-audio",
+        "--disable-speech-api",
+        ...(process.platform === "linux" ? softwareGpuArguments : []),
+      ],
     },
   },
   projects: [
@@ -49,17 +55,26 @@ export default defineConfig({
       ? [{ name: "ios-simulator", testMatch: "pad/ios-simulator.e2e.ts" }]
       : []),
   ],
-  webServer: {
-    command:
-      "pnpm run build && pnpm --filter ./apps/client run preview --host 127.0.0.1 --port 4173 --strictPort",
-    url: "http://127.0.0.1:4173",
-    reuseExistingServer: false,
-    timeout: 180_000,
-    env: {
-      REVRACERS_DATA_DIR: path.join(
-        os.tmpdir(),
-        `revracers-e2e-${String(process.pid)}`,
-      ),
+  webServer: [
+    {
+      command:
+        "pnpm run build && pnpm --filter ./apps/client run preview --host 127.0.0.1 --port 4173 --strictPort",
+      url: "http://127.0.0.1:4173",
+      reuseExistingServer: false,
+      timeout: 180_000,
+      env: {
+        REVRACERS_DATA_DIR: path.join(
+          os.tmpdir(),
+          `revracers-e2e-${String(process.pid)}`,
+        ),
+        REVRACERS_RACE_ROOMS: `http://127.0.0.1:${String(raceRoomPort)}`,
+      },
     },
-  },
+    {
+      command: `node tests/support/race-worker.ts ${String(raceRoomPort)}`,
+      port: raceRoomPort,
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+  ],
 });

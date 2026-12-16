@@ -18,6 +18,18 @@ export function invalidAnswer(error: Error, c: Context): Response {
 
 export type Body = Record<string, unknown>;
 
+export function objectBody(body: unknown): Body {
+  if (typeof body !== "object" || body === null || Array.isArray(body))
+    throw new Invalid("Send a JSON object.", "body");
+  return body as Body;
+}
+
+export async function readBody(c: Context): Promise<Body> {
+  if (!c.req.header("content-type")?.startsWith("application/json"))
+    throw new Invalid("Send JSON.", "body");
+  return objectBody(await c.req.json().catch(() => null));
+}
+
 const playerKey = /^[A-Za-z0-9_-]{43}$/;
 const person = /^[\p{L}\p{M}][\p{L}\p{M} '.-]{0,23}$/u;
 const slug = /^[a-z0-9-]{1,64}$/;
@@ -97,6 +109,13 @@ export interface LapBody {
   sectorsMs: (number | null)[];
   compound: string | null;
   valid: boolean;
+  flashback: boolean;
+}
+
+function checkFlag(value: unknown, field: string): boolean | undefined {
+  if (value !== undefined && typeof value !== "boolean")
+    throw new Invalid(`${field} must be true or false.`, field);
+  return value;
 }
 
 function checkSectors(value: unknown, timeMs: number): (number | null)[] {
@@ -119,9 +138,6 @@ function checkSectors(value: unknown, timeMs: number): (number | null)[] {
 export function checkLap(body: Body): LapBody {
   const timeMs = checkInteger(body["timeMs"], "timeMs", 1, maxLapMs);
   const compound = body["compound"];
-  const valid = body["valid"];
-  if (valid !== undefined && typeof valid !== "boolean")
-    throw new Invalid("valid must be true or false.", "valid");
   return {
     timeMs,
     sectorsMs: checkSectors(body["sectorsMs"], timeMs),
@@ -129,7 +145,8 @@ export function checkLap(body: Body): LapBody {
       compound === undefined || compound === null
         ? null
         : checkSlug(compound, "compound"),
-    valid: valid ?? true,
+    valid: checkFlag(body["valid"], "valid") ?? true,
+    flashback: checkFlag(body["flashback"], "flashback") ?? false,
   };
 }
 

@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import {
   mkdirSync,
   readFileSync,
@@ -12,17 +12,20 @@ import {
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { writeTrackData } from "./ai/track-data.mjs";
+import { sourceDigest, writeRaceFiles } from "./engine-server.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const sd = path.join(root, "engine/speed-dreams");
 const glue = path.join(root, "engine/src");
 const build = path.join(root, "build/engine");
 const out = path.join(root, "apps/client/wasm");
+const serverOut = path.join(root, "apps/api/wasm");
 const generated = path.join(build, "generated");
 const objects = path.join(build, "obj");
 mkdirSync(generated, { recursive: true });
 mkdirSync(objects, { recursive: true });
 mkdirSync(out, { recursive: true });
+mkdirSync(serverOut, { recursive: true });
 
 const list = (dir, ext = /\.(c|cpp)$/) =>
   readdirSync(path.join(sd, dir))
@@ -85,10 +88,15 @@ const sources = [
   path.join(glue, "race-control.cpp"),
   path.join(glue, "weather.cpp"),
   path.join(glue, "gravel.cpp"),
+  path.join(glue, "car-state.cpp"),
+  path.join(glue, "netcar.cpp"),
   path.join(glue, "wake.cpp"),
   path.join(root, "engine/third_party/OpenSceneGraph/src/osg/Matrixd.cpp"),
   path.join(root, "engine/third_party/OpenSceneGraph/src/osg/Quat.cpp"),
 ];
+const serverOwnSources = ["release.cpp", "stubs.cpp"].map((file) =>
+  path.join(root, "engine/server", file),
+);
 
 function lines(file) {
   return readFileSync(path.join(sd, file), "utf8").split("\n");
@@ -274,33 +282,42 @@ const headerStampOf = (dir) =>
 const sharedStamp = headerStampOf(path.join(glue, "include"));
 const glueStamp = headerStampOf(glue);
 
-const objectFiles = [];
-for (const source of sources) {
-  const object = path.join(
-    objects,
-    `${path.relative(root, source).replaceAll(/[\\/]/g, "_")}.o`,
-  );
-  objectFiles.push(object);
-  const ownStamp =
-    source.startsWith(glue) || source.startsWith(generated)
-      ? Math.max(sharedStamp, glueStamp)
-      : sharedStamp;
-  const fresh =
-    existsSync(object) &&
-    statSync(object).mtimeMs > statSync(source).mtimeMs &&
-    statSync(object).mtimeMs > ownStamp;
-  if (fresh) continue;
-  const compiler = source.endsWith(".c") ? "emcc" : "em++";
-  const std = source.endsWith(".c") ? [] : ["-std=c++17"];
-  process.stdout.write(`compile ${path.relative(root, source)}\n`);
-  execFileSync(
-    compiler,
-    [...std, ...flags, ...defines, ...includes, "-c", source, "-o", object],
-    {
-      stdio: "inherit",
-    },
-  );
+function compile(list) {
+  return list.map((source) => {
+    const object = path.join(
+      objects,
+      `${path.relative(root, source).replaceAll(/[\\/]/g, "_")}.o`,
+    );
+    const ownStamp =
+      source.startsWith(glue) || source.startsWith(generated)
+        ? Math.max(sharedStamp, glueStamp)
+        : sharedStamp;
+    const fresh =
+      existsSync(object) &&
+      statSync(object).mtimeMs > statSync(source).mtimeMs &&
+      statSync(object).mtimeMs > ownStamp;
+    if (fresh) return object;
+    const compiler = source.endsWith(".c") ? "emcc" : "em++";
+    const std = source.endsWith(".c") ? [] : ["-std=c++17"];
+    process.stdout.write(`compile ${path.relative(root, source)}\n`);
+    execFileSync(
+      compiler,
+      [...std, ...flags, ...defines, ...includes, "-c", source, "-o", object],
+      {
+        stdio: "inherit",
+      },
+    );
+    return object;
+  });
 }
+
+const clientOnly = new Set([
+  path.join(glue, "view.cpp"),
+  path.join(generated, "camera-extract.cpp"),
+  path.join(generated, "view-extract.cpp"),
+]);
+const objectFiles = compile(sources);
+const serverObjectFiles = compile(serverOwnSources);
 
 const data = path.join(build, "data");
 const files = [
@@ -373,7 +390,9 @@ const exported = [
   "_sdSessionPitCompound",
   "_sdSessionGrid",
   "_sdSessionReference",
+  "_sdSessionShared",
   "_sdQualifyingTimes",
+  "_sdRunBest",
   "_sdFieldPlan",
   "_sdFieldStint",
   "_sdRaceCountdown",
@@ -394,6 +413,7 @@ const exported = [
   "_sdInputAntiLock",
   "_sdInputSpeedLimit",
   "_sdInputSteerDirect",
+  "_sdInputStick",
   "_sdInputPitHold",
   "_sdPitService",
   "_sdInputAnalog",
@@ -432,37 +452,121 @@ const exported = [
   "_sdCarPlace",
   "_sdWakeInfo",
   "_sdViewResize",
+  "_sdCarStateSize",
+  "_sdCarStateRead",
+  "_sdCarStateWrite",
+  "_sdCarStateHash",
+  "_sdCarPhysicsHash",
+  "_sdCarStateAdopt",
+  "_sdCarsNet",
+  "_sdCarsPose",
+  "_sdFieldPuppet",
+  "_sdRaceClock",
+  "_sdCarResimBegin",
+  "_sdCarResimStep",
+  "_sdCarResimEnd",
+  "_sdCarPitService",
+  "_sdCarInput",
+  "_sdCarAids",
+  "_sdFieldHuman",
+  "_sdFieldView",
+  "_sdFieldCarAutopilot",
+  "_sdAiCarPit",
+  "_sdSessionCarRun",
+  "_sdSessionCarStartTyres",
+  "_sdSessionCarPitCompound",
+  "_sdSessionLoneRun",
+  "_sdCarDriving",
   "_malloc",
   "_free",
 ];
 
 const trackLookup = "_Z19RtTrackGlobal2LocalP8trackSegffP9TrkLocPosi";
-process.stdout.write("link apps/client/wasm/speed-dreams.js\n");
-execFileSync(
-  "em++",
-  [
-    ...flags,
-    ...objectFiles,
-    "-o",
-    path.join(out, "speed-dreams.js"),
-    "-sMODULARIZE=1",
-    "-sEXPORT_ES6=1",
-    "-sEXPORT_NAME=createSpeedDreams",
-    "-sALLOW_MEMORY_GROWTH=1",
-    "-sENVIRONMENT=web,worker,node",
-    "-sFORCE_FILESYSTEM=1",
-    `-sEXPORTED_FUNCTIONS=${exported.join(",")}`,
-    "-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,HEAPF64,HEAPF32,FS",
-    `-Wl,--wrap=${trackLookup}`,
-    "-Wl,--wrap=gmtime",
-    "-Wl,--wrap=gmtime_r",
-    "-Wl,--wrap=_Z13SimAeroUpdateP4tCarP9Situation",
-    "-Wl,--wrap=_Z13SimWingUpdateP4tCariP9Situation",
-    "--embed-file",
-    `${path.join(data, "sd")}@/sd`,
-  ],
-  { stdio: "inherit" },
-);
+const wraps = [
+  `-Wl,--wrap=${trackLookup}`,
+  "-Wl,--wrap=gmtime",
+  "-Wl,--wrap=gmtime_r",
+  "-Wl,--wrap=_Z13SimAeroUpdateP4tCarP9Situation",
+  "-Wl,--wrap=_Z13SimWingUpdateP4tCariP9Situation",
+];
+function link(objectList, target, name, extra) {
+  process.stdout.write(`link ${path.relative(root, target)}\n`);
+  const child = spawn(
+    "em++",
+    [
+      ...flags,
+      ...objectList,
+      "-o",
+      target,
+      "-sMODULARIZE=1",
+      "-sEXPORT_ES6=1",
+      `-sEXPORT_NAME=${name}`,
+      "-sALLOW_MEMORY_GROWTH=1",
+      ...extra.memory,
+      `-sENVIRONMENT=${extra.environment}`,
+      "-sFORCE_FILESYSTEM=1",
+      `-sEXPORTED_FUNCTIONS=${exported.join(",")}`,
+      "-sEXPORTED_RUNTIME_METHODS=ccall,cwrap,UTF8ToString,HEAPF64,HEAPF32,FS",
+      ...wraps,
+      ...extra.flags,
+    ],
+    { stdio: "inherit" },
+  );
+  return new Promise((resolve, reject) => {
+    child.on("error", reject);
+    child.on("close", (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`linking ${name} failed with ${String(code)}`));
+    });
+  });
+}
+
+const releaseWraps = ["moduleWelcome", "_Z12sdGravelInitP5Track"];
+await Promise.all([
+  link(objectFiles, path.join(out, "speed-dreams.js"), "createSpeedDreams", {
+    memory: [],
+    environment: "web,worker,node",
+    flags: ["--embed-file", `${path.join(data, "sd")}@/sd`],
+  }),
+  link(
+    [
+      ...objectFiles.filter(
+        (_, index) => !clientOnly.has(sources[index] ?? ""),
+      ),
+      ...serverObjectFiles,
+    ],
+    path.join(serverOut, "race-engine.js"),
+    "createRaceEngine",
+    {
+      memory: ["-sMEMORY_GROWTH_GEOMETRIC_STEP=0"],
+      environment: "web,worker",
+      flags: releaseWraps.map((symbol) => `-Wl,--wrap=${symbol}`),
+    },
+  ),
+]);
+writeRaceFiles(root, {
+  data,
+  ai: out,
+  out: serverOut,
+  digest: sourceDigest(
+    root,
+    [
+      ...sources,
+      ...serverOwnSources,
+      ...includes.map((flag) => flag.slice(2)),
+      import.meta.filename,
+      path.join(root, "tools/engine-server.mjs"),
+    ],
+    [
+      execFileSync("em++", ["--version"], { encoding: "utf8" }),
+      flags,
+      defines,
+      wraps,
+      releaseWraps,
+      exported,
+    ],
+  ),
+});
 copyFileSync(
   path.join(root, "content/tracks/hill-country/sd-frame.json"),
   path.join(out, "sd-frame.json"),
