@@ -14,7 +14,6 @@ import { type Scatter, ScatterCuller, scatterOf } from "./scatter-culler.ts";
 
 const minTriangles = 5000;
 const compactTriangles = 15000;
-const groupedTriangles = 45000;
 const aheadMargin = 60;
 const smallMeshRadius = 300;
 const smallCell = 60;
@@ -229,13 +228,7 @@ export class CulledMesh {
     this.mesh.parent?.add(copy);
     this.narrow = copy;
     const { material } = this.mesh;
-    if (
-      this.inPlace ||
-      this.index.count < groupedTriangles * 3 ||
-      Array.isArray(material) ||
-      material.transparent
-    )
-      return;
+    if (Array.isArray(material) || material.transparent) return;
     this.grouped = true;
     this.source = new Uint16Array();
     this.set.arrange(this.index.array as Uint16Array | Uint32Array);
@@ -307,7 +300,8 @@ export class CulledMesh {
   }
 
   update(frustum: SphereTest, forward = frustum): void {
-    const margin = this.narrow && !this.inPlace ? aheadMargin : 0;
+    const roomy = this.narrow && !this.inPlace && !this.grouped;
+    const margin = roomy ? aheadMargin : 0;
     if (!this.set.look(this.grouped ? forward : frustum, margin)) return;
     if (this.grouped) {
       const { geometry } = this.mesh;

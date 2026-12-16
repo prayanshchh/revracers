@@ -490,6 +490,7 @@ describe("world culler narrow views", () => {
 
   test("the mirror uses the compacted offsets when hidden columns disappear and return", () => {
     const { root, mesh } = placed();
+    mesh.material = new THREE.MeshBasicMaterial({ transparent: true });
     const culled = new CulledMesh(mesh, cellSize, false);
     culled.addNarrowView();
     const focus = () => {
