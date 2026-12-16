@@ -137,7 +137,5 @@ export function flatWelded(
 }
 
 export function flatVarying(value: THREE.Node<"float">): THREE.Node<"float"> {
-  return varying(value).setInterpolation(
-    "flat",
-  );
+  return varying(value).setInterpolation("flat");
 }

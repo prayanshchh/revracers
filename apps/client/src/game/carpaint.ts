@@ -639,7 +639,7 @@ const rev = uniform(0).setGroup(renderGroup);
 const brakeHeat = uniform(0).setGroup(renderGroup);
 export const rainLight = uniform(0).setGroup(renderGroup);
 const lampColour = new THREE.Color(26, 1.4, 1.0);
-const brakeLamp = uniform(0).setGroup(renderGroup);
+const brakeLamp = uniform(0);
 brakeLamp.onObjectUpdate(({ object }) => {
   brakeLamp.value =
     (object?.userData as { lamps?: CarLamps } | undefined)?.lamps?.lit ?? 0;
