@@ -1266,6 +1266,7 @@ async function loadBaked(
     lawn,
   ])
     map.wrapS = THREE.RepeatWrapping;
+  for (const map of [streaks, gravelHeight]) map.format = THREE.RedFormat;
   for (const map of [gravel, gravelHeight, lawn])
     map.anisotropy = Math.min(anisotropy, detailAnisotropy);
   return {
