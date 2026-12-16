@@ -47,7 +47,7 @@ import {
 } from "./sprite-bounds.ts";
 
 const stride = 8;
-const tileSize = 250;
+const tileSize = 80;
 const patchSize = 80;
 const personHeight = 2;
 const personWidth = 1;
