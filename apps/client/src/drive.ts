@@ -184,6 +184,14 @@ import {
   useConditions,
 } from "./game/shared-race.ts";
 import { SharedRaceFlow } from "./game/shared-race-flow.ts";
+import type { RaceMessage } from "../../api/src/race-room.ts";
+import { canRestart, type RestartKind } from "../../api/src/race-restart.ts";
+import {
+  HostRestart,
+  noteRestart,
+  restartNotice,
+  takeRestart,
+} from "./game/host-restart.ts";
 import { LoadBar } from "./game/load-bar.ts";
 import { type Circuit, circuitOf } from "./game/circuits.ts";
 import { headed } from "./game/map-heading.ts";
@@ -1440,6 +1448,12 @@ function debugHooks(
     Object.assign(window, { f1Debug: { engine, scene, renderer } });
 }
 
+function hostRestartOf(shared: SharedSeat | null): HostRestart {
+  return new HostRestart(shared?.race.hosting === true, (what) => {
+    shared?.line.send({ type: "restart", what });
+  });
+}
+
 function virtualPad(params: URLSearchParams): void {
   if (!params.has("virtualpad")) return;
   void import("./game/virtual-controller.ts").then((virtual) => {
@@ -1711,8 +1725,23 @@ async function main(): Promise<void> {
     else if (coach) coach.skip();
     else restart(false);
   };
+  const hostCard = hostRestartOf(shared);
+  const restartKind = (): RestartKind | null => {
+    if (flow instanceof SharedRaceFlow)
+      return canRestart(flow.phase, "race") ? "race" : null;
+    if (!(flow instanceof SharedQualifying) || flow.phase === null) return null;
+    return canRestart(flow.phase, "qualifying") ? "qualifying" : null;
+  };
+  const hostPause = () => {
+    hostCard.toggle(restartKind());
+    if (hostCard.open) releaseKeys();
+  };
   const pause = () => {
-    if (paused || finished() || shared) return;
+    if (shared) {
+      hostPause();
+      return;
+    }
+    if (paused || finished()) return;
     paused = true;
     releaseKeys();
     sound.mute(true);
@@ -2072,7 +2101,20 @@ async function main(): Promise<void> {
       location.reload();
     });
   };
-  const openRace = (seated: SharedSeat, mine: EngineSeat) => {
+  const restarted = (seated: SharedSeat, message: RaceMessage) => {
+    if (message.type !== "state") return false;
+    if (message.race.restarts <= seated.view.restarts) return false;
+    hostCard.close();
+    noteRestart(message.race.restarted);
+    reload();
+    return true;
+  };
+  const openRace = (
+    seated: SharedSeat,
+    mine: EngineSeat,
+    restart: RestartKind | null,
+  ) => {
+    if (restart) hud.announce(restartNotice(restart));
     const raceFlow = new SharedRaceFlow({
       module,
       engine,
@@ -2092,14 +2134,18 @@ async function main(): Promise<void> {
     });
     flow = raceFlow;
     seated.listen((message) => {
-      raceFlow.heard(message);
+      if (!restarted(seated, message)) raceFlow.heard(message);
     });
     seated.listenBytes((data) => {
       raceFlow.bytes(data);
     });
     raceFlow.start();
   };
-  const openShared = (joined: SharedSeat, mine: EngineSeat) => {
+  const openShared = (
+    joined: SharedSeat,
+    mine: EngineSeat,
+    restart: RestartKind | null,
+  ) => {
     const sharedFlow = new SharedQualifying({
       engine,
       seat: mine,
@@ -2114,6 +2160,7 @@ async function main(): Promise<void> {
       line: joined.line,
       driving: drivingOf(settings),
       bot,
+      restarted: restart ? restartNotice(restart).detail : null,
       finished: () => {
         hudRoot.hidden = true;
         reload();
@@ -2122,13 +2169,14 @@ async function main(): Promise<void> {
     flow = sharedFlow;
     sharedFlow.start();
     joined.listen((message) => {
-      sharedFlow.heard(message);
+      if (!restarted(joined, message)) sharedFlow.heard(message);
     });
   };
   const openFlow = () => {
     if (shared && sharedSeat) {
-      if (joined.race) openRace(shared, sharedSeat);
-      else openShared(shared, sharedSeat);
+      const restart = takeRestart();
+      if (joined.race) openRace(shared, sharedSeat, restart);
+      else openShared(shared, sharedSeat, restart);
       return;
     }
     if (!field || !stage) return;

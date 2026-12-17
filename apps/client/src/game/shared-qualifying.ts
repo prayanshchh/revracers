@@ -7,6 +7,7 @@ import {
 import type {
   RaceCommand,
   RaceMessage,
+  RacePhase,
   RaceView,
   TowerRow,
   YourRun,
@@ -65,6 +66,7 @@ export interface SharedContext {
   line: RaceLine;
   driving: Driving;
   bot: SharedBot | null;
+  restarted: string | null;
   finished: (grid: number[]) => void;
 }
 
@@ -185,6 +187,10 @@ export class SharedQualifying {
 
   get flashbackAllowed(): boolean {
     return false;
+  }
+
+  get phase(): RacePhase | null {
+    return this.view?.phase ?? null;
   }
 
   get runId(): number | null {
@@ -497,14 +503,24 @@ export class SharedQualifying {
 
   private note(view: RaceView | null): string {
     if (this.refusal) return this.refusal;
-    if (!view || view.phase === "loading")
-      return "Waiting for every driver to load the circuit.";
-    if (view.phase === "countdown") return this.countdownNote(view);
+    const waiting = this.waitingNote(view);
+    if (waiting !== null) return waiting;
     if (this.knockedOut()) return this.outNote();
     if (this.run && !this.run.setup) return "Heading out…";
     if (this.notice)
       return `The race room did not start your run: ${this.notice}.`;
     return this.lapNote();
+  }
+
+  private waitingNote(view: RaceView | null): string | null {
+    if (view && view.phase !== "loading" && view.phase !== "countdown")
+      return null;
+    const note =
+      view?.phase === "countdown"
+        ? this.countdownNote(view)
+        : "Waiting for every driver to load the circuit.";
+    const restarted = this.ctx.restarted;
+    return restarted ? `${restarted}. ${note}` : note;
   }
 
   private outNote(): string {

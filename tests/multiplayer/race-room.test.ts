@@ -20,7 +20,7 @@ const doneTick = 110_000;
 const driving = { assist: true, antiLock: false, sequential: false };
 const human = (index: number) => `driver-${String(index)}`;
 const plan = {
-  window: 300_000,
+  window: planFor("hill-country").window * 1000,
   overtime: planFor("hill-country").overtime * 1000,
 };
 
@@ -266,6 +266,91 @@ describe("race room qualifying", () => {
     expect(returned.last("go")?.reason).toBe("the session is not open");
     expect(returned.view().grid).toEqual([2, 0, 1]);
   });
+});
+
+describe("race room restarts", () => {
+  test("only the host can restart qualifying, which wipes every time, brings knocked-out drivers back and opens the first session again once everyone has reloaded", async () => {
+    const script: Script = new Map();
+    const race = new TestRace(() => scripted(script));
+    const peers = await start(race, 11);
+    const [host, guest] = peers as [TestPeer, TestPeer];
+    await lapEveryone(peers, script);
+    await race.pass(0);
+    expect(host.view().knocked).toEqual([10]);
+    await race.pass(20_000);
+    expect(host.view()).toMatchObject({ phase: "session", session: 1 });
+
+    await guest.say({ type: "restart", what: "qualifying" });
+    expect(host.view()).toMatchObject({ phase: "session", restarts: 0 });
+    await host.say({ type: "restart", what: "race" });
+    expect(host.view()).toMatchObject({ phase: "session", restarts: 0 });
+
+    await host.say({ type: "restart", what: "qualifying" });
+    expect(guest.view()).toMatchObject({
+      phase: "loading",
+      session: 0,
+      restarts: 1,
+      restarted: "qualifying",
+      eliminated: [],
+      grid: null,
+    });
+    for (const peer of peers.slice(0, -1)) await peer.say({ type: "ready" });
+    expect(guest.view().phase).toBe("loading");
+    await peers.at(-1)?.say({ type: "ready" });
+    await race.pass(10_000);
+    const fresh = guest.view();
+    expect(fresh).toMatchObject({ phase: "session", session: 0 });
+    expect(fresh.rows).toHaveLength(11);
+    expect(fresh.rows.every((row) => row.status === "garage")).toBe(true);
+    const knocked = peers[10] as TestPeer;
+    const run = await go(knocked);
+    expect(knocked.last("go")).toMatchObject({ run, ok: true });
+  });
+
+  test("only the host can restart a race under way, which sends everyone back to the same grid and starts again once they are all there", async () => {
+    const track = "hill-country";
+    const module = (await serverEngine()) as unknown as DriveModule;
+    const race = new TestRace(noLaps, {}, (plan, launch) =>
+      startDrive(module, plan, launch, serverFiles(track)),
+    );
+    const tokens = await race.open(track, 2, { laps: 1 });
+    const host = await race.connect(tokens[human(0)] ?? "");
+    const guest = await race.connect(tokens[human(1)] ?? "");
+    await host.say({ type: "ready" });
+    await guest.say({ type: "ready" });
+    await race.pass(10_000);
+    await race.pass(plan.window);
+    const grid = host.view().grid;
+    await host.say({ type: "ready", driving });
+    await guest.say({ type: "ready", driving });
+    expect(host.view().phase).toBe("racing");
+    for (let k = 0; k < 50; k++) {
+      race.clock += 100;
+      race.pump();
+    }
+
+    await guest.say({ type: "restart", what: "race" });
+    await host.say({ type: "restart", what: "qualifying" });
+    expect(guest.view()).toMatchObject({ phase: "racing", restarts: 0 });
+
+    await host.say({ type: "restart", what: "race" });
+    expect(guest.view()).toMatchObject({
+      phase: "grid",
+      grid,
+      startAt: null,
+      restarts: 1,
+      restarted: "race",
+    });
+    expect(race.pumping).toBe(false);
+    await host.say({ type: "ready", driving });
+    expect(guest.view().phase).toBe("grid");
+    await guest.say({ type: "ready", driving });
+    const again = guest.view();
+    expect(again.phase).toBe("racing");
+    expect(again.startAt).toBe(race.clock + raceTimes.startLead);
+    expect(race.pumping).toBe(true);
+    expect(race.endings).toEqual([]);
+  }, 300_000);
 });
 
 function noLaps(): Verifier {

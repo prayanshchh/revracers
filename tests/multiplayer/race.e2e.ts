@@ -1,9 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { seedPlayer } from "../support/player.ts";
-import { raceSettings } from "../support/race-room.ts";
-import { startWithGuest, test } from "../support/rival-browser.ts";
+import { test, twoDriverRoom } from "../support/rival-browser.ts";
 
-const bots = "bot=1&botpace=0.85";
 const loadTime = 240_000;
 const raceTime = 420_000;
 const qualifyingTime = 900_000;
@@ -27,23 +24,9 @@ if (lfsCheckedOut) {
       rival,
       baseURL,
     }) => {
-      if (!baseURL) throw new Error("the race test needs a baseURL");
-      const host = await seedPlayer(context);
-      const opened = await context.request.post("/api/rooms", {
-        data: { ...raceSettings("hill-country"), laps: 1 },
-        headers: host,
-      });
-      expect(opened.status()).toBe(201);
-      const { code } = (await opened.json()) as { code: string };
-      await page.goto(`/race/${code}?intro=off&${bots}`);
-      await expect(body(page)).toHaveAttribute("data-lobby", "open", {
-        timeout: 60_000,
-      });
-      const { mate, guest } = await startWithGuest(
-        page,
-        rival,
-        baseURL,
-        `/race/${code}?${bots}`,
+      const { mate, guest } = await twoDriverRoom(
+        { page, context, rival, baseURL },
+        1,
       );
 
       const both = [page, mate];

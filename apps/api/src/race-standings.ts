@@ -1,5 +1,5 @@
 const cutLines = [16, 10];
-export const qualifyingMinutes = 5;
+export const qualifyingMinutes = 3;
 
 export function survivorCuts(drivers: number): number[] {
   return cutLines.filter((cut) => cut < drivers);

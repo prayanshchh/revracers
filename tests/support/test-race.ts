@@ -172,6 +172,7 @@ export class TestRace implements RacePort {
       settings: { ...raceSettings(track), ...settings },
       drivers,
       tokens,
+      host: drivers[0]?.id ?? null,
     });
     return tokens;
   }
