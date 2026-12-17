@@ -26,7 +26,7 @@ function garageRow(page: Page, name: string): Locator {
 async function expectOneSession(page: Page): Promise<void> {
   await expect(page.locator("[data-garage=title]")).toHaveText("Qualifying");
   await expect(page.locator("[data-garage=note]")).toContainText(
-    "Qualifying: one 5-minute session.",
+    "Qualifying: one 3-minute session.",
   );
   for (const name of ["Rao", "Sato"])
     await expect(garageRow(page, name).locator(".state")).toHaveText("Garage");
@@ -52,7 +52,7 @@ if (lfsCheckedOut) {
   test.describe("multiplayer qualifying", () => {
     test.setTimeout(1_500_000);
 
-    test("two drivers get one five-minute session, each laps alone until the flag, and both line up on a two-car grid in lap-time order", async ({
+    test("two drivers get one three-minute session, each laps alone until the flag, and both line up on a two-car grid in lap-time order", async ({
       page,
       context,
       rival,

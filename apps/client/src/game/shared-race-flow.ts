@@ -3,7 +3,11 @@ import { snapshotTicks } from "../../../api/src/race-drive.ts";
 import type { InputEntry } from "../../../api/src/race-inputs.ts";
 import type { RacePlan } from "../../../api/src/race-plan.ts";
 import type { Driving } from "../../../api/src/race-replay.ts";
-import type { RaceMessage, RaceView } from "../../../api/src/race-room.ts";
+import type {
+  RaceMessage,
+  RacePhase,
+  RaceView,
+} from "../../../api/src/race-room.ts";
 import { carStride, type CarTiming, type Engine } from "./engine.ts";
 import type { EngineSeat } from "./engine-seat.ts";
 import type { Hud } from "./hud.ts";
@@ -138,6 +142,10 @@ export class SharedRaceFlow {
 
   get flashbackAllowed(): boolean {
     return false;
+  }
+
+  get phase(): RacePhase {
+    return this.view.phase;
   }
 
   get racing(): boolean {

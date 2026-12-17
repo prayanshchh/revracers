@@ -230,6 +230,7 @@ export class LobbyRoom {
         settings: lobby.state.settings,
         drivers,
         tokens,
+        host: lobby.state.hostId,
       });
       lobby.state.race = { id, tokens, socket: opened.socket };
       return true;

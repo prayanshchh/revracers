@@ -21,6 +21,7 @@ import { type TestPeer, TestRace } from "../support/test-race.ts";
 const track = "hill-country";
 const driving = { assist: true, antiLock: false, sequential: false };
 const batch = 400;
+const multiLapWindow = 300_000;
 
 interface FirstLap {
   lap: number;
@@ -74,8 +75,10 @@ describe("race room lap checks with the server engine", () => {
     const plan = planFor(track, 4);
     const client = await clientEngine();
     const start = RaceReplay.boot(client, plan, trackFiles(track));
-    const race = new TestRace(async (room) =>
-      RaceReplay.boot(await serverEngine(), room, serverFiles(track)),
+    const race = new TestRace(
+      async (room) =>
+        RaceReplay.boot(await serverEngine(), room, serverFiles(track)),
+      { window: multiLapWindow },
     );
     const tokens = await race.open(track, 4);
     const peers: TestPeer[] = [];

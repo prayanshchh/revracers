@@ -103,6 +103,11 @@ interface MenuContext {
 const kbd = "kbd:not([data-key])";
 
 const contexts: readonly MenuContext[] = [
+  {
+    root: "[data-host-restart=root]",
+    glyphs: ".btn-glyph",
+    keys: () => screenKeys,
+  },
   { root: "[data-photo-root]", glyphs: kbd, keys: () => photoKeys },
   { root: "[data-replay-root]", glyphs: kbd, keys: () => replayKeys },
   {
