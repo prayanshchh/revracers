@@ -6,6 +6,10 @@ import type {
 } from "../../../api/src/lobby.ts";
 import type { Closing, LobbyMessage } from "../../../api/src/lobby-room.ts";
 import type { RaceSettings } from "../../../api/src/lobby-settings.ts";
+import type {
+  VoiceCommand,
+  VoiceMessage,
+} from "../../../api/src/voice-relay.ts";
 import { roomApi } from "./api.ts";
 
 export interface LobbyEvents {
@@ -17,13 +21,15 @@ export interface LobbyEvents {
   ): void;
   refused(reason: Closing, taken: Taken): void;
   lost(): void;
+  voice(message: VoiceMessage): void;
 }
 
 export type LobbyCommand =
   | { type: "ready"; ready: boolean }
   | { type: "start" }
   | { type: "leave" }
-  | { type: "finish" };
+  | { type: "finish" }
+  | VoiceCommand;
 
 const ping = "ping";
 const pong = "pong";
@@ -99,9 +105,10 @@ export class LobbyLine {
     this.listen(answer.ticket);
   }
 
-  send(command: LobbyCommand): void {
-    if (this.socket?.readyState === WebSocket.OPEN)
-      this.socket.send(JSON.stringify(command));
+  send(command: LobbyCommand): boolean {
+    if (this.socket?.readyState !== WebSocket.OPEN) return false;
+    this.socket.send(JSON.stringify(command));
+    return true;
   }
 
   close(): void {
@@ -135,6 +142,10 @@ export class LobbyLine {
       const { reason, teams, claimable, numbers } = message;
       if (reason === "ticket") void this.open();
       else this.stop(reason, { teams, claimable, numbers });
+      return;
+    }
+    if (message.type === "voice") {
+      this.events.voice(message);
       return;
     }
     if (message.seq < this.seq) return;

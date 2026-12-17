@@ -129,12 +129,16 @@ export function isControllerInput(value: unknown): value is ControllerInput {
   );
 }
 
-export type ControllerAction = Exclude<ControlAction, "phone">;
+export type ControllerAction = Exclude<ControlAction, "phone" | "voiceMute">;
+
+function onPad(action: ControlAction): action is ControllerAction {
+  return action !== "phone" && action !== "voiceMute";
+}
 
 export const controllerControls: readonly (Control & {
   id: ControllerAction;
-})[] = controls.filter(
-  (c): c is Control & { id: ControllerAction } => c.id !== "phone",
+})[] = controls.filter((c): c is Control & { id: ControllerAction } =>
+  onPad(c.id),
 );
 
 export const analogActions: readonly ControllerAction[] = [
@@ -261,7 +265,7 @@ export function padHint(
   const tokens: string[] = [];
   const arrows = new Map<string, string>();
   for (const action of actions) {
-    const input = action === "phone" ? null : bindings[action];
+    const input = onPad(action) ? bindings[action] : null;
     if (input === null) continue;
     const direction = directionHints[input];
     const token = direction?.[0] ?? inputLabel(input);
@@ -487,7 +491,7 @@ export class ControllerBindingStore {
   }
 
   label(action: ControlAction): string {
-    if (action === "phone") return "Unassigned";
+    if (!onPad(action)) return "Unassigned";
     const input = this.settings.bindings[action];
     return input === null ? "Unassigned" : inputLabel(input);
   }

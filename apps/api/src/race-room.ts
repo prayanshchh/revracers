@@ -25,6 +25,12 @@ import {
   runState,
 } from "./race-replay.ts";
 import {
+  relayVoice,
+  type VoiceCommand,
+  voiceCommand,
+  type VoiceMessage,
+} from "./voice-relay.ts";
+import {
   classify,
   finalGrid,
   knockedOut,
@@ -198,10 +204,12 @@ export type RaceMessage =
     }
   | { type: "ack"; run: number; seq: number }
   | { type: "refused"; reason: string }
-  | LiveMessage;
+  | LiveMessage
+  | VoiceMessage;
 
 export type RaceCommand =
   | { type: "ready"; driving?: Driving }
+  | VoiceCommand
   | LiveCommand
   | { type: "go"; run: number; compound: number; driving: Driving }
   | { type: "inputs"; run: number; seq: number; entries: InputEntry[] }
@@ -351,7 +359,7 @@ function fields(text: string): Fields | null {
 function parse(text: string): RaceCommand | null {
   const value = fields(text);
   if (!value) return null;
-  const live = liveCommand(value);
+  const live = liveCommand(value) ?? voiceCommand(value);
   if (live) return live;
   if (value["type"] === "ready") {
     const driving = drivingOf(value["driving"]);
@@ -532,6 +540,10 @@ export class RaceRoom {
     const driver = peer.driverId;
     const asked = parse(text);
     if (!driver || !asked) return;
+    if (asked.type === "voice") {
+      relayVoice(this.port.peers(), driver, asked);
+      return;
+    }
     if (
       asked.type === "drive" ||
       asked.type === "ping" ||

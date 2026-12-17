@@ -109,6 +109,12 @@ const specs = {
     keys: ["KeyP", null],
     info: "Shows the code to drive with your phone.",
   },
+  voiceMute: {
+    label: "Mute Microphone",
+    group: "view",
+    keys: ["KeyV", null],
+    info: "Mutes or unmutes your microphone in multiplayer voice chat.",
+  },
   ersMode: {
     label: "ERS Mode",
     group: "mfd",

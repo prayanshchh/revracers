@@ -64,7 +64,7 @@
   grid-template-columns: 40px 44px 30px 1fr auto minmax(100px, max-content);
   grid-template-areas:
     "pos num flag name badges state"
-    "pos num flag team badges state";
+    "voice num flag team badges state";
   align-items: center;
   column-gap: 10px;
   padding: 0 14px;
@@ -93,9 +93,22 @@
 
 .lobby-pos {
   grid-area: pos;
+  align-self: end;
   color: rgb(255 255 255 / 60%);
   font-size: 16px;
   font-weight: 700;
+}
+
+.lobby-slot.open .lobby-pos {
+  grid-row: 1 / 3;
+  align-self: center;
+}
+
+.lobby-slot .voice-mark {
+  grid-area: voice;
+  align-self: start;
+  width: 18px;
+  height: 18px;
 }
 
 .lobby-number {

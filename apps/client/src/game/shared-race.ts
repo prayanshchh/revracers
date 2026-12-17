@@ -6,6 +6,8 @@ import { PlayerError } from "./player-error.ts";
 import { RaceLine } from "./race-line.ts";
 import type { Settings } from "./settings.ts";
 import type { SharedBot } from "./shared-qualifying.ts";
+import { voiceChat } from "./voice-chat.ts";
+import { joinVoice, showVoiceList, type VoiceName } from "./voice-panel.ts";
 import type { WeekendPlan } from "./weekend.ts";
 
 export interface SharedSeat {
@@ -44,6 +46,35 @@ function tooLate(view: RaceView): boolean {
   );
 }
 
+function voiceNames(plan: RacePlan): VoiceName[] {
+  return plan.humans.map((human) => {
+    const entrant = plan.field.entrants[human.index];
+    return {
+      id: human.id,
+      name: entrant?.name ?? "",
+      team: entrant?.car ?? "",
+      colour: entrant?.colour ?? "#fff",
+    };
+  });
+}
+
+function talk(line: RaceLine, you: string, plan: RacePlan): void {
+  joinVoice(
+    { you, send: (command) => line.send(command) },
+    plan.humans.map((human) => human.id),
+  );
+  showVoiceList(voiceNames(plan));
+}
+
+function voiceHeard(line: RaceLine, message: RaceMessage): boolean {
+  if (message.type === "voice") {
+    voiceChat().heard(message);
+    return true;
+  }
+  if (message.type === "welcome") talk(line, message.you, message.plan);
+  return false;
+}
+
 export function joinShared(race: SharedRace): Promise<SharedSeat> {
   const waiting: RaceMessage[] = [];
   let handler: ((message: RaceMessage) => void) | null = null;
@@ -55,38 +86,41 @@ export function joinShared(race: SharedRace): Promise<SharedSeat> {
       line.close();
       failed(new PlayerError(text));
     };
+    const heard = (message: RaceMessage) => {
+      if (!seated && message.type === "refused") {
+        refuse(refusedText[message.reason] ?? "This race has already ended.");
+        return;
+      }
+      if (handler) handler(message);
+      else waiting.push(message);
+      if (seated) return;
+      if (message.type === "welcome") welcome = message;
+      if (!welcome || message.type !== "state") return;
+      if (tooLate(message.race)) {
+        refuse(
+          "This race is already under way, and joining part-way is not possible yet. Your car drives itself to the flag; reload after the race to go back to the lobby.",
+        );
+        return;
+      }
+      seated = true;
+      joined({
+        race,
+        line,
+        index: welcome.index,
+        plan: welcome.plan,
+        view: message.race,
+        listen: (next) => {
+          handler = next;
+          for (const queued of waiting.splice(0)) next(queued);
+        },
+        listenBytes: (next) => {
+          bytes = next;
+        },
+      });
+    };
     const line = new RaceLine(race.ticket, {
       message: (message) => {
-        if (!seated && message.type === "refused") {
-          refuse(refusedText[message.reason] ?? "This race has already ended.");
-          return;
-        }
-        if (handler) handler(message);
-        else waiting.push(message);
-        if (seated) return;
-        if (message.type === "welcome") welcome = message;
-        if (!welcome || message.type !== "state") return;
-        if (tooLate(message.race)) {
-          refuse(
-            "This race is already under way, and joining part-way is not possible yet. Your car drives itself to the flag; reload after the race to go back to the lobby.",
-          );
-          return;
-        }
-        seated = true;
-        joined({
-          race,
-          line,
-          index: welcome.index,
-          plan: welcome.plan,
-          view: message.race,
-          listen: (next) => {
-            handler = next;
-            for (const queued of waiting.splice(0)) next(queued);
-          },
-          listenBytes: (next) => {
-            bytes = next;
-          },
-        });
+        if (!voiceHeard(line, message)) heard(message);
       },
       lost: () => undefined,
       bytes: (data) => {
