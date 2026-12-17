@@ -524,6 +524,11 @@ export class Hud {
     this.minimap.flags(flags);
   }
 
+  announce(notice: Notice): void {
+    this.notices.unshift(notice);
+    this.noticeUntil = 0;
+  }
+
   private showNotice(now: number): void {
     const element = this.find("steward");
     if (now < this.noticeUntil) return;

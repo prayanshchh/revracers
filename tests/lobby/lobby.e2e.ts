@@ -104,7 +104,7 @@ test.describe("multiplayer lobby and race links", () => {
     await expect(me.locator(".lobby-badges")).toContainText("Host");
     await expect(page.locator(".lobby-slot.open")).toHaveCount(21);
     await expect(page.locator("[data-lobby=format]")).toHaveText(
-      "Qualifying: one 5-minute session",
+      "Qualifying: one 3-minute session",
     );
     await expect(page.locator(".lobby-card")).toContainText("Starting on");
     await expect(page.locator(".lobby-card")).toContainText(
@@ -260,7 +260,7 @@ test.describe("multiplayer lobby and race links", () => {
 
       const mate = await returningMate(rival, baseURL, code);
       await expect(mate.page.locator("[data-lobby=format]")).toHaveText(
-        "Qualifying: one 5-minute session",
+        "Qualifying: one 3-minute session",
       );
       expect(
         await mate.page.evaluate(
@@ -298,7 +298,7 @@ test.describe("multiplayer lobby and race links", () => {
       await expect(warning).toContainText("Only 2 of 3 drivers are ready");
       await expect(warning).toContainText("Noor Haddad isn't ready");
       await expect(warning).toContainText(
-        "2 drivers race · Qualifying: one 5-minute session",
+        "2 drivers race · Qualifying: one 3-minute session",
       );
       await page.keyboard.press("Escape");
       await expect(warning).toBeHidden();

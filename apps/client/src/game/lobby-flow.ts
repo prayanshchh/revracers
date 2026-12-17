@@ -156,7 +156,7 @@ class Room {
         this.lobby(view, you, race);
       },
       start: (settings, drivers, race) => {
-        this.begin(settings, drivers, race);
+        this.begin(settings, drivers, race, this.screen.hosting);
       },
       refused: (reason, taken) => {
         void this.refused(reason, taken);
@@ -195,7 +195,7 @@ class Room {
     }
     this.screen.connection(false);
     if (view.phase === "starting" && view.racers.includes(you))
-      this.begin(view.settings, racersOf(view), race);
+      this.begin(view.settings, racersOf(view), race, view.hostId === you);
     else if (view.phase === "lobby" && this.racing) this.racing = false;
     if (!this.racing) this.deps.status("");
     this.screen.paint(view, you);
@@ -205,11 +205,11 @@ class Room {
     settings: RaceSettings,
     drivers: Entrant[],
     race: RaceTicket | null,
+    hosting: boolean,
   ): void {
     const me = drivers.find((driver) => driver.id === this.you);
     if (this.racing || !me) return;
     this.racing = true;
-    const hosting = this.screen.hosting;
     if (race) {
       this.line.close();
       useRoom(this.deps, settings);

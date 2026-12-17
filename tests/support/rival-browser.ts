@@ -6,6 +6,7 @@ import {
   test as base,
 } from "@playwright/test";
 import { asha, seedPlayer } from "./player.ts";
+import { raceSettings } from "./race-room.ts";
 
 export const test = base.extend<object, { rival: Browser }>({
   rival: [
@@ -46,4 +47,32 @@ export async function startWithGuest(
   await expect(start).toHaveAttribute("aria-disabled", "false");
   await start.click();
   return { mate, guest };
+}
+
+const bots = "bot=1&botpace=0.85";
+
+export interface TwoDrivers {
+  page: Page;
+  context: BrowserContext;
+  rival: Browser;
+  baseURL: string | undefined;
+}
+
+export async function twoDriverRoom(
+  { page, context, rival, baseURL }: TwoDrivers,
+  laps: number,
+): Promise<{ mate: Page; guest: BrowserContext }> {
+  if (!baseURL) throw new Error("the race room test needs a baseURL");
+  const host = await seedPlayer(context);
+  const opened = await context.request.post("/api/rooms", {
+    data: { ...raceSettings("hill-country"), laps },
+    headers: host,
+  });
+  expect(opened.status()).toBe(201);
+  const { code } = (await opened.json()) as { code: string };
+  await page.goto(`/race/${code}?intro=off&${bots}`);
+  await expect(page.locator("body")).toHaveAttribute("data-lobby", "open", {
+    timeout: 60_000,
+  });
+  return startWithGuest(page, rival, baseURL, `/race/${code}?${bots}`);
 }

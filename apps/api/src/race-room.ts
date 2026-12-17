@@ -24,6 +24,7 @@ import {
   type RunSetup,
   runState,
 } from "./race-replay.ts";
+import { canRestart, type RestartKind } from "./race-restart.ts";
 import {
   relayVoice,
   type VoiceCommand,
@@ -42,6 +43,7 @@ export interface RaceOpen {
   settings: RaceSettings;
   drivers: Entrant[];
   tokens: Record<string, string>;
+  host: string | null;
 }
 
 export interface Verifier {
@@ -90,7 +92,7 @@ export const raceTimes: RaceTimes = {
   live: liveTimes,
 };
 
-type RacePhase =
+export type RacePhase =
   | "loading"
   | "countdown"
   | "session"
@@ -136,6 +138,9 @@ export interface RaceState {
   id: string;
   plan: RacePlan;
   tokens: Record<string, string>;
+  host: string | null;
+  restarts: number;
+  restarted: RestartKind | null;
   phase: RacePhase;
   session: number;
   createdAt: number;
@@ -178,6 +183,8 @@ export interface RaceView {
   startAt: number | null;
   results: Standing[] | null;
   ended: string | null;
+  restarts: number;
+  restarted: RestartKind | null;
 }
 
 export interface YourRun {
@@ -210,6 +217,7 @@ export type RaceMessage =
 export type RaceCommand =
   | { type: "ready"; driving?: Driving }
   | VoiceCommand
+  | { type: "restart"; what: RestartKind }
   | LiveCommand
   | { type: "go"; run: number; compound: number; driving: Driving }
   | { type: "inputs"; run: number; seq: number; entries: InputEntry[] }
@@ -356,11 +364,20 @@ function fields(text: string): Fields | null {
   }
 }
 
+function restartCommand(value: Fields): RaceCommand | null {
+  const what = value["what"];
+  return value["type"] === "restart" &&
+    (what === "qualifying" || what === "race")
+    ? { type: "restart", what }
+    : null;
+}
+
 function parse(text: string): RaceCommand | null {
   const value = fields(text);
   if (!value) return null;
-  const live = liveCommand(value) ?? voiceCommand(value);
-  if (live) return live;
+  const plain =
+    liveCommand(value) ?? voiceCommand(value) ?? restartCommand(value);
+  if (plain) return plain;
   if (value["type"] === "ready") {
     const driving = drivingOf(value["driving"]);
     return driving ? { type: "ready", driving } : { type: "ready" };
@@ -497,6 +514,9 @@ export class RaceRoom {
       id: setup.id,
       plan,
       tokens,
+      host: setup.host,
+      restarts: 0,
+      restarted: null,
       phase: "loading",
       session: 0,
       createdAt: created,
@@ -588,7 +608,8 @@ export class RaceRoom {
     asked: RaceCommand,
     peer: Peer,
   ): Promise<boolean> {
-    if (asked.type === "ready") return ready(state, driver, asked.driving);
+    const plain = this.plain(state, driver, asked);
+    if (plain !== null) return plain;
     if (!("run" in asked)) return false;
     if (asked.type === "go") return this.go(state, driver, asked, peer);
     const record = this.current(state, driver);
@@ -600,6 +621,54 @@ export class RaceRoom {
       return false;
     }
     return accepting(record) && this.during(state, record, live, asked);
+  }
+
+  private plain(
+    state: RaceState,
+    driver: string,
+    asked: RaceCommand,
+  ): boolean | null {
+    if (asked.type === "ready") return ready(state, driver, asked.driving);
+    if (asked.type === "restart")
+      return this.restart(state, driver, asked.what);
+    return null;
+  }
+
+  private restart(
+    state: RaceState,
+    driver: string,
+    what: RestartKind,
+  ): boolean {
+    if (driver !== state.host || this.starting) return false;
+    if (!canRestart(state.phase, what)) return false;
+    const now = this.now();
+    if (what === "race") {
+      if (!this.race) return false;
+      this.stopRace();
+      Object.assign(state, {
+        phase: "grid",
+        until: now + this.times.loadWait,
+        starters: {},
+        startAt: null,
+        results: null,
+      });
+    } else {
+      this.live.clear();
+      Object.assign(state, {
+        phase: "loading",
+        session: 0,
+        until: now + this.times.loadWait,
+        ready: [],
+        eliminated: [],
+        sessions: [],
+        queue: [],
+        grid: null,
+      });
+    }
+    state.restarts += 1;
+    state.restarted = what;
+    this.port.log(`race ${state.id} ${what} restarted by the host`);
+    return true;
   }
 
   private during(
@@ -1050,6 +1119,8 @@ export class RaceRoom {
       startAt: this.race?.startAt ?? state.startAt,
       results: state.results,
       ended: state.ended,
+      restarts: state.restarts,
+      restarted: state.restarted,
     };
   }
 

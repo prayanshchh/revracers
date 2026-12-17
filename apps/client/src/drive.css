@@ -2449,6 +2449,23 @@ kbd,
   }
 }
 
+.host-restart {
+  position: fixed;
+  inset: 0;
+  z-index: 38;
+  background: rgb(6 4 10 / 62%);
+  backdrop-filter: blur(6px);
+}
+
+.host-restart[hidden] {
+  display: none;
+}
+
+.host-restart .stage {
+  display: grid;
+  place-items: center;
+}
+
 .menu,
 .results {
   position: fixed;
