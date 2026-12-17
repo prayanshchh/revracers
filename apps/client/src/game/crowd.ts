@@ -1,4 +1,3 @@
-import { flatVarying, flatWelded } from "./flat-weld.ts";
 import { instancedGeometry } from "./merge.ts";
 import { packedFile } from "./packed-files.ts";
 import { type Scatter, scatterOf } from "./scatter-culler.ts";
@@ -568,7 +567,8 @@ function umbrellaGeometry(): THREE.BufferGeometry {
     "canopy",
     new THREE.BufferAttribute(new Float32Array(shade), 1),
   );
-  return flatWelded(geometry, ["canopy"]);
+  geometry.computeVertexNormals();
+  return geometry;
 }
 
 function umbrellaMaterial(tint: THREE.InstancedBufferAttribute, solid = 0) {
@@ -576,10 +576,8 @@ function umbrellaMaterial(tint: THREE.InstancedBufferAttribute, solid = 0) {
     side: THREE.DoubleSide,
     roughness: 0.8,
     metalness: 0,
-    flatShading: true,
   });
-  const canopy =
-    solid > 0 ? float(1) : flatVarying(attribute<"float">("canopy", "float"));
+  const canopy = solid > 0 ? float(1) : attribute<"float">("canopy", "float");
   const fabric = vec3(
     instancedBufferAttribute(tint) as ReturnType<typeof vec3>,
   );
@@ -624,7 +622,8 @@ function chairGeometry(): THREE.BufferGeometry {
     "position",
     new THREE.BufferAttribute(new Float32Array(position), 3),
   );
-  return flatWelded(geometry, []);
+  geometry.computeVertexNormals();
+  return geometry;
 }
 
 function chairs(values: Float32Array): Scatter | null {
