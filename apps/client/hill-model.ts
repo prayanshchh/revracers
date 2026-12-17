@@ -57,7 +57,7 @@ function stripReplacedMaps(material: Material, sources: Sources): void {
   }
   if (hillConcreteMaterial.test(name)) {
     verify(material.getBaseColorTexture()?.getImage(), sources.concrete, name);
-    material.setBaseColorTexture(null).setNormalTexture(null);
+    material.setBaseColorTexture(null);
   }
   if (name === hillHorizon) {
     verify(material.getBaseColorTexture()?.getImage(), sources.horizon, name);

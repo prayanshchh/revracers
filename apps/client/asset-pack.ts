@@ -69,7 +69,7 @@ async function packingMode(file: string, source: Buffer) {
   const kind = pavement
     ? digest("stone", pavement)
     : hill
-      ? digest("hill-v3", Buffer.concat(Object.values(hill)))
+      ? digest("hill-v4", Buffer.concat(Object.values(hill)))
       : path.extname(file) === ".glb"
         ? `glb:${modelVersion}`
         : path.extname(file);
