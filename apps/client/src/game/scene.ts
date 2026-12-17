@@ -177,7 +177,6 @@ const cloudSeconds = 25;
 const rainLightHertz = 4;
 const rainLightWater = 0.12;
 const mirrorWater = 0.46;
-const mirrorReach = 2;
 const tyreWater = 0.56;
 const bodyRain = 0.8;
 const bodySeconds = 20;
@@ -768,8 +767,6 @@ export class Scene {
   private readonly eye = new THREE.Vector3();
   private readonly sunShine = new THREE.Color();
   private readonly carPosition = new THREE.Vector3();
-  private readonly eyePoint = new THREE.Vector3();
-  private readonly carPoint = new THREE.Vector3();
   private readonly cheering = Array.from(
     { length: cheerFields + 1 },
     () => new THREE.Vector3(),
@@ -976,12 +973,6 @@ export class Scene {
       this.safetyCar.root,
       ...extras,
     ];
-    this.scene.onBeforeRender = (_renderer, _scene, camera) => {
-      this.castBeyond(this.sunlight.clearOf(camera));
-    };
-    this.scene.onAfterRender = () => {
-      this.castBeyond(0);
-    };
     culler.narrowViews();
     car.focusMirror = (view) => {
       culler.focus(view);
@@ -1931,16 +1922,6 @@ export class Scene {
       this.backward,
     );
     this.field?.commitWheels(this.seen, this.camera);
-  }
-
-  private castBeyond(clear: number): void {
-    const own = this.eyePoint
-      .setFromMatrixPosition(this.camera.matrixWorld)
-      .distanceTo(this.carPoint.setFromMatrixPosition(this.car.root.matrix));
-    const everyone = this.warming || this.insetView !== null;
-    const nearest = everyone ? 0 : clear - own - mirrorReach;
-    this.car.casting(own >= nearest);
-    this.field?.castFrom(nearest);
   }
 
   hideUnseenCrew(): void {

@@ -285,7 +285,6 @@ export class GltfCar {
   private readonly loadedParts = new Set<THREE.Object3D>();
   private readonly lamps = carLamps();
   private readonly pastLamps = new PastLamps();
-  private readonly casters: THREE.Object3D[] = [];
   private flap: RearFlap | null = null;
   private rearTime = 0;
   private readonly model = new THREE.Group();
@@ -391,7 +390,7 @@ export class GltfCar {
     axes.matrixAutoUpdate = false;
     axes.matrix.copy(gltfToSdCar);
     axes.add(gltf.scene);
-    if (lod) car.addCaster(lod.scene);
+    if (lod) axes.add(shadowCaster(lod.scene, car.damage));
     car.carScene = gltf.scene;
     car.later = lite ? team : null;
     car.model.add(axes);
@@ -494,17 +493,7 @@ export class GltfCar {
       }
       this.steeringWheel = wheel;
     }
-    this.addCaster(lod.scene);
-  }
-
-  private addCaster(model: THREE.Object3D): void {
-    const caster = shadowCaster(model, this.damage);
-    this.axes.add(caster);
-    this.casters.push(caster);
-  }
-
-  casting(on: boolean): void {
-    for (const caster of this.casters) caster.visible = on;
+    this.axes.add(shadowCaster(lod.scene, this.damage));
   }
 
   dispose(): void {
