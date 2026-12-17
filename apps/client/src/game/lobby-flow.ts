@@ -22,6 +22,8 @@ import type { RaceLink } from "./race-link.ts";
 import { gameAudio } from "./school-early.ts";
 import type { Settings } from "./settings.ts";
 import { teamOf } from "./teams.ts";
+import { voiceChat } from "./voice-chat.ts";
+import { joinVoice, voiceRoster } from "./voice-panel.ts";
 import { warmEvent } from "./warm-cache.ts";
 
 export interface LobbyDeps {
@@ -112,6 +114,7 @@ class Room {
   private readonly screen: LobbyScreen;
   private racing = false;
   private picking = false;
+  private greet = true;
   private you = "";
 
   constructor(
@@ -159,13 +162,31 @@ class Room {
         void this.refused(reason, taken);
       },
       lost: () => {
+        this.greet = true;
         this.screen.connection(true);
+      },
+      voice: (message) => {
+        voiceChat().heard(message);
       },
     });
   }
 
+  private voice(view: LobbyView): void {
+    const ids = view.members.map((member) => member.id);
+    if (!this.greet) {
+      voiceRoster(ids);
+      return;
+    }
+    this.greet = false;
+    joinVoice(
+      { you: this.you, send: (command) => this.line.send(command) },
+      ids,
+    );
+  }
+
   private lobby(view: LobbyView, you: string, race: RaceTicket | null): void {
     this.you = you;
+    this.voice(view);
     if (this.picking) return;
     const me = view.members.find((member) => member.id === you);
     if (view.phase === "lobby" && me?.team === "") {
@@ -257,6 +278,7 @@ class Room {
     markLobby("connecting");
     this.deps.front.lobbyStage();
     this.screen.reset();
+    this.greet = true;
     this.line = this.newLine();
     this.open();
   }

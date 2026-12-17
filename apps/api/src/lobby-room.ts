@@ -17,6 +17,13 @@ import {
 import type { RaceSettings } from "./lobby-settings.ts";
 import { MemoryPort } from "./memory-port.ts";
 import { newToken, type RaceOpen } from "./race-room.ts";
+import {
+  maxVoiceText,
+  relayVoice,
+  type VoiceCommand,
+  voiceCommand,
+  type VoiceMessage,
+} from "./voice-relay.ts";
 
 export interface Peer {
   readonly key: object;
@@ -66,13 +73,15 @@ export type LobbyMessage =
       drivers: Entrant[];
       race: RaceTicket | null;
     }
-  | ({ type: "refused"; reason: Closing } & Taken);
+  | ({ type: "refused"; reason: Closing } & Taken)
+  | VoiceMessage;
 
 type Command =
   | { type: "ready"; ready: boolean }
   | { type: "start" }
   | { type: "leave" }
-  | { type: "finish" };
+  | { type: "finish" }
+  | VoiceCommand;
 
 interface Loaded {
   lobby: Lobby;
@@ -106,14 +115,28 @@ export function lobbySocket(
   return code && ticket ? { code, ticket } : null;
 }
 
+function roomCommand(
+  value: Record<string, unknown>,
+  size: number,
+): Command | null {
+  if (value["type"] === "voice") return voiceCommand(value);
+  if (size > maxCommand) return null;
+  const type = value["type"];
+  const ready = value["ready"];
+  if (type === "ready" && typeof ready === "boolean")
+    return { type: "ready", ready };
+  if (type === "start" || type === "leave" || type === "finish")
+    return { type };
+  return null;
+}
+
 function command(text: string): Command | null {
-  if (text.length > maxCommand) return null;
+  if (text.length > maxVoiceText) return null;
   try {
-    const value = JSON.parse(text) as Partial<Command> & { ready?: unknown };
-    if (value.type === "ready" && typeof value.ready === "boolean")
-      return { type: "ready", ready: value.ready };
-    if (value.type === "start" || value.type === "leave") return value;
-    return value.type === "finish" ? value : null;
+    const value: unknown = JSON.parse(text);
+    return typeof value === "object" && value !== null
+      ? roomCommand(value as Record<string, unknown>, text.length)
+      : null;
   } catch {
     return null;
   }
@@ -190,6 +213,10 @@ export class LobbyRoom {
     const id = peer.driverId;
     const asked = command(text);
     if (!id || !asked) return;
+    if (asked.type === "voice") {
+      relayVoice(this.port.peers(), id, asked);
+      return;
+    }
     const loaded = await this.load();
     if (!loaded) {
       refuse(peer, "gone");

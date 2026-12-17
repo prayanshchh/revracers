@@ -28,6 +28,8 @@ interface Message {
   type: string;
   reason?: string;
   you?: string;
+  from?: string;
+  signal?: { kind: string; sdp: string | null };
   room?: { members: { id: string; ready: boolean }[]; hostId: string };
   drivers?: { id: string }[];
 }
@@ -283,5 +285,61 @@ describe("lobby links over the API", () => {
         }
       ).room.phase,
     ).toBe("starting");
+  });
+
+  test("voice signals reach only the drivers they are for, name the real sender, and malformed or oversized ones go nowhere", async () => {
+    const hostKey = await player();
+    const code = await open(hostKey);
+    const host = await join(code, hostKey);
+    const mira = await join(code, await player());
+    const kai = await join(code, await player());
+    const idOf = async (line: Line) =>
+      (await line.until((message) => message.type === "lobby")).you ?? "";
+    const hostId = await idOf(host);
+    const miraId = await idOf(mira);
+    const kaiId = await idOf(kai);
+    await host.until((message) => message.room?.members.length === 3);
+    const voice = (message: Message) => message.type === "voice";
+    const hello = { kind: "hello", epoch: "host-page-1" };
+    host.send({ type: "voice", to: null, signal: hello });
+    for (const line of [mira, kai])
+      expect(await line.until(voice)).toMatchObject({
+        from: hostId,
+        signal: { kind: "hello", epoch: "host-page-1" },
+      });
+    const offer = {
+      kind: "offer",
+      epoch: "mira-page-1",
+      target: "kai-page-1",
+      sdp: "v=0 offer",
+    };
+    mira.send({ type: "voice", to: kaiId, from: hostId, signal: offer });
+    mira.send({ type: "voice", to: kaiId, signal: { ...offer, sdp: "" } });
+    mira.send({
+      type: "voice",
+      to: kaiId,
+      signal: { ...offer, sdp: "x".repeat(12_001) },
+    });
+    mira.send({ type: "voice", to: kaiId, signal: hello });
+    mira.send({ type: "voice", to: null, signal: offer });
+    mira.send({
+      type: "voice",
+      to: kaiId,
+      signal: { ...offer, sdp: "v=0 last" },
+    });
+    await kai.until((message) => message.signal?.sdp === "v=0 last");
+    expect(kai.heard.filter(voice).map((message) => message.signal)).toEqual([
+      { ...hello, target: null, sdp: null },
+      offer,
+      { ...offer, sdp: "v=0 last" },
+    ]);
+    expect(
+      kai.heard
+        .filter(voice)
+        .slice(1)
+        .every((message) => message.from === miraId),
+    ).toBe(true);
+    expect(host.heard.filter(voice)).toEqual([]);
+    expect(mira.heard.filter(voice)).toHaveLength(1);
   });
 });

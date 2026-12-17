@@ -13,6 +13,7 @@ import { raceAddress } from "./race-link.ts";
 import { tracks } from "./settings.ts";
 import { teamLogo } from "./team-logos.ts";
 import { teamOf } from "./teams.ts";
+import { micPrompt, paintVoiceMarks, voiceMark } from "./voice-panel.ts";
 
 export interface LobbyActions {
   ready(on: boolean): void;
@@ -142,6 +143,7 @@ export class LobbyScreen {
   private readonly readyPrompt = prompt("↵", "Ready");
   private readonly startPrompt = prompt("S", "Start Race");
   private readonly leavePrompt = prompt("Esc", "Leave");
+  private readonly micPrompt = micPrompt();
   private copyTimer = 0;
 
   constructor(
@@ -236,7 +238,12 @@ export class LobbyScreen {
     );
     invite.append(this.qr, words);
     const foot = el("footer", "front-foot lobby-foot");
-    foot.append(this.readyPrompt, this.startPrompt, this.leavePrompt);
+    foot.append(
+      this.readyPrompt,
+      this.startPrompt,
+      this.micPrompt,
+      this.leavePrompt,
+    );
     const shade = el("div", "ev-shade");
     const card = this.card();
     card.classList.add("lobby-card");
@@ -352,7 +359,9 @@ export class LobbyScreen {
       teamBox,
       badges,
       state,
+      voiceMark(driver.id),
     );
+    paintVoiceMarks(row);
     return row;
   }
 

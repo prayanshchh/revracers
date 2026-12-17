@@ -26,6 +26,12 @@ import {
 } from "./race-replay.ts";
 import { canRestart, type RestartKind } from "./race-restart.ts";
 import {
+  relayVoice,
+  type VoiceCommand,
+  voiceCommand,
+  type VoiceMessage,
+} from "./voice-relay.ts";
+import {
   classify,
   finalGrid,
   knockedOut,
@@ -205,10 +211,12 @@ export type RaceMessage =
     }
   | { type: "ack"; run: number; seq: number }
   | { type: "refused"; reason: string }
-  | LiveMessage;
+  | LiveMessage
+  | VoiceMessage;
 
 export type RaceCommand =
   | { type: "ready"; driving?: Driving }
+  | VoiceCommand
   | { type: "restart"; what: RestartKind }
   | LiveCommand
   | { type: "go"; run: number; compound: number; driving: Driving }
@@ -356,20 +364,23 @@ function fields(text: string): Fields | null {
   }
 }
 
+function restartCommand(value: Fields): RaceCommand | null {
+  const what = value["what"];
+  return value["type"] === "restart" &&
+    (what === "qualifying" || what === "race")
+    ? { type: "restart", what }
+    : null;
+}
+
 function parse(text: string): RaceCommand | null {
   const value = fields(text);
   if (!value) return null;
-  const live = liveCommand(value);
-  if (live) return live;
+  const plain =
+    liveCommand(value) ?? voiceCommand(value) ?? restartCommand(value);
+  if (plain) return plain;
   if (value["type"] === "ready") {
     const driving = drivingOf(value["driving"]);
     return driving ? { type: "ready", driving } : { type: "ready" };
-  }
-  if (value["type"] === "restart") {
-    const what = value["what"];
-    return what === "qualifying" || what === "race"
-      ? { type: "restart", what }
-      : null;
   }
   const read = runCommands.get(value["type"]);
   const run = value["run"];
@@ -549,6 +560,10 @@ export class RaceRoom {
     const driver = peer.driverId;
     const asked = parse(text);
     if (!driver || !asked) return;
+    if (asked.type === "voice") {
+      relayVoice(this.port.peers(), driver, asked);
+      return;
+    }
     if (
       asked.type === "drive" ||
       asked.type === "ping" ||
