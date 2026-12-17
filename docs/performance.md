@@ -40,34 +40,49 @@ The [phone controller](../apps/client/src/pad-updates.ts) sends changed inputs i
 
 The CPU decides which parts of the track the camera could see. Sending all of them to the GPU every frame wastes work. [`world-culler.ts`](../apps/client/src/game/world-culler.ts) groups nearby triangles so it can reject whole areas, keep large opaque meshes in GPU memory and draw just the ranges a camera needs. Mirrors still see scenery behind the car. Shadows use their own visibility checks. The game also skips inactive debris work. To place trackside objects, it first rules out distant buildings with a simple rectangle check. It reuses nearby road points across queries in the same patch of ground. Spectator outlines are calculated at build time, avoiding a per-race scan of the crowd image.
 
+Rival cars draw all their wheels in a few instanced batches. Shadow maps skip cars that cannot cast into them, and nearby trackside casters are merged. The rear-view mirror draws from a list of what can appear behind the car. See-through double-sided ground marks draw once instead of twice. Scenery that never moves skips the renderer's per-frame refresh, and values shared by every object upload once per render instead of once per object.
+
 | Course         | Index entries (millions) | Buffer writes (kB) | Indexed draws |
 | -------------- | -----------------------: | -----------------: | ------------: |
-| Hill Country   |       7.52 → 5.21 (−31%) |   348 → 251 (−28%) |     316 → 348 |
-| Neon Boulevard |       5.37 → 3.31 (−38%) |   394 → 139 (−65%) |      98 → 126 |
-| Dune Bay       |       4.87 → 3.58 (−27%) |   283 → 244 (−14%) |     164 → 178 |
+| Hill Country   |       7.55 → 5.34 (−29%) |   346 → 164 (−53%) |     318 → 267 |
+| Neon Boulevard |       5.37 → 2.43 (−55%) |    395 → 95 (−76%) |      98 → 138 |
+| Dune Bay       |       4.87 → 3.39 (−30%) |   283 → 247 (−13%) |     164 → 181 |
 
-The camera follows the same 240-frame path on each circuit. Index entries count submitted geometry, including instances, across indexed draws. Buffer writes count the bytes passed to WebGPU's `writeBuffer`. Drawing smaller regions increases the draw count. These measurements do not predict a proportional change in frame rate. Lighting, pixels, synchronization and display refresh also matter.
+Each cell compares `main` at `8e3e0a63` with this branch. The camera follows the same 240-frame path on each circuit. Index entries count submitted geometry, including instances, across indexed draws. Buffer writes count the bytes passed to WebGPU's `writeBuffer`. Drawing smaller regions can increase the draw count. These counts do not predict a proportional change in frame rate. Lighting, pixels, synchronization and display refresh also matter.
 
-A separate timing check measured JavaScript execution in Chrome and the interval from the first GPU render pass to the last with WebGPU timestamps. The values below are the medians of three run averages over 300 moving-camera frames each. They include measurement overhead. GPU spans can include gaps between passes and do not measure utilization or energy. Small differences vary between runs.
+### Frame rate
 
-| Course         | Script (ms/frame) | GPU span (ms/frame) | Frame interval (ms) |
-| -------------- | ----------------: | ------------------: | ------------------: |
-| Hill Country   |       5.27 → 5.14 |         9.52 → 9.54 |       16.66 → 16.65 |
-| Neon Boulevard |       3.82 → 3.85 |         8.37 → 8.32 |       16.65 → 16.65 |
-| Dune Bay       |       4.28 → 4.31 |         8.40 → 8.53 |       16.66 → 16.66 |
+The frame rate was measured on a MacBook Pro with an Apple M5 and a 120 Hz screen. Chrome ran the race in a maximised window of 1512 × 862 points, and both builds drew 2419 × 1379 pixels. Physics stopped 14 seconds after the start, so every run drew the same frame. Each run counted frames for 20 seconds, in the order `main`, this branch, this branch, `main`. The GPU was busy for the whole of every run, so the rate follows the GPU work per frame.
+
+| Course               | `main` (fps) | This branch (fps) |
+| -------------------- | -----------: | ----------------: |
+| Hill Country, dry    |   79.5, 79.5 |      100.6, 101.6 |
+| Dune Bay, heavy rain |   70.5, 71.1 |        85.3, 85.1 |
 
 ### Image checks
 
 The 239 retained geometry arrays in the Hill Country model matched the previous build byte for byte. The reconstructed pavement matched every original RGBA pixel at GPU upload.
 
-For each of three circuits, the visual check used the starting grid and nine more camera positions in both dry and rainy weather. The check held physics, camera position and shader time fixed and hid the HUD. This table gives the average absolute red, green or blue difference on a 0–255 scale. Repeating the original build gives a control for normal capture variation.
+Each comparison ran `main` and this branch in headless Chrome at 1512 × 862, with the HUD shown. Both drew the same frames:
 
-| Weather | Original vs. updated | Original vs. original |
-| ------- | -------------------: | --------------------: |
-| Dry     |               0.0133 |                0.0127 |
-| Rain    |               0.0557 |                0.0001 |
+- Physics and shader time advanced exactly 1/60 s per frame.
+- Every place in the code that draws random numbers got its own seeded sequence, so rain and spray repeat.
+- The rear-view mirror redrew on the same frame of its four-frame cycle. This branch redraws it one frame earlier in that cycle, at the same rate.
 
-The largest local changes in dry weather were around individual spectators on Neon Boulevard. Raindrops, animated signs and antialiased edges can also vary between captures. The comparisons cover 60 views on one device. They cannot guarantee identical output for every possible frame.
+| Course and weather   | Camera     | Time | Pixels changed | Changed by more than 4/255 | Largest change (of 255) |
+| -------------------- | ---------- | ---: | -------------: | -------------------------: | ----------------------: |
+| Hill Country, dry    | Near chase |  4 s |         0.065% |                     0.003% |                      47 |
+| Hill Country, dry    | Near chase | 14 s |         0.178% |                     0.007% |                      55 |
+| Hill Country, dry    | Far chase  |  4 s |         0.069% |                     0.004% |                      41 |
+| Hill Country, dry    | Far chase  | 14 s |         0.190% |                     0.004% |                      52 |
+| Neon Boulevard       | Near chase |  4 s |         0.084% |                     0.002% |                      41 |
+| Neon Boulevard       | Near chase | 14 s |         0.084% |                     0.012% |                     178 |
+| Dune Bay, heavy rain | Near chase |  4 s |         0.262% |                     0.001% |                      23 |
+| Dune Bay, heavy rain | Near chase | 14 s |         0.756% |                     0.006% |                      24 |
+
+Running `main` against itself changed no pixel by more than 1/255, in dry weather or in rain.
+
+Almost every changed pixel differs by 1/255, where the same maths now runs in a different order: rain streaks, rival wheels and the mirror. The larger changes are single pixels of spectators in distant grandstands and one-pixel-wide edges. On Neon Boulevard, 399 pairs of pavement spectators stand on exactly the same spot in the crowd data. Their sprites overlap exactly, so rounding decides which one shows, on `main` as well. These checks found two real changes, both fixed before the results above. Every rival car showed one car's rear-light state, and a packed road texture moved the asphalt by 1/255.
 
 ## Repeat the measurements
 
