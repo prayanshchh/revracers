@@ -1,12 +1,17 @@
 import wasmUrl from "../../wasm/speed-dreams.wasm?url";
 import { currentDriver, type Driver } from "./api.ts";
 import { carFile, defaultTeam, liteCarFiles } from "./car-files.ts";
-import { circuitFiles, circuitOf, trainingGround } from "./circuits.ts";
+import {
+  circuitFiles,
+  circuitOf,
+  engineDownloads,
+  trainingGround,
+} from "./circuits.ts";
 import { fetchEarly } from "./early.ts";
 import { onRaceLink } from "./race-link.ts";
 import { showStill } from "./school-still.ts";
 import { openAudio } from "./sound/open-audio.ts";
-import { trainingTextures } from "./training-files.ts";
+import { trainingMaps, trainingTextures } from "./training-files.ts";
 
 const openingKey = "revracers.introPlayed";
 
@@ -91,7 +96,8 @@ export function openingShow(): boolean {
   return show;
 }
 
-export function schoolDriver(): Promise<Driver | null> | null {
+export function startingDriver(): Promise<Driver | null> {
+  driver ??= currentDriver();
   return driver;
 }
 
@@ -104,10 +110,14 @@ export function gameAudio(): AudioContext {
   return audio;
 }
 
-export function fetchSchoolEarly(): void {
-  if (!schoolFirst()) return;
+export function fetchDesktopEarly(): void {
+  if (!("gpu" in navigator)) return;
+  const school = schoolFirst();
   fresh = stored(localStorage, "revracers.player") === null;
-  driver = currentDriver();
+  void startingDriver();
+  if (!school) return;
+  const circuit = circuitOf(trainingGround);
+  fetchEarly([wasmUrl, ...engineDownloads(circuit)]);
   if ("requestIdleCallback" in globalThis)
     requestIdleCallback(gameAudio, { timeout: 1000 });
   else setTimeout(gameAudio, 300);
@@ -116,8 +126,11 @@ export function fetchSchoolEarly(): void {
   if (team === defaultTeam) showStill();
   const car = liteCarFiles(team);
   const geometry = car.filter((url) => url.endsWith(".bin"));
-  fetchEarly([wasmUrl, ...circuitFiles(circuitOf(trainingGround))], geometry, [
-    ...trainingTextures,
-    ...car.filter((url) => !geometry.includes(url)),
-  ]);
+  fetchEarly(circuitFiles(circuit));
+  queueMicrotask(() => {
+    fetchEarly(
+      [...geometry, trainingMaps.pavement, ...trainingTextures, ...car],
+      "low",
+    );
+  });
 }

@@ -10,6 +10,7 @@ import {
   rmSync,
 } from "node:fs";
 import path from "node:path";
+import { gzipSync } from "node:zlib";
 import { writeTrackData } from "./ai/track-data.mjs";
 import { sourceDigest, writeRaceFiles } from "./engine-server.mjs";
 
@@ -96,8 +97,6 @@ const sources = [
 const serverOwnSources = ["release.cpp", "stubs.cpp"].map((file) =>
   path.join(root, "engine/server", file),
 );
-const tutorialTrack =
-  "/sd/data/tracks/circuit/training-ground/training-ground.xml";
 
 function lines(file) {
   return readFileSync(path.join(sd, file), "utf8").split("\n");
@@ -326,11 +325,16 @@ const files = [
   [path.join(sd, "speed-dreams-data/data/data/tracks"), "/sd/data/data/tracks"],
   [path.join(sd, "speed-dreams-data/data/config"), "/sd/data/config"],
   [path.join(root, "engine/data/local"), "/sd/local"],
-  [
-    path.join(root, "content/tracks/training-ground/training-ground.xml"),
-    tutorialTrack,
-  ],
 ];
+writeFileSync(
+  path.join(out, "training-ground.track"),
+  gzipSync(
+    readFileSync(
+      path.join(root, "content/tracks/training-ground/training-ground.xml"),
+    ),
+    { level: 9 },
+  ),
+);
 rmSync(data, { recursive: true, force: true });
 function stage(from, to) {
   if (!statSync(from).isDirectory()) {
@@ -544,7 +548,6 @@ writeRaceFiles(root, {
   data,
   ai: out,
   out: serverOut,
-  skip: [tutorialTrack],
   digest: sourceDigest(
     root,
     [
@@ -568,3 +571,25 @@ copyFileSync(
   path.join(root, "content/tracks/hill-country/sd-frame.json"),
   path.join(out, "sd-frame.json"),
 );
+
+const pavement = path.join(root, "tools/track/pavement.cpp");
+const decoder = path.join(out, "pavement.wasm");
+if (
+  !existsSync(decoder) ||
+  statSync(pavement).mtimeMs >= statSync(decoder).mtimeMs
+)
+  execFileSync(
+    "em++",
+    [
+      "-std=c++17",
+      "-O3",
+      "-msimd128",
+      "--no-entry",
+      "-sSTANDALONE_WASM=1",
+      '-sEXPORTED_FUNCTIONS=["_stone"]',
+      pavement,
+      "-o",
+      decoder,
+    ],
+    { stdio: "inherit" },
+  );

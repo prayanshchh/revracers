@@ -232,9 +232,8 @@ export async function buildDesertCircuit(
   venue: DesertVenue,
   anisotropy: number,
   skyLoad: Promise<SkyRadiance | null>,
-  after: Promise<unknown>,
 ): Promise<THREE.Object3D> {
-  const maps = loadMaps(anisotropy, after);
+  const maps = await loadMaps(anisotropy);
   const byName: Record<string, THREE.MeshStandardMaterial> = {
     ...sources(maps),
     ...streetSources(maps, anisotropy),

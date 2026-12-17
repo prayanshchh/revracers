@@ -1,8 +1,19 @@
+import { instancedGeometry } from "./merge.ts";
+import type { Scatter } from "./scatter-culler.ts";
 import * as THREE from "three/webgpu";
-import { attribute, float, mix, vec3 } from "three/tsl";
+import {
+  attribute,
+  float,
+  Fn,
+  mat3,
+  mix,
+  normalLocal,
+  positionLocal,
+  vec3,
+} from "three/tsl";
 
 export const parkedStride = 6;
-const regionSize = 800;
+const rowCell = 80;
 
 interface Body {
   length: number;
@@ -174,7 +185,20 @@ function parkedMaterial(): THREE.MeshStandardNodeMaterial {
     metalness: 0.25,
   });
   const tint = attribute("glazed", "float");
-  paint.colorNode = mix(vec3(1), vec3(0.06, 0.075, 0.095), tint.mul(0.9));
+  const origin = attribute("parkOrigin", "vec4");
+  const colour = attribute("parkColour", "vec4");
+  paint.positionNode = Fn(() => {
+    const rotation = mat3(
+      vec3(origin.w, 0, colour.w.negate()),
+      vec3(0, 1, 0),
+      vec3(colour.w, 0, origin.w),
+    );
+    normalLocal.assign(rotation.mul(normalLocal).normalize());
+    return rotation.mul(positionLocal).add(origin.xyz);
+  })();
+  paint.colorNode = mix(vec3(1), vec3(0.06, 0.075, 0.095), tint.mul(0.9)).mul(
+    colour.xyz,
+  );
   paint.roughnessNode = mix(float(0.42), float(0.06), tint);
   paint.metalnessNode = mix(float(0.25), float(0.6), tint);
   return paint;
@@ -187,13 +211,10 @@ function field(values: Float32Array, at: number): number {
 interface Parked {
   at: THREE.Vector3;
   turn: number;
-  body: Body;
-  kind: number;
   paint: [number, number, number];
 }
 
 function parkedAt(values: Float32Array, source: number): Parked {
-  const kind = Math.round(field(values, source + 4));
   return {
     at: new THREE.Vector3(
       field(values, source),
@@ -201,86 +222,71 @@ function parkedAt(values: Float32Array, source: number): Parked {
       -field(values, source + 1),
     ),
     turn: field(values, source + 3),
-    body: bodies[kind] ?? sedan,
-    kind,
     paint: paints[Math.round(field(values, source + 5))] ?? [0.5, 0.5, 0.5],
   };
 }
 
-function keyOf(values: Float32Array, source: number, size: number): string {
-  return [
-    Math.floor(field(values, source) / size),
-    Math.floor(field(values, source + 1) / size),
-  ].join("|");
+function byKind(values: Float32Array): Map<number, number[]> {
+  const kinds = new Map<number, number[]>();
+  for (let i = 0; i + parkedStride <= values.length; i += parkedStride) {
+    const kind = Math.round(field(values, i + 4));
+    const sources = kinds.get(kind) ?? [];
+    sources.push(i);
+    kinds.set(kind, sources);
+  }
+  return kinds;
 }
 
-function grouped(
+function rows(
   values: Float32Array,
-  key: (source: number) => string,
-): Map<string, number[]> {
-  const groups = new Map<string, number[]>();
-  for (let i = 0; i + parkedStride <= values.length; i += parkedStride)
-    groups.set(key(i), [...(groups.get(key(i)) ?? []), i]);
-  return groups;
-}
-
-function centreOf(values: Float32Array, indices: number[]): THREE.Vector3 {
-  const sum = new THREE.Vector3();
-  for (const source of indices) sum.add(parkedAt(values, source).at);
-  return sum.multiplyScalar(1 / Math.max(indices.length, 1));
-}
-
-function region(
-  values: Float32Array,
-  indices: number[],
-  shells: THREE.BufferGeometry[],
+  sources: number[],
+  shell: THREE.BufferGeometry,
   shade: THREE.Material,
-): THREE.Group {
-  const origin = centreOf(values, indices);
-  const group = new THREE.Group();
-  group.position.copy(origin);
-  const byKind = new Map<number, number[]>();
-  for (const source of indices) {
-    const kind = parkedAt(values, source).kind;
-    byKind.set(kind, [...(byKind.get(kind) ?? []), source]);
-  }
-  const matrix = new THREE.Matrix4();
-  const turn = new THREE.Quaternion();
-  const yAxis = new THREE.Vector3(0, 1, 0);
-  const unit = new THREE.Vector3(1, 1, 1);
-  const colour = new THREE.Color();
-  for (const [kind, sources] of byKind) {
-    const shell = shells[kind] ?? shells[0];
-    if (!shell) continue;
-    const mesh = new THREE.InstancedMesh(shell, shade, sources.length);
-    sources.forEach((source, k) => {
-      const car = parkedAt(values, source);
-      turn.setFromAxisAngle(yAxis, car.turn);
-      mesh.setMatrixAt(
-        k,
-        matrix.compose(car.at.clone().sub(origin), turn, unit),
-      );
-      mesh.setColorAt(k, colour.setRGB(...car.paint));
-    });
-    mesh.computeBoundingSphere();
-    mesh.castShadow = false;
-    mesh.receiveShadow = false;
-    mesh.name = "parked cars";
-    group.add(mesh);
-  }
-  return group;
+): Scatter {
+  const geometry = instancedGeometry(shell, sources.length);
+  const places = new THREE.InstancedBufferAttribute(
+    new Float32Array(sources.length * 4),
+    4,
+  );
+  const colours = new THREE.InstancedBufferAttribute(
+    new Float32Array(sources.length * 4),
+    4,
+  );
+  sources.forEach((source, k) => {
+    const car = parkedAt(values, source);
+    places.setXYZW(k, car.at.x, car.at.y, car.at.z, Math.cos(car.turn));
+    colours.setXYZW(k, ...car.paint, Math.sin(car.turn));
+  });
+  if (!shell.boundingSphere) shell.computeBoundingSphere();
+  const body = shell.boundingSphere as THREE.Sphere;
+  const reach = body.center.length() + body.radius;
+  geometry.setAttribute("parkOrigin", places);
+  geometry.setAttribute("parkColour", colours);
+  const mesh = new THREE.Mesh(geometry, shade);
+  mesh.name = "parked cars";
+  return {
+    mesh,
+    attributes: [places, colours],
+    cell: rowCell,
+    bound: (instance, sphere) => {
+      sphere.center.fromBufferAttribute(places, instance);
+      sphere.radius = reach;
+    },
+  };
 }
 
 export class CarParks {
   readonly root = new THREE.Group();
+  readonly scattered: Scatter[] = [];
 
   private constructor(values: Float32Array) {
     const shells = bodies.map(shellOf);
     const paint = parkedMaterial();
-    for (const indices of grouped(values, (i) =>
-      keyOf(values, i, regionSize),
-    ).values())
-      this.root.add(region(values, indices, shells, paint));
+    for (const [kind, sources] of byKind(values)) {
+      const shell = shells[kind] ?? shells[0];
+      if (shell) this.scattered.push(rows(values, sources, shell, paint));
+    }
+    for (const { mesh } of this.scattered) this.root.add(mesh);
   }
 
   static async load(url: string): Promise<CarParks> {

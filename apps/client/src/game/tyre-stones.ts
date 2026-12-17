@@ -22,6 +22,7 @@ const tones = [
 
 export interface TyreMount {
   spin: THREE.Object3D;
+  wheel: THREE.Object3D;
   radius: number;
   width: number;
 }

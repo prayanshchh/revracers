@@ -43,7 +43,6 @@ export function sourceDigest(root, files, settings) {
 export function writeRaceFiles(root, options) {
   const common = walk(path.join(options.data, "sd"))
     .map((file) => "/" + path.relative(options.data, file))
-    .filter((target) => !options.skip.includes(target))
     .map((target) => [
       target,
       readFileSync(path.join(options.data, target), "utf8"),

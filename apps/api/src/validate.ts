@@ -1,3 +1,4 @@
+import { expandTrace, validTrace } from "../../trace-codec.ts";
 import type { Context } from "hono";
 
 export class Invalid extends Error {
@@ -17,13 +18,16 @@ export function invalidAnswer(error: Error, c: Context): Response {
 
 export type Body = Record<string, unknown>;
 
-export async function readBody(c: Context): Promise<Body> {
-  if (!c.req.header("content-type")?.startsWith("application/json"))
-    throw new Invalid("Send JSON.", "body");
-  const body: unknown = await c.req.json().catch(() => null);
+export function objectBody(body: unknown): Body {
   if (typeof body !== "object" || body === null || Array.isArray(body))
     throw new Invalid("Send a JSON object.", "body");
   return body as Body;
+}
+
+export async function readBody(c: Context): Promise<Body> {
+  if (!c.req.header("content-type")?.startsWith("application/json"))
+    throw new Invalid("Send JSON.", "body");
+  return objectBody(await c.req.json().catch(() => null));
 }
 
 const playerKey = /^[A-Za-z0-9_-]{43}$/;
@@ -31,11 +35,9 @@ const person = /^[\p{L}\p{M}][\p{L}\p{M} '.-]{0,23}$/u;
 const slug = /^[a-z0-9-]{1,64}$/;
 const country = /^[A-Z]{2}$/;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const base64 = /^[A-Za-z0-9+/]+={0,2}$/;
 const maxLapMs = 3_600_000;
 const maxSectors = 10;
 const sectorSumSlackMs = 10;
-const maxTraceBytes = 400_000;
 
 function matching(value: unknown, pattern: RegExp, field: string, why: string) {
   if (typeof value !== "string" || !pattern.test(value))
@@ -159,13 +161,10 @@ export function checkReference(body: Body): ReferenceBody {
   const sectorsMs = checkSectors(body["sectorsMs"], timeMs);
   if (sectorsMs.includes(null))
     throw new Invalid("A reference needs every sector.", "sectorsMs");
-  const trace = body["trace"];
-  if (
-    typeof trace !== "string" ||
-    trace.length > maxTraceBytes ||
-    !base64.test(trace)
-  )
-    throw new Invalid("trace is not valid.", "trace");
+  const deltas = body["traceDeltas"];
+  const trace =
+    typeof deltas === "string" ? expandTrace(deltas) : body["trace"];
+  if (!validTrace(trace)) throw new Invalid("trace is not valid.", "trace");
   return { timeMs, sectorsMs: sectorsMs as number[], trace };
 }
 

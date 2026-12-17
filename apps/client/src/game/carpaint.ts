@@ -23,6 +23,7 @@ import {
   vec2,
   vec3,
   vec4,
+  renderGroup,
 } from "three/tsl";
 import { type CarLamps, lampMaterials } from "./lamps.ts";
 import { carFile } from "./teams.ts";
@@ -145,7 +146,9 @@ function environmentPixels(): Uint16Array {
   return pixels;
 }
 
-export function carEnvironment(renderer: THREE.WebGPURenderer): CarEnvironment {
+export function carEnvironment(
+  renderer: THREE.WebGPURenderer,
+): CarEnvironment & { dispose(): void } {
   const source = new THREE.DataTexture(
     environmentPixels(),
     envWidth,
@@ -162,7 +165,14 @@ export function carEnvironment(renderer: THREE.WebGPURenderer): CarEnvironment {
   const generator = new THREE.PMREMGenerator(renderer);
   const target = generator.fromEquirectangular(source);
   generator.dispose();
-  return { texture: target.texture, rotation: studioEnvRotation };
+  source.dispose();
+  return {
+    texture: target.texture,
+    rotation: studioEnvRotation,
+    dispose: () => {
+      target.dispose();
+    },
+  };
 }
 
 export function useEnvironment(
@@ -333,7 +343,7 @@ function weave(): Weave {
   return { tone, gloss };
 }
 
-export const carWetness = uniform(0);
+export const carWetness = uniform(0).setGroup(renderGroup);
 const skyward = cameraViewMatrix.mul(vec4(0, 0, 1, 0)).xyz;
 
 function beads() {
@@ -625,9 +635,9 @@ export interface CarMaterials {
   heat: { value: number };
 }
 
-const rev = uniform(0);
-const brakeHeat = uniform(0);
-export const rainLight = uniform(0);
+const rev = uniform(0).setGroup(renderGroup);
+const brakeHeat = uniform(0).setGroup(renderGroup);
+export const rainLight = uniform(0).setGroup(renderGroup);
 const lampColour = new THREE.Color(26, 1.4, 1.0);
 const brakeLamp = uniform(0);
 brakeLamp.onObjectUpdate(({ object }) => {

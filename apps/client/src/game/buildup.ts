@@ -19,7 +19,7 @@ import {
 import { GridBoard } from "./buildup-board.ts";
 import type { BuildUpVenue, MapStage } from "./buildup-venues.ts";
 import { CircuitMap, mixPose } from "./circuit-map.ts";
-import { renderDisplay } from "./display.ts";
+import { disposeDisplay, renderDisplay } from "./display.ts";
 import { el, prompt } from "./dom.ts";
 import { loadPortraits } from "./driver-portraits.ts";
 import { flagUrl } from "./flags.ts";
@@ -623,6 +623,7 @@ class Director {
     this.options.world.setCinematic(null);
     this.map?.dispose();
     this.flag?.dispose();
+    disposeDisplay();
     this.view.dispose();
   }
 }

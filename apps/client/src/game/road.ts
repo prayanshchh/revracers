@@ -1,3 +1,11 @@
+import {
+  hillAsphaltMaterial,
+  hillConcreteMaterial,
+  hillHorizon,
+} from "./hill-materials.ts";
+import horizonUrl from "../../../../content/tracks/hill-country/source/region-aerial.jpg?url";
+import concreteUrl from "../../../../content/tracks/hill-country/textures/source/rough_concrete_base_color.jpg?url";
+import asphaltNormalUrl from "../../../../content/tracks/hill-country/textures/source/asphalt_track_normal.jpg?url";
 import { finishCircuit } from "./circuit-materials.ts";
 import * as THREE from "three/webgpu";
 import { dressVenue, type Frames } from "./venue-dressing.ts";
@@ -49,7 +57,7 @@ import grainUrl from "../../../../content/tracks/hill-country/textures/source/as
 import gravelUrl from "../../../../content/tracks/hill-country/textures/baked/gravel_base_color.jpg?url";
 import gravelHeightUrl from "../../../../content/tracks/hill-country/textures/source/gravel_floor_height.jpg?url";
 import turfUrl from "../../../../content/tracks/hill-country/textures/baked/turf_base_color.jpg?url";
-import { frustumContains, type SphereTest } from "./world-culler.ts";
+import { frustumContains, type ShadowView } from "./world-culler.ts";
 import {
   asphaltDetail,
   type AsphaltDetail,
@@ -77,6 +85,9 @@ export const groundFiles = [
   pavementUrl,
   terrainUrl,
   grainUrl,
+  horizonUrl,
+  concreteUrl,
+  asphaltNormalUrl,
   gravelUrl,
   gravelHeightUrl,
   turfUrl,
@@ -216,6 +227,8 @@ const shadowSoftness = 1.5;
 const floodShadow = 0.45;
 const cascadeEnds = [24, 90, 340, 1600];
 const cascadePeriods = [1, 2, 4, 8];
+const cascadeTurns = [0, 1, 2, 5];
+const busyMirrorTurns = [0, 1, 3, 5];
 const cascadePixels = [4096, 4096, 2048, 2048];
 const casterMargin = 6;
 export const shadowOnlyLayer = 1;
@@ -279,7 +292,7 @@ const depthOffsets: Record<string, number> = {
 };
 
 function sharpen(map: THREE.Texture | null, anisotropy: number): void {
-  if (!map) return;
+  if (!map || map.anisotropy === anisotropy) return;
   map.anisotropy = anisotropy;
   if (map.image) map.needsUpdate = true;
 }
@@ -725,6 +738,9 @@ export interface BakedGround {
 }
 
 interface NaturalGround {
+  horizon: THREE.Texture;
+  concrete: THREE.Texture;
+  asphaltNormal: THREE.Texture;
   gravel: GravelMaps;
   turf: THREE.Texture;
   designs: THREE.Texture;
@@ -932,7 +948,7 @@ function shadeApron(
   source: THREE.MeshStandardMaterial,
   baked: BakedGround,
 ): void {
-  if (!source.map) return;
+  if (!baked.natural && !source.map) return;
   const a = texture(baked.apronA, uv(1));
   const b = texture(baked.apronB, uv(1));
   const concrete = crisp(b.r);
@@ -1003,7 +1019,7 @@ function shadeTerrain(
   source: THREE.MeshStandardMaterial,
   baked: BakedGround,
 ): void {
-  if (!source.map) return;
+  if (!baked.natural && !source.map) return;
   const photo = texture(baked.terrain, uv(1)).rgb.mul(terrainGain);
   material.roughnessNode = float(grassRoughness);
   if (!baked.natural) {
@@ -1130,6 +1146,7 @@ export function surface(
     emissiveMap: source.emissiveMap,
     emissiveIntensity: source.emissiveIntensity,
     side: THREE.DoubleSide,
+    forceSinglePass: true,
     alphaTest: alphaCutoffs[source.name] ?? 0,
     alphaToCoverage:
       source.name.endsWith("fence") || source.name in alphaCutoffs,
@@ -1188,6 +1205,9 @@ async function loadBaked(
     pavement,
     terrain,
     grain,
+    horizon,
+    concrete,
+    asphaltNormal,
     gravel,
     gravelHeight,
     lawn,
@@ -1199,12 +1219,26 @@ async function loadBaked(
     load(pavementUrl, THREE.NoColorSpace),
     load(terrainUrl, THREE.SRGBColorSpace),
     load(grainUrl, THREE.SRGBColorSpace),
+    load(horizonUrl, THREE.SRGBColorSpace),
+    load(concreteUrl, THREE.SRGBColorSpace),
+    load(asphaltNormalUrl, THREE.NoColorSpace),
     load(gravelUrl, THREE.SRGBColorSpace),
     load(gravelHeightUrl, THREE.NoColorSpace),
     load(turfUrl, THREE.SRGBColorSpace),
   ]);
-  for (const map of [streaks, pavement, grain, gravel, gravelHeight, lawn])
+  for (const map of [
+    streaks,
+    pavement,
+    grain,
+    horizon,
+    concrete,
+    asphaltNormal,
+    gravel,
+    gravelHeight,
+    lawn,
+  ])
     map.wrapS = THREE.RepeatWrapping;
+  for (const map of [streaks, gravelHeight]) map.format = THREE.RedFormat;
   for (const map of [gravel, gravelHeight, lawn])
     map.anisotropy = Math.min(anisotropy, detailAnisotropy);
   return {
@@ -1215,6 +1249,9 @@ async function loadBaked(
     terrain,
     grain,
     natural: {
+      horizon,
+      concrete,
+      asphaltNormal,
       gravel: { albedo: gravel, height: gravelHeight, streaks },
       turf: lawn,
       designs,
@@ -1251,6 +1288,10 @@ function dropBaked(baked: BakedGround): void {
     baked.pavement,
     baked.terrain,
     baked.grain,
+    baked.natural?.horizon,
+    baked.natural?.concrete,
+    baked.natural?.asphaltNormal,
+    baked.natural?.designs,
     baked.natural?.gravel.albedo,
     baked.natural?.gravel.height,
     baked.natural?.turf,
@@ -1271,6 +1312,20 @@ export function primeRoad(
   prime(groundKey, () => loadBaked(anisotropy, textureLimit), dropBaked);
 }
 
+function hillMaps(
+  source: THREE.MeshStandardMaterial,
+  baked: BakedGround,
+): void {
+  const maps = baked.natural;
+  if (!maps) return;
+  if (hillAsphaltMaterial.test(source.name)) {
+    source.map = baked.grain;
+    source.normalMap = maps.asphaltNormal;
+  }
+  if (hillConcreteMaterial.test(source.name)) source.map = maps.concrete;
+  if (source.name === hillHorizon) source.map = maps.horizon;
+}
+
 export async function loadRoad(
   url: string,
   anisotropy: number,
@@ -1289,6 +1344,7 @@ export async function loadRoad(
   gltf.scene.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return;
     const source = object.material as THREE.MeshStandardMaterial;
+    hillMaps(source, baked);
     if (source.name === kerbMaterial)
       object.geometry = reliefKerbs(object.geometry as THREE.BufferGeometry);
     const made =
@@ -1387,10 +1443,10 @@ function startLampMaterial(): THREE.MeshStandardNodeMaterial {
 
 export class Sunlight {
   readonly sun = new THREE.DirectionalLight(0xffffff, 1);
-  private readonly tint = uniform(new THREE.Color());
+  private readonly tint = uniform(new THREE.Color()).setGroup(renderGroup);
   readonly direction = new THREE.Vector3();
   private readonly cascades: CSMShadowNode;
-  private tick = 0;
+  tick = 0;
   private scale = 1;
   private readonly reach = new THREE.Sphere();
 
@@ -1465,7 +1521,11 @@ export class Sunlight {
     );
   }
 
-  readonly cascadeViews: SphereTest[] = cascadeEnds.map((_, cascade) => ({
+  readonly cascadeViews: ShadowView[] = cascadeEnds.map((_, cascade) => ({
+    needsUpdate: () => {
+      const shadow = this.cascades.lights[cascade]?.shadow;
+      return !shadow || shadow.autoUpdate || shadow.needsUpdate;
+    },
     intersectsSphere: (sphere: THREE.Sphere): boolean => {
       const shadow = this.cascades.lights[cascade]?.shadow;
       if (!shadow) return true;
@@ -1501,16 +1561,23 @@ export class Sunlight {
       if (shadow) shadow.needsUpdate = true;
   }
 
-  private schedule(): void {
+  private schedule(mirrorEvery: number): void {
     this.tick++;
+    const turns = mirrorEvery > 2 ? cascadeTurns : busyMirrorTurns;
     this.cascades.lights.forEach(({ shadow }, index) => {
       if (!shadow) return;
       const period = cascadePeriods[index] ?? 1;
-      shadow.autoUpdate = (this.tick + index) % period === 0;
+      shadow.autoUpdate = this.tick % period === turns[index];
     });
   }
 
-  update(state: SkyState, eyeX: number, eyeY: number, eyeZ: number): void {
+  update(
+    state: SkyState,
+    eyeX: number,
+    eyeY: number,
+    eyeZ: number,
+    mirrorEvery: number,
+  ): void {
     const [sx, sy] = state.sunPosition;
     const azimuth = Math.atan2(sy - eyeY, sx - eyeX);
     const level = Math.cos(this.elevation);
@@ -1527,6 +1594,6 @@ export class Sunlight {
       .add(this.sun.target.position);
     this.sun.intensity = this.intensity * this.scale;
     this.tint.value.copy(this.sun.color).multiplyScalar(this.sun.intensity);
-    this.schedule();
+    this.schedule(mirrorEvery);
   }
 }

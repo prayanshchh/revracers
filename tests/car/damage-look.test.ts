@@ -11,7 +11,29 @@ import {
   zoneId,
 } from "../../apps/client/src/game/car-damage.ts";
 import { DamageLog } from "../../apps/client/src/game/damage-log.ts";
+import { Debris } from "../../apps/client/src/game/debris.ts";
 import { tyreField } from "../../apps/client/src/game/frame-layout.ts";
+
+test("debris stays out of the render passes until a crash and follows the replay clock", () => {
+  const debris = new Debris();
+  debris.update(0);
+  expect(debris.root.visible).toBe(false);
+  debris.spawn(2, 0, new THREE.Matrix4(), new THREE.Vector3(10, 0, 0), {
+    zone: 0,
+    kind: "scrape",
+    amount: 1,
+  });
+  debris.update(2.1);
+  expect(debris.root.visible).toBe(true);
+  expect(debris.root.children.some((child) => child.visible)).toBe(true);
+  debris.update(1);
+  expect(debris.root.visible).toBe(false);
+  debris.update(2.1);
+  expect(debris.root.visible).toBe(true);
+  debris.cut(1);
+  debris.update(3);
+  expect(debris.root.visible).toBe(false);
+});
 
 function wingStrip(): THREE.BufferGeometry {
   const columns = 40;

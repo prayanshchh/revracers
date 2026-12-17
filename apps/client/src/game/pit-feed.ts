@@ -1,5 +1,5 @@
 import * as THREE from "three/webgpu";
-import { uniform } from "three/tsl";
+import { renderGroup, uniform } from "three/tsl";
 import type { PitPhase } from "./pitstop.ts";
 import { frameIndex } from "./frame-layout.ts";
 
@@ -8,8 +8,8 @@ export class PitFeed {
   private readonly context = this.canvas.getContext("2d");
   readonly map = new THREE.CanvasTexture(this.canvas);
   private stamp = -1;
-  readonly box = uniform(-1000);
-  readonly signal = uniform(0);
+  readonly box = uniform(-1000).setGroup(renderGroup);
+  readonly signal = uniform(0).setGroup(renderGroup);
   setStop(s: number, phase: PitPhase) {
     this.box.value = s;
     this.signal.value =

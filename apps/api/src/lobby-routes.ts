@@ -7,16 +7,20 @@ import {
   roomCode,
 } from "./lobby.ts";
 import type { Lobbies } from "./lobby-room.ts";
+import type { Db } from "./server-db.ts";
 import { checkRaceSettings } from "./lobby-settings.ts";
 import type { Driver } from "./store.ts";
 import { Invalid, readBody } from "./validate.ts";
 
-type PlayerEnv = { Variables: { driver: Driver } };
+export type PlayerEnv = {
+  Bindings: { db: Db };
+  Variables: { driver: Driver };
+};
 
 export interface LobbyPlayers {
   known: MiddlewareHandler<PlayerEnv>;
-  viewer: (c: Context) => Promise<Driver | null>;
-  rating: (driverId: string) => Promise<number>;
+  viewer: (c: Context<PlayerEnv>) => Promise<Driver | null>;
+  rating: (c: Context<PlayerEnv>, driverId: string) => Promise<number>;
 }
 
 const codeTries = 8;
@@ -36,12 +40,13 @@ function entrantOf(driver: Driver): Entrant | null {
 }
 
 async function applicantOf(
+  c: Context<PlayerEnv>,
   driver: Driver | null,
   players: LobbyPlayers,
 ): Promise<Applicant | null> {
   const entrant = driver ? entrantOf(driver) : null;
   return entrant
-    ? { ...entrant, rating: await players.rating(entrant.id) }
+    ? { ...entrant, rating: await players.rating(c, entrant.id) }
     : null;
 }
 
@@ -67,7 +72,7 @@ export function lobbyRoutes(
     });
 
   app.post("/api/rooms", knownPlayer, async (c) => {
-    const host = await applicantOf(c.get("driver"), players);
+    const host = await applicantOf(c, c.get("driver"), players);
     if (!host) return c.json(unfinished, 403);
     const settings = checkRaceSettings(await readBody(c));
     for (let tries = 0; tries < codeTries; tries++) {
@@ -80,14 +85,14 @@ export function lobbyRoutes(
 
   app.get("/api/rooms/:code", async (c) => {
     const code = codeOf(c);
-    const viewer = await applicantOf(await players.viewer(c), players);
+    const viewer = await applicantOf(c, await players.viewer(c), players);
     const room = await lobbies.summary(code, viewer);
     return room ? c.json({ room }) : c.json(expired, 404);
   });
 
   app.post("/api/rooms/:code/tickets", knownPlayer, async (c) => {
     const code = codeOf(c);
-    const entrant = await applicantOf(c.get("driver"), players);
+    const entrant = await applicantOf(c, c.get("driver"), players);
     if (!entrant) return c.json(unfinished, 403);
     const answer = await lobbies.ticket(code, entrant);
     if (!answer) return c.json(expired, 404);

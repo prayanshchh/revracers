@@ -535,7 +535,7 @@ export class Phone {
         .filter((line) => !line.startsWith("a=candidate"))
         .join("\r\n");
     await this.context.route(
-      /\/api\/pad\/[^/]+\/offers(\?|$)/,
+      (url) => /^\/api\/pad\/[^/]+\/offers$/.test(url.pathname),
       async (route) => {
         const body = route.request().postDataJSON() as { sdp: string };
         await route.continue({

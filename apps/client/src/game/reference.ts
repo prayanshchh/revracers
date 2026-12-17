@@ -1,6 +1,12 @@
+import { validTrace } from "../../../trace-codec.ts";
 import { api, type Driver, type ServerReference } from "./api.ts";
 import type { StoredReference } from "./laptrace.ts";
-import { decodeTrace, encodeTrace, toMs } from "./race-log.ts";
+import {
+  decodeTrace,
+  lapReference,
+  type LapReference,
+  toMs,
+} from "./race-log.ts";
 
 const serverWaitMs = 2500;
 
@@ -63,7 +69,10 @@ export async function loadReference(
   const remote = driver
     ? await withTimeout(api.reference(track, car)).catch(() => null)
     : null;
-  const best = faster(remote, cached);
+  const best = faster(
+    validTrace(remote?.trace) ? remote : null,
+    validTrace(cached?.trace) ? cached : null,
+  );
   if (!best) return null;
   writeCache(key, best);
   return toStored(best);
@@ -74,14 +83,14 @@ export function rememberReference(
   track: string,
   car: string,
   reference: { trace: number[]; sectors: number[]; fastestSectors: number[] },
-): void {
-  const sectorsMs = reference.sectors.map(toMs);
+): LapReference {
+  const result = lapReference(reference);
+  const { sectorsMs } = result;
   const key = cacheKey(driver, track, car);
   const previous = reference.fastestSectors.map(toMs);
   writeCache(key, {
-    timeMs: sectorsMs.reduce((sum, ms) => sum + ms, 0),
-    sectorsMs,
+    ...result,
     bestSectorsMs: sectorsMs.map((ms, i) => Math.min(ms, previous[i] ?? ms)),
-    trace: encodeTrace(reference.trace),
   });
+  return result;
 }

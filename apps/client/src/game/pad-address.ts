@@ -15,6 +15,11 @@ export function padAddress(
 }
 
 export async function phoneSite(): Promise<PhoneSite | null> {
+  if (
+    import.meta.env.PROD &&
+    !document.querySelector('meta[name="revracers-server"]')
+  )
+    return null;
   const answer = await fetch(phoneSitePath).catch(() => null);
   if (!answer?.ok) return null;
   return (await answer.json().catch(() => null)) as PhoneSite | null;

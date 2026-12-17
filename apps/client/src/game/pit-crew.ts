@@ -58,7 +58,7 @@ import { type CornerPlan, liftTimes, type StopPlan } from "./pit-service.ts";
 import type { PitPhase } from "./pitstop.ts";
 import { releaseOnceUploaded } from "./preload.ts";
 import { surface } from "./road.ts";
-import { carFile } from "./teams.ts";
+import { gridFile } from "./car-files.ts";
 import { type TyreLook, treadOf, tyreLook } from "./tyre-paint.ts";
 import type { TyreMount } from "./tyre-stones.ts";
 import { compounds } from "./tyres.ts";
@@ -489,7 +489,7 @@ export async function crewKit(
   anisotropy: number,
 ): Promise<THREE.Texture> {
   const kit = await new THREE.TextureLoader().loadAsync(
-    carFile(team, "crew.jpg"),
+    gridFile(team, "crew.jpg"),
   );
   kit.flipY = false;
   kit.colorSpace = THREE.SRGBColorSpace;
@@ -816,7 +816,7 @@ export class PitCrew {
     this.wheelMatrices.push(...mounts.map(() => new THREE.Matrix4()));
     this.props.fitTyres(
       mounts,
-      mounts.map((mount) => fittedLook(mount.spin)),
+      mounts.map((mount) => fittedLook(mount.wheel)),
       this.fresh,
     );
   }

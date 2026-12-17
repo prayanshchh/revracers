@@ -1,3 +1,4 @@
+import { packedFile } from "./packed-files.ts";
 export const defaultTeam = "velza";
 
 const files = import.meta.glob<string>(
@@ -18,4 +19,9 @@ export function carFile(team: string, name: string): string {
   const url = files[`../../../../content/cars/${team}/${name}`];
   if (!url) throw new Error(`missing car file ${team}/${name}`);
   return url;
+}
+
+export function gridFile(team: string, part: string, single = false): string {
+  const original = carFile(team, part);
+  return single ? original : packedFile(original);
 }

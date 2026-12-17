@@ -229,14 +229,11 @@ function bytesOf(item: Accessor): Buffer {
   return Buffer.from(array.buffer, array.byteOffset, array.byteLength);
 }
 
-function required(bytes: Uint8Array): string[] {
+function header(bytes: Uint8Array): GLTF.IGLTF {
   const length = Buffer.from(bytes).readUInt32LE(12);
-  const json = JSON.parse(
+  return JSON.parse(
     Buffer.from(bytes.subarray(20, 20 + length)).toString(),
-  ) as {
-    extensionsRequired?: string[];
-  };
-  return json.extensionsRequired ?? [];
+  ) as GLTF.IGLTF;
 }
 
 describe("lossless asset packing", () => {
@@ -245,8 +242,18 @@ describe("lossless asset packing", () => {
     const packed = await packGlb(original);
     if (!packed) throw new Error("model was not packed");
     expect(packed.length).toBeLessThan(original.length);
-    expect(required(packed)).toEqual(
+    const { extensionsRequired, bufferViews } = header(packed);
+    expect(extensionsRequired).toEqual(
       expect.arrayContaining(["EXT_meshopt_compression", "EXT_texture_webp"]),
+    );
+    const widths = bufferViews
+      ?.filter((view) => view.target === 34963)
+      .map((view) => view.extensions?.["EXT_meshopt_compression"]);
+    expect(widths).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ byteStride: 2 }),
+        expect.objectContaining({ byteStride: 4 }),
+      ]),
     );
     const [before, after] = await Promise.all([read(original), read(packed)]);
     const accessorsBefore = before.getRoot().listAccessors();

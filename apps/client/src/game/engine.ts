@@ -1,6 +1,7 @@
 import createSpeedDreams, {
   type SpeedDreamsModule,
 } from "../../wasm/speed-dreams.js";
+import type { EngineFile } from "./circuits.ts";
 import {
   type EngineLaunch,
   launchEngine,
@@ -147,15 +148,23 @@ const engineData = "/sd/data/";
 
 export async function installTrack(
   module: SpeedDreamsModule,
-  files: { path: string; url: string }[],
+  files: EngineFile[],
 ): Promise<void> {
   const loaded = await Promise.all(
     files.map(async (file) => {
       const response = await fetch(file.url);
       if (!response.ok) throw new Error(`failed to load ${file.url}`);
+      const data =
+        file.compression && response.body
+          ? new Response(
+              response.body.pipeThrough(
+                new DecompressionStream(file.compression),
+              ),
+            )
+          : response;
       return {
         path: file.path,
-        bytes: new Uint8Array(await response.arrayBuffer()),
+        bytes: new Uint8Array(await data.arrayBuffer()),
       };
     }),
   );

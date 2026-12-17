@@ -21,6 +21,7 @@ export function assetSizes(): Plugin {
     transformIndexHtml: {
       order: "post",
       handler(_html, context) {
+        if (context.path !== "/index.html") return [];
         const sizes: Record<string, number> = {};
         const wire: Record<string, number> = {};
         for (const file of Object.values(context.bundle ?? {})) {

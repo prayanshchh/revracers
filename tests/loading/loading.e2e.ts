@@ -173,9 +173,22 @@ test.describe("loading progress", () => {
       )
       .toBe(true);
     expect(fetched.filter((file) => file.endsWith(".wasm"))).toHaveLength(1);
-    expect(
-      fetched.filter((file) => file.endsWith(".glb")).length,
-    ).toBeGreaterThan(5);
+    if (carsCheckedOut) {
+      for (const prefix of ["car", "crew", "landmarks", "road", "lod"])
+        expect(
+          fetched.filter(
+            (file) =>
+              file.startsWith(`/assets/${prefix}-`) && file.endsWith(".glb"),
+          ),
+        ).toHaveLength(1);
+      expect(
+        fetched.filter((file) => /\/grid-[\w-]+\.bin$/.test(file)),
+      ).toHaveLength(1);
+    } else {
+      expect(
+        fetched.filter((file) => file.endsWith(".glb")).length,
+      ).toBeGreaterThan(5);
+    }
 
     const first = new Set(fetched);
     fetched.length = 0;

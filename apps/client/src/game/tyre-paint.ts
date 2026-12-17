@@ -18,14 +18,16 @@ import {
   step,
   texture,
   uniform,
+  uniformArray,
   vec2,
   vec3,
   vec4,
+  renderGroup,
 } from "three/tsl";
 import { type CarEnvironment, useEnvironment } from "./carpaint.ts";
 import { carFile } from "./teams.ts";
-import { replaceImage, swapLater } from "./upgrades.ts";
-import { loadPicture, releaseOnceUploaded } from "./preload.ts";
+import { swapLater } from "./upgrades.ts";
+import { releaseOnceUploaded } from "./preload.ts";
 import { screenBump } from "./track-surface.ts";
 import { compounds } from "./tyres.ts";
 import { tyreField } from "./frame-layout.ts";
@@ -108,7 +110,7 @@ export interface TyreLook {
   gravel: number;
 }
 
-export const tyreWetness = uniform(0);
+export const tyreWetness = uniform(0).setGroup(renderGroup);
 
 export function tyreLook(wheel = 0): TyreLook {
   return {
@@ -203,22 +205,6 @@ export function spinBlur(radiansPerSecond: number, seconds: number): number {
   return Math.min(Math.abs(radiansPerSecond) * seconds * shutter, turn) / turn;
 }
 
-function conditionMap(after: Promise<unknown> | null): THREE.Texture {
-  const full = carFile("shared", "tyre-condition.png");
-  const map = new THREE.Texture();
-  if (!after) swapLater(map, full);
-  else
-    void after
-      .then(() => loadPicture(full))
-      .then(
-        (image) => {
-          replaceImage(map, image);
-        },
-        () => undefined,
-      );
-  return map;
-}
-
 function tyreMap(
   map: THREE.Texture,
   anisotropy: number,
@@ -268,43 +254,8 @@ export function markTyres(geometry: THREE.BufferGeometry, split: boolean) {
   geometry.setAttribute(tyreAttribute, new THREE.BufferAttribute(local, 4));
 }
 
-function lookUniforms(condition: THREE.Texture) {
-  const fallback = tyreLook();
-  const lookOf = (object: THREE.Object3D | null | undefined) =>
-    (object?.userData as { tyre?: TyreLook } | undefined)?.tyre ?? fallback;
-  const compound = uniform(new THREE.Vector4());
-  const surface = uniform(new THREE.Vector4());
-  const coat = uniform(new THREE.Vector4());
-  const shape = uniform(new THREE.Vector4());
-  const finish = uniform(new THREE.Vector4());
-  finish.onObjectUpdate(({ object }) => {
-    const look = lookOf(object);
-    finish.value.set(look.scrub, look.graining, look.inside, look.phase);
-  });
-  compound.onObjectUpdate(({ object }) => {
-    const look = lookOf(object);
-    const { r, g, b } = look.compound;
-    compound.value.set(r, g, b, detailed(look) && condition.image ? 1 : 0);
-  });
-  surface.onObjectUpdate(({ object }) => {
-    const look = lookOf(object);
-    surface.value.set(
-      look.wear,
-      look.flat,
-      look.flatTurn,
-      condition.image ? look.shred : 0,
-    );
-  });
-  coat.onObjectUpdate(({ object }) => {
-    const look = lookOf(object);
-    coat.value.set(look.dirt, look.gravel, look.tread, 0);
-  });
-  shape.onObjectUpdate(({ object }) => {
-    const look = lookOf(object);
-    shape.value.set(look.sag, look.down.x, look.down.y, look.blur);
-  });
-  return { compound, surface, coat, shape, finish };
-}
+type Vec2Node = THREE.Node<"vec2">;
+type Vec4Node = THREE.Node<"vec4">;
 
 function detailed(look: TyreLook): boolean {
   return (
@@ -316,8 +267,80 @@ function detailed(look: TyreLook): boolean {
   );
 }
 
-type Vec2Node = THREE.Node<"vec2">;
-type Vec4Node = THREE.Node<"vec4">;
+const partNames = ["compound", "surface", "coat", "shape", "finish"] as const;
+type LookPart = (typeof partNames)[number];
+export type LookNodes = Record<LookPart, Vec4Node>;
+
+const fillPart: Record<
+  LookPart,
+  (to: THREE.Vector4, look: TyreLook, worn: boolean) => void
+> = {
+  compound: (to, look, worn) => {
+    const { r, g, b } = look.compound;
+    to.set(r, g, b, detailed(look) && worn ? 1 : 0);
+  },
+  surface: (to, look, worn) => {
+    to.set(look.wear, look.flat, look.flatTurn, worn ? look.shred : 0);
+  },
+  coat: (to, look) => {
+    to.set(look.dirt, look.gravel, look.tread, 0);
+  },
+  shape: (to, look) => {
+    to.set(look.sag, look.down.x, look.down.y, look.blur);
+  },
+  finish: (to, look) => {
+    to.set(look.scrub, look.graining, look.inside, look.phase);
+  },
+};
+
+function eachPart<T>(make: (part: LookPart) => T): Record<LookPart, T> {
+  return Object.fromEntries(
+    partNames.map((part) => [part, make(part)]),
+  ) as Record<LookPart, T>;
+}
+
+function lookOfMesh(condition: THREE.Texture): LookNodes {
+  const fallback = tyreLook();
+  return eachPart((part) => {
+    const node = uniform(new THREE.Vector4());
+    node.onObjectUpdate(({ object }) => {
+      const { tyre } = (object?.userData ?? {}) as { tyre?: TyreLook };
+      fillPart[part](node.value, tyre ?? fallback, Boolean(condition.image));
+    });
+    return node;
+  });
+}
+
+export function elementOf<T extends "vec4" | "mat4">(
+  values: unknown[],
+  type: T,
+  index: THREE.Node<"int">,
+): THREE.Node<T> {
+  const list = uniformArray(values, type);
+  list.setGroup(renderGroup);
+  return list.element(index);
+}
+
+export class TyreLooks {
+  private readonly values: Record<LookPart, THREE.Vector4[]>;
+
+  constructor(count: number) {
+    this.values = eachPart(() =>
+      Array.from({ length: count }, () => new THREE.Vector4()),
+    );
+  }
+
+  at(index: THREE.Node<"int">): LookNodes {
+    return eachPart((part) => elementOf(this.values[part], "vec4", index));
+  }
+
+  set(index: number, look: TyreLook, worn: boolean): void {
+    for (const part of partNames) {
+      const value = this.values[part][index];
+      if (value) fillPart[part](value, look, worn);
+    }
+  }
+}
 
 function fetchWhen(
   wanted: THREE.Node<"bool">,
@@ -371,12 +394,19 @@ function contactFinish(
   return { glaze, scoured: band.max(spread).mul(scrub) };
 }
 
+interface TyreMaps {
+  map: THREE.Texture;
+  condition: THREE.Texture;
+}
+
+type Place = (position: THREE.Node<"vec3">) => THREE.Node<"vec3">;
+
 function buildMaterial(
-  map: THREE.Texture,
-  condition: THREE.Texture,
+  { map, condition }: TyreMaps,
+  { compound, surface, coat, shape, finish }: LookNodes,
+  place: Place = (position) => position,
 ): THREE.MeshPhysicalNodeMaterial {
   const material = new THREE.MeshPhysicalNodeMaterial({ name: "tyre" });
-  const { compound, surface, coat, shape, finish } = lookUniforms(condition);
   const blur = shape.w;
   const wear = surface.x;
   const flat = surface.y;
@@ -433,10 +463,12 @@ function buildMaterial(
     squeeze.mul(bulge).mul(sin(wallShare.mul(Math.PI))),
   );
   const scale = radius.sub(sunk).div(radius.max(1e-4));
-  material.positionNode = vec3(
-    positionGeometry.x.add(bulged),
-    positionGeometry.y.add(local.y.mul(scale.sub(1))),
-    positionGeometry.z.add(local.z.mul(scale.sub(1))),
+  material.positionNode = place(
+    vec3(
+      positionGeometry.x.add(bulged),
+      positionGeometry.y.add(local.y.mul(scale.sub(1))),
+      positionGeometry.z.add(local.z.mul(scale.sub(1))),
+    ),
   );
 
   const spin = (d: THREE.Node<"vec2">) =>
@@ -452,43 +484,64 @@ function buildMaterial(
     .add(treadHalf)
     .div(treadHalf * 2 * blocks)
     .add(1 / blocks);
-  const sampled = (
-    u: THREE.Node<"float">,
-    v: THREE.Node<"float">,
-    face: THREE.Node<"float">,
-    dv: [THREE.Node<"float">, THREE.Node<"float">],
-  ): THREE.Node<"vec3"> => {
-    const spacing = blur.div(taps - 1);
-    const gx = vec2(spin(dx).mul(face).abs().max(spacing), dv[0]);
-    const gy = vec2(spin(dy).mul(face), dv[1]);
-    let sum: THREE.Node<"vec3"> = vec3(0);
-    for (let k = 0; k < taps; k++) {
-      const offset = blur.mul(k / (taps - 1) - 0.5);
-      sum = sum.add(texture(map, vec2(u.add(offset), v)).grad(gx, gy).rgb);
-    }
-    return sum.div(taps);
-  };
+  const onTread = float(1).sub(smoothstep(0.86, 0.97, across));
+  const onWall = float(1).sub(onTread);
+  const wallSeen = onWall.greaterThan(0);
+  const treadSeen = onTread.greaterThan(0);
+  const averaged = smoothstep(averagedFrom, averagedTo, blur);
   const wallU = angle.mul(facing);
-  const wallSharp = sampled(wallU, wallV, facing, [dFdx(wallV), dFdy(wallV)]);
-  const wallAverage = texture(map, vec2(wallU, wallV.add(2 / blocks))).grad(
-    vec2(0, dFdx(wallV)),
-    vec2(0, dFdy(wallV)),
+  const wallRise = [dFdx(wallV), dFdy(wallV)] as const;
+  const treadRise = [dFdx(treadV), dFdy(treadV)] as const;
+  const wallSharp = fetchWhen(
+    wallSeen.and(averaged.lessThan(1)),
+    vec4(0),
+    (at, gx, gy) => {
+      let sum = vec4(0) as Vec4Node;
+      for (let k = 0; k < taps; k++) {
+        const offset = blur.mul(k / (taps - 1) - 0.5);
+        sum = sum.add(texture(map, vec2(at.x.add(offset), at.y)).grad(gx, gy));
+      }
+      return sum.div(taps);
+    },
+    vec2(wallU, wallV),
+    vec2(
+      spin(dx)
+        .mul(facing)
+        .abs()
+        .max(blur.div(taps - 1)),
+      wallRise[0],
+    ),
+    vec2(spin(dy).mul(facing), wallRise[1]),
   ).rgb;
-  const wall = mix(
-    wallSharp,
-    wallAverage,
-    smoothstep(averagedFrom, averagedTo, blur),
-  );
+  const read = (at: Vec2Node, gx: Vec2Node, gy: Vec2Node) =>
+    texture(map, at).grad(gx, gy);
+  const wallAverage = fetchWhen(
+    wallSeen.and(averaged.greaterThan(0)),
+    vec4(0),
+    read,
+    vec2(wallU, wallV.add(2 / blocks)),
+    vec2(0, wallRise[0]),
+    vec2(0, wallRise[1]),
+  ).rgb;
+  const wall = mix(wallSharp, wallAverage, averaged);
   const aroundX = spin(dx).abs().max(blur);
   const aroundY = spin(dy);
   const treadAngle = angle.add(finish.w);
-  const tread = texture(map, vec2(treadAngle, treadV)).grad(
-    vec2(aroundX, dFdx(treadV)),
-    vec2(aroundY, dFdy(treadV)),
+  const tread = fetchWhen(
+    treadSeen,
+    vec4(0.5),
+    read,
+    vec2(treadAngle, treadV),
+    vec2(aroundX, treadRise[0]),
+    vec2(aroundY, treadRise[1]),
   ).rgb;
-  const tracks = texture(map, vec2(finish.w.add(0.043), treadV)).grad(
-    vec2(0, dFdx(treadV)),
-    vec2(0, dFdy(treadV)),
+  const tracks = fetchWhen(
+    treadSeen.and(finish.x.greaterThan(0)),
+    vec4(0.5),
+    read,
+    vec2(finish.w.add(0.043), treadV),
+    vec2(0, treadRise[0]),
+    vec2(0, treadRise[1]),
   ).rg;
   const detail = compound.w.greaterThan(0.5);
   const conditionAt = (at: Vec2Node, gx: Vec2Node, gy: Vec2Node) =>
@@ -509,8 +562,6 @@ function buildMaterial(
     vec2(aroundX, dFdx(patternV)),
     vec2(aroundY, dFdy(patternV)),
   );
-  const onTread = float(1).sub(smoothstep(0.86, 0.97, across));
-  const onWall = float(1).sub(onTread);
   const paint = vec3(
     wall.r.mul(onWall),
     wall.g.mul(onWall),
@@ -762,33 +813,68 @@ function buildMaterial(
   return material;
 }
 
-const shared = new WeakMap<CarEnvironment, THREE.Material>();
+interface SharedTyres extends TyreMaps {
+  material: THREE.Material;
+}
+
+const shared = new WeakMap<CarEnvironment, SharedTyres>();
+
+export function disposeTyres(env: CarEnvironment): void {
+  shared.get(env)?.material.dispose();
+}
+
+function sharedTyres(
+  env: CarEnvironment,
+  anisotropy: number,
+  lite: boolean,
+): SharedTyres {
+  const known = shared.get(env);
+  if (known) return known;
+  const full = carFile("shared", "tyre.png");
+  const worn = carFile("shared", "tyre-condition.png");
+  const loader = new THREE.TextureLoader();
+  const map = tyreMap(
+    releaseOnceUploaded(
+      loader.load(lite ? carFile("shared", "lite/tyre.jpg") : full),
+    ),
+    anisotropy,
+    lite ? full : undefined,
+  );
+  const condition = tyreMap(
+    lite ? new THREE.Texture() : releaseOnceUploaded(loader.load(worn)),
+    anisotropy,
+    lite ? worn : undefined,
+  );
+  const material = buildMaterial({ map, condition }, lookOfMesh(condition));
+  useEnvironment(material, env, reflection);
+  const made = { map, condition, material };
+  const release = () => {
+    material.removeEventListener("dispose", release);
+    if (shared.get(env) === made) shared.delete(env);
+    map.dispose();
+    condition.dispose();
+  };
+  material.addEventListener("dispose", release);
+  shared.set(env, made);
+  return made;
+}
 
 export function tyreMaterial(
   env: CarEnvironment,
   anisotropy: number,
   lite = false,
 ): THREE.Material {
-  const known = shared.get(env);
-  if (known) return known;
-  const full = carFile("shared", "tyre.png");
-  let settle: () => void = () => undefined;
-  const settled = new Promise<void>((resolve) => {
-    settle = resolve;
-  });
-  const tread = releaseOnceUploaded(
-    new THREE.TextureLoader().load(
-      lite ? carFile("shared", "lite/tyre.jpg") : full,
-      settle,
-      undefined,
-      settle,
-    ),
-  );
-  const material = buildMaterial(
-    tyreMap(tread, anisotropy, lite ? full : undefined),
-    tyreMap(conditionMap(lite ? null : settled), anisotropy),
-  );
+  return sharedTyres(env, anisotropy, lite).material;
+}
+
+export function placedTyres(
+  env: CarEnvironment,
+  anisotropy: number,
+  look: LookNodes,
+  place: Place,
+): { material: THREE.Material; condition: THREE.Texture } {
+  const { map, condition } = sharedTyres(env, anisotropy, false);
+  const material = buildMaterial({ map, condition }, look, place);
   useEnvironment(material, env, reflection);
-  shared.set(env, material);
-  return material;
+  return { material, condition };
 }

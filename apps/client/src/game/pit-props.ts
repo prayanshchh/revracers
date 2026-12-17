@@ -741,8 +741,8 @@ export class PitProps {
         .multiply(mount.spin.matrixWorld)
         .decompose(this.a, this.q, this.b);
       const rig: CornerRig = {
-        old: holdable(mount.spin, oldLook),
-        fresh: holdable(mount.spin, fresh),
+        old: holdable(mount.wheel, oldLook),
+        fresh: holdable(mount.wheel, fresh),
         oldLook,
         carLook,
         restTurn: this.q.clone(),

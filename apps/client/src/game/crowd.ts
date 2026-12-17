@@ -1,3 +1,6 @@
+import { instancedGeometry } from "./merge.ts";
+import { packedFile } from "./packed-files.ts";
+import { type Scatter, scatterOf } from "./scatter-culler.ts";
 import * as THREE from "three/webgpu";
 import { alphaTestedOrder } from "./road.ts";
 import { skyIrradiance, SkyLitMaterial } from "./sky-ambient.ts";
@@ -24,12 +27,14 @@ import {
   vec2,
   vec3,
   vec4,
+  renderGroup,
 } from "three/tsl";
 import albedoUrl from "../../../../content/scenery/crowd/people.webp?url";
-import crowdUrl from "../../../../content/tracks/hill-country/crowd.bin?url";
+import crowdFile from "../../../../content/tracks/hill-country/crowd.bin?url";
 import maskUrl from "../../../../content/scenery/crowd/people-mask.webp?url";
 import { releaseOnceUploaded } from "./preload.ts";
 
+const crowdUrl = packedFile(crowdFile);
 export const crowdFiles = [albedoUrl, crowdUrl, maskUrl];
 export const crowdData = crowdUrl;
 export const crowdAtlas = [albedoUrl, maskUrl];
@@ -39,11 +44,11 @@ import {
   farCutoff,
   atlasRows,
   cowboyCells,
-  spriteBounds,
 } from "./sprite-bounds.ts";
 
 const stride = 8;
-const tileSize = 600;
+const tileSize = 80;
+const patchSize = 80;
 const personHeight = 2;
 const personWidth = 1;
 const bobHeight = 0.05;
@@ -59,7 +64,7 @@ export const standingFrom = (atlasColumns * atlasRows) / views / 2;
 export const plainSprites = standingFrom - cowboyCells;
 const bounceFill = 0.5;
 const lampFill = 0.22;
-export const crowdLamps = uniform(0);
+export const crowdLamps = uniform(0).setGroup(renderGroup);
 const bounceFacing = 0.75;
 const fanColours: [string, number][] = [
   ["#f2f2f0", 20],
@@ -130,6 +135,7 @@ const flagGrip = 1.35;
 const flagPole = 1.25;
 const flagSegments = [10, 4] as const;
 const flagWave = 0.12;
+const flagReach = flagPole + flagSize[0];
 const flagRate = 5.5;
 const flagPairs = [
   ["#ff7a1a", "#1b1b1d"],
@@ -166,49 +172,34 @@ function roll(index: number, salt: number): number {
   return x - Math.floor(x);
 }
 
-const eyeModel = uniform(new THREE.Vector3());
+const eyeModel = uniform(new THREE.Vector3()).setGroup(renderGroup);
 const cheerSlots = 4;
 const cheerCars = Array.from(
   { length: cheerSlots },
   () => new THREE.Vector3(0, -1e5, 0),
 );
-const cheerModel = uniformArray(cheerCars, "vec3");
+const cheerModel = uniformArray(cheerCars, "vec3").setGroup(renderGroup);
 const viewEdges = [0.3, 0.9] as const;
 const viewStagger = 0.16;
 
-type Atlas = CanvasImageSource & { width: number; height: number };
+declare const __CROWD_BOUNDS__: number[][] | null;
 
-function alphaOf(image: Atlas): Float32Array {
-  const canvas = new OffscreenCanvas(image.width, image.height);
-  const context = canvas.getContext("2d", { willReadFrequently: true });
-  if (!context) throw new Error("no 2d canvas for the crowd atlas");
-  context.drawImage(image, 0, 0);
-  const rgba = context.getImageData(0, 0, image.width, image.height).data;
-  const alpha = new Float32Array(image.width * image.height);
-  for (let i = 0; i < alpha.length; i++)
-    alpha[i] = (rgba[i * 4 + 3] ?? 0) / 255;
-  return alpha;
-}
-
-function material(
-  albedo: THREE.Texture,
-  mask: THREE.Texture,
-  boxes: ReturnType<typeof uniformArray>,
-  origin: THREE.InstancedBufferAttribute,
-  shirt: THREE.InstancedBufferAttribute,
-  hat: THREE.InstancedBufferAttribute,
-  face: THREE.InstancedBufferAttribute,
-) {
+function material(albedo: THREE.Texture, mask: THREE.Texture) {
+  const boxes =
+    typeof __CROWD_BOUNDS__ !== "undefined" && __CROWD_BOUNDS__
+      ? uniformArray(
+          __CROWD_BOUNDS__.map((box) => new THREE.Vector4().fromArray(box)),
+          "vec4",
+        )
+      : null;
   const result = new SkyLitMaterial({
     side: THREE.DoubleSide,
     roughness: 0.9,
     metalness: 0,
     alphaTest: alphaCutoff,
   });
-  const place = vec4(
-    instancedBufferAttribute(origin) as ReturnType<typeof vec4>,
-  );
-  const tint = vec4(instancedBufferAttribute(shirt) as ReturnType<typeof vec4>);
+  const place = attribute("fanOrigin", "vec4");
+  const tint = attribute("fanShirt", "vec4");
   const toEye = eyeModel.sub(place.xyz);
   const flat = normalize(vec2(toEye.x, toEye.z));
   const right = vec3(flat.y, 0, flat.x.negate());
@@ -221,9 +212,7 @@ function material(
   const near = smoothstep(float(cheerFar), float(cheerNear), closest).mul(
     step(float(standingFrom - 0.5), tint.w),
   );
-  const facing = vec2(
-    instancedBufferAttribute(face) as ReturnType<typeof vec2>,
-  );
+  const facing = attribute("fanFace", "vec2");
   const faced = step(float(1e-3), facing.length());
   const front = flat.dot(facing).clamp(-1, 1).acos();
   const stagger = fract(sin(phase.mul(12.9898)).mul(43758.5453))
@@ -243,7 +232,9 @@ function material(
     .mul(mix(float(bobHeight), float(cheerHeight), near));
   const identity = floor(tint.w);
   const atlasCell = identity.mul(views).add(view);
-  const box = boxes.element(atlasCell.toInt()) as unknown as THREE.Node<"vec4">;
+  const box = boxes
+    ? (boxes.element(atlasCell.toInt()) as unknown as THREE.Node<"vec4">)
+    : vec4(0, 1, 0, 1);
   const low = mix(box.x, float(1).sub(box.y), mirror);
   const high = mix(box.y, float(1).sub(box.x), mirror);
   const across = mix(low, high, positionGeometry.x.add(0.5));
@@ -266,9 +257,7 @@ function material(
   );
   const colour = texture(albedo, sprite);
   const marks = texture(mask, sprite);
-  const capTint = vec3(
-    instancedBufferAttribute(hat) as ReturnType<typeof vec3>,
-  );
+  const capTint = attribute("fanCap", "vec3");
   const dressed = mix(
     colour.rgb.mul(skinGain),
     colour.rgb.mul(varying(tint.xyz)).mul(1.1),
@@ -397,7 +386,7 @@ function flagPair(person: number): [THREE.Color, THREE.Color] {
   return [new THREE.Color(a), new THREE.Color(b)];
 }
 
-function flags(values: Float32Array): THREE.InstancedMesh {
+function flags(values: Float32Array): Scatter {
   const chosen: number[] = [];
   for (let i = 0; i < values.length; i += stride) {
     const share = (values[i + 3] ?? 0) >= 1 ? fanFlagShare : flagShare;
@@ -431,10 +420,18 @@ function flags(values: Float32Array): THREE.InstancedMesh {
     matrix.makeTranslation(x, up + flagGrip, -north);
     mesh.setMatrixAt(i, matrix);
   });
-  mesh.computeBoundingSphere();
   mesh.receiveShadow = true;
   mesh.castShadow = false;
-  return mesh;
+  return {
+    mesh,
+    attributes: [mesh.instanceMatrix, place, colours, second],
+    cell: patchSize,
+    bound: (instance, sphere) => {
+      sphere.center.fromBufferAttribute(place, instance);
+      sphere.center.y += flagGrip;
+      sphere.radius = flagReach;
+    },
+  };
 }
 
 function seating(
@@ -629,7 +626,7 @@ function chairGeometry(): THREE.BufferGeometry {
   return geometry;
 }
 
-function chairs(values: Float32Array): THREE.InstancedMesh | null {
+function chairs(values: Float32Array): Scatter | null {
   const chosen: number[] = [];
   for (let i = 0; i < values.length; i += stride)
     if ((values[i + 3] ?? 0) >= 2) chosen.push(i);
@@ -664,13 +661,12 @@ function chairs(values: Float32Array): THREE.InstancedMesh | null {
     const colour = pickWeighted(roll(person, 23), chairColours);
     tint.setXYZ(i, colour.r, colour.g, colour.b);
   });
-  mesh.computeBoundingSphere();
   mesh.receiveShadow = true;
   mesh.castShadow = false;
-  return mesh;
+  return scatterOf(mesh, patchSize, [tint]);
 }
 
-function umbrellas(values: Float32Array): THREE.InstancedMesh | null {
+function umbrellas(values: Float32Array): Scatter | null {
   const chosen: number[] = [];
   for (let i = 0; i < values.length; i += stride)
     if ((values[i + 3] ?? 0) >= 1 && roll(i / stride, 11) < umbrellaShare)
@@ -709,14 +705,14 @@ function umbrellas(values: Float32Array): THREE.InstancedMesh | null {
     const colour = pickWeighted(roll(person, 17), umbrellaColours);
     tint.setXYZ(i, colour.r, colour.g, colour.b);
   });
-  mesh.computeBoundingSphere();
   mesh.receiveShadow = true;
   mesh.castShadow = false;
-  return mesh;
+  return scatterOf(mesh, patchSize, [tint]);
 }
 
 export class Crowd {
   readonly root = new THREE.Group();
+  readonly scattered: Scatter[] = [];
   private readonly inverse = new THREE.Matrix4();
   private readonly scratch = new THREE.Vector3();
 
@@ -732,23 +728,15 @@ export class Crowd {
       map.colorSpace = colorSpace;
       return map;
     };
-    const sprites = async () => {
-      const map = await atlas(albedoUrl, THREE.SRGBColorSpace);
-      const image = map.image as Atlas;
-      return {
-        map,
-        bounds: spriteBounds(alphaOf(image), image.width, image.height),
-      };
-    };
-    const [{ map: albedo, bounds }, mask, values] = await Promise.all([
-      sprites(),
+    const [albedo, mask, values] = await Promise.all([
+      atlas(albedoUrl, THREE.SRGBColorSpace),
       atlas(maskUrl, THREE.NoColorSpace),
       placed ??
         fetch(crowdUrl)
           .then((response) => response.arrayBuffer())
           .then((buffer) => new Float32Array(buffer)),
     ]);
-    const boxes = uniformArray(bounds, "vec4");
+    const cloth = material(albedo, mask);
     const tiles = new Map<string, number[]>();
     for (let i = 0; i < values.length; i += stride) {
       const key = `${String(Math.floor((values[i] ?? 0) / tileSize))}|${String(Math.floor((values[i + 1] ?? 0) / tileSize))}`;
@@ -758,7 +746,7 @@ export class Crowd {
     }
     const plane = new THREE.PlaneGeometry(1, 1);
     plane.translate(0, 0.5, 0);
-    const matrix = new THREE.Matrix4();
+    const centre = new THREE.Vector3();
     for (const indices of tiles.values()) {
       const origin = new THREE.InstancedBufferAttribute(
         new Float32Array(indices.length * 4),
@@ -776,11 +764,12 @@ export class Crowd {
         new Float32Array(indices.length * 2),
         2,
       );
-      const mesh = new THREE.InstancedMesh(
-        plane,
-        material(albedo, mask, boxes, origin, shirt, hat, face),
-        indices.length,
-      );
+      const geometry = instancedGeometry(plane, indices.length);
+      geometry.setAttribute("fanOrigin", origin);
+      geometry.setAttribute("fanShirt", shirt);
+      geometry.setAttribute("fanCap", hat);
+      geometry.setAttribute("fanFace", face);
+      const bounds = new THREE.Sphere();
       indices.forEach((source, i) => {
         const x = values[source] ?? 0;
         const north = values[source + 1] ?? 0;
@@ -795,21 +784,23 @@ export class Crowd {
         const cap = pickWeighted(roll(person, 4), capColours);
         hat.setXYZ(i, cap.r, cap.g, cap.b);
         face.setXY(i, values[source + 5] ?? 0, -(values[source + 6] ?? 0));
-        matrix.makeScale(personHeight, personHeight, personHeight);
-        matrix.setPosition(x, up, -north);
-        mesh.setMatrixAt(i, matrix);
+        bounds.expandByPoint(
+          centre.set(x, up + (personHeight * scale) / 2, -north),
+        );
       });
-      mesh.computeBoundingSphere();
+      bounds.radius +=
+        (Math.hypot(personHeight, personWidth) * (1 + heightJitter)) / 2 +
+        cheerHeight;
+      geometry.boundingSphere = bounds;
+      const mesh = new THREE.Mesh(geometry, cloth);
       mesh.renderOrder = alphaTestedOrder;
       mesh.receiveShadow = true;
       mesh.castShadow = false;
       crowd.root.add(mesh);
     }
-    crowd.root.add(flags(values));
-    const shades = umbrellas(values);
-    if (shades) crowd.root.add(shades);
-    const seats = chairs(values);
-    if (seats) crowd.root.add(seats);
+    for (const item of [flags(values), umbrellas(values), chairs(values)])
+      if (item) crowd.scattered.push(item);
+    for (const { mesh } of crowd.scattered) crowd.root.add(mesh);
     return crowd;
   }
 

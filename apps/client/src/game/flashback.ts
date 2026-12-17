@@ -27,7 +27,14 @@ const defaultHistory: HistoryOptions = {
 
 function pageIsZero(words: Int32Array, page: number): boolean {
   const end = (page + 1) * pageWords;
-  for (let w = page * pageWords; w < end; w++) if (words[w] !== 0) return false;
+  for (let w = page * pageWords; w < end; w += 4)
+    if (
+      words[w] !== 0 ||
+      words[w + 1] !== 0 ||
+      words[w + 2] !== 0 ||
+      words[w + 3] !== 0
+    )
+      return false;
   return true;
 }
 
@@ -110,8 +117,18 @@ export class HeapHistory<Extra> {
     if (at < 0) return !pageIsZero(words, page);
     const start = page * pageWords;
     const base = at * pageWords;
-    for (let w = 0; w < pageWords; w++)
-      if (words[start + w] !== this.baseWords[base + w]) return true;
+    const { baseWords } = this;
+    for (let w = 0; w < pageWords; w += 4) {
+      const src = start + w;
+      const ref = base + w;
+      if (
+        words[src] !== baseWords[ref] ||
+        words[src + 1] !== baseWords[ref + 1] ||
+        words[src + 2] !== baseWords[ref + 2] ||
+        words[src + 3] !== baseWords[ref + 3]
+      )
+        return true;
+    }
     return false;
   }
 

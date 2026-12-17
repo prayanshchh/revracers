@@ -10,6 +10,10 @@ export type DeliveryResult = "done" | "retry" | "drop";
 
 export type Deliver = (call: PendingCall) => Promise<DeliveryResult>;
 
+type Combine = (
+  queue: readonly PendingCall[],
+) => { call: PendingCall; count: number } | null;
+
 type Store = Pick<Storage, "getItem" | "setItem">;
 
 function readQueue(store: Store, key: string): PendingCall[] {
@@ -29,6 +33,7 @@ export class Outbox {
     private readonly key: string,
     private readonly store: Store,
     private readonly deliver: Deliver,
+    private combine?: Combine,
   ) {
     this.queue = readQueue(store, key);
   }
@@ -48,9 +53,11 @@ export class Outbox {
   }
 
   flush(): Promise<void> {
-    this.active ??= this.drain().finally(() => {
-      this.active = null;
-    });
+    this.active ??= Promise.resolve()
+      .then(() => this.drain())
+      .finally(() => {
+        this.active = null;
+      });
     return this.active;
   }
 
@@ -58,13 +65,25 @@ export class Outbox {
     for (;;) {
       const next = this.queue[0];
       if (!next) return;
-      const result = await this.deliver(next).catch(
-        (): DeliveryResult => "retry",
-      );
+      const { call, count } = this.combine?.(this.queue) ?? {
+        call: next,
+        count: 1,
+      };
+      const sent = this.queue.slice(0, count);
+      let result = await this.send(call);
+      if (count > 1 && result === "drop") {
+        this.combine = undefined;
+        sent.length = 1;
+        result = await this.send(next);
+      }
       if (result === "retry") return;
-      if (this.queue[0] === next) this.queue.shift();
+      this.queue = this.queue.filter((item) => !sent.includes(item));
       this.persist();
     }
+  }
+
+  private send(call: PendingCall): Promise<DeliveryResult> {
+    return this.deliver(call).catch((): DeliveryResult => "retry");
   }
 
   private persist(): void {
@@ -100,6 +119,20 @@ export function decodeTrace(encoded: string): number[] {
   const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
   return Array.from(new Float32Array(bytes.buffer));
 }
+
+export function lapReference(reference: {
+  trace: number[];
+  sectors: number[];
+}) {
+  const sectorsMs = reference.sectors.map(toMs);
+  return {
+    timeMs: sectorsMs.reduce((a, b) => a + b, 0),
+    sectorsMs,
+    trace: encodeTrace(reference.trace),
+  };
+}
+
+export type LapReference = ReturnType<typeof lapReference>;
 
 export interface RaceInfo {
   id: string;
@@ -152,15 +185,11 @@ export class RaceLog {
     this.flashback = true;
   }
 
-  personalBest(reference: { trace: number[]; sectors: number[] }): void {
+  personalBest(reference: LapReference): void {
     this.outbox.add({
       method: "PUT",
       path: `/api/references/${this.race.track}/${this.race.car}`,
-      body: {
-        timeMs: reference.sectors.map(toMs).reduce((a, b) => a + b, 0),
-        sectorsMs: reference.sectors.map(toMs),
-        trace: encodeTrace(reference.trace),
-      },
+      body: reference,
     });
   }
 

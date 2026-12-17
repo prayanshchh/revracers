@@ -469,9 +469,8 @@ export async function buildStreetCircuit(
   city: CityData,
   anisotropy: number,
   skyLoad: Promise<SkyRadiance | null>,
-  after: Promise<unknown>,
 ): Promise<THREE.Object3D> {
-  const maps = loadMaps(anisotropy, after, streetUpgrades);
+  const maps = await loadMaps(anisotropy, streetUpgrades);
   const byName = streetSources(maps, anisotropy);
   const kerb = byName["track road kerb"];
   if (kerb)

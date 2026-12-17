@@ -1,7 +1,8 @@
 import * as THREE from "three/webgpu";
 import { trainingMaps, trainingUpgrades } from "./training-files.ts";
+import { assetSaved } from "./asset-store.ts";
 import { swapLater } from "./upgrades.ts";
-import { loadPicture, releaseOnceUploaded } from "./preload.ts";
+import { releaseOnceUploaded } from "./preload.ts";
 import {
   alphaTestedOrder,
   type BakedGround,
@@ -39,39 +40,13 @@ export type Maps = Record<
   THREE.Texture
 >;
 
-function later(url: string, after: Promise<unknown>): THREE.Texture {
-  const map = new THREE.Texture();
-  const manager = THREE.DefaultLoadingManager;
-  manager.itemStart(url);
-  void after
-    .then(() => loadPicture(url))
-    .then(
-      (image) => {
-        map.image = image;
-        map.needsUpdate = true;
-      },
-      () => {
-        manager.itemError(url);
-      },
-    )
-    .finally(() => {
-      manager.itemEnd(url);
-    });
-  return map;
-}
-
-function better(map: THREE.Texture, url: string): THREE.Texture {
-  swapLater(map, url);
-  return map;
-}
-
-export function loadMaps(
+export async function loadMaps(
   anisotropy: number,
-  after: Promise<unknown>,
   upgrades = trainingUpgrades,
-): Maps {
+): Promise<Maps> {
+  const loader = new THREE.TextureLoader();
   const load = (url: string, colour: boolean) => {
-    const map = releaseOnceUploaded(later(url, after));
+    const map = releaseOnceUploaded(loader.load(url));
     map.flipY = false;
     map.colorSpace = colour ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     map.wrapS = THREE.RepeatWrapping;
@@ -79,53 +54,32 @@ export function loadMaps(
     map.anisotropy = anisotropy;
     return map;
   };
-  const [
-    asphalt,
-    asphaltNormal,
-    asphaltRoughness,
-    streaks,
-    pavement,
-    concrete,
-    concreteNormal,
-    grass,
-    grassNormal,
-    paintNormal,
-    paintRoughness,
-    paint,
-    tecpro,
-    terrain,
-  ] = [
-    better(load(trainingMaps.asphaltBase, true), upgrades.asphaltBase),
-    better(load(trainingMaps.asphaltNormal, false), upgrades.asphaltNormal),
-    load(trainingMaps.asphaltRoughness, false),
-    load(trainingMaps.streaks, false),
-    load(trainingMaps.pavement, false),
-    load(trainingMaps.concreteBase, true),
-    load(trainingMaps.concreteNormal, false),
-    load(trainingMaps.grassBase, true),
-    load(trainingMaps.grassNormal, false),
-    load(trainingMaps.paintNormal, false),
-    load(trainingMaps.paintRoughness, false),
-    load(trainingMaps.paintWhite, true),
-    load(trainingMaps.tecpro, true),
-    load(trainingMaps.terrain, true),
-  ];
-  return {
-    asphalt,
-    asphaltNormal,
-    asphaltRoughness,
-    streaks,
-    pavement,
-    concrete,
-    concreteNormal,
-    grass,
-    grassNormal,
-    paintNormal,
-    paintRoughness,
-    paint,
-    tecpro,
-    terrain,
+  const asphaltMap = async (preview: string, full: string, colour: boolean) => {
+    if (await assetSaved(full)) return load(full, colour);
+    const map = load(preview, colour);
+    swapLater(map, full);
+    return map;
   };
+  const road = Promise.all([
+    asphaltMap(trainingMaps.asphaltBase, upgrades.asphaltBase, true),
+    asphaltMap(trainingMaps.asphaltNormal, upgrades.asphaltNormal, false),
+  ]);
+  const surroundings = {
+    asphaltRoughness: load(trainingMaps.asphaltRoughness, false),
+    streaks: load(trainingMaps.streaks, false),
+    pavement: load(trainingMaps.pavement, false),
+    concrete: load(trainingMaps.concreteBase, true),
+    concreteNormal: load(trainingMaps.concreteNormal, false),
+    grass: load(trainingMaps.grassBase, true),
+    grassNormal: load(trainingMaps.grassNormal, false),
+    paintNormal: load(trainingMaps.paintNormal, false),
+    paintRoughness: load(trainingMaps.paintRoughness, false),
+    paint: load(trainingMaps.paintWhite, true),
+    tecpro: load(trainingMaps.tecpro, true),
+    terrain: load(trainingMaps.terrain, true),
+  };
+  const [asphalt, asphaltNormal] = await road;
+  return { asphalt, asphaltNormal, ...surroundings };
 }
 
 function maskTexture(
@@ -252,9 +206,8 @@ export async function buildTrainingGround(
   line: LinePath | null,
   anisotropy: number,
   skyLoad: Promise<SkyRadiance | null>,
-  after: Promise<unknown>,
 ): Promise<THREE.Object3D> {
-  const maps = loadMaps(anisotropy, after);
+  const maps = await loadMaps(anisotropy);
   const sky = await skyLoad;
   const baked = bakedGround(maps);
   const byName = sources(maps);

@@ -1,10 +1,11 @@
 import * as THREE from "three/webgpu";
 import { materialReference } from "three/tsl";
-import { fetchAhead } from "./asset-store.ts";
+import { assetSaved, fetchAhead } from "./asset-store.ts";
 import { frameIndex } from "./frame-layout.ts";
 import { type CarEnvironment, lampGlow, useEnvironment } from "./carpaint.ts";
 import { contactShadow, gltfToSdCar, wheelRest } from "./gltf.ts";
 import { gltfLoader } from "./gltf-loader.ts";
+import { gridFile } from "./car-files.ts";
 import { mergedMesh, placedCopy } from "./merge.ts";
 import { picturesLoaded, releaseOnceUploaded } from "./preload.ts";
 import { lampMaterial, lampMaterials } from "./lamps.ts";
@@ -17,7 +18,6 @@ const headingProbe = 2;
 const envStrength = 1;
 const atlasMaterials = new Set(["body", "cockpit", "helmet"]);
 const lampParts = new Set([...lampMaterials, "rain-lens"]);
-const anisotropy = 16;
 const textured = ["position", "normal", "uv"] as const;
 const plain = ["position", "normal"] as const;
 const tyred = ["position", "normal", tyreAttribute] as const;
@@ -41,7 +41,6 @@ const maxAnisotropy = 16;
 function textureOf(url: string, sRgb: boolean): THREE.Texture {
   const map = releaseOnceUploaded(new THREE.TextureLoader().load(url));
   map.flipY = false;
-  map.anisotropy = anisotropy;
   map.colorSpace = sRgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   map.anisotropy = maxAnisotropy;
   return map;
@@ -76,11 +75,12 @@ let atlasSurface: ReturnType<typeof surfaceOf> | null = null;
 function atlasMaterial(
   team: string,
   env: CarEnvironment,
+  single: boolean,
 ): THREE.MeshStandardNodeMaterial {
   const material = new THREE.MeshStandardNodeMaterial({
     name: `${team} atlas`,
-    map: textureOf(carFile(team, "albedo-lod.jpg"), true),
-    roughnessMap: textureOf(carFile(team, "orm-lod.jpg"), false),
+    map: textureOf(gridFile(team, "albedo-lod.jpg", single), true),
+    roughnessMap: textureOf(gridFile(team, "orm-lod.jpg", single), false),
   });
   useEnvironment(material, env, envStrength);
   atlasSurface ??= surfaceOf();
@@ -102,8 +102,8 @@ function inFlap(object: THREE.Object3D): boolean {
   return false;
 }
 
-async function teamParts(team: string): Promise<TeamPart[]> {
-  const gltf = await gltfLoader().loadAsync(carFile(team, "lod.glb"));
+async function teamParts(team: string, preview = false): Promise<TeamPart[]> {
+  const gltf = await gltfLoader().loadAsync(gridFile(team, "lod.glb", preview));
   const parts: TeamPart[] = [];
   gltf.scene.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return;
@@ -151,12 +151,13 @@ function addParts(
   parts: TeamPart[],
   matrix: THREE.Matrix4,
   env: CarEnvironment,
+  single = false,
 ): void {
   for (const { geometry, source } of parts) {
     if (atlasMaterials.has(source.name))
       batches.add(
         team,
-        () => atlasMaterial(team, env),
+        () => atlasMaterial(team, env, single),
         placedCopy(geometry, matrix, textured),
       );
     else if (source.name === "tyre")
@@ -176,10 +177,10 @@ function addParts(
   }
 }
 
-function teamPictures(team: string): string[] {
+function teamPictures(team: string, single: boolean): string[] {
   return [
-    carFile(team, "albedo-lod.jpg"),
-    carFile(team, "orm-lod.jpg"),
+    gridFile(team, "albedo-lod.jpg", single),
+    gridFile(team, "orm-lod.jpg", single),
     carFile("shared", "tyre.png"),
   ];
 }
@@ -187,9 +188,13 @@ function teamPictures(team: string): string[] {
 export async function teamModel(
   team: string,
   env: CarEnvironment,
+  use: "field" | "preview" | "grid" = "field",
 ): Promise<THREE.Object3D> {
-  fetchAhead(teamPictures(team));
-  const parts = await teamParts(team);
+  const single =
+    use === "preview" && !(await assetSaved(gridFile(team, "lod.glb")));
+  const pictures = teamPictures(team, single);
+  fetchAhead(pictures);
+  const parts = await teamParts(team, single);
   const materials = new Map<string, THREE.Material>();
   const batches = new Batches(materials);
   const flapBatches = new Batches(materials);
@@ -200,6 +205,7 @@ export async function teamModel(
     parts.filter((part) => !part.flap),
     placed,
     env,
+    single,
   );
   addParts(
     flapBatches,
@@ -207,6 +213,7 @@ export async function teamModel(
     parts.filter((part) => part.flap),
     placed,
     env,
+    single,
   );
   const model = new THREE.Group();
   model.add(...batches.meshes());
@@ -215,7 +222,7 @@ export async function teamModel(
   const flapMeshes = flapBatches.meshes();
   if (flapMeshes.length > 0) flap.add(...flapMeshes);
   model.add(flap);
-  await picturesLoaded(teamPictures(team));
+  if (use !== "field") await picturesLoaded(pictures);
   return model;
 }
 

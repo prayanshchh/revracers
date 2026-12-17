@@ -27,10 +27,6 @@ export function swapLater(texture: THREE.Texture, url: string): void {
   });
 }
 
-export function upgradeFiles(): string[] {
-  return waiting.map((upgrade) => upgrade.url);
-}
-
 export async function upgradeAll(lanes = 2): Promise<number> {
   const due = waiting.splice(0);
   let applied = 0;

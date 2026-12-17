@@ -1,19 +1,19 @@
 import * as THREE from "three/webgpu";
-import { float, mix, normalWorld, uniform, vec3 } from "three/tsl";
+import { float, mix, normalWorld, uniform, vec3, renderGroup } from "three/tsl";
 
 const rowStep = 4;
 const columnStep = 8;
 const channels = 4;
-const irradianceUp = uniform(new THREE.Color());
-const irradianceDown = uniform(new THREE.Color());
+const irradianceUp = uniform(new THREE.Color()).setGroup(renderGroup);
+const irradianceDown = uniform(new THREE.Color()).setGroup(renderGroup);
 const clearUp = new THREE.Color();
 const clearDown = new THREE.Color();
 const overcastUp = new THREE.Color();
 const overcastTint = new THREE.Color(0.93, 0.96, 1.0);
 const overcastBounce = 0.15;
 const overcastSpread = 0.78;
-const floodUp = uniform(new THREE.Color());
-const floodDown = uniform(new THREE.Color());
+const floodUp = uniform(new THREE.Color()).setGroup(renderGroup);
+const floodDown = uniform(new THREE.Color()).setGroup(renderGroup);
 const flood: { cover: THREE.Node<"float"> | null } = { cover: null };
 const canopyGain = 0.62;
 const canopyFloor = 0.0125;

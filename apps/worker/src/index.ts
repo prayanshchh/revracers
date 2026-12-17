@@ -35,6 +35,7 @@ const isolated = {
   "cross-origin-opener-policy": "same-origin",
   "cross-origin-embedder-policy": "require-corp",
 };
+let routes: ReturnType<typeof createApi> | null = null;
 let migrated = false;
 
 export class PadRoom extends DurableObject<Env> {
@@ -123,9 +124,8 @@ async function api(
       await migrate(db);
       migrated = true;
     }
-    return await createApi(db, {
-      lobbies: lobbyDirectory(env.LOBBIES),
-    }).fetch(request);
+    routes ??= createApi(undefined, { lobbies: lobbyDirectory(env.LOBBIES) });
+    return await routes.fetch(request, { db });
   } finally {
     ctx.waitUntil(db.close());
   }
