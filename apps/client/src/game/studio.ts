@@ -382,7 +382,7 @@ export class Studio {
       height,
     );
     this.mirrorTick += 1;
-    if (this.showCar && this.mirrorTick % mirrorEvery === 0)
+    if (this.mirrorTick % mirrorEvery === 0)
       this.hero?.car.renderAuxiliary(
         this.renderer,
         this.scene,
