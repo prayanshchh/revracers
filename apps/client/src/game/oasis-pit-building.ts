@@ -1,3 +1,4 @@
+import { podium } from "./oasis-pit-podium.ts";
 import { sheet } from "./oasis-structure.ts";
 import {
   type Block,
@@ -843,6 +844,7 @@ export function buildingParts(
   fabric: Block["mesh"],
 ) {
   const block = pit.block(mesh);
+  podium(pit, block);
   const spans = moduleSpans(pit);
   spans.forEach((span, k) => {
     balcony(block, span);

@@ -1,3 +1,4 @@
+import { lampGains, type LampSpot } from "./desert-lamps.ts";
 import {
   type Block,
   kinds,
@@ -5,6 +6,7 @@ import {
   plan,
   type Point,
 } from "./oasis-pit-plan.ts";
+import { Builder } from "./training-layout.ts";
 
 const pad = plan.paddock;
 const back = plan.depth;
@@ -92,6 +94,75 @@ function palm(block: Block, u: number, w: number, seed: number) {
     kinds.stone,
   );
   block.box([u - 0.95, u + 0.95], [w - 0.95, w + 0.95], [0.45, 0.5], "hedge");
+  for (const side of [-1, 1])
+    block.box(
+      [u + side * 0.55 - 0.12, u + side * 0.55 + 0.12],
+      [w - 0.7, w - 0.5],
+      [0.5, 0.62],
+      "lamp",
+      kinds.metal,
+    );
+}
+
+function lampPost(block: Block, u: number, w: number) {
+  const top = pad.lampHeight;
+  block.box([u - 0.35, u + 0.35], [w - 0.35, w + 0.35], [0, 0.4], "steel");
+  block.drum([u, w], [0.4, top], [0.09, 0.06], "steel", kinds.metal);
+  for (const side of [-1, 1]) {
+    block.beam(
+      [u, w, top - 0.3],
+      [u + side * 0.9, w, top + 0.05],
+      0.05,
+      "steel",
+      kinds.metal,
+    );
+    block.box(
+      [u + side * 0.9 - 0.28, u + side * 0.9 + 0.28],
+      [w - 0.18, w + 0.18],
+      [top - 0.1, top + 0.12],
+      "steel",
+      kinds.metal,
+    );
+    block.box(
+      [u + side * 0.9 - 0.24, u + side * 0.9 + 0.24],
+      [w - 0.14, w + 0.14],
+      [top - 0.14, top - 0.1],
+      "lamp",
+    );
+  }
+}
+
+function lampRows(block: Block): number[] {
+  const [, palmB] = block.local(pad.palms[1] as number, 40);
+  return [back + 4.5, palmB + 2.6];
+}
+
+function lamps(block: Block, [first, last]: [number, number]) {
+  for (const w of lampRows(block))
+    for (let u = first + 6; u < last - 4; u += pad.lampEvery)
+      lampPost(block, u, w);
+}
+
+function reach(pit: PitPlan): [number, number] {
+  return [
+    (pit.cores[0]?.u0 ?? 0) - 14,
+    (pit.cores[pit.cores.length - 1]?.u1 ?? pit.length) + 14,
+  ];
+}
+
+export function paddockLamps(pit: PitPlan): LampSpot[] {
+  const block = pit.block(new Builder(1));
+  const [first, last] = reach(pit);
+  const out: LampSpot[] = [];
+  for (const w of lampRows(block))
+    for (let u = first + 6; u < last - 4; u += pad.lampEvery)
+      out.push({
+        head: block.at(u, w, pad.lampHeight - 0.2),
+        aim: block.at(u, w + 2, 0),
+        gain: lampGains.lot,
+        reach: pad.lampReach,
+      });
+  return out;
 }
 
 function hedge(block: Block, [u0, u1]: [number, number], w: number) {
@@ -240,7 +311,7 @@ function teamBuilding(
     [floor - 0.1, floor + 0.1],
     "cream",
   );
-  const peaks = 3;
+  const { peaks } = pad;
   for (let k = 0; k < peaks; k++)
     tentPeak(
       block,
@@ -305,8 +376,7 @@ export function paddockParts(
 ) {
   const block = pit.block(mesh);
   const floor = pit.block(ground);
-  const first = (pit.cores[0]?.u0 ?? 0) - 14;
-  const last = (pit.cores[pit.cores.length - 1]?.u1 ?? pit.length) + 14;
+  const [first, last] = reach(pit);
   const [, roadIn] = block.local(pad.road[0] as number, 40);
   floor.box(
     [first, last],
@@ -317,6 +387,7 @@ export function paddockParts(
   );
   floor.box([first, last], [roadIn - 7, roadIn], [-0.05, 0.035], "steel");
   avenue(block, [first, last]);
+  lamps(block, [first, last]);
   pad.teams.forEach((team, index) => {
     const [x, z] = team.at as [number, number];
     const [u, w] = block.local(x, z);
