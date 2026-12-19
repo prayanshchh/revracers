@@ -25,7 +25,7 @@ export const kinds = {
   pavers: 5,
 };
 
-function finish(name: PaintName, kind = kinds.plain): number[][] {
+export function finish(name: PaintName, kind = kinds.plain): number[][] {
   const [r = 0, g = 0, b = 0, glow = 0] = plan.paints[name];
   return [
     [kind, 0],

@@ -1,6 +1,7 @@
 import { pitLaneParts } from "./desert-pitlane.ts";
 import { buildingParts } from "./oasis-pit-building.ts";
 import { garageParts, garageSide, pitLamps } from "./oasis-pit-garages.ts";
+import { pitBoxes } from "./oasis-pit-lane.ts";
 import { paddockLamps, paddockParts } from "./oasis-pit-paddock.ts";
 import { pitPlan } from "./oasis-pit-plan.ts";
 import type { OasisSite } from "./oasis-site.ts";
@@ -32,6 +33,10 @@ export function oasisPitParts(site: OasisSite): Part[] {
     garage.part("garage front", "track garage front"),
     interior.part("garage interior", "track garage interior"),
     ...pitKit(site.list, site.length, garageSide(pit), site.track.pitLane),
+    pitBoxes(site.list, site.length, garageSide(pit), [
+      site.track.pitLane.fastLane,
+      site.track.pitLane.boxLateral,
+    ]),
   ];
 }
 
