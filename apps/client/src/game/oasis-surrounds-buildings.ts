@@ -18,6 +18,7 @@ const facadeCode = {
   glass: 3,
   lamp: 4,
   fabric: 5,
+  solar: 7,
 };
 
 const sands: Colour[] = [
@@ -67,6 +68,9 @@ const vaultShoulder = 0.42;
 const ribEvery = 6;
 const carportPost = 0.14;
 const carportBay = 5.5;
+const solarFrom = 60;
+const solarTilt = 0.12;
+const solarTone: Colour = [0.05, 0.08, 0.17];
 const tentRidge = 2.4;
 const wallPiece = 40;
 const bowlSteps = 16;
@@ -603,6 +607,37 @@ function hangar(
   }
 }
 
+function solarDeck(site: Site, frame: Oriented, roof: number) {
+  const { centre, along, across, length, width } = frame;
+  const rise = width * solarTilt;
+  const normal = [across.x * -solarTilt, 1, across.y * -solarTilt];
+  const pieces = Math.ceil(length / wallPiece);
+  for (let k = 0; k < pieces; k++) {
+    const u0 = -length / 2 + (length * k) / pieces;
+    const u1 = -length / 2 + (length * (k + 1)) / pieces;
+    const first = site.walls.count;
+    for (const [u, c] of [
+      [u0, -width / 2],
+      [u0, width / 2],
+      [u1, width / 2],
+      [u1, -width / 2],
+    ] as const) {
+      const p = centre
+        .clone()
+        .add(along.clone().multiplyScalar(u))
+        .add(across.clone().multiplyScalar(c));
+      const out = paint(solarTone, facadeCode.solar, 99);
+      out[0] = [u, c];
+      site.walls.vertex(
+        [p.x, roof + (rise * (c + width / 2)) / width, p.y],
+        normal,
+        out,
+      );
+    }
+    site.walls.quad(first, first + 1, first + 2, first + 3);
+  }
+}
+
 function carport(
   site: Site,
   building: OasisBuilding,
@@ -618,6 +653,7 @@ function carport(
     shadeTone,
     facadeCode.fabric,
   );
+  if (length > solarFrom) solarDeck(site, oriented(ring), roof + 0.08);
   for (let u = -length / 2 + 0.4; u <= length / 2; u += carportBay)
     for (const c of [-width / 2 + 0.4, width / 2 - 0.4]) {
       const p = centre

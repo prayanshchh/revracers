@@ -93,12 +93,18 @@ function facadeMaterial(): THREE.MeshStandardNodeMaterial {
   );
   const lit = step(0.6, roll).mul(pane);
   const warm = mix(vec3(1, 0.74, 0.45), vec3(0.86, 0.9, 1), step(0.88, roll));
-  material.colorNode = surface;
+  const solar = is(7);
+  const cellU = abs(fract(u.div(1.05)).sub(0.5));
+  const cellV = abs(fract(v.div(1.7)).sub(0.5));
+  const frame = step(0.47, cellU.max(cellV));
+  const panel = mix(base.mul(mottle), vec3(0.42, 0.44, 0.47), frame);
+  material.colorNode = mix(surface, panel, solar);
+  material.metalnessNode = solar.mul(float(1).sub(frame)).mul(0.2);
   material.roughnessNode = mix(
     mix(float(0.88), float(0.45), is(2)),
     float(0.12),
     pane,
-  );
+  ).mul(float(1).sub(solar.mul(0.65)));
   material.emissiveNode = warm
     .mul(lit.mul(0.85))
     .add(base.mul(is(4).mul(6)))
@@ -199,6 +205,31 @@ function groundDetailMaterial(): THREE.MeshBasicNodeMaterial {
   return material;
 }
 
+const sodium = vec3(1, 0.46, 0.13);
+
+function lampPoolMaterial(): THREE.MeshBasicNodeMaterial {
+  const material = new THREE.MeshBasicNodeMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  material.name = "oasis lamp pool";
+  material.fog = false;
+  const reach = float(1).sub(uv().length()).clamp(0, 1);
+  material.colorNode = vec4(
+    sodium.mul(reach.mul(reach).mul(uv(1).x).mul(cityGlow).mul(0.11)),
+    1,
+  );
+  return material;
+}
+
+function lampBulbMaterial(): THREE.MeshBasicNodeMaterial {
+  const material = new THREE.MeshBasicNodeMaterial();
+  material.name = "oasis lamp bulb";
+  material.colorNode = sodium.mul(cityGlow.mul(3.2).add(0.06));
+  return material;
+}
+
 function racewayMaterial(grain: THREE.Texture): THREE.MeshStandardNodeMaterial {
   const material = new SkyLitMaterial();
   material.name = "oasis raceway";
@@ -243,6 +274,8 @@ export function oasisSurroundMaterials(look: OasisLook): AreaMaterials {
       "track oasis raceway": racewayMaterial(look.maps.asphalt),
       "track oasis yard": yardMaterial(look.maps.pavement),
       "track oasis ground detail": groundDetailMaterial(),
+      "track oasis lamp pool": lampPoolMaterial(),
+      "track oasis lamp bulb": lampBulbMaterial(),
       "track lot asphalt": lotMaterial(),
       "track service road": roadMaterial(look.soil),
       "track desert lawn": lawnMaterial(look.maps.grass),
