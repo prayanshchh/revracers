@@ -35,6 +35,9 @@ const cream: Rgb = [0.66, 0.58, 0.32];
 const turfGreen: Rgb = [0.035, 0.1, 0.02];
 const rubberBlack: Rgb = [0.035, 0.036, 0.034];
 const gravelTone: Rgb = [0.85, 0.74, 0.6];
+const stripRed: Rgb = [0.47, 0.016, 0.042];
+const stripWhite: Rgb = [0.71, 0.7, 0.63];
+const stripBlock = 5;
 const grainTile = 3.1;
 const grainMean = 0.0144;
 
@@ -72,6 +75,19 @@ function strip(lateral: Node, s: Node) {
 function edge(mask: Node): Node {
   const soft = fwidth(mask).max(0.03);
   return smoothstep(float(0.5).sub(soft), float(0.5).add(soft), mask);
+}
+
+function flatStrip(paint: Node3, s: Node): Node3 {
+  const key = smoothstep(0.12, 0.28, paint.x.sub(paint.y.mul(4)));
+  const phase = s.div(stripBlock).fract();
+  const soft = fwidth(s.div(stripBlock)).max(1e-4);
+  const white = smoothstep(
+    float(0.5).sub(soft),
+    float(0.5).add(soft),
+    phase,
+  ).mul(smoothstep(float(1).sub(soft.mul(2)), float(1), phase).oneMinus());
+  const blocks = mix(vec3(...stripRed), vec3(...stripWhite), white);
+  return mix(paint, blocks, key);
 }
 
 function desert(soil: THREE.Texture) {
@@ -159,7 +175,7 @@ export function shadeOasisGround(
     );
   cover(sealedCream, worn(vec3(...cream)), 0.82, finish.relief.mul(0.5));
   const mural = edge(extra.r);
-  cover(mural, worn(paint), 0.8, finish.relief.mul(0.5));
+  cover(mural, worn(flatStrip(paint, s)), 0.8, finish.relief.mul(0.5));
   const sealed = asphalt.max(sealedCream).max(mural);
   const marks = texture(maps.streaks, vec2(lateral.div(0.9), s.div(23))).r;
   const rubber = extra.b
