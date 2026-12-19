@@ -114,16 +114,13 @@ def build(root):
     rows = np.arange(2 * FOLD) * 0.5
     a = np.zeros((2 * FOLD, 8 * REACH, 3), np.uint8)
     c = np.zeros_like(a)
-    b = np.zeros((FOLD, 4 * REACH, 3), np.uint8)
+    b = np.zeros_like(a)
     for start in range(0, 2 * FOLD, 1000):
         s = rows[start : start + 1000]
         x, z = world(track, s, lateral)
         for channel, name in enumerate(("asphalt", "cream", "turf")):
             a[start : start + len(s), :, channel] = np.clip(canvas.sample(areas[name], x, z) * 255, 0, 255)
         c[start : start + len(s), :, 0] = np.clip(canvas.sample(cover, x, z) * 255, 0, 255)
-    for start in range(0, FOLD, 1000):
-        s = np.arange(start, min(FOLD, start + 1000)) * 1.0
-        x, z = world(track, s, lateral[1::2] - CELL / 2)
         b[start : start + len(s)] = palette[canvas.sample(painted, x, z, order=0).astype(int)]
     across = np.abs(lateral)[None]
     for side in (1, -1):
@@ -139,7 +136,7 @@ def build(root):
     c[..., 2] = np.clip(wear * 255, 0, 255)
     out = root / "textures"
     out.mkdir(exist_ok=True)
-    for pixels, name, fold in ((a, "apron_a", FOLD), (b, "apron_b", FOLD // 2), (c, "apron_c", FOLD)):
+    for pixels, name, fold in ((a, "apron_a", FOLD), (b, "apron_b", FOLD), (c, "apron_c", FOLD)):
         folded = np.hstack((pixels[:fold], pixels[fold:]))
         Image.fromarray(folded).save(out / f"{name}.png", optimize=True)
 

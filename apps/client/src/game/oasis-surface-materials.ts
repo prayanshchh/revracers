@@ -11,8 +11,8 @@ export const oasisSurfaceFiles = oasisGroundFiles;
 
 const roadTone: [number, number, number] = [0.68, 0.68, 0.6];
 const kerbPaint: KerbPaint = {
-  red: [0.56, 0.008, 0.024],
-  white: [0.78, 0.76, 0.73],
+  red: [0.47, 0.016, 0.042],
+  white: [0.71, 0.7, 0.63],
 };
 
 export function oasisSurfaceMaterials(look: OasisLook): AreaMaterials {

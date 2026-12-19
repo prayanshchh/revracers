@@ -90,13 +90,13 @@ function desert(soil: THREE.Texture) {
   const pebbles = chips.b.sub(0.5).mul(1.1).add(fine.b.sub(0.5).mul(0.5));
   const dark = smoothstep(0.62, 0.8, chips.b).mul(0.35);
   const pigment = float(1)
-    .add(mid.g.sub(0.5).mul(0.22))
+    .add(mid.r.sub(0.5).mul(0.3))
     .add(pebbles.mul(0.32))
     .sub(dark)
-    .add(fine.g.sub(0.5).mul(0.12));
+    .add(fine.r.sub(0.5).mul(0.14));
   return {
     colour: base.mul(pigment),
-    relief: pebbles.mul(0.05).add(mid.g.sub(0.5).mul(0.03)),
+    relief: pebbles.mul(0.07).add(mid.r.sub(0.5).mul(0.02)),
     roughness: float(0.9).sub(smoothstep(0.55, 0.85, patch.a).mul(0.08)),
   };
 }
@@ -157,9 +157,9 @@ export function shadeOasisGround(
     mix(colour, vec3(...cream).mul(0.82), finish.chips.mul(0.35)).mul(
       mix(float(1), grain, 0.12),
     );
-  cover(sealedCream, worn(vec3(...cream)), 0.72, finish.relief.mul(0.5));
+  cover(sealedCream, worn(vec3(...cream)), 0.82, finish.relief.mul(0.5));
   const mural = edge(extra.r);
-  cover(mural, worn(paint), 0.64, finish.relief.mul(0.5));
+  cover(mural, worn(paint), 0.8, finish.relief.mul(0.5));
   const sealed = asphalt.max(sealedCream).max(mural);
   const marks = texture(maps.streaks, vec2(lateral.div(0.9), s.div(23))).r;
   const rubber = extra.b

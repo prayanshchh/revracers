@@ -33,7 +33,7 @@ export function apronLettering(site: OasisSite): Part[] {
         const x = pad.x + ux * along + vx * out;
         const z = pad.z + uz * along + vz * out;
         mesh.vertex([x, site.ground(x, z) + lift, z], up, [
-          [1 - u, (row + 1 - v) / pads.length],
+          [u, (pads.length - row - 1 + v) / pads.length],
         ]);
       }
     mesh.grid(deep + 1, across + 1, first, true);
