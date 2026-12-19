@@ -62,7 +62,13 @@ export interface KerbRow {
   along: number;
 }
 
+export interface KerbTrace {
+  rows: KerbRow[];
+  kind: KerbKind;
+}
+
 export interface KerbMesh {
+  trace: KerbTrace;
   position: Float32Array;
   normal: Float32Array;
   uv: Float32Array;
@@ -101,7 +107,7 @@ function ribLift(along: number): number {
   return 1 - smooth((phase - 1 + faceShare) / faceShare);
 }
 
-function kerbHeight(
+export function kerbHeight(
   across: number,
   along: number,
   taper: number,
@@ -117,7 +123,11 @@ function kerbHeight(
   return kerbFloor + (shape - kerbFloor) * THREE.MathUtils.clamp(taper, 0, 1);
 }
 
-const columns = [...crown.map(([u]) => u), ribTo].sort((a, b) => a - b);
+const coarse = new Set([0.35, 0.65]);
+const columns = [
+  ...crown.map(([u]) => u).filter((u) => !coarse.has(u)),
+  ribTo,
+].sort((a, b) => a - b);
 
 function turnOf(rows: KerbRow[]): number {
   let turn = 0;
@@ -320,6 +330,7 @@ export function kerbStrip(
   geometry.computeVertexNormals();
   const normal = geometry.getAttribute("normal") as THREE.BufferAttribute;
   return {
+    trace: { rows, kind },
     position: new Float32Array(strips.position),
     normal: Float32Array.from(normal.array as Float32Array),
     uv: new Float32Array(strips.uv),
@@ -339,5 +350,6 @@ export function kerbGeometry(mesh: KerbMesh): THREE.BufferGeometry {
   geometry.setAttribute("uv1", new THREE.BufferAttribute(mesh.shape, 2));
   geometry.setIndex(new THREE.BufferAttribute(mesh.index, 1));
   geometry.computeBoundingSphere();
+  geometry.userData["kerb"] = mesh.trace;
   return geometry;
 }

@@ -47,6 +47,7 @@ const barrierValues = 8;
 const weatherFields = 13;
 const telemetryWheels = 8;
 const gravelStride = 8;
+const kerbStride = 4;
 export interface WheelGrip {
   slip: number;
   load: number;
@@ -778,6 +779,18 @@ export class Engine {
     ).slice();
     this.module._free(pointer);
     return this.swapped(values, gravelStride);
+  }
+
+  carsKerb(limit: number): Float64Array {
+    const pointer = this.module._malloc(limit * kerbStride * 8);
+    const count = this.module._sdCarsKerb(pointer, limit);
+    const values = new Float64Array(
+      this.module.HEAPF64.buffer,
+      pointer,
+      count * kerbStride,
+    ).slice();
+    this.module._free(pointer);
+    return this.swapped(values, kerbStride);
   }
 
   tyreInfo(): TyreInfo {

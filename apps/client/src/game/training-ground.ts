@@ -193,6 +193,7 @@ export function meshOf(part: Part, material: THREE.Material): THREE.Mesh {
   });
   geometry.setIndex(new THREE.BufferAttribute(part.index, 1));
   geometry.computeBoundingSphere();
+  if (part.kerb) geometry.userData["kerb"] = part.kerb;
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = part.name.replaceAll(" ", "_");
   mesh.receiveShadow = true;

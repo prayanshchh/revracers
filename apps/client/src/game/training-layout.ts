@@ -4,6 +4,7 @@ import {
   fieldKerbs,
   type KerbRow,
   type KerbStyle,
+  type KerbTrace,
   kerbKindOf,
   kerbStrip,
 } from "./kerb-shape.ts";
@@ -48,6 +49,7 @@ export interface Part {
   normal: Float32Array;
   uvs: Float32Array[];
   index: Uint32Array;
+  kerb?: KerbTrace;
 }
 
 const subdivide = 2;
@@ -414,6 +416,7 @@ export function kerbParts(
         normal: mesh.normal,
         uvs: [mesh.uv, mesh.shape],
         index: mesh.index,
+        kerb: mesh.trace,
       };
     });
 }
