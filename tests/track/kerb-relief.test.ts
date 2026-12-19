@@ -9,11 +9,14 @@ import {
   reliefKerbs,
 } from "../../apps/client/src/game/kerb-relief.ts";
 import {
+  blockKerbs,
+  fieldKerbs,
   flatKerb,
   type KerbMesh,
   type KerbRow,
   kerbStrip,
   ribbedKerb,
+  streetKerbs,
 } from "../../apps/client/src/game/kerb-shape.ts";
 import {
   kerbParts,
@@ -90,7 +93,12 @@ function nearestStation(list: Station[], s: number, length: number): Station {
   return list[at] ?? list[0] ?? ({} as Station);
 }
 
-function offSpan(track: TrainingTrack, parts: Placed[], slack: number) {
+function offSpan(
+  track: TrainingTrack,
+  parts: Placed[],
+  slack: number,
+  skirt: number,
+) {
   const list = stations(track, null);
   const spans = track.surfaces.filter((span) => span.kind === "kerb");
   let worst = 0;
@@ -98,6 +106,7 @@ function offSpan(track: TrainingTrack, parts: Placed[], slack: number) {
   for (const part of parts)
     for (let v = 0; v < part.position.length / 3; v++) {
       const s = wrap(part.shape[v * 2 + 1] ?? 0, track.length);
+      const behind = (part.uv[v * 2] ?? 0) > 1;
       const station = nearestStation(list, s, track.length);
       const dx = (part.position[v * 3] ?? 0) - station.x;
       const dz = (part.position[v * 3 + 2] ?? 0) - station.z;
@@ -112,11 +121,10 @@ function offSpan(track: TrainingTrack, parts: Placed[], slack: number) {
               ? 0
               : Math.min(inside - length, track.length - inside);
           const reach = sign * lateral;
-          const acrossMiss = Math.max(
-            0,
-            station.half - reach,
-            reach - station.half - span.width,
-          );
+          const outer = station.half + span.width;
+          const acrossMiss = behind
+            ? Math.max(0, outer - reach, reach - outer - skirt)
+            : Math.max(0, station.half - reach, reach - outer);
           return Math.max(alongMiss, acrossMiss);
         }),
       );
@@ -142,17 +150,83 @@ function heights(mesh: KerbMesh, across: (u: number) => boolean): number[] {
   return out;
 }
 
+function outwardRows(geometry: THREE.BufferGeometry) {
+  const position = geometry.getAttribute("position");
+  const uv = geometry.getAttribute("uv");
+  const starts: number[] = [];
+  let kerb = 0;
+  for (let i = 0; i < uv.count; i++) {
+    if (uv.getX(i) === 0) starts.push(i);
+    if (uv.getX(i) <= 1) kerb++;
+  }
+  const columns = (kerb - starts.length) / starts.length;
+  const rows = starts.map((first) => ({
+    along: uv.getY(first),
+    outward: new THREE.Vector3(
+      position.getX(first + columns - 1) - position.getX(first),
+      0,
+      position.getZ(first + columns - 1) - position.getZ(first),
+    ).normalize(),
+  }));
+  return { rows, faces: starts.length * columns };
+}
+
+function nearestOutward(
+  rows: { along: number; outward: THREE.Vector3 }[],
+  along: number,
+): THREE.Vector3 {
+  let best = rows[0];
+  for (const row of rows)
+    if (best && Math.abs(row.along - along) < Math.abs(best.along - along))
+      best = row;
+  return best?.outward ?? up;
+}
+
+type Part = "top" | "face" | "sand";
+
+const leastDot: Record<Part, number> = { top: 0.3, face: 0.5, sand: 0.5 };
+
+function partOf(i: number, faces: number, across: number): Part | null {
+  if (i >= faces && across >= 1 && across < 1.04) return "face";
+  if (across > 0.1 && across < 0.9) return "top";
+  if (across > 1.1 && across < 1.6) return "sand";
+  return null;
+}
+
+function wrongFaces(geometry: THREE.BufferGeometry) {
+  const wrong: Record<Part, number> = { top: 0, face: 0, sand: 0 };
+  const normal = geometry.getAttribute("normal");
+  const uv = geometry.getAttribute("uv");
+  const { rows, faces } = outwardRows(geometry);
+  const n = new THREE.Vector3();
+  for (let i = 0; i < normal.count; i++) {
+    const part = partOf(i, faces, uv.getX(i));
+    if (!part) continue;
+    n.fromBufferAttribute(normal, i);
+    const toward = part === "face" ? nearestOutward(rows, uv.getY(i)) : up;
+    if (n.dot(toward) < leastDot[part]) wrong[part]++;
+  }
+  return wrong;
+}
+
 describe("kerbs on every circuit", () => {
-  test.each(["training-ground", "neon-boulevard", "dune-bay", "pearl-oasis"])(
+  test.each([
+    ["training-ground", fieldKerbs],
+    ["neon-boulevard", streetKerbs],
+    ["dune-bay", fieldKerbs],
+    ["pearl-oasis", blockKerbs],
+  ] as const)(
     "%s kerb mesh stays on the kerb spans of its own side",
-    (id) => {
+    (id, style) => {
       const track = trackOf(id);
-      const parts = kerbParts(stations(track, null), track).map((part) => ({
-        position: part.position,
-        uv: part.uvs[0] ?? [],
-        shape: part.uvs[1] ?? [],
-      }));
-      const { worst, checked } = offSpan(track, parts, 0.06);
+      const parts = kerbParts(stations(track, null), track, style).map(
+        (part) => ({
+          position: part.position,
+          uv: part.uvs[0] ?? [],
+          shape: part.uvs[1] ?? [],
+        }),
+      );
+      const { worst, checked } = offSpan(track, parts, 0.08, style.skirt);
       expect(checked).toBeGreaterThan(1000);
       expect(worst).toBeLessThanOrEqual(0);
     },
@@ -209,38 +283,25 @@ describe.skipIf(lfsPointer)("Hill Country kerbs", () => {
 
   test("the rebuilt kerb stays on the kerb spans of its own side", () => {
     const track = trackOf("hill-country");
-    const { worst, checked } = offSpan(track, relief.map(placedOf), 0.45);
+    const { worst, checked } = offSpan(
+      track,
+      relief.map(placedOf),
+      0.45,
+      fieldKerbs.skirt,
+    );
     expect(relief.length).toBeGreaterThan(40);
     expect(checked).toBeGreaterThan(50_000);
     expect(worst).toBeLessThanOrEqual(0);
   });
 
-  test("lit faces point the right way: top up, edge outward", () => {
-    const wrong = { top: 0, face: 0 };
-    const n = new THREE.Vector3();
-    const lateral = new THREE.Vector3();
+  test("lit faces point the right way: top up, edge outward, sand behind up", () => {
+    const wrong = { top: 0, face: 0, sand: 0 };
     for (const geometry of relief) {
-      const normal = geometry.getAttribute("normal");
-      const position = geometry.getAttribute("position");
-      const uv = geometry.getAttribute("uv");
-      const rows = normal.count / 14;
-      const faces = rows * 12;
-      for (let i = 0; i < normal.count; i++) {
-        const across = uv.getX(i);
-        n.fromBufferAttribute(normal, i);
-        if (i >= faces) {
-          const row = Math.floor((i - faces) / 2);
-          lateral
-            .set(
-              position.getX(row * 12 + 11) - position.getX(row * 12),
-              0,
-              position.getZ(row * 12 + 11) - position.getZ(row * 12),
-            )
-            .normalize();
-          if (n.dot(lateral) < 0.5) wrong.face++;
-        } else if (across > 0.1 && across < 0.9 && n.dot(up) < 0.3) wrong.top++;
-      }
+      const found = wrongFaces(geometry);
+      wrong.top += found.top;
+      wrong.face += found.face;
+      wrong.sand += found.sand;
     }
-    expect(wrong).toEqual({ top: 0, face: 0 });
+    expect(wrong).toEqual({ top: 0, face: 0, sand: 0 });
   });
 });

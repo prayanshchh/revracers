@@ -1,7 +1,9 @@
 import * as THREE from "three/webgpu";
 
 import {
+  fieldKerbs,
   type KerbRow as ShapeRow,
+  type KerbStyle,
   kerbGeometry,
   kerbKindOf,
   kerbStrip,
@@ -220,8 +222,9 @@ function kerbChains(geometry: THREE.BufferGeometry): ShapeRow[][] {
 
 export function reliefKerbs(
   geometry: THREE.BufferGeometry,
+  style: KerbStyle = fieldKerbs,
 ): THREE.BufferGeometry[] {
   return kerbChains(geometry).map((rows) =>
-    kerbGeometry(kerbStrip(rows, kerbKindOf(rows))),
+    kerbGeometry(kerbStrip(rows, kerbKindOf(rows, style), style.skirt)),
   );
 }

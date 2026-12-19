@@ -17,6 +17,7 @@ import {
   stationAt,
   up,
 } from "./training-layout.ts";
+import { blockKerbs } from "./kerb-shape.ts";
 
 const columnSpacing = 8;
 const timingLineWidth = 0.4;
@@ -154,7 +155,7 @@ export function oasisSurfaceParts(site: OasisSite): Part[] {
     roadDust(site),
     ...oasisMarkings(site),
     pitMarkings(list, track, false),
-    ...kerbParts(list, track),
+    ...kerbParts(list, track, blockKerbs),
     runoffGround(site, edges),
     terrain(list),
     ...apronLettering(site),

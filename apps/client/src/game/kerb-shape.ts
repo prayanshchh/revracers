@@ -4,15 +4,26 @@ export const flatKerb = 0;
 export const ribbedKerb = 1;
 export type KerbKind = typeof flatKerb | typeof ribbedKerb;
 
+export interface KerbStyle {
+  ribbed: boolean;
+  skirt: number;
+}
+
+export const fieldKerbs: KerbStyle = { ribbed: true, skirt: 0.45 };
+export const streetKerbs: KerbStyle = { ribbed: false, skirt: 0 };
+export const blockKerbs: KerbStyle = { ribbed: false, skirt: 0.1 };
+
 const kerbBlockLength = 2.5;
-export const ribPitch = kerbBlockLength / 7;
+export const ribPitch = kerbBlockLength / 11;
+export const grooveShare = 0.44;
+export const ribFrom = 0.2;
+export const ribTo = 0.27;
+export const faceEnd = 1.05;
 const kerbFloor = 0.004;
-
 const faceDepth = 0.03;
-
 const lipFoot = 0.002;
 const faceFoot = -0.012;
-const grooveShare = 0.36;
+const footStep = 0.0015;
 const faceShare = 0.08;
 const grooveFloor = 0.42;
 const ribCap = 0.002;
@@ -32,6 +43,15 @@ const crown: [number, number][] = [
   [0.97, 0.02],
   [1, 0.013],
 ];
+const skirtProfile: [number, number][] = [
+  [0, 0.0065],
+  [0.15, 0.0075],
+  [0.55, 0.006],
+  [0.8, 0.0025],
+  [1, -0.02],
+];
+const skirtRough = [0, 0.001, 0.003, 0.004, 0];
+const skirtStep = 0.3;
 const ribPhases = [0, grooveShare, grooveShare + faceShare, 1 - faceShare];
 
 export interface KerbRow {
@@ -54,16 +74,16 @@ function smooth(t: number): number {
   return x * x * (3 - 2 * x);
 }
 
-function crownHeight(across: number): number {
-  const u = THREE.MathUtils.clamp(across, 0, 1);
-  for (let i = 1; i < crown.length; i++) {
-    const [u1, h1] = crown[i] ?? [1, 0];
+function table(points: [number, number][], at: number): number {
+  const u = THREE.MathUtils.clamp(at, 0, 1);
+  for (let i = 1; i < points.length; i++) {
+    const [u1, h1] = points[i] ?? [1, 0];
     if (u <= u1) {
-      const [u0, h0] = crown[i - 1] ?? [0, 0];
+      const [u0, h0] = points[i - 1] ?? [0, 0];
       return h0 + (h1 - h0) * smooth((u - u0) / Math.max(u1 - u0, 1e-6));
     }
   }
-  return crown.at(-1)?.[1] ?? 0;
+  return points.at(-1)?.[1] ?? 0;
 }
 
 function ribLift(along: number): number {
@@ -87,15 +107,16 @@ function kerbHeight(
   kind: KerbKind,
 ): number {
   if (across <= 0) return lipFoot;
-  const top = crownHeight(across);
+  const top = table(crown, across);
+  const ribs =
+    kind === ribbedKerb ? smooth((across - ribFrom) / (ribTo - ribFrom)) : 0;
   const ribbed =
-    kind === ribbedKerb
-      ? top * grooveFloor + (top * (1 - grooveFloor) + ribCap) * ribLift(along)
-      : top;
-  return kerbFloor + (ribbed - kerbFloor) * THREE.MathUtils.clamp(taper, 0, 1);
+    top * grooveFloor + (top * (1 - grooveFloor) + ribCap) * ribLift(along);
+  const shape = top + (ribbed - top) * ribs;
+  return kerbFloor + (shape - kerbFloor) * THREE.MathUtils.clamp(taper, 0, 1);
 }
 
-const columns = crown.map(([u]) => u);
+const columns = [...crown.map(([u]) => u), ribTo].sort((a, b) => a - b);
 
 function turnOf(rows: KerbRow[]): number {
   let turn = 0;
@@ -116,8 +137,8 @@ function turnOf(rows: KerbRow[]): number {
   return turn;
 }
 
-export function kerbKindOf(rows: KerbRow[]): KerbKind {
-  return turnOf(rows) < -ribbedTurn ? ribbedKerb : flatKerb;
+export function kerbKindOf(rows: KerbRow[], style = fieldKerbs): KerbKind {
+  return style.ribbed && turnOf(rows) < -ribbedTurn ? ribbedKerb : flatKerb;
 }
 
 function ribRows(a: KerbRow, b: KerbRow): KerbRow[] {
@@ -152,6 +173,54 @@ function denseRows(rows: KerbRow[], kind: KerbKind): KerbRow[] {
   return out;
 }
 
+function hashed(i: number): number {
+  const x = Math.sin(i * 127.1 + 311.7) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+function wobble(x: number): number {
+  const i = Math.floor(x);
+  return hashed(i) + (hashed(i + 1) - hashed(i)) * smooth(x - i);
+}
+
+function skirtReach(row: KerbRow, skirt: number): number {
+  const taper = THREE.MathUtils.clamp(row.taper, 0, 1);
+  const wave =
+    (0.6 + 0.4 * wobble(row.along * 1.6 + 3)) *
+    (0.78 + 0.22 * wobble(row.along * 0.35 + 9));
+  return skirt * wave * Math.sqrt(taper);
+}
+
+function skirtHeight(row: KerbRow, column: number, lift: number): number {
+  const rough = skirtRough[column] ?? 0;
+  const bump = (wobble(row.along * 2.7 + column * 13) - 0.5) * 2 * rough;
+  return (lift + bump) * skirtLift(row);
+}
+
+function fineRows(rows: KerbRow[], step: number): KerbRow[] {
+  const out: KerbRow[] = [];
+  rows.forEach((row, i) => {
+    out.push(row);
+    const next = rows[i + 1];
+    if (!next) return;
+    const pieces = Math.ceil(Math.abs(next.along - row.along) / step);
+    for (let k = 1; k < pieces; k++) {
+      const t = k / pieces;
+      out.push({
+        inner: row.inner.clone().lerp(next.inner, t),
+        outer: row.outer.clone().lerp(next.outer, t),
+        taper: row.taper + (next.taper - row.taper) * t,
+        along: row.along + (next.along - row.along) * t,
+      });
+    }
+  });
+  return out;
+}
+
+function skirtLift(row: KerbRow): number {
+  return THREE.MathUtils.clamp(row.taper * 2, 0.25, 1);
+}
+
 const up = new THREE.Vector3(0, 1, 0);
 
 class Strips {
@@ -164,7 +233,7 @@ class Strips {
   point(row: KerbRow, u: number, lift: number, across: number, kind: number) {
     this.at
       .copy(row.inner)
-      .lerp(row.outer, THREE.MathUtils.clamp(u, 0, 1))
+      .lerp(row.outer, Math.max(u, 0))
       .addScaledVector(up, lift);
     this.position.push(this.at.x, this.at.y, this.at.z);
     this.uv.push(across, row.along / (kerbBlockLength * 2));
@@ -190,7 +259,11 @@ function windsDown(rows: KerbRow[]): boolean {
   return along.cross(across).y < 0;
 }
 
-export function kerbStrip(rows: KerbRow[], kind: KerbKind): KerbMesh {
+export function kerbStrip(
+  rows: KerbRow[],
+  kind: KerbKind,
+  skirt = fieldKerbs.skirt,
+): KerbMesh {
   const dense = denseRows(rows, kind);
   const strips = new Strips();
   const flip = windsDown(dense);
@@ -200,12 +273,35 @@ export function kerbStrip(rows: KerbRow[], kind: KerbKind): KerbMesh {
       strips.point(row, u, kerbHeight(u, row.along, row.taper, kind), u, kind);
     });
   strips.grid(top, dense.length, columns.length, flip);
+  const edge = skirt > 0 ? fineRows(dense, skirtStep) : dense;
   const face = strips.position.length / 3;
-  for (const row of dense) {
+  const feet = edge.map((row) => {
+    const top = kerbHeight(1, row.along, row.taper, kind);
+    const sand = (skirtProfile[0]?.[1] ?? 0) * skirtLift(row);
+    return skirt > 0 ? Math.min(sand, top - footStep) : faceFoot;
+  });
+  edge.forEach((row, r) => {
     strips.point(row, 1, kerbHeight(1, row.along, row.taper, kind), 1, kind);
-    strips.point(row, 1, faceFoot, 1 + faceDepth, kind);
+    strips.point(row, 1, feet[r] ?? faceFoot, 1 + faceDepth, kind);
+  });
+  strips.grid(face, edge.length, 2, flip);
+  if (skirt > 0) {
+    const sand = strips.position.length / 3;
+    edge.forEach((row, r) => {
+      const width = Math.max(row.inner.distanceTo(row.outer), 1e-3);
+      const reach = skirtReach(row, skirt);
+      skirtProfile.forEach(([t, lift], c) => {
+        strips.point(
+          row,
+          1 + (t * reach) / width,
+          c === 0 ? (feet[r] ?? 0) : skirtHeight(row, c, lift),
+          faceEnd + (2 - faceEnd) * t,
+          kind,
+        );
+      });
+    });
+    strips.grid(sand, edge.length, skirtProfile.length, flip);
   }
-  strips.grid(face, dense.length, 2, flip);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute(
     "position",

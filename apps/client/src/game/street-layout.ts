@@ -20,6 +20,7 @@ import {
   up,
   wrap,
 } from "./training-layout.ts";
+import { streetKerbs } from "./kerb-shape.ts";
 import {
   boxCentres,
   type CrewSpot,
@@ -792,7 +793,7 @@ export function streetParts(
       markings(list, track),
       laneDashes(list, track),
       pitMarkings(list, track, true, false),
-      ...kerbParts(list, track),
+      ...kerbParts(list, track, streetKerbs),
       runoff(list, track),
       barrierFaces(list, track, runs, dressing.boards, "track barrier print"),
       barrierBody(list, track, runs),

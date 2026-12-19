@@ -1,6 +1,12 @@
 import * as THREE from "three/webgpu";
 
-import { type KerbRow, kerbKindOf, kerbStrip } from "./kerb-shape.ts";
+import {
+  fieldKerbs,
+  type KerbRow,
+  type KerbStyle,
+  kerbKindOf,
+  kerbStrip,
+} from "./kerb-shape.ts";
 
 interface CentrePoint {
   x: number;
@@ -391,12 +397,16 @@ function kerbRows(
   });
 }
 
-export function kerbParts(list: Station[], track: TrainingTrack): Part[] {
+export function kerbParts(
+  list: Station[],
+  track: TrainingTrack,
+  style: KerbStyle = fieldKerbs,
+): Part[] {
   return track.surfaces
     .filter((span) => span.kind === "kerb")
     .map((span) => {
       const rows = kerbRows(list, track, span);
-      const mesh = kerbStrip(rows, kerbKindOf(rows));
+      const mesh = kerbStrip(rows, kerbKindOf(rows, style), style.skirt);
       return {
         name: "kerbs",
         material: "track road kerb",
