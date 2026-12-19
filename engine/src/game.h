@@ -112,6 +112,8 @@ void sdCarStatusPrepare(tCarElt *car);
 void sdObstaclesStep(tSituation *s);
 int sdSurfaceClass(const tTrackSeg *seg);
 void sdGravelInit(tTrack *track);
+void sdKerbInit(tTrack *track);
+tTrackSeg *sdKerbSeg(tTrackSeg *seg, tdble toRight);
 bool sdGravelSealedAt(tTrackSeg *near, double x, double y);
 void sdTyresReset(tCarElt *car);
 void sdTyresStep(tCarElt *car, double dt);

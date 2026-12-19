@@ -88,6 +88,7 @@ const sources = [
   path.join(glue, "race-control.cpp"),
   path.join(glue, "weather.cpp"),
   path.join(glue, "gravel.cpp"),
+  path.join(glue, "kerb.cpp"),
   path.join(glue, "car-state.cpp"),
   path.join(glue, "netcar.cpp"),
   path.join(glue, "wake.cpp"),
@@ -484,6 +485,7 @@ const exported = [
 const trackLookup = "_Z19RtTrackGlobal2LocalP8trackSegffP9TrkLocPosi";
 const wraps = [
   `-Wl,--wrap=${trackLookup}`,
+  "-Wl,--wrap=_Z14RtTrackHeightLP9TrkLocPos",
   "-Wl,--wrap=gmtime",
   "-Wl,--wrap=gmtime_r",
   "-Wl,--wrap=_Z13SimAeroUpdateP4tCarP9Situation",

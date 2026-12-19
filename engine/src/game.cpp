@@ -944,6 +944,7 @@ EMSCRIPTEN_KEEPALIVE int sdInit(const char *trackCategory, const char *trackName
     if (!ReInfo->track)
         return -1;
     indexSegments();
+    sdKerbInit(ReInfo->track);
     sdGravelInit(ReInfo->track);
     sdEnergyLoadZones(ReInfo->track);
     sdInitWeather();

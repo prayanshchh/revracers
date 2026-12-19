@@ -52,6 +52,7 @@ const skirtProfile: [number, number][] = [
 ];
 const skirtRough = [0, 0.001, 0.003, 0.004, 0];
 const skirtStep = 0.3;
+const skirtGrown = 0.06;
 const ribPhases = [0, grooveShare, grooveShare + faceShare, 1 - faceShare];
 
 export interface KerbRow {
@@ -191,10 +192,18 @@ function skirtReach(row: KerbRow, skirt: number): number {
   return skirt * wave * Math.sqrt(taper);
 }
 
-function skirtHeight(row: KerbRow, column: number, lift: number): number {
+function skirtHeight(
+  row: KerbRow,
+  column: number,
+  lift: number,
+  foot: number,
+  reach: number,
+): number {
+  if (column === 0) return foot;
   const rough = skirtRough[column] ?? 0;
   const bump = (wobble(row.along * 2.7 + column * 13) - 0.5) * 2 * rough;
-  return (lift + bump) * skirtLift(row);
+  const grown = Math.min(reach / skirtGrown, 1);
+  return foot + ((lift + bump) * skirtLift(row) - foot) * grown;
 }
 
 function fineRows(rows: KerbRow[], step: number): KerbRow[] {
@@ -294,7 +303,7 @@ export function kerbStrip(
         strips.point(
           row,
           1 + (t * reach) / width,
-          c === 0 ? (feet[r] ?? 0) : skirtHeight(row, c, lift),
+          skirtHeight(row, c, lift, feet[r] ?? 0, reach),
           faceEnd + (2 - faceEnd) * t,
           kind,
         );
