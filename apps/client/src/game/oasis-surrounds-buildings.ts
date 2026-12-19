@@ -77,12 +77,12 @@ const bowlAisle: Colour = [0.64, 0.6, 0.55];
 const bowlFloor: Colour = [0.2, 0.2, 0.21];
 const plantReach = 150;
 
-function seeded(index: number): number {
+export function seeded(index: number): number {
   const x = Math.sin(index * 127.1 + 311.7) * 43758.5453;
   return x - Math.floor(x);
 }
 
-function pick<T>(list: T[], roll: number): T {
+export function pick<T>(list: T[], roll: number): T {
   const item = list[Math.floor(roll * list.length) % list.length];
   if (item === undefined) throw new Error("empty palette");
   return item;
@@ -96,7 +96,7 @@ function paint(colour: Colour, code: number, top = 0): number[][] {
   ];
 }
 
-function ringOf(flat: number[]): Vector2[] {
+export function ringOf(flat: number[]): Vector2[] {
   const out: Vector2[] = [];
   for (let i = 0; i + 1 < flat.length; i += 2)
     out.push(new Vector2(flat[i] ?? 0, flat[i + 1] ?? 0));

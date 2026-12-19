@@ -24,6 +24,8 @@ const storey = 3.9;
 const bay = 3.4;
 const ribPitch = 0.9;
 const raceTile = 6;
+const yardTile = 5;
+const slabSize = 6;
 
 function hash(value: THREE.Node<"float">) {
   return fract(sin(value.mul(12.9898)).mul(43758.5453));
@@ -103,6 +105,48 @@ function facadeMaterial(): THREE.MeshStandardNodeMaterial {
   return material;
 }
 
+function yardMaterial(grain: THREE.Texture): THREE.MeshStandardNodeMaterial {
+  const material = new SkyLitMaterial();
+  material.name = "oasis yard";
+  const place = uv();
+  const code = floor(uv(2).y.div(100).add(0.001));
+  const is = (n: number) => step(abs(code.sub(n)), float(0.5));
+  const base = vec3(uv(1).x, uv(1).y, uv(2).x);
+  const textured = float(1).sub(is(3));
+  const fine = texture(grain, place.div(yardTile)).rgb;
+  const broad = mx_noise_float(vec3(place.x, place.y, 0).mul(0.035))
+    .mul(0.09)
+    .add(mx_noise_float(vec3(place.x, place.y, 3).mul(0.21)).mul(0.04))
+    .add(1);
+  const slab = is(0).add(is(2).mul(0.6));
+  const seam = float(1).sub(
+    step(0.035, fract(place.x.div(slabSize)))
+      .mul(step(0.035, fract(place.y.div(slabSize))))
+      .oneMinus()
+      .mul(slab)
+      .mul(0.22),
+  );
+  const lane = abs(
+    mx_noise_float(vec3(place.x.mul(0.02), place.y.mul(0.45), 7)),
+  );
+  const tracks = smoothstep(0.08, 0, lane)
+    .mul(0.16)
+    .mul(is(0).add(is(1)));
+  const stain = smoothstep(
+    0.55,
+    0.75,
+    mx_noise_float(vec3(place.x, place.y, 11).mul(0.3)),
+  ).mul(0.18);
+  const grit = mix(float(1), fine.r.mul(1.8), textured.mul(0.4));
+  const shade = broad
+    .mul(seam)
+    .mul(grit)
+    .mul(float(1).sub(tracks).sub(stain.mul(textured)));
+  material.colorNode = base.mul(shade);
+  material.roughnessNode = mix(float(0.92), float(0.7), is(3));
+  return material;
+}
+
 function racewayMaterial(grain: THREE.Texture): THREE.MeshStandardNodeMaterial {
   const material = new SkyLitMaterial();
   material.name = "oasis raceway";
@@ -145,6 +189,7 @@ export function oasisSurroundMaterials(look: OasisLook): AreaMaterials {
     special: {
       "track oasis facade": facadeMaterial(),
       "track oasis raceway": racewayMaterial(look.maps.asphalt),
+      "track oasis yard": yardMaterial(look.maps.pavement),
       "track lot asphalt": lotMaterial(),
       "track service road": roadMaterial(look.soil),
       "track desert lawn": lawnMaterial(look.maps.grass),
