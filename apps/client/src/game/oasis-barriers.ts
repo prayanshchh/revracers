@@ -13,7 +13,6 @@ import {
   box,
   Builder,
   closedRows,
-  gantry,
   gantryFrame,
   lamps,
   type Part,
@@ -72,6 +71,13 @@ const bridgeBanner = 2.1;
 const bridgeDepth = 0.9;
 const bridgeReach = 24;
 const legSize = 0.62;
+const legFoot = 1.8;
+const trussTall = 0.62;
+const trussPanel = 1.2;
+const startBeam = 0.9;
+const startClear = 6.2;
+const startHousing = [1.36, 0.76, 0.12];
+const lampHead = [0.22, 0.16, 0.3];
 const signWide = 1.25;
 const signLow = 0.4;
 const signHigh = 1.12;
@@ -357,10 +363,12 @@ function legTruss(
 ) {
   const along = [-station.lz, 0, station.lx];
   const across = [station.lx, 0, station.lz];
-  const corner = (a: number, b: number, h: number) =>
-    place(station, lateral + a * (legSize / 2), h).map(
-      (v, i) => v + (along[i] ?? 0) * b * (legSize / 2),
+  const corner = (a: number, b: number, h: number) => {
+    const spread = legFoot + (legSize - legFoot) * (h / top);
+    return place(station, lateral + a * (legSize / 2), h).map(
+      (v, i) => v + (along[i] ?? 0) * b * (spread / 2),
     );
+  };
   const corners: [number, number][] = [
     [-1, -1],
     [1, -1],
@@ -368,19 +376,86 @@ function legTruss(
     [-1, 1],
   ];
   for (const [a, b] of corners)
-    beam(builder, corner(a, b, 0), corner(a, b, top), 0.07);
+    beam(builder, corner(a, b, 0), corner(a, b, top), 0.075);
   for (let h = 0; h < top - 0.4; h += 0.8)
     for (let k = 0; k < 4; k++) {
       const [a, b] = corners[k] ?? [0, 0];
       const [c, d] = corners[(k + 1) % 4] ?? [0, 0];
       beam(builder, corner(a, b, h), corner(c, d, h + 0.8), 0.035);
+      beam(builder, corner(a, b, h + 0.8), corner(c, d, h + 0.8), 0.03);
     }
-  box(
-    builder,
-    place(station, lateral, 0.08),
-    [0.55, 0.08, 0.55],
-    [across, up, along],
-  );
+  for (const b of [-1, 1])
+    box(
+      builder,
+      place(station, lateral, 0.08).map(
+        (v, i) => v + (along[i] ?? 0) * b * (legFoot / 2),
+      ),
+      [0.4, 0.08, 0.4],
+      [across, up, along],
+    );
+}
+
+function boxTruss(
+  builder: Builder,
+  station: Station,
+  span: [number, number],
+  low: number,
+  size: [number, number],
+): void {
+  const along = [-station.lz, 0, station.lx];
+  const [from, to] = span;
+  const [deep, tall] = size;
+  const at = (lateral: number, b: number, h: number) =>
+    place(station, lateral, low + h * tall).map(
+      (v, i) => v + (along[i] ?? 0) * b * (deep / 2),
+    );
+  const chords: [number, number][] = [
+    [-1, 0],
+    [1, 0],
+    [1, 1],
+    [-1, 1],
+  ];
+  for (const [b, h] of chords)
+    beam(builder, at(from, b, h), at(to, b, h), 0.05);
+  const panels = Math.max(1, Math.round(Math.abs(to - from) / trussPanel));
+  for (let k = 0; k <= panels; k++) {
+    const l = from + ((to - from) * k) / panels;
+    const next = from + ((to - from) * (k + 1)) / panels;
+    for (let c = 0; c < 4; c++) {
+      const [b0, h0] = chords[c] ?? [0, 0];
+      const [b1, h1] = chords[(c + 1) % 4] ?? [0, 0];
+      beam(builder, at(l, b0, h0), at(l, b1, h1), 0.025);
+      if (k < panels) beam(builder, at(l, b0, h0), at(next, b1, h1), 0.022);
+    }
+  }
+}
+
+function bannerLights(
+  builder: Builder,
+  station: Station,
+  reach: number,
+  high: number,
+): void {
+  const along = [-station.lz, 0, station.lx];
+  const across = [station.lx, 0, station.lz];
+  const count = Math.max(2, Math.round(reach / 6));
+  for (let k = 0; k < count; k++) {
+    const lateral = -reach + ((k + 0.5) * 2 * reach) / count;
+    for (const b of [-1, 1]) {
+      const at = place(station, lateral, high + 0.12).map(
+        (v, i) => v + (along[i] ?? 0) * b * (bridgeDepth / 2 + 0.3),
+      );
+      box(builder, at, lampHead, [across, up, along]);
+      beam(
+        builder,
+        at,
+        place(station, lateral, high + trussTall * 0.5).map(
+          (v, i) => v + (along[i] ?? 0) * b * (bridgeDepth / 2),
+        ),
+        0.03,
+      );
+    }
+  }
 }
 
 function legClad(
@@ -448,10 +523,13 @@ function bridges(site: OasisSite, steel: Builder, printed: Builder): void {
     const right = legReach(station, -1);
     const top = bridgeClear + bridgeBanner;
     for (const lateral of [left, -right]) {
-      if (bridge.legs === "clad") legClad(printed, station, lateral, top, row);
-      else legTruss(steel, station, lateral, top + 0.3);
+      if (bridge.legs === "clad")
+        legClad(printed, station, lateral, top + trussTall, row);
+      else legTruss(steel, station, lateral, top + trussTall);
     }
+    boxTruss(steel, station, [left, -right], top, [bridgeDepth, trussTall]);
     const centred = { ...station, ...shifted(station, (left - right) / 2) };
+    bannerLights(steel, centred, (left + right) / 2 - 1.5, top);
     bannerBox(
       printed,
       centred,
@@ -470,11 +548,33 @@ function shifted(station: Station, lateral: number) {
   };
 }
 
-function startBridge(site: OasisSite, printed: Builder): void {
+function startBridge(
+  site: OasisSite,
+  steel: Builder,
+  printed: Builder,
+  housing: Builder,
+) {
   const frame = gantryFrame(site.list, site.track);
+  const { station, axes, forward, reach } = frame;
   const row = rowOf(plan.startBanner);
-  const low = frame.clear + frame.beam / 2;
-  bannerBox(printed, frame.station, frame.reach, low, low + 1.7, row);
+  const low = startClear + startBeam / 2;
+  const high = low + 1.7;
+  bannerBox(printed, station, reach, low, high, row);
+  boxTruss(steel, station, [reach, -reach], startClear - startBeam / 2, [
+    startBeam,
+    startBeam,
+  ]);
+  boxTruss(steel, station, [reach, -reach], high, [bridgeDepth, trussTall]);
+  for (const sign of [1, -1])
+    legTruss(steel, station, sign * (reach + legSize / 2), high + trussTall);
+  box(
+    housing,
+    place(station, 0, startClear - 0.68).map(
+      (v, i) => v - ((forward[i] ?? 0) * startBeam) / 2,
+    ),
+    startHousing,
+    axes,
+  );
 }
 
 function signFace(
@@ -804,7 +904,8 @@ export function oasisBarrierParts(site: OasisSite): Part[] {
     fenceFrame(frame, site, run);
   }
   bridges(site, steel, printed);
-  startBridge(site, printed);
+  const housing = new Builder(1);
+  startBridge(site, steel, printed, housing);
   distanceBoards(site, signs);
   tyres(printed, site);
   panels(signs, site);
@@ -824,7 +925,7 @@ export function oasisBarrierParts(site: OasisSite): Part[] {
     frame.part("oasis fence steel", "track oasis fence steel"),
     steel.part("oasis gantry steel", "track oasis gantry steel"),
     glow.part("oasis screens", "track oasis screen"),
-    gantry(site.list, site.track),
+    housing.part("start light housing", "track oasis gantry steel"),
     lamps(site.list, site.track),
   ];
 }
