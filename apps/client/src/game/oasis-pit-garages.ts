@@ -109,8 +109,8 @@ function column(block: Block, u: number) {
     kinds.stone,
   );
   block.box(
-    [u - 1.12, u + 1.12],
-    [facade.column, 12.2],
+    [u - 0.95, u + 0.95],
+    [facade.column, 12.0],
     [0, 6.4],
     "sandstoneShade",
     kinds.stone,
@@ -201,9 +201,63 @@ function plainDoor(block: Block, o: Opening) {
   block.box(
     [middle - 0.4, middle + 0.4],
     [-0.33, -0.28],
-    [level.door + 0.35, level.door + 1.05],
+    [level.door + 0.1, level.cap + 0.13],
     "plaque",
   );
+}
+
+function bayFittings(block: Block, { u0, u1 }: Span) {
+  const wall = u0 + 1.15;
+  for (const u of [wall, u1 - 1.15])
+    block.box(
+      [u - 0.05, u + 0.05],
+      [0.18, 0.29],
+      [0.14, level.door - 0.45],
+      "rail",
+      kinds.metal,
+    );
+  block.box(
+    [wall, u1 - 1.15],
+    [0.32, 0.71],
+    [level.door - 0.42, level.door - 0.29],
+    "shutter",
+    kinds.metal,
+  );
+  for (const u of [wall + 0.48, u1 - 1.63]) {
+    block.beam([u, 0.8, 5.7], [u, 11.65, 5.7], 0.12, "rail", kinds.metal);
+    for (const depth of [2.3, 8.3])
+      block.beam([u, depth, 5.7], [u, depth, 6.37], 0.05, "steel", kinds.metal);
+  }
+  for (const depth of [3.2, 9.1])
+    block.beam(
+      [wall + 0.22, depth, 5.84],
+      [u1 - 1.37, depth, 5.84],
+      0.1,
+      "rail",
+      kinds.metal,
+    );
+  block.box(
+    [wall + 0.05, wall + 0.78],
+    [8.6, 10.18],
+    [0.12, 1.02],
+    "doorDark",
+    kinds.metal,
+  );
+  block.box(
+    [wall + 0.03, wall + 0.83],
+    [8.54, 10.24],
+    [1.01, 1.08],
+    "steel",
+    kinds.metal,
+  );
+  for (const h of [0.32, 0.55, 0.77])
+    block.box(
+      [wall + 0.78, wall + 0.82],
+      [8.81, 9.97],
+      [h, h + 0.045],
+      "rail",
+      kinds.metal,
+    );
 }
 
 function teamDoor(
@@ -223,8 +277,8 @@ function teamDoor(
     from: middle - 0.4,
     to: middle + 0.4,
     lateral: pit.front - 0.31,
-    low: level.door + 0.35,
-    high: level.door + 1.15,
+    low: level.door + 0.1,
+    high: level.cap + 0.13,
     kind: frontKinds.number,
     rect: numberRect(bay + 1),
   });
@@ -284,6 +338,7 @@ export function garageParts(
       continue;
     }
     if (!seatOfBay(o.bay)) shutter(block, o);
+    else bayFittings(block, o);
     teamDoor(pit, o.bay, parts);
   }
 }
