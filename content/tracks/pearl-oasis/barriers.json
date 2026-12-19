@@ -1,0 +1,268 @@
+{
+  "boards": [
+    {
+      "at": [-33.5, 587.6],
+      "side": "left",
+      "design": "flag navy"
+    },
+    {
+      "at": [-0.3, -264.9],
+      "side": "left",
+      "design": "none"
+    },
+    {
+      "at": [3.8, -384.7],
+      "side": "left",
+      "design": "courier yellow"
+    },
+    {
+      "at": [59.6, -460.2],
+      "side": "left",
+      "design": "energy blue"
+    },
+    {
+      "at": [163.9, -447.5],
+      "side": "left",
+      "design": "courier yellow"
+    },
+    {
+      "at": [774.3, -327.0],
+      "side": "left",
+      "design": "energy blue"
+    },
+    {
+      "at": [579.1, -108.3],
+      "side": "left",
+      "design": "energy blue"
+    },
+    {
+      "at": [283.7, 106.3],
+      "side": "left",
+      "design": "cruise navy"
+    },
+    {
+      "at": [220.6, -311.7],
+      "side": "left",
+      "design": "painted blocks"
+    },
+    {
+      "at": [171.3, 380.2],
+      "side": "left",
+      "design": "crypto navy"
+    },
+    {
+      "at": [399.9, 232.7],
+      "side": "left",
+      "design": "none"
+    },
+    {
+      "at": [667.7, 272.5],
+      "side": "left",
+      "design": "courier yellow"
+    },
+    {
+      "at": [482.2, 454.9],
+      "side": "left",
+      "design": "device red"
+    },
+    {
+      "at": [412.3, 494.1],
+      "side": "left",
+      "design": "courier yellow"
+    },
+    {
+      "at": [255.2, 582.4],
+      "side": "left",
+      "design": "device red"
+    },
+    {
+      "at": [185.4, 621.6],
+      "side": "left",
+      "design": "courier yellow"
+    },
+    {
+      "at": [-33.5, 587.6],
+      "side": "right",
+      "design": "flag navy"
+    },
+    {
+      "at": [-23.0, 317.4],
+      "side": "right",
+      "design": "flag navy"
+    },
+    {
+      "at": [59.6, -460.2],
+      "side": "right",
+      "design": "flag navy"
+    },
+    {
+      "at": [163.9, -447.5],
+      "side": "right",
+      "design": "courier yellow"
+    },
+    {
+      "at": [774.3, -327.0],
+      "side": "right",
+      "design": "energy blue"
+    },
+    {
+      "at": [579.1, -108.3],
+      "side": "right",
+      "design": "device red"
+    },
+    {
+      "at": [283.7, 106.3],
+      "side": "right",
+      "design": "cruise navy"
+    },
+    {
+      "at": [220.6, -311.7],
+      "side": "right",
+      "design": "watch green"
+    },
+    {
+      "at": [171.3, 380.2],
+      "side": "right",
+      "design": "crypto navy"
+    },
+    {
+      "at": [399.9, 232.7],
+      "side": "right",
+      "design": "none"
+    },
+    {
+      "at": [667.7, 272.5],
+      "side": "right",
+      "design": "courier yellow"
+    },
+    {
+      "at": [525.8, 430.4],
+      "side": "right",
+      "design": "device red"
+    },
+    {
+      "at": [456.0, 469.6],
+      "side": "right",
+      "design": "courier yellow"
+    },
+    {
+      "at": [220.3, 602.0],
+      "side": "right",
+      "design": "device red"
+    },
+    {
+      "at": [150.5, 641.2],
+      "side": "right",
+      "design": "courier yellow"
+    }
+  ],
+  "pitWall": "flag navy",
+  "bridges": [
+    {
+      "at": [417.8, -419.2],
+      "banner": "banner yellow",
+      "legs": "truss"
+    },
+    {
+      "at": [253.8, 17.5],
+      "banner": "banner navy",
+      "legs": "truss"
+    },
+    {
+      "at": [183.8, 52.9],
+      "banner": "banner green",
+      "legs": "truss"
+    },
+    {
+      "at": [582.7, 398.5],
+      "banner": "banner yellow",
+      "legs": "clad"
+    },
+    {
+      "at": [37.4, 704.9],
+      "banner": "banner yellow",
+      "legs": "truss"
+    },
+    {
+      "at": [-30.5, 508.5],
+      "banner": "banner navy",
+      "legs": "truss"
+    }
+  ],
+  "startBanner": "banner navy",
+  "distance": [
+    {
+      "at": [25.2, -487.5],
+      "sides": ["left"]
+    },
+    {
+      "at": [773.3, -338.8],
+      "sides": ["left", "right"]
+    },
+    {
+      "at": [275.2, 111.4],
+      "sides": ["left", "right"]
+    },
+    {
+      "at": [250.5, -295.5],
+      "sides": ["left", "right"]
+    },
+    {
+      "at": [171.3, 380.2],
+      "sides": ["left", "right"]
+    },
+    {
+      "at": [-3.4, 706.0],
+      "sides": ["left", "right"]
+    }
+  ],
+  "screens": [
+    {
+      "at": [6.0, -464.3],
+      "side": "right",
+      "back": 12,
+      "face": "left"
+    },
+    {
+      "at": [107.0, 665.7],
+      "side": "right",
+      "back": 26,
+      "face": "left"
+    }
+  ],
+  "cushions": [
+    {
+      "from": [11.9, -482.8],
+      "to": [77.2, -442.7],
+      "side": "left",
+      "design": "courier yellow"
+    },
+    {
+      "from": [773.8, -336.9],
+      "to": [730.2, -271.3],
+      "side": "left",
+      "design": "energy blue"
+    },
+    {
+      "from": [261.8, -285.7],
+      "to": [209.3, -303.2],
+      "side": "right",
+      "design": "cruise navy"
+    },
+    {
+      "from": [191.2, 413.1],
+      "to": [283.5, 406.3],
+      "side": "right",
+      "design": "crypto navy"
+    },
+    {
+      "from": [14.4, 713.7],
+      "to": [-25.5, 661.4],
+      "side": "left",
+      "design": "flag navy"
+    }
+  ],
+  "panels": {
+    "every": 260
+  }
+}
