@@ -661,6 +661,12 @@ PLANTED_REACH = 60.0
 PLANTED_PALMS = 0.8
 AVENUE_HEIGHT = (6.5, 9.5)
 AVENUE_DUPLICATE = 3.0
+TOWER_PALMS = (
+    *[(x, -392.0) for x in (68.0, 76.6, 84.0, 93.0, 102.0, 110.0, 117.0, 124.0, 132.0)],
+    (41.0, -330.0), (58.0, -319.0), (48.0, -304.0), (35.0, -302.0), (55.0, -311.0), (30.0, -318.0), (38.0, -290.0),
+    (100.0, -312.0), (108.0, -303.0), (116.0, -322.0), (124.0, -300.0), (128.0, -314.0),
+)
+TOWER_HOLD = 24.0
 WALL_CLEAR = 5.0
 PIT_CLEAR = 40.0
 BUILDING_CLEAR = 3.0
@@ -726,6 +732,7 @@ def flora(osm, frame, venue, keep_out, rng):
     groups = [
         (np.vstack([lined, trees[~groves]]), PALM, PALM_HEIGHT, PALM_HEIGHT, True),
         (avenue, PALM, AVENUE_HEIGHT, AVENUE_HEIGHT, True),
+        (np.array(TOWER_PALMS), PALM, PALM_HEIGHT, PALM_HEIGHT, True),
         (grove, MESQUITE, GROVE_HEIGHT, GROVE_HEIGHT, True),
         (np.vstack([scattered(w, WOOD_AREA, rng) for w in woods] or [np.zeros((0, 2))]), SHRUB, GROVE_HEIGHT,
          GROVE_HEIGHT, False),
@@ -740,7 +747,13 @@ def flora(osm, frame, venue, keep_out, rng):
     keep = frame.outside(points) > WALL_CLEAR
     pit = np.array([[p["x"], p["z"]] for p in frame.track["pitLane"]["centerline"]])
     keep &= cKDTree(pit).query(points)[0] > PIT_CLEAR
-    keep &= ~contains_xy(keep_out, points[:, 0], points[:, 1])
+    garden_centre, garden_reach = TOWER_GARDEN
+    first = len(groups[0][0])
+    planted_here = np.zeros(len(points), bool)
+    planted_here[first:first + len(groups[1][0]) + len(groups[2][0])] = True
+    distance = np.linalg.norm(points - np.array(garden_centre), axis=1)
+    garden = planted_here & (distance > TOWER_HOLD) & (distance < garden_reach + 20)
+    keep &= ~contains_xy(keep_out, points[:, 0], points[:, 1]) | garden
     keep &= ~contains_xy(blocked, points[:, 0], points[:, 1]) | exempt
     keep &= ~contains_xy(built, points[:, 0], points[:, 1])
     paved = paved_shapes(venue)
