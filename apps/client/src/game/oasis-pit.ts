@@ -1,6 +1,7 @@
 import { pitLaneParts } from "./desert-pitlane.ts";
 import { buildingParts } from "./oasis-pit-building.ts";
 import { garageParts, garageSide, pitLamps } from "./oasis-pit-garages.ts";
+import { pitGates } from "./oasis-pit-gates.ts";
 import { pitBoxes } from "./oasis-pit-lane.ts";
 import { pitRigs } from "./oasis-pit-rigs.ts";
 import { pitWallStands } from "./oasis-pit-wall.ts";
@@ -39,6 +40,7 @@ export function oasisPitParts(site: OasisSite): Part[] {
       booms: true,
     }),
     pitWallStands(site.list, site.length, garageSide(pit)),
+    pitGates(site.list, site.track, site.edges),
     pitRigs(
       site.list,
       site.length,
