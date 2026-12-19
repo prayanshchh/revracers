@@ -3,31 +3,76 @@ import {
   type Core,
   kinds,
   plan,
+  type Point,
   type Span,
 } from "./oasis-pit-plan.ts";
+import { Vector3 } from "three";
+import type { Builder } from "./training-layout.ts";
 
 const { storeys: level } = plan;
-const tiles = { fascia: 0, partner: 1, event: 2, timing: 3 };
+const tiles = {
+  fascia: 0,
+  partner: 1,
+  event: 2,
+  timing: 3,
+  laneBlue: 4,
+  laneGreen: 5,
+  clock: 6,
+  speed: 7,
+};
+type Graphic = keyof typeof tiles;
+
+export function graphicUv(tile: Graphic, u: number, v: number): number[] {
+  const padding = 2;
+  return [
+    u,
+    1 - ((tiles[tile] + 1) * 256 - padding - v * (256 - 2 * padding)) / 2048,
+  ];
+}
+
+export function graphicFace(
+  mesh: Builder,
+  corners: [Point, Point, Point, Point],
+  tile: Graphic,
+  end = 1,
+) {
+  const a = new Vector3(...corners[0]);
+  const normal = new Vector3(...corners[1])
+    .sub(a)
+    .cross(new Vector3(...corners[3]).sub(a))
+    .normalize()
+    .toArray();
+  const uv = [
+    [0, 0],
+    [end, 0],
+    [end, 1],
+    [0, 1],
+  ] as const;
+  const first = mesh.count;
+  corners.forEach((p, k) => {
+    const [u, v] = uv[k] ?? [0, 0];
+    mesh.vertex(p, normal, [graphicUv(tile, u, v)]);
+  });
+  mesh.quad(first, first + 1, first + 2, first + 3);
+}
 
 function print(
   block: Block,
   [u0, u1]: [number, number],
   [h0, h1]: [number, number],
   w: number,
-  tile: keyof typeof tiles,
+  tile: Graphic,
 ) {
-  const first = block.mesh.count;
-  const v0 = 1 - (tiles[tile] + 1) / 4 + 2 / 1024;
-  const v1 = 1 - tiles[tile] / 4 - 2 / 1024;
-  const normal = [-block.inward[0], 0, -block.inward[1]];
-  for (const [u, h, x, y] of [
-    [u1, h0, 0, v0],
-    [u0, h0, 1, v0],
-    [u0, h1, 1, v1],
-    [u1, h1, 0, v1],
-  ] as const)
-    block.mesh.vertex(block.at(u, w, h), normal, [[x, y]]);
-  block.mesh.quad(first, first + 1, first + 2, first + 3);
+  graphicFace(
+    block.mesh,
+    [
+      block.at(u1, w, h0),
+      block.at(u0, w, h0),
+      block.at(u0, w, h1),
+      block.at(u1, w, h1),
+    ],
+    tile,
+  );
 }
 
 export function fasciaPrint(sign: Block, { u0, u1 }: Span) {
@@ -43,7 +88,7 @@ export function fasciaPrint(sign: Block, { u0, u1 }: Span) {
     );
 }
 
-export function podiumPrint(
+export function eventPrint(
   signs: Block,
   span: [number, number],
   height: [number, number],

@@ -335,6 +335,87 @@ function roofDeck(block: Block, { u0, u1 }: Span) {
   );
 }
 
+function plantRoom(block: Block, core: Core, index: number) {
+  const u = (core.u0 + core.u1) / 2;
+  const roof = level.core;
+  const w = back - 15.2;
+  for (const dx of [-1.55, 1.55]) {
+    const x = u + dx;
+    block.box(
+      [x - 1.25, x + 1.25],
+      [w - 0.84, w + 0.84],
+      [roof - 0.15, roof + 1.2],
+      "soffit",
+      kinds.metal,
+    );
+    for (let k = 0; k < 6; k++) {
+      const y = roof + 0.23 + 0.146 * k;
+      block.box(
+        [x - 1.09, x + 1.09],
+        [w - 0.87, w - 0.838],
+        [y, y + 0.057],
+        "plant",
+        kinds.metal,
+      );
+    }
+    for (const off of [-0.54, 0.54]) {
+      block.drum(
+        [x + off, w],
+        [roof + 1.18, roof + 1.32],
+        [0.49, 0.46],
+        "rail",
+        kinds.metal,
+      );
+      block.drum(
+        [x + off, w],
+        [roof + 1.32, roof + 1.33],
+        [0.45, 0.001],
+        "doorDark",
+        kinds.metal,
+      );
+      for (let k = -2; k <= 2; k++)
+        block.beam(
+          [x + off - 0.4, w + k * 0.135, roof + 1.34],
+          [x + off + 0.4, w + k * 0.135, roof + 1.34],
+          0.022,
+          "steel",
+          kinds.metal,
+        );
+    }
+    block.beam(
+      [x, w + 0.8, roof + 0.36],
+      [x, w + 4.5, roof + 0.36],
+      0.13,
+      "steel",
+      kinds.metal,
+    );
+  }
+  const x = u + (index % 2 === 0 ? 2.95 : -2.95);
+  const top = level.tower;
+  block.beam(
+    [x, back - 3, top - 0.26],
+    [x, back - 3, top + 2.47],
+    0.055,
+    "rail",
+    kinds.metal,
+  );
+  for (const y of [top + 1.62, top + 1.94])
+    block.beam(
+      [x - 0.59, back - 3, y],
+      [x + 0.59, back - 3, y],
+      0.029,
+      "steel",
+      kinds.metal,
+    );
+  block.drum(
+    [x, back - 3],
+    [top + 2.44, top + 2.62],
+    [0.092, 0.07],
+    "capRed",
+    kinds.tower,
+  );
+}
+
 function windTower(block: Block, core: Core) {
   const middle = (core.u0 + core.u1) / 2;
   const half = 4;
@@ -993,5 +1074,6 @@ export function buildingParts(
     coreBody(block, core, level.fascia, index);
     coreSigns(block, signs, core, index);
     windTower(block, core);
+    plantRoom(block, core, index);
   });
 }

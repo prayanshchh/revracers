@@ -9,7 +9,7 @@ import {
 } from "./oasis-barriers-materials.ts";
 import { oasisParts } from "./oasis-layout.ts";
 import { oasisLightMaterials } from "./oasis-lights-materials.ts";
-import { oasisPitMaterials } from "./oasis-pit-materials.ts";
+import { garageWear, oasisPitMaterials } from "./oasis-pit-materials.ts";
 import type {
   AreaMaterials,
   OasisLook,
@@ -54,7 +54,7 @@ function merged<T>(tables: (Record<string, T> | undefined)[]) {
 function areaMaterials(look: OasisLook): AreaMaterials[] {
   return [
     oasisSurfaceMaterials(look),
-    oasisPitMaterials(),
+    oasisPitMaterials(look),
     oasisBarrierMaterials(look),
     oasisLightMaterials(),
     oasisStandMaterials(),
@@ -99,6 +99,11 @@ export async function buildOasisCircuit(
         ...areas.map((area) => area.special),
       ]),
     },
+  );
+  garageWear(
+    materialOf("track garage interior"),
+    maps.pavement,
+    track.pitLane.baySpacing,
   );
   const root = new THREE.Group();
   root.name = "oasis circuit";

@@ -1,5 +1,5 @@
 import { type Block, kinds, type PitPlan, plan } from "./oasis-pit-plan.ts";
-import { podiumPrint } from "./oasis-pit-signs.ts";
+import { eventPrint } from "./oasis-pit-signs.ts";
 
 const pod = plan.podium;
 const { storeys: level, facade } = plan;
@@ -105,7 +105,7 @@ export function podium(pit: PitPlan, block: Block, signs: Block) {
     [floor + 1.6, floor + 3.9],
     "screen",
   );
-  podiumPrint(signs, [u - 4.42, u + 4.42], [floor + 1.65, floor + 3.85], -0.71);
+  eventPrint(signs, [u - 4.42, u + 4.42], [floor + 1.65, floor + 3.85], -0.71);
   block.box(
     [span[0] - 0.5, span[1] + 0.5],
     [out - 0.6, 0.7],

@@ -3,6 +3,8 @@ import {
   abs,
   cameraPosition,
   float,
+  fwidth,
+  vec2,
   frontFacing,
   fract,
   mix,
@@ -17,7 +19,8 @@ import {
   uv,
   vec3,
 } from "three/tsl";
-import type { AreaMaterials } from "./oasis-site.ts";
+import { screenBump } from "./track-surface.ts";
+import type { AreaMaterials, OasisLook } from "./oasis-site.ts";
 import { SkyLitMaterial } from "./sky-ambient.ts";
 import { cityGlow } from "./street-city.ts";
 
@@ -38,16 +41,7 @@ function kindIs(value: number) {
   return step(value - 0.5, kind).mul(step(kind, value + 0.5));
 }
 
-function hashed(scale: number) {
-  const p = positionLocal.mul(scale);
-  return fract(
-    sin(p.x.mul(12.9898).add(p.y.mul(78.233)).add(p.z.mul(37.719))).mul(
-      43758.5453,
-    ),
-  );
-}
-
-function paint() {
+function paint(pavement: THREE.Texture) {
   const material = new SkyLitMaterial();
   const colour = vec3(uv(1).x, uv(1).y, uv(2).x);
   const glow = uv(2).y;
@@ -55,9 +49,17 @@ function paint() {
   const glass = kindIs(2);
   const metal = kindIs(3);
   const tower = kindIs(4);
-  const grain = hashed(9).sub(0.5).mul(look.grain);
   const vertical = positionLocal.y;
-  const run = positionLocal.z.add(positionLocal.x.mul(-0.04));
+  const run = positionLocal.z
+    .sub(positionLocal.x.mul(0.04))
+    .add(positionLocal.x.mul(0.68));
+  const surface = vec2(run, vertical.add(positionLocal.x.mul(0.71)));
+  const chip = texture(pavement, surface.mul(0.74));
+  const grain = chip.g.sub(0.49).mul(look.grain * 3.2);
+  const water = texture(pavement, vec2(run.mul(0.32), vertical.mul(0.031)));
+  const oxidation = smoothstep(0.46, 0.86, water.g).mul(
+    smoothstep(0.04, 0.51, fract(vertical.mul(0.29))),
+  );
   const band = sin(run.mul(1.9).add(vertical.mul(0.11)))
     .mul(0.5)
     .add(0.5);
@@ -67,9 +69,16 @@ function paint() {
   const course = vertical.mul(1.45);
   const ashlar = run.mul(0.61).add(course.floor().mul(0.5));
   const jointIn = fract(course).min(fract(ashlar));
-  const jointShade = smoothstep(0.017, 0.002, jointIn).mul(0.14);
+  const resolvable = smoothstep(0.28, 0.014, fwidth(course).add(fwidth(run)));
+  const jointShade = smoothstep(0.023, 0.002, jointIn).mul(resolvable).mul(0.4);
+  const salts = smoothstep(0.14, 0.47, chip.b).mul(oxidation);
   const stoneColour = colour.mul(
-    float(1).add(grain).sub(stain).sub(jointShade),
+    float(1)
+      .add(grain)
+      .sub(stain)
+      .sub(jointShade)
+      .sub(oxidation.mul(0.23))
+      .add(salts.mul(0.31)),
   );
   const ray = cameraPosition.sub(positionWorld).normalize();
   const edge = float(1)
@@ -77,7 +86,7 @@ function paint() {
     .pow(3);
   const horizon = smoothstep(-0.12, 0.25, reflectVector.z);
   const reflect = mix(look.glassGround, look.glassSky, horizon)
-    .mul(edge.mul(0.76).add(0.03))
+    .mul(edge.mul(0.72).add(0.21))
     .mul(float(1).sub(cityGlow.mul(0.86)));
   const pavers = kindIs(5);
   const q = vec3(
@@ -105,23 +114,52 @@ function paint() {
       .min(acrossBrick.min(float(1).sub(acrossBrick))),
   );
   const paved = colour
-    .mul(brick.sub(0.5).mul(0.12).add(1))
+    .mul(brick.sub(0.5).mul(0.17).add(1).add(grain).sub(water.b.mul(0.36)))
     .mul(float(1).sub(joint.mul(0.28)));
   const base = mix(mix(colour, stoneColour, stone), paved, pavers);
   const foliage = kindIs(6);
   const leafTone = float(0.75).add(grain.mul(5)).add(band.mul(0.35));
   const matt = mix(base, colour.mul(leafTone), foliage);
-  material.colorNode = mix(matt, colour.add(reflect.mul(0.65)), glass);
+  const viewOffset = ray.x.add(ray.y.mul(0.21)).mul(0.6);
+  const window = run.add(viewOffset).div(1.68);
+  const roomIndex = fract(
+    sin(window.floor().mul(4.174).add(vertical.mul(0.31).floor())).mul(179.8),
+  );
+  const blinds = smoothstep(
+    0.85,
+    0.98,
+    fract(vertical.mul(5.16).add(ray.z)),
+  ).mul(resolvable);
+  const glazing = mix(colour, vec3(0.35, 0.37, 0.38), blinds.mul(0.28)).add(
+    reflect.mul(0.75),
+  );
+  material.colorNode = mix(matt, glazing, glass);
+  const grooves = jointShade.mul(stone).add(joint.mul(pavers).mul(0.42));
+  material.normalNode = screenBump(
+    grain.mul(stone.add(pavers)).mul(0.1).sub(grooves.mul(0.095)),
+    1,
+  );
   material.roughnessNode = mix(float(0.82), float(0.19), glass).sub(
     metal.mul(0.4),
   );
   material.metalnessNode = metal.mul(0.55);
   const room = mix(look.roomCool, look.roomWarm, step(0.2, glow));
   const floorLine = smoothstep(0.1, 0.92, fract(vertical.mul(0.35)));
+  const lamps = smoothstep(
+    0.79,
+    0.875,
+    fract(vertical.mul(0.31).add(ray.z.mul(0.27))),
+  ).mul(smoothstep(0.47, 0.32, fract(window).sub(0.5).abs()));
   material.emissiveNode = colour
     .mul(glow)
     .mul(float(1).sub(glass).sub(tower))
-    .add(room.mul(glow).mul(glass).mul(floorLine.mul(0.35).add(0.24)))
+    .add(
+      room
+        .mul(glass)
+        .mul(glow)
+        .mul(roomIndex.add(0.25))
+        .mul(lamps.mul(3.2).add(floorLine).add(0.2)),
+    )
     .add(look.towerNight.mul(glow).mul(tower).mul(2.65))
     .mul(cityGlow)
     .add(reflect.mul(glass).mul(0.4))
@@ -129,15 +167,20 @@ function paint() {
   return material;
 }
 
-function membrane() {
+function membrane(pavement: THREE.Texture) {
   const material = new SkyLitMaterial({ side: THREE.DoubleSide });
   const under = frontFacing.select(0, 1);
   const panel = fract(uv().x.mul(16));
   const seam = smoothstep(0.035, 0.006, panel.min(float(1).sub(panel)));
   const hem = smoothstep(0.04, 0.014, uv().y);
   const cloth = mix(vec3(0.82, 0.806, 0.756), vec3(0.72, 0.67, 0.56), under);
+  const fibres = texture(
+    pavement,
+    positionLocal.xz.add(positionLocal.y.mul(0.2)).mul(0.38),
+  ).g.sub(0.5);
+  material.normalNode = screenBump(fibres.mul(0.008).add(seam.mul(0.031)), 1);
   material.colorNode = cloth.mul(
-    float(1).sub(seam.mul(0.16)).sub(hem.mul(0.14)),
+    float(1).add(fibres.mul(0.13)).sub(seam.mul(0.21)).sub(hem.mul(0.18)),
   );
   material.roughnessNode = float(0.9);
   const light = smoothstep(0.73, 0.07, uv().y);
@@ -205,9 +248,122 @@ function palmLeaves() {
   return material;
 }
 
+type PrintWords = (
+  words: string,
+  x: number,
+  y: number,
+  width: number,
+  font: string,
+  fill: string,
+) => void;
+
+function laneGraphics(ink: CanvasRenderingContext2D, text: PrintWords) {
+  for (const [y, paint] of [
+    [1024, "#1e7fb7"],
+    [1280, "#208763"],
+  ] as const) {
+    ink.fillStyle = "#e3e5df";
+    ink.fillRect(0, y, 1024, 256);
+    ink.fillStyle = paint;
+    ink.fillRect(0, y + 8, 1024, 240);
+    text(
+      "REVRACERS",
+      512,
+      y + 129,
+      876,
+      "800 italic 130px sans-serif",
+      "#f7f7ef",
+    );
+    for (let k = 0; k < 34; k++) {
+      const start = (k * 119) % 1024;
+      ink.fillStyle =
+        k % 3 === 0 ? "rgba(12,25,32,0.07)" : "rgba(205,199,184,0.055)";
+      ink.fillRect(
+        start - 34,
+        y + 9 + ((k * 83) % 235),
+        32 + k * 2.8,
+        1 + (k % 3),
+      );
+    }
+  }
+}
+
+function clockGraphics(ink: CanvasRenderingContext2D, text: PrintWords) {
+  const middle = 512;
+  const clockY = 1624;
+  ink.fillStyle = "#17463c";
+  ink.fillRect(0, 1536, 1024, 256);
+  for (const x of [236, 788])
+    text("REVRACERS", x, 1628, 400, "800 66px sans-serif", "#edcd55");
+  ink.fillStyle = "#c0ab5b";
+  ink.beginPath();
+  ink.arc(middle, clockY, 74, 0, 2 * Math.PI);
+  ink.fill();
+  ink.fillStyle = "#d9e4e6";
+  ink.beginPath();
+  ink.arc(middle, clockY, 66, 0, 2 * Math.PI);
+  ink.fill();
+  const mark = (angle: number, start: number, end: number, width: number) => {
+    ink.lineWidth = width;
+    ink.beginPath();
+    ink.moveTo(
+      middle + Math.cos(angle) * start,
+      clockY + Math.sin(angle) * start,
+    );
+    ink.lineTo(middle + Math.cos(angle) * end, clockY + Math.sin(angle) * end);
+    ink.stroke();
+  };
+  ink.strokeStyle = "#2e484c";
+  for (let i = 0; i < 12; i++)
+    mark((i * Math.PI) / 6, i % 3 === 0 ? 47 : 53, 60, 2.5);
+  mark(-0.73, 0, 47, 5);
+  mark(-2.5, 0, 34, 7);
+  ink.fillStyle = "#15252b";
+  ink.fillRect(36, 1710, 952, 64);
+  text("PEARL OASIS", 257, 1742, 370, "800 37px sans-serif", "#f0ece1");
+  text("PIT LANE", 759, 1742, 350, "800 37px sans-serif", "#83dfa3");
+}
+
+function speedGraphics(ink: CanvasRenderingContext2D, text: PrintWords) {
+  for (let cell = 0; cell < 4; cell++) {
+    const x = 128 + cell * 256;
+    ink.fillStyle = cell < 2 ? "#e9eee9" : "#1f5e60";
+    ink.fillRect(x - 128, 1792, 256, 256);
+    if (cell < 2) {
+      ink.strokeStyle = cell === 0 ? "#a61d25" : "#596468";
+      ink.lineWidth = 19;
+      ink.beginPath();
+      ink.arc(x, 1920, 98, 0, 2 * Math.PI);
+      ink.stroke();
+      text("80", x, 1928, 145, "900 105px sans-serif", "#171f23");
+      if (cell === 1) {
+        ink.strokeStyle = "#353c3e";
+        ink.lineWidth = 11;
+        for (const offset of [-15, 0, 15]) {
+          ink.beginPath();
+          ink.moveTo(x - 68, 1981 + offset);
+          ink.lineTo(x + 68, 1859 + offset);
+          ink.stroke();
+        }
+      }
+    } else {
+      text("PIT", x, 1875, 167, "800 76px sans-serif", "#f1f4ea");
+      text(
+        cell === 2 ? "↙" : "↘",
+        x,
+        1975,
+        184,
+        "800 116px sans-serif",
+        "#f1f4ea",
+      );
+    }
+  }
+}
+
 function pitPrintedArt() {
   const canvas = document.createElement("canvas");
-  canvas.width = canvas.height = 1024;
+  canvas.width = 1024;
+  canvas.height = 2048;
   const ink = canvas.getContext("2d");
   if (!ink) throw new Error("No canvas context for pit signage");
   const text = (
@@ -260,22 +416,60 @@ function pitPrintedArt() {
   ink.fillStyle = "#b88830";
   ink.fillRect(58, 978, 908, 7);
 
+  laneGraphics(ink, text);
+  clockGraphics(ink, text);
+  speedGraphics(ink, text);
+
   const atlas = new THREE.CanvasTexture(canvas);
   atlas.colorSpace = THREE.SRGBColorSpace;
   atlas.anisotropy = 8;
   const print = texture(atlas);
   const material = new SkyLitMaterial();
+  const paving = step(0.25, uv().y).mul(step(uv().y, 0.5));
   material.colorNode = print.rgb.mul(0.89);
-  material.emissiveNode = print.rgb.mul(mix(0.23, 0.62, cityGlow));
-  material.roughnessNode = float(0.69);
+  material.emissiveNode = print.rgb
+    .mul(mix(0.23, 0.62, cityGlow))
+    .mul(mix(1, 0.25, paving));
+  material.roughnessNode = mix(0.69, 0.86, paving);
   return material;
 }
 
-export function oasisPitMaterials(): AreaMaterials {
+export function garageWear(
+  material: THREE.Material,
+  pavement: THREE.Texture,
+  bay: number,
+) {
+  if (
+    !(material instanceof THREE.MeshStandardNodeMaterial) ||
+    !material.colorNode
+  )
+    return;
+  const floor = step(3.5, uv(2).y);
+  const p = uv();
+  const mark = texture(
+    pavement,
+    vec2(p.x.mul(0.92), p.y.mul(0.16).add(positionLocal.z.mul(0.33))),
+  );
+  const bend = sin(positionLocal.z.mul(0.19)).mul(p.y.sub(6).mul(0.036));
+  const tracks = p.x
+    .sub(bay / 2 - 1.1)
+    .add(bend)
+    .abs()
+    .sub(0.83)
+    .abs();
+  const smudge = smoothstep(0.31, 0.08, tracks)
+    .mul(smoothstep(8.4, 4.4, p.y))
+    .mul(mark.g.add(0.14));
+  const stain = smudge.mul(0.43).add(mark.b.mul(0.27)).mul(floor);
+  material.colorNode = material.colorNode.mul(float(1).sub(stain));
+  material.roughnessNode = mix(float(0.62), float(0.2).add(stain), floor);
+  material.normalNode = screenBump(mark.g.mul(floor).mul(0.012), 1);
+}
+export function oasisPitMaterials({ maps }: OasisLook): AreaMaterials {
   return {
     special: {
-      "track oasis pit paint": paint(),
-      "track oasis pit membrane": membrane(),
+      "track oasis pit paint": paint(maps.pavement),
+      "track oasis pit membrane": membrane(maps.pavement),
       "track oasis pit leaves": palmLeaves(),
       "track oasis pit print": pitPrintedArt(),
     },

@@ -1,4 +1,11 @@
 {
+  "carpet": {
+    "inset": 0.92,
+    "width": 3.05,
+    "panel": 18,
+    "afterEntry": 13,
+    "beforeExit": 8
+  },
   "stand": {
     "back": 0.65,
     "depth": 1.9,
@@ -12,19 +19,17 @@
   },
   "rig": {
     "spread": 3.2,
-    "height": 4.5,
+    "height": 4.82,
     "reach": 6.2,
-    "drop": 2.3,
-    "mast": 0.24,
-    "arm": 0.2
+    "drop": 2.53,
+    "mast": 0.32,
+    "arm": 0.24
   },
   "gantry": {
     "exit": 26,
     "entry": 14,
     "clear": 5.4,
-    "deck": 1.9,
-    "post": 0.55,
-    "clock": 1.5,
-    "screen": 4.2
+    "deck": 2.54,
+    "post": 0.55
   }
 }
