@@ -1,166 +1,291 @@
-import { Frame, type Point } from "./desert-frame.ts";
-import { painted } from "./street-pit.ts";
-import { Builder, type Part, type Station } from "./training-layout.ts";
+import { box, Builder, type Part } from "./training-layout.ts";
 
-const glass = { colour: [0.054, 0.143, 0.198], glow: 0.07 };
-const concrete = { colour: [0.52, 0.394, 0.295], glow: 0.025 };
-const silver = { colour: [0.39, 0.47, 0.53], glow: 0.033 };
-const pearl = { colour: [0.7, 0.88, 1], glow: 1.48 };
-const brass = { colour: [1, 0.52, 0.17], glow: 1.68 };
-const red = { colour: [1, 0.018, 0.008], glow: 2.7 };
-const sea = { colour: [0.014, 0.58, 0.55], glow: 1.2 };
+export interface Relief {
+  x0: number;
+  z0: number;
+  cell: number;
+  columns: number;
+  rows: number;
+  heights: number[];
+}
+
+type Colour = [number, number, number];
+
+interface Town {
+  x: [number, number];
+  z: [number, number];
+  count: number;
+  size: [number, number];
+  height: [number, number];
+  seed: number;
+}
+
+interface Stack {
+  x: number;
+  z: number;
+  height: number;
+  flare: boolean;
+}
+
+const earthRadius = 6371000;
+const plainLevel = 22;
+const reliefSink = 1.5;
+const reliefTaper = 5;
+const sand: Colour = [0.56, 0.45, 0.31];
+const rock: Colour = [0.4, 0.31, 0.22];
+const shade: Colour = [0.33, 0.26, 0.19];
+const townTones: Colour[] = [
+  [0.6, 0.52, 0.4],
+  [0.66, 0.61, 0.53],
+  [0.52, 0.43, 0.31],
+  [0.7, 0.69, 0.66],
+];
+const stackTone: Colour = [0.5, 0.5, 0.5];
+const bandTone: Colour = [0.55, 0.12, 0.08];
+const flameTone: Colour = [1, 0.55, 0.18];
+const stucco = 1;
+const lamp = 4;
+const flame = 6;
+const minaretEvery = 90;
+const upright = [
+  [1, 0, 0],
+  [0, 1, 0],
+  [0, 0, 1],
+];
+
+const towns: Town[] = [
+  {
+    x: [-4600, -1600],
+    z: [-9000, -3900],
+    count: 900,
+    size: [9, 22],
+    height: [4, 10],
+    seed: 11,
+  },
+  {
+    x: [-1600, 6000],
+    z: [-13000, -5600],
+    count: 1300,
+    size: [12, 30],
+    height: [5, 14],
+    seed: 23,
+  },
+  {
+    x: [-4700, -3100],
+    z: [-3200, 1600],
+    count: 380,
+    size: [10, 24],
+    height: [4, 9],
+    seed: 37,
+  },
+  {
+    x: [3600, 8200],
+    z: [-9200, -5200],
+    count: 420,
+    size: [10, 26],
+    height: [4, 11],
+    seed: 41,
+  },
+  {
+    x: [1000, 9000],
+    z: [-17000, -13000],
+    count: 700,
+    size: [16, 40],
+    height: [6, 24],
+    seed: 53,
+  },
+];
+
+const stacks: Stack[] = [
+  { x: 3760, z: -760, height: 48, flare: true },
+  { x: 3830, z: -690, height: 36, flare: false },
+  { x: 3700, z: -640, height: 30, flare: false },
+  { x: 9600, z: -11800, height: 80, flare: true },
+  { x: 9750, z: -11650, height: 70, flare: false },
+  { x: 9480, z: -11950, height: 64, flare: false },
+  { x: 9900, z: -11500, height: 58, flare: true },
+];
 
 function roll(seed: number) {
   const x = Math.sin(seed * 72.61) * 7925.743;
   return x - Math.floor(x);
 }
 
-function turbineTowers(face: Frame) {
-  face.bar(0, 7, 0, 172, 16, 74, concrete);
-  for (const side of [-1, 1]) {
-    const edge = (t: number): Point => [
-      side * (21 + 56 * (1 - t ** 1.85)),
-      14 + t * 185,
-      -20,
-    ];
-    for (let i = 0; i < 30; i++) {
-      const a = edge(i / 30);
-      const b = edge((i + 1) / 30);
-      const w = Math.abs(a[0]) - 16;
-      const y = (a[1] + b[1]) / 2;
-      face.bar(side * (16 + w / 2), y, 0, w, b[1] - a[1] + 0.02, 39, glass);
-      face.bar(side * (16 + w / 2), a[1], 0, w, 0.86, 40, silver);
-      face.beam(a, b, 1.86, pearl);
-    }
-    face.bar(side * 18, 107, 0, 5, 186, 42, silver);
-    face.bar(side * 18, 107, -21, 1.6, 186, 1.6, sea);
-    face.bar(side * 18, 201, 0, 2.1, 2.1, 2.1, red);
-  }
-  for (const y of [56, 96, 136]) {
-    face.bar(0, y, 0, 33, 3, 6, silver);
-    face.bar(0, y, -3, 4, 4, 4, pearl);
-    for (let k = 0; k < 3; k++) {
-      const angle = (k * Math.PI * 2) / 3 + y;
-      face.beam(
-        [0, y, -5],
-        [13 * Math.cos(angle), y + 13 * Math.sin(angle), -5],
-        1.55,
-        pearl,
-      );
-    }
-  }
-}
-
-function harbour(face: Frame) {
-  face.bar(0, 9, 0, 167, 19, 89, concrete);
-  for (const side of [-1, 1]) {
-    const edge = (t: number): Point => [
-      side * (42 + 15 * Math.sin(t * 3.35)),
-      17 + 154 * t,
-      -23,
-    ];
-    for (let i = 0; i < 18; i++) {
-      const a = edge(i / 18);
-      const b = edge((i + 1) / 18);
-      const x = (a[0] + b[0]) / 2;
-      face.bar(x, (a[1] + b[1]) / 2, 0, 42, b[1] - a[1] + 0.05, 46, glass);
-      for (const offset of [-20, 20])
-        face.beam(
-          [a[0] + offset, a[1], -23],
-          [b[0] + offset, b[1], -23],
-          2.2,
-          brass,
-        );
-      face.bar(x, a[1], 0, 43, 0.86, 47, silver);
-    }
-    const crown = edge(1)[0];
-    face.bar(crown, 173, 0, 42, 5, 46, sea);
-    face.bar(crown, 179, 0, 21, 8, 29, glass);
-    face.bar(crown, 190, 0, 1.8, 16, 1.8, red);
-  }
-}
-
-function district(mesh: Builder, road: Frame, angle: number, seed: number) {
-  for (let i = 0; i < 21; i++) {
-    const lot = seed + i;
-    const x = (i - 10) * 54;
-    const building = new Frame(
-      mesh,
-      road.at(x, 0, 25 + roll(lot) * 127),
-      Math.cos(angle),
-      Math.sin(angle),
-    );
-    const width = 21 + 21 * roll(lot + 43);
-    const h = 22 + roll(lot + 91) ** 2 * 91;
-    const light = [pearl, brass, sea, brass][lot % 4] ?? pearl;
-    building.bar(0, h / 2 - 0.5, 0, width, h + 1, 29, lot % 3 ? glass : silver);
-    building.bar(0, h + 2, 0, width * 0.65, 5, 20, silver);
-    building.bar(0, h - 0.8, 0, width + 0.6, 1.5, 30, light);
-    if (lot % 3 === 0) {
-      building.bar(-width * 0.39, h * 0.5, 0, 4, h, 31, light);
-      building.bar(0, h + 10, 0, 1.4, 12, 1.4, silver);
-      building.bar(0, h + 16, 0, 1.6, 1.6, 1.6, red);
-    }
-    const roof = 9 + 15 * roll(lot + 11);
-    road.bar(x, roof / 2 - 0.5, -66, 49, roof + 1, 62, concrete);
-    road.bar(x, roof + 1, -71, 22, 3, 18, silver);
-    road.bar(x, 3, -100, 46, 1.5, 7, brass);
-  }
-}
-
-function escarpment(mesh: Builder, x: number, z: number) {
-  const rings = 8;
-  const count = 192;
-  const first = mesh.count;
-  for (let i = 0; i <= count; i++) {
-    const a = 0.15 + (i / count) * 3.56;
-    const taper = Math.sin((Math.min(i, count - i, 23) * Math.PI) / 46);
-    const crest =
-      (24 + Math.sin(4 * a) * 12 + Math.sin(13 * a) * 8 + roll(i) * 7) * taper;
-    for (let k = 0; k < rings; k++) {
-      const t = k / (rings - 1);
-      const r = 1090 + 885 * t + 93 * Math.sin(5 * a) + 36 * roll(i);
-      const h = [-1, 0.06, 0.32, 0.38, 0.8, 0.86, 1, -1][k] ?? 0;
-      const tone = 0.93 + roll(i * 62 + k) * 0.14 - (k % 2) * 0.17;
-      mesh.vertex(
-        [x + r * Math.cos(a), h * crest - 1.2, z + r * Math.sin(a)],
-        [-Math.cos(a) * 0.3, 0.954, -Math.sin(a) * 0.3],
-        painted({
-          colour: [0.54 * tone, 0.364 * tone, 0.212 * tone],
-          glow: 0.046,
-        }),
-      );
-    }
-  }
-  mesh.grid(count + 1, rings, first);
-}
-
-export function skylineHorizon(list: Station[]): Part[] {
-  const xs = list.map((p) => p.x);
-  const zs = list.map((p) => p.z);
-  const x = (Math.min(...xs) + Math.max(...xs)) / 2;
-  const z = (Math.min(...zs) + Math.max(...zs)) / 2;
-  const mesh = new Builder(3);
-  const at = (a: number, r: number) =>
-    new Frame(
-      mesh,
-      [x + r * Math.sin(a), 0, z - r * Math.cos(a)],
-      -Math.cos(a),
-      -Math.sin(a),
-    );
-  for (const [angle, seed] of [
-    [-0.48, 40],
-    [0.12, 78],
-    [0.71, 110],
-    [1.32, 160],
-  ] as const)
-    district(mesh, at(angle, 1860), angle + Math.PI, seed);
-  turbineTowers(at(0.49, 1520));
-  harbour(at(0.87, 1610));
-  const ridges = new Builder(3);
-  escarpment(ridges, x, z);
+function paint(colour: Colour, code: number, top = 0): number[][] {
   return [
-    mesh.part("skyline", "track dune skyline"),
-    ridges.part("escarpment", "track dune trim"),
+    [0, 0],
+    [colour[0], colour[1]],
+    [colour[2], code * 100 + top],
+  ];
+}
+
+function drop(x: number, z: number, from: [number, number]) {
+  const d = Math.hypot(x - from[0], z - from[1]);
+  return (d * d) / (2 * earthRadius);
+}
+
+function mixColour(a: Colour, b: Colour, t: number): Colour {
+  return [
+    a[0] + (b[0] - a[0]) * t,
+    a[1] + (b[1] - a[1]) * t,
+    a[2] + (b[2] - a[2]) * t,
+  ];
+}
+
+function reliefPart(relief: Relief, centre: [number, number]): Part {
+  const mesh = new Builder(3);
+  const { columns, rows, cell, x0, z0, heights } = relief;
+  const raw = (c: number, r: number) =>
+    (heights[
+      Math.min(rows - 1, Math.max(0, r)) * columns +
+        Math.min(columns - 1, Math.max(0, c))
+    ] ?? 0) / 10;
+  const lift = (c: number, r: number) => {
+    const edge = Math.min(c, r, columns - 1 - c, rows - 1 - r);
+    const taper = Math.min(1, edge / reliefTaper);
+    return Math.max(0, raw(c, r) - plainLevel) * taper;
+  };
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < columns; c++) {
+      const x = x0 + c * cell;
+      const z = z0 + r * cell;
+      const h = lift(c, r);
+      const dx = (lift(c + 1, r) - lift(c - 1, r)) / (2 * cell);
+      const dz = (lift(c, r + 1) - lift(c, r - 1)) / (2 * cell);
+      const length = Math.hypot(dx, 1, dz);
+      const slope = Math.min(1, Math.hypot(dx, dz) * 2.2);
+      const grain = 0.92 + roll(r * 977 + c) * 0.12;
+      const tone = mixColour(
+        mixColour(sand, rock, Math.min(1, h / 60)),
+        shade,
+        slope * 0.5,
+      );
+      mesh.vertex(
+        [x, (h > 0.5 ? h : -reliefSink) - drop(x, z, centre), z],
+        [-dx / length, 1 / length, -dz / length],
+        paint([tone[0] * grain, tone[1] * grain, tone[2] * grain], 0),
+      );
+    }
+  mesh.grid(rows, columns, 0, true);
+  return mesh.part("dukhan hills", "track oasis facade");
+}
+
+function townPart(centre: [number, number]): Part {
+  const mesh = new Builder(3);
+  for (const town of towns)
+    for (let k = 0; k < town.count; k++) {
+      const seed = town.seed * 1000 + k;
+      const x = town.x[0] + (town.x[1] - town.x[0]) * roll(seed + 0.1);
+      const z = town.z[0] + (town.z[1] - town.z[0]) * roll(seed + 0.2);
+      const w = town.size[0] + (town.size[1] - town.size[0]) * roll(seed + 0.3);
+      const d = town.size[0] + (town.size[1] - town.size[0]) * roll(seed + 0.4);
+      const h =
+        town.height[0] +
+        (town.height[1] - town.height[0]) * roll(seed + 0.5) ** 2;
+      const turn = roll(seed + 0.6) < 0.7 ? 0 : 0.6;
+      const colour =
+        townTones[Math.floor(roll(seed + 0.7) * townTones.length)] ?? sand;
+      const y = -drop(x, z, centre);
+      if (k % minaretEvery === 0) {
+        const tall = 18 + 10 * roll(seed + 0.8);
+        box(
+          mesh,
+          [x + w, y + tall / 2, z],
+          [1.4, tall / 2, 1.4],
+          upright,
+          paint(townTones[1] ?? sand, 0),
+        );
+        box(
+          mesh,
+          [x + w, y + tall + 1.2, z],
+          [0.8, 1.6, 0.8],
+          upright,
+          paint(townTones[3] ?? sand, 0),
+        );
+        box(
+          mesh,
+          [x + w, y + tall * 0.8, z],
+          [2, 0.5, 2],
+          upright,
+          paint(townTones[1] ?? sand, 0),
+        );
+      }
+      box(
+        mesh,
+        [x, y + h / 2 - 1, z],
+        [w / 2, h / 2 + 1, d / 2],
+        [
+          [Math.cos(turn), 0, Math.sin(turn)],
+          [0, 1, 0],
+          [-Math.sin(turn), 0, Math.cos(turn)],
+        ],
+        paint(colour, stucco, h),
+      );
+    }
+  return mesh.part("distant towns", "track oasis facade");
+}
+
+function stackParts(centre: [number, number]): Part[] {
+  const steel = new Builder(3);
+  const flames = new Builder(3);
+  for (const stack of stacks) {
+    const y = -drop(stack.x, stack.z, centre);
+    const axes = [
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+    ];
+    const radius = stack.height / 40;
+    box(
+      steel,
+      [stack.x, y + stack.height / 2, stack.z],
+      [radius, stack.height / 2, radius],
+      axes,
+      paint(stackTone, 0),
+    );
+    box(
+      steel,
+      [stack.x, y + stack.height * 0.85, stack.z],
+      [radius * 1.05, stack.height * 0.05, radius * 1.05],
+      axes,
+      paint(bandTone, 0),
+    );
+    box(
+      steel,
+      [stack.x, y + stack.height + 0.8, stack.z],
+      [radius * 0.4, 0.8, radius * 0.4],
+      axes,
+      paint(bandTone, 0),
+    );
+    box(
+      flames,
+      [stack.x, y + stack.height + 1.6, stack.z],
+      [0.6, 0.6, 0.6],
+      axes,
+      paint([1, 0.1, 0.05], lamp),
+    );
+    if (stack.flare)
+      box(
+        flames,
+        [stack.x, y + stack.height + 4, stack.z],
+        [radius * 1.6, 3, radius * 1.6],
+        axes,
+        paint(flameTone, flame),
+      );
+  }
+  return [
+    steel.part("distant stacks", "track oasis facade"),
+    flames.part("distant flares", "track oasis facade"),
+  ];
+}
+
+export function oasisHorizon(
+  relief: Relief | undefined,
+  centre: [number, number],
+): Part[] {
+  return [
+    ...(relief ? [reliefPart(relief, centre)] : []),
+    townPart(centre),
+    ...stackParts(centre),
   ];
 }

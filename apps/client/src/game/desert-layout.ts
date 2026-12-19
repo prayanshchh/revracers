@@ -242,7 +242,7 @@ function overheads(list: Station[], length: number, specs: GantrySpec[]) {
   ];
 }
 
-export function surroundings(
+function surroundings(
   list: Station[],
   length: number,
   venue: DesertVenue,

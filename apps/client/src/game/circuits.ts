@@ -264,7 +264,7 @@ const circuits: Circuit[] = [
     day: null,
     venue: true,
     trees: oasisTrees,
-    flora: ["palm", "shrub"],
+    flora: ["palm", "shrub", "mesquite"],
     mapHeading: -88,
     season: "autumn",
   },

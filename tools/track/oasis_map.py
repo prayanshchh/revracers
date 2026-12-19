@@ -12,7 +12,6 @@ from oasis import fitted_lap
 from circuit_map import flat, tag_height
 from dunebay_flora import SPECIES, STRIDE, along, pack, scattered
 from dunebay_map import ROAD_WIDTHS as DUNE_ROADS
-from dunebay_map import SERVICE_SETS as DUNE_SETS
 from dunebay_map import classify as dune_classify
 from dunebay_map import dense, frame_points, map_output, on_arc, split_runs
 
@@ -174,22 +173,60 @@ def paddock_zone(frame, pad):
     return unary_union([zone, Point(tower_spot(frame, pad)).buffer(TOWER_CLEAR)])
 
 
-SCENERY_REACH = 1100.0
+SCENERY_REACH = 2600.0
 SCENERY_CLEAR = 18.0
 SHADES = ("carport", "roof")
-TALL = {"hangar": 14.0, "university": 18.0, "hotel": 22.0, "industrial": 11.0, "warehouse": 11.0}
+TALL = {"hangar": 15.0, "university": 14.0, "hotel": 22.0, "industrial": 10.0, "warehouse": 10.0}
 MARQUEE_AREA = (120.0, 1400.0)
 MARQUEE_EAVE = 4.0
-LONGEST = 190.0
+LONGEST = 520.0
 SMALLEST = 12.0
+PIT_PLOT = ((-6.0, -200.0), (175.0, -200.0), (175.0, 205.0), (36.0, 205.0), (36.0, 272.0), (-6.0, 272.0))
+TOWER_GARDEN = ((77.0, -340.0), 48.0)
+AIRFIELD_EAST = 780.0
+BOWL_HEIGHT = 13.0
+
+
+def built_out():
+    centre, radius = TOWER_GARDEN
+    return unary_union([Polygon(PIT_PLOT), Point(centre).buffer(radius)])
+
+
+def storeys(size, kind):
+    if kind in TALL:
+        return TALL[kind]
+    if size < 90:
+        return 3.4
+    if size < 400:
+        return 4.6
+    if size < 1500:
+        return 7.8
+    if size < 6000:
+        return 10.5
+    return 13.0
+
+
+def style(ring, size, kind, tags):
+    centre = ring.mean(0)
+    if kind == "hangar" or (centre[0] > AIRFIELD_EAST and size > 1800):
+        return "hangar"
+    if size > 9000:
+        return "hall"
+    if tags.get("amenity") in ("place_of_worship",) or tags.get("building") == "mosque":
+        return "mosque"
+    if size < 90:
+        return "kiosk"
+    return "block"
 
 
 def scenery(osm, frame, keep_out):
     out = []
     modelled = {way_id for way_id, *_ in STANDS} | {PIT_BUILDING, TOWER_WAY}
+    plot = unary_union([keep_out, built_out()])
     for way in sorted(osm.shapes.values(), key=lambda w: w["id"]):
         tags = way.get("tags", {})
-        if "building" not in tags or way["id"] in modelled or tags.get("building") == "grandstand":
+        bowl = tags.get("amenity") == "theatre" and "building" not in tags
+        if ("building" not in tags and not bowl) or way["id"] in modelled or tags.get("building") == "grandstand":
             continue
         ring = ring_of(osm, way)
         if ring is None:
@@ -198,9 +235,12 @@ def scenery(osm, frame, keep_out):
         distance, _ = frame.tree.query(ring)
         if distance.min() > SCENERY_REACH or gaps.min() < SCENERY_CLEAR:
             continue
-        if Polygon(ring).buffer(0).intersects(keep_out):
+        if Polygon(ring).buffer(0).intersects(plot):
             continue
         if (ring.max(0) - ring.min(0)).max() > LONGEST:
+            continue
+        if bowl and ring is not None:
+            out.append({"height": BOWL_HEIGHT, "ring": flat(ring), "style": "bowl"})
             continue
         kind = tags["building"]
         size = area(ring)
@@ -212,8 +252,8 @@ def scenery(osm, frame, keep_out):
         if kind == "tent" or (kind == "yes" and MARQUEE_AREA[0] < size < MARQUEE_AREA[1] and is_marquee(ring)):
             out.append({"height": MARQUEE_EAVE, "ring": flat(ring), "kind": "marquee"})
             continue
-        fallback = TALL.get(kind, 16.0 if size > 5000 else 12.0 if size > 1500 else BUILDING_HEIGHT)
-        out.append({"height": round(tag_height(tags, fallback), 1), "ring": flat(ring)})
+        look = style(ring, size, kind, tags)
+        out.append({"height": round(tag_height(tags, storeys(size, kind)), 1), "ring": flat(ring), "style": look})
     return out
 
 
@@ -226,12 +266,6 @@ def is_marquee(ring):
     return max(sides) > 3.0 * min(sides)
 
 
-SERVICE_EVERY = 58.0
-SERVICE_BACK = (4.0, 16.0)
-SERVICE_CLEAR = 14.0
-SERVICE_SETS = DUNE_SETS + (("truck", "container", "generator"), ("container", "cabin", "tower"))
-
-
 def blocked_spans(track, venue):
     spans = [(stand["from"] - 20, stand["to"] + 20, stand["side"]) for stand in venue["stands"]]
     pit = track["pitLane"]
@@ -240,31 +274,6 @@ def blocked_spans(track, venue):
     pad = venue["paddock"]
     spans.append((pad["from"] - 30, pad["end"] + TOWER_ALONG + TOWER_CLEAR, sign))
     return spans
-
-
-def service(frame, venue, keep_out, rng):
-    length = frame.length
-    blocked = blocked_spans(frame.track, venue)
-    rings = [np.array(b["ring"]).reshape(-1, 2) for b in venue["buildings"]]
-    out = []
-    for k in range(int(length // SERVICE_EVERY)):
-        at = ((k + 0.5) * SERVICE_EVERY + rng.uniform(-22, 22)) % length
-        side = 1 if k % 2 == 0 else -1
-        back = float(rng.uniform(*SERVICE_BACK))
-        pick = int(rng.integers(len(SERVICE_SETS)))
-        if any(on_arc(at, a, b, length) and side == sd for a, b, sd in blocked):
-            side = -side
-        if any(on_arc(at, a, b, length) and side == sd for a, b, sd in blocked):
-            continue
-        spot = frame.at(at, side * (frame.wall(at, side) + back + 2))
-        if frame.outside(spot)[0] < back:
-            continue
-        if any(np.min(np.linalg.norm(r - spot, axis=1)) < SERVICE_CLEAR for r in rings):
-            continue
-        if keep_out.contains(Point(spot)):
-            continue
-        out.append({"at": round(at, 1), "side": side, "back": round(back, 1), "kinds": list(SERVICE_SETS[pick])})
-    return out
 
 
 LOT_REACH = 1300.0
@@ -310,6 +319,32 @@ def roads(osm, frame, keep_out):
         keep = (frame.outside(points) > ROAD_CLEAR + width / 2) & (frame.tree.query(points)[0] < ROAD_REACH)
         keep &= ~contains_xy(keep_out, points[:, 0], points[:, 1])
         out += split_runs(points, keep, width)
+    return out
+
+
+RACEWAY_WIDTH = {"karting": 8.0}
+RACEWAY_CLEAR = 3.0
+RACEWAY_STEP = 3.0
+
+
+def raceways(osm, frame):
+    out = []
+    for way in sorted(osm.shapes.values(), key=lambda w: w["id"]):
+        tags = way.get("tags", {})
+        if tags.get("highway") != "raceway" or tags.get("tunnel") == "yes":
+            continue
+        points = frame_points(osm, way)
+        if len(points) < 2:
+            continue
+        points = dense(points, RACEWAY_STEP)
+        sport = tags.get("sport", "motor")
+        width = RACEWAY_WIDTH.get(sport, 12.0)
+        keep = frame.outside(points) > RACEWAY_CLEAR
+        if keep.mean() < 0.05:
+            continue
+        for run in split_runs(points, keep, width):
+            run["kind"] = "karting" if sport == "karting" else "circuit"
+            out.append(run)
     return out
 
 
@@ -524,7 +559,7 @@ def venue_plan(osm, track):
     venue["posts"] = posts(frame, venue)
     venue["cranes"] = cranes(frame, venue)
     venue["tents"] = tents(frame, venue, keep_out)
-    venue["service"] = service(frame, venue, keep_out, rng)
+    venue["raceways"] = raceways(osm, frame)
     return venue, frame, keep_out
 
 
@@ -536,17 +571,14 @@ GROVE_PALM_REACH = 22.0
 GARDEN_AREA = 55.0
 GARDEN_HEIGHT = (1.2, 3.0)
 WOOD_AREA = 260.0
-SCRUB_AREA = 7000.0
-SCRUB_REACH = 700.0
-SCRUB_HEIGHT = (0.6, 1.6)
+MESQUITE = 7
+DESERT_TREE = (2.2, 6.0)
+DESERT_PALM = (5.0, 9.5)
+DESERT_DUPLICATE = 4.0
 WALL_CLEAR = 5.0
 PIT_CLEAR = 40.0
 BUILDING_CLEAR = 3.0
 ROAD_CLEAR_TREES = 4.0
-VERGE_EVERY = 16.0
-VERGE_BACK = (5.6, 8.5)
-VERGE_KEEP = 0.68
-VERGE_HEIGHT = (4.0, 6.5)
 GARDENS = {("leisure", "garden"), ("landuse", "greenery"), ("landuse", "grass"), ("natural", "shrubbery"),
            ("leisure", "park")}
 TREE_ROADS = set(ROAD_WIDTHS) - {"footway", "cycleway"}
@@ -577,53 +609,54 @@ def flora_shapes(osm):
     return rows, gardens, woods, unary_union(blocked), unary_union(built), trees
 
 
-def verge(frame, venue, rng):
-    length = frame.length
-    blocked = blocked_spans(frame.track, venue)
-    service_spans = [(c["at"] - 5, c["at"] + 9 * len(c["kinds"]), c["side"]) for c in venue["service"]]
-    service_spans += [(p["at"] - 6, p["at"] + 6, p["side"]) for p in venue["posts"]]
-    service_spans += [(c["at"] - 12, c["at"] + 12, c["side"]) for c in venue["cranes"]]
-    out = []
-    for k in range(int(length // VERGE_EVERY)):
-        at = k * VERGE_EVERY
-        for side in (1, -1):
-            if rng.random() > VERGE_KEEP:
-                continue
-            if any(on_arc(at, a, b, length) and side == sd for a, b, sd in blocked + service_spans):
-                continue
-            out.append(frame.at(at, side * (frame.wall(at, side) + rng.uniform(*VERGE_BACK))))
-    return np.array(out).reshape(-1, 2)
+def desert_trees(venue):
+    values = np.array(venue.get("shrubs", []), float).reshape(-1, 4)
+    palm = values[:, 3] > 0.5
+    height = np.where(palm, np.clip(0.8 * values[:, 2] + 3.5, *DESERT_PALM), np.clip(0.55 * values[:, 2] + 1.3, *DESERT_TREE))
+    kind = np.where(palm, PALM, MESQUITE)
+    return values[:, :2], height, kind
 
 
 def flora(osm, frame, venue, keep_out, rng):
     rows, gardens, woods, blocked, built, trees = flora_shapes(osm)
-    reach = LineString(np.vstack([frame.centre, frame.centre[:1]])).buffer(SCRUB_REACH)
     near_built = cKDTree(np.vstack([np.array(g.exterior.coords) for g in getattr(built, "geoms", [built])]))
     groves = near_built.query(trees)[0] > GROVE_PALM_REACH if len(trees) else np.zeros(0, bool)
+    desert, desert_height, desert_kind = desert_trees(venue)
+    grove = trees[groves]
+    if len(desert) and len(grove):
+        grove = grove[cKDTree(desert).query(grove)[0] > DESERT_DUPLICATE]
     groups = [
-        (np.vstack([along(rows, rng), trees[~groves]]), PALM, PALM_HEIGHT, True),
-        (trees[groves], SHRUB, GROVE_HEIGHT, True),
-        (np.vstack([scattered(w, WOOD_AREA, rng) for w in woods] or [np.zeros((0, 2))]), SHRUB, GROVE_HEIGHT, False),
+        (np.vstack([along(rows, rng), trees[~groves]]), PALM, PALM_HEIGHT, PALM_HEIGHT, True),
+        (grove, MESQUITE, GROVE_HEIGHT, GROVE_HEIGHT, True),
+        (np.vstack([scattered(w, WOOD_AREA, rng) for w in woods] or [np.zeros((0, 2))]), SHRUB, GROVE_HEIGHT,
+         GROVE_HEIGHT, False),
         (np.vstack([scattered(g, GARDEN_AREA, rng) for g in gardens] or [np.zeros((0, 2))]), SHRUB, GARDEN_HEIGHT,
-         False),
-        (scattered(reach, SCRUB_AREA, rng), SHRUB, SCRUB_HEIGHT, False),
-        (verge(frame, venue, rng), PALM, VERGE_HEIGHT, True),
+         GARDEN_HEIGHT, False),
     ]
-    points = np.vstack([g[0] for g in groups])
-    kind = np.concatenate([np.full(len(g[0]), g[1]) for g in groups])
-    low = np.concatenate([np.full(len(g[0]), g[2][0]) for g in groups])
-    high = np.concatenate([np.full(len(g[0]), g[2][1]) for g in groups])
-    exempt = np.concatenate([np.full(len(g[0]), g[3]) for g in groups])
+    points = np.vstack([g[0] for g in groups] + [desert])
+    kind = np.concatenate([np.full(len(g[0]), g[1]) for g in groups] + [desert_kind])
+    low = np.concatenate([np.full(len(g[0]), g[2][0]) for g in groups] + [desert_height * 0.92])
+    high = np.concatenate([np.full(len(g[0]), g[3][1]) for g in groups] + [desert_height * 1.08])
+    exempt = np.concatenate([np.full(len(g[0]), g[4]) for g in groups] + [np.ones(len(desert), bool)])
     keep = frame.outside(points) > WALL_CLEAR
     pit = np.array([[p["x"], p["z"]] for p in frame.track["pitLane"]["centerline"]])
     keep &= cKDTree(pit).query(points)[0] > PIT_CLEAR
     keep &= ~contains_xy(keep_out, points[:, 0], points[:, 1])
     keep &= ~contains_xy(blocked, points[:, 0], points[:, 1]) | exempt
     keep &= ~contains_xy(built, points[:, 0], points[:, 1])
+    paved = paved_shapes(venue)
+    if paved is not None:
+        keep &= ~contains_xy(paved, points[:, 0], points[:, 1])
     stand_rings = [shape for shape in stand_shapes(osm)]
     if stand_rings:
         keep &= ~contains_xy(unary_union(stand_rings), points[:, 0], points[:, 1])
     return pack(points[keep], kind[keep], low[keep], high[keep], rng)
+
+
+def paved_shapes(venue):
+    shapes = [LineString(np.array(r["line"]).reshape(-1, 2)).buffer(r["width"] / 2 + 1.5) for r in venue["raceways"]]
+    shapes += [Polygon(np.array(b["ring"]).reshape(-1, 2)).buffer(2) for b in venue["buildings"]]
+    return unary_union(shapes) if shapes else None
 
 
 def stand_shapes(osm):
@@ -645,13 +678,42 @@ def circuit_map(osm, track):
     return map_output(layers, track)
 
 
+SHRUB_ROUND = 1
+RELIEF_BOX = (1500.0, -3000.0, 4500.0, 2200.0)
+RELIEF_CELL = 40.0
+
+
+def lab_shrubs(lab):
+    values = np.load(lab / "shrubs.npy")
+    return [round(float(v), SHRUB_ROUND) for v in values.reshape(-1)]
+
+
+def lab_relief(lab):
+    meta = json.loads((lab / "dem.json").read_text())
+    dem = np.load(lab / "dem.npy")
+    x0, z0, x1, z1 = RELIEF_BOX
+    xs = np.arange(x0, x1 + 1, RELIEF_CELL)
+    zs = np.arange(z0, z1 + 1, RELIEF_CELL)
+    cols = np.clip(((xs - meta["x0"]) / meta["res"] - 0.5).round().astype(int), 0, dem.shape[1] - 1)
+    rows = np.clip(((zs - meta["z0"]) / meta["res"] - 0.5).round().astype(int), 0, dem.shape[0] - 1)
+    grid = dem[np.ix_(rows, cols)]
+    return {"x0": x0, "z0": z0, "cell": RELIEF_CELL, "columns": len(xs), "rows": len(zs),
+            "heights": [int(round(float(v) * 10)) for v in grid.reshape(-1)]}
+
+
 def main():
-    root = Path(sys.argv[1] if len(sys.argv) > 1 else "content/tracks/pearl-oasis")
+    args = sys.argv[1:]
+    lab = Path(args[args.index("--lab") + 1]) if "--lab" in args else None
+    places = [a for i, a in enumerate(args) if a != "--lab" and (i == 0 or args[i - 1] != "--lab")]
+    root = Path(places[0] if places else "content/tracks/pearl-oasis")
+    previous = json.loads((root / "venue.json").read_text()) if (root / "venue.json").exists() else {}
     osm, _, _, _ = fitted_lap(root)
     track = json.loads((root / "track.json").read_text())
     output = circuit_map(osm, track)
     (root / "circuit-map.json").write_text(json.dumps(output, separators=(",", ":")) + "\n")
     venue, frame, keep_out = venue_plan(osm, track)
+    venue["shrubs"] = lab_shrubs(lab) if lab else previous.get("shrubs", [])
+    venue["relief"] = lab_relief(lab) if lab else previous.get("relief")
     (root / "venue.json").write_text(json.dumps(venue, indent=1) + "\n")
     trees, counts = flora(osm, frame, venue, keep_out, np.random.default_rng(SEED + 1))
     assert trees.shape[1] == STRIDE
