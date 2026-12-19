@@ -31,7 +31,7 @@ import oasisVenue from "../../../../content/tracks/pearl-oasis/venue.json?url";
 import oasisTrees from "../../../../content/tracks/pearl-oasis/trees.bin?url";
 import oasisXml from "../../../../content/tracks/pearl-oasis/pearl-oasis.xml?url";
 import oasisAi from "../../wasm/pearl-oasis-ai.txt?url";
-import { oasisNight } from "./oasis-night.ts";
+import { oasisDay, oasisNight } from "./oasis-night.ts";
 import trainingFrame from "../../../../content/tracks/training-ground/sd-frame.json?url";
 import trainingXml from "../../wasm/training-ground.track?url";
 import trainingMap from "../../../../content/tracks/training-ground/circuit-map.json?url";
@@ -67,6 +67,7 @@ export interface NightLook {
   layer: number;
   glare?: number;
   crowd?: Rgb;
+  permanentMasts?: boolean;
 }
 
 export interface SkyLook {
@@ -81,6 +82,7 @@ export interface SkyLook {
   iris: readonly [number, number];
   milk: readonly [number, number, number];
   photo: Rgb;
+  sunlight?: Rgb;
   sun: number;
   exposure: number;
 }
@@ -263,7 +265,7 @@ const circuits: Circuit[] = [
     lessons: { brake: 1, boost: 15, camera: 2 },
     sky: null,
     night: oasisNight,
-    day: null,
+    day: oasisDay,
     venue: true,
     trees: oasisTrees,
     flora: ["palm", "shrub", "mesquite"],

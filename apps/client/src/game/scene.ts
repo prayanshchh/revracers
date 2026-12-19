@@ -327,6 +327,10 @@ function buildStreetLights(
   );
 }
 
+function needsMasts(circuit: Circuit, lamps: number): boolean {
+  return lamps > 0 || circuit.night?.permanentMasts === true;
+}
+
 function circuitLights(
   circuit: Circuit,
   data: TrackData,
@@ -392,8 +396,9 @@ function sessionLighting(
 ): SessionLighting {
   if (night) return nightLighting(skyBox, look);
   const [sr = 1, sg = 1, sb = 1] = skyBox.meta.sunColor;
+  const [r, g, b] = skyBox.day?.sunlight ?? [1, 1, 1];
   return {
-    colour: new THREE.Color(sr, sg, sb),
+    colour: new THREE.Color(sr * r, sg * g, sb * b),
     intensity: skyBox.sunIntensity,
     elevation: skyBox.meta.elevation,
     haze: skyBox.airHaze,
@@ -1102,7 +1107,7 @@ export class Scene {
     crowdLamps.value = light.lamps;
     crowdTint.value.setRGB(...crowdAt(circuit, light));
     const floodlights =
-      venue && light.lamps > 0
+      venue && needsMasts(circuit, light.lamps)
         ? circuitLights(circuit, gridData, road, frame, start)
         : null;
     const track = new THREE.Group();
