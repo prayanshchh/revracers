@@ -94,7 +94,7 @@ function archWall(
   }
 }
 
-function flight(
+export function flight(
   kit: Kit,
   bottom: Vec,
   top: Vec,

@@ -33,3 +33,9 @@ export const redSeat: Coat = { colour: [0.72, 0.1, 0.1], glow: 0.24 };
 export const pink: Coat = { colour: [0.85, 0.42, 0.5], glow: 0.26 };
 export const navy: Coat = { colour: [0.07, 0.1, 0.22], glow: 0.18 };
 export const blue: Coat = { colour: [0.12, 0.24, 0.5], glow: 0.2 };
+export const seam: Coat = {
+  colour: [0.62, 0.63, 0.63],
+  glow: 0.2,
+  gloss: 0.22,
+};
+export const scrim: Coat = { colour: [0.16, 0.18, 0.2], glow: 0.05 };
