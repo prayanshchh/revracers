@@ -209,7 +209,78 @@ function wrongFaces(geometry: THREE.BufferGeometry) {
   return wrong;
 }
 
+interface PhysicsSegment {
+  middle: number;
+  left: string;
+  right: string;
+}
+
+function physicsSegments(id: string): PhysicsSegment[] {
+  const xml = readFileSync(
+    path.join(repoRoot, "content/tracks", id, `${id}.xml`),
+    "utf8",
+  );
+  const value = (line: string, pattern: RegExp) =>
+    Number(pattern.exec(line)?.[1] ?? 0);
+  const surface = (line: string, side: string) =>
+    new RegExp(
+      `name="${side} Border">(?:(?!</section>).)*?name="surface" val="([^"]+)"`,
+    ).exec(line)?.[1] ?? "";
+  let travelled = 0;
+  return xml
+    .split("\n")
+    .filter((line) => /^<section name="s\d+">/.test(line))
+    .map((line) => {
+      const length = line.includes('val="str"')
+        ? value(line, /name="lg" unit="m" val="([\d.]+)"/)
+        : value(line, /name="radius" unit="m" val="([\d.]+)"/) *
+          ((value(line, /name="arc" unit="deg" val="([\d.]+)"/) * Math.PI) /
+            180);
+      const middle = travelled + length / 2;
+      travelled += length;
+      return {
+        middle,
+        left: surface(line, "Left"),
+        right: surface(line, "Right"),
+      };
+    });
+}
+
 describe("kerbs on every circuit", () => {
+  test.each([
+    ["hill-country", fieldKerbs],
+    ["training-ground", fieldKerbs],
+    ["neon-boulevard", streetKerbs],
+    ["dune-bay", fieldKerbs],
+    ["pearl-oasis", blockKerbs],
+  ] as const)(
+    "%s physics kerbs have ribs exactly where ribs are drawn",
+    (id, style) => {
+      const track = trackOf(id);
+      const spans = track.surfaces.filter((span) => span.kind === "kerb");
+      const kinds = kerbParts(stations(track, null), track, style).map(
+        (part) => part.uvs[1]?.[0] ?? flatKerb,
+      );
+      const segments = physicsSegments(id);
+      const wrong: string[] = [];
+      let ribbed = 0;
+      spans.forEach((span, k) => {
+        const drawn = kinds[k] === ribbedKerb;
+        if (drawn) ribbed++;
+        const length = wrap(span.to - span.from, track.length);
+        for (const segment of segments) {
+          const inside = wrap(segment.middle - span.from, track.length);
+          if (inside < 3 || inside > length - 3) continue;
+          const felt = segment[span.side === "left" ? "left" : "right"];
+          if (felt.includes("rib-") !== drawn)
+            wrong.push(`${span.side} ${span.from.toFixed(0)}: ${felt}`);
+        }
+      });
+      expect(wrong).toEqual([]);
+      if (style.ribbed) expect(ribbed).toBeGreaterThan(2);
+    },
+  );
+
   test.each([
     ["training-ground", fieldKerbs],
     ["neon-boulevard", streetKerbs],

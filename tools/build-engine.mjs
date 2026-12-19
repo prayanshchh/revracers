@@ -450,6 +450,7 @@ const exported = [
   "_sdTrackBarrier",
   "_sdCarsTyres",
   "_sdCarsGravel",
+  "_sdCarsKerb",
   "_sdCarPlace",
   "_sdWakeInfo",
   "_sdViewResize",

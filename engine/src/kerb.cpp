@@ -5,12 +5,15 @@
 #include <cstring>
 #include <unordered_map>
 #include <vector>
+#include <emscripten/emscripten.h>
 
 #include <tgf.h>
 #include <track.h>
+#include <raceman.h>
 #include <robottools.h>
 
 #include "game.h"
+#include "sim.h"
 
 extern "C" tdble __real__Z14RtTrackHeightLP9TrkLocPos(tTrkLocPos *p);
 
@@ -114,6 +117,38 @@ tTrackSeg *sdKerbSeg(tTrackSeg *seg, tdble toRight)
         return seg;
     tdble across = inward(seg, toRight) - band->second.start;
     return across < 0.0f || across > band->second.width ? band->second.plain : seg;
+}
+
+static tdble kerbRise(tTrkLocPos *p)
+{
+    if (!p->seg)
+        return 0.0f;
+    tdble tr = 0.0f;
+    tTrackSeg *seg = sideOf(p, tr);
+    if (seg->style != TR_CURB)
+        return 0.0f;
+    tdble across = inward(seg, tr);
+    tdble width = seg->width;
+    auto band = bands.find(seg);
+    if (band != bands.end())
+    {
+        across -= band->second.start;
+        width = band->second.width;
+    }
+    if (across <= 0.0f || across > width)
+        return 0.0f;
+    tdble lg = seg->type == TR_STR ? p->toStart : p->toStart * seg->radius;
+    tdble noise = seg->surface->kRoughness * sin(seg->surface->kRoughWaveLen * lg);
+    return across * atan2(seg->height, width) + noise * across / width;
+}
+
+extern "C" EMSCRIPTEN_KEEPALIVE int sdCarsKerb(double *out, int limit)
+{
+    int count = std::min(limit, ReInfo->s->_ncars);
+    for (int index = 0; index < count; index++)
+        for (int i = 0; i < 4; i++)
+            out[index * 4 + i] = kerbRise(&SimCarTable[index].wheel[i].trkPos);
+    return count;
 }
 
 extern "C" tdble __wrap__Z14RtTrackHeightLP9TrkLocPos(tTrkLocPos *p)
