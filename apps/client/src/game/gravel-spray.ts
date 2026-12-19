@@ -1,21 +1,10 @@
 import * as THREE from "three/webgpu";
-import {
-  float,
-  instancedBufferAttribute,
-  length,
-  mx_noise_float,
-  smoothstep,
-  uv,
-  vec3,
-  vec4,
-} from "three/tsl";
-import { keepMirrorMask } from "./mirror-mask.ts";
+import { DustCloud, blankPuff } from "./dust-cloud.ts";
 
 export const grassSurface = 2;
 const gravelSurface = 3;
 
 const stoneCapacity = 900;
-const dustCapacity = 240;
 const gravity = 9.81;
 const emitSpeed = 2.5;
 const stoneRate = 16;
@@ -73,6 +62,20 @@ const gravelDust = new THREE.Color(0.66, 0.6, 0.5);
 const sandGrade = new THREE.Color(0.96, 0.815, 0.695);
 const desertDust = new THREE.Color(0.56, 0.37, 0.219);
 const grassDust = new THREE.Color(0.42, 0.39, 0.3);
+const plainPuff = { life: 1, peak: 1, alpha: 1, rise: 1, drag: 0, sink: 0 };
+const sandPuff = {
+  life: 1.21,
+  peak: 1.34,
+  alpha: 0.79,
+  rise: 0.78,
+  drag: 1.62,
+  sink: -0.18,
+};
+
+export interface SprayLook {
+  gravelDust?: readonly [number, number, number];
+  grassDust?: readonly [number, number, number];
+}
 
 export interface WheelContact {
   x: number;
@@ -136,19 +139,6 @@ interface Stone {
   turn: number;
 }
 
-interface Puff {
-  age: number;
-  life: number;
-  peak: number;
-  alpha: number;
-  x: number;
-  y: number;
-  z: number;
-  vx: number;
-  vy: number;
-  vz: number;
-}
-
 export interface Fling {
   x: number;
   y: number;
@@ -159,6 +149,7 @@ export interface Fling {
   vz: number;
   size: number;
   tone: readonly number[];
+  graded?: boolean;
 }
 
 interface Source {
@@ -182,21 +173,6 @@ function newStone(): Stone {
     rest: -1,
     axis: new THREE.Vector3(0, 0, 1),
     turn: 0,
-  };
-}
-
-function newPuff(): Puff {
-  return {
-    age: 0,
-    life: 0,
-    peak: 0,
-    alpha: 0,
-    x: 0,
-    y: 0,
-    z: 0,
-    vx: 0,
-    vy: 0,
-    vz: 0,
   };
 }
 
@@ -238,35 +214,28 @@ function stoneScale(stone: Stone, dt: number): number {
   return Math.max(0, Math.min(1, left / fadeSeconds));
 }
 
-function advancePuff(puff: Puff, dt: number): boolean {
-  if (puff.age >= puff.life) return false;
-  puff.age += dt;
-  puff.x += puff.vx * dt;
-  puff.y += puff.vy * dt;
-  puff.z += puff.vz * dt;
-  return true;
-}
-
 export class GravelSpray {
   readonly root = new THREE.Group();
+  readonly cloud: DustCloud;
   private readonly stones: THREE.InstancedMesh;
-  private readonly dust: THREE.Mesh;
   private readonly flying = Array.from({ length: stoneCapacity }, newStone);
-  private readonly dustCentre: THREE.InstancedBufferAttribute;
-  private readonly dustFade: THREE.InstancedBufferAttribute;
-  private readonly dustTint: THREE.InstancedBufferAttribute;
-  private readonly puffs = Array.from({ length: dustCapacity }, newPuff);
   private readonly owed = new Map<string, number>();
   private readonly matrix = new THREE.Matrix4();
   private readonly quaternion = new THREE.Quaternion();
   private readonly scale = new THREE.Vector3();
   private readonly point = new THREE.Vector3();
   private readonly colour = new THREE.Color();
+  private readonly spec = blankPuff();
+  private readonly gravelTint: THREE.Color;
+  private readonly grassTint: THREE.Color;
+  private readonly eye = new THREE.Vector3();
   private stoneCursor = 0;
-  private dustCursor = 0;
   private lastTime: number | null = null;
 
-  constructor(private readonly desert = false) {
+  constructor(
+    private readonly desert = false,
+    look: SprayLook = {},
+  ) {
     this.stones = new THREE.InstancedMesh(
       pebble,
       rockMaterial(),
@@ -281,63 +250,27 @@ export class GravelSpray {
       this.stones.setColorAt(i, this.colour.setRGB(0.6, 0.56, 0.5));
     }
     this.stones.visible = false;
-    this.dustCentre = new THREE.InstancedBufferAttribute(
-      new Float32Array(dustCapacity * 4),
-      4,
-    );
-    this.dustFade = new THREE.InstancedBufferAttribute(
-      new Float32Array(dustCapacity),
-      1,
-    );
-    this.dustTint = new THREE.InstancedBufferAttribute(
-      new Float32Array(dustCapacity * 3),
-      3,
-    );
-    const material = new THREE.SpriteNodeMaterial({
-      transparent: true,
-      depthWrite: false,
-    });
-    keepMirrorMask(material);
-    const centre = instancedBufferAttribute(this.dustCentre, "vec4" as const);
-    const fade = instancedBufferAttribute(this.dustFade, "float" as const);
-    const tint = instancedBufferAttribute(this.dustTint, "vec3" as const);
-    const soft = smoothstep(
-      float(0.5),
-      float(0.05),
-      length(uv().sub(float(0.5))),
-    );
-    material.positionNode = vec3(centre.x, centre.y, centre.z);
-    material.scaleNode = centre.w;
-    material.colorNode = vec4(tint, 1);
-    const opacity = fade.mul(soft);
-    if (desert) {
-      const billow = mx_noise_float(uv().mul(3.2));
-      const wisps = mx_noise_float(uv().mul(11.7));
-      material.opacityNode = opacity.mul(
-        billow.mul(0.59).add(wisps.mul(0.2)).add(0.93).clamp(0.26, 1.6),
-      );
-    } else material.opacityNode = opacity;
-    this.dust = new THREE.InstancedMesh(
-      new THREE.PlaneGeometry(1, 1),
-      material,
-      dustCapacity,
-    );
-    this.dust.frustumCulled = false;
-    this.dust.renderOrder = 2;
-    this.dust.visible = false;
-    this.root.add(this.stones, this.dust);
+    this.gravelTint = look.gravelDust
+      ? new THREE.Color(...look.gravelDust)
+      : (desert ? desertDust : gravelDust).clone();
+    this.grassTint = look.grassDust
+      ? new THREE.Color(...look.grassDust)
+      : grassDust.clone();
+    this.cloud = new DustCloud();
+    this.root.add(this.stones, this.cloud.mesh);
   }
 
-  update(time: number, sources: readonly Source[]): void {
+  update(time: number, sources: readonly Source[], eye?: THREE.Vector3): void {
     const dt =
       this.lastTime === null
         ? 0
         : Math.max(0, Math.min(0.1, time - this.lastTime));
     this.lastTime = time;
+    if (eye) this.eye.copy(eye);
     if (dt <= 0) return;
     for (const source of sources) this.emit(source, dt);
     this.advanceStones(dt);
-    this.advanceDust(dt);
+    this.cloud.update(dt, this.eye);
   }
 
   clear(): void {
@@ -345,11 +278,10 @@ export class GravelSpray {
       stone.live = false;
       this.stones.setMatrixAt(i, this.matrix.makeScale(0, 0, 0));
     });
-    for (const puff of this.puffs) puff.life = 0;
+    this.cloud.clear();
     this.owed.clear();
     this.lastTime = null;
     this.advanceStones(0);
-    this.advanceDust(0);
   }
 
   fling(throw_: Fling): void {
@@ -357,24 +289,25 @@ export class GravelSpray {
     this.stoneCursor = (this.stoneCursor + 1) % stoneCapacity;
     const stone = this.flying[i];
     if (!stone) return;
-    Object.assign(stone, {
-      live: true,
-      x: throw_.x,
-      y: throw_.y,
-      z: throw_.z,
-      vx: throw_.vx,
-      vy: throw_.vy,
-      vz: throw_.vz,
-      ground: throw_.ground,
-      size: throw_.size,
-      age: 0,
-      rest: -1,
-      turn: Math.random() * Math.PI * 2,
-    });
+    stone.live = true;
+    stone.x = throw_.x;
+    stone.y = throw_.y;
+    stone.z = throw_.z;
+    stone.vx = throw_.vx;
+    stone.vy = throw_.vy;
+    stone.vz = throw_.vz;
+    stone.ground = throw_.ground;
+    stone.size = throw_.size;
+    stone.age = 0;
+    stone.rest = -1;
+    stone.turn = Math.random() * Math.PI * 2;
     stone.axis.randomDirection();
-    const [r = 0.6, g = 0.56, b = 0.5] = throw_.tone;
-    this.colour.setRGB(r, g, b);
-    if (this.desert) this.colour.multiply(sandGrade);
+    this.colour.setRGB(
+      throw_.tone[0] ?? 0.6,
+      throw_.tone[1] ?? 0.56,
+      throw_.tone[2] ?? 0.5,
+    );
+    if (this.desert && throw_.graded !== false) this.colour.multiply(sandGrade);
     this.stones.setColorAt(i, this.colour);
     if (this.stones.instanceColor) this.stones.instanceColor.needsUpdate = true;
   }
@@ -412,31 +345,27 @@ export class GravelSpray {
   }
 
   private puff(wheel: WheelContact, motion: CarMotion, gravel: boolean): void {
-    const i = this.dustCursor;
-    this.dustCursor = (this.dustCursor + 1) % dustCapacity;
-    const puff = this.puffs[i];
-    if (!puff) return;
-    Object.assign(puff, {
-      age: 0,
-      life: random(dustLifeLow, dustLifeHigh),
-      peak: random(dustPeakLow, dustPeakHigh) * (gravel ? 1 : 0.7),
-      alpha: gravel ? dustAlpha : grassDustAlpha,
-      x: wheel.x,
-      y: wheel.y,
-      z: wheel.z + 0.15,
-      vx: motion.vx * dustCarry + random(-dustDrift, dustDrift),
-      vy: motion.vy * dustCarry + random(-dustDrift, dustDrift),
-      vz: dustRise * random(0.5, 1.5),
-    });
-    if (this.desert && gravel) {
-      puff.life *= 1.21;
-      puff.peak *= 1.34;
-      puff.alpha *= 0.79;
-      puff.vz *= 0.78;
-    }
-    const tint = gravel ? (this.desert ? desertDust : gravelDust) : grassDust;
-    this.dustTint.setXYZ(i, tint.r, tint.g, tint.b);
-    this.dustTint.needsUpdate = true;
+    const puff = this.spec;
+    const grade = this.desert && gravel ? sandPuff : plainPuff;
+    puff.life = random(dustLifeLow, dustLifeHigh) * grade.life;
+    puff.start = dustStart;
+    puff.peak =
+      random(dustPeakLow, dustPeakHigh) * (gravel ? 1 : 0.7) * grade.peak;
+    puff.alpha = (gravel ? dustAlpha : grassDustAlpha) * grade.alpha;
+    puff.x = wheel.x;
+    puff.y = wheel.y;
+    puff.z = wheel.z + 0.15;
+    puff.ground = wheel.z;
+    puff.vx = motion.vx * dustCarry + random(-dustDrift, dustDrift);
+    puff.vy = motion.vy * dustCarry + random(-dustDrift, dustDrift);
+    puff.vz = dustRise * random(0.5, 1.5) * grade.rise;
+    puff.drag = grade.drag;
+    puff.rise = grade.sink;
+    const tint = gravel ? this.gravelTint : this.grassTint;
+    puff.r = tint.r;
+    puff.g = tint.g;
+    puff.b = tint.b;
+    this.cloud.emit(puff);
   }
 
   private advanceStones(dt: number): void {
@@ -461,33 +390,6 @@ export class GravelSpray {
     });
     this.stones.visible = alive > 0;
     this.stones.instanceMatrix.needsUpdate = true;
-  }
-
-  private advanceDust(dt: number): void {
-    const centre = this.dustCentre.array as Float32Array;
-    const fade = this.dustFade.array as Float32Array;
-    let alive = 0;
-    this.puffs.forEach((puff, i) => {
-      if (!advancePuff(puff, dt)) {
-        centre[i * 4 + 3] = 0;
-        fade[i] = 0;
-        return;
-      }
-      alive += 1;
-      const t = Math.min(1, puff.age / puff.life);
-      if (this.desert) {
-        const drag = Math.exp(-1.62 * dt);
-        puff.vx *= drag;
-        puff.vy *= drag;
-        puff.vz -= dt * 0.18;
-      }
-      const size = dustStart + (puff.peak - dustStart) * Math.sqrt(t);
-      centre.set([puff.x, puff.y, puff.z, size], i * 4);
-      fade[i] = puff.alpha * (1 - t) * Math.min(1, t * 10);
-    });
-    this.dust.visible = alive > 0;
-    this.dustCentre.needsUpdate = alive > 0;
-    this.dustFade.needsUpdate = alive > 0;
   }
 }
 
