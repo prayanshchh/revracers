@@ -91,6 +91,8 @@ const tyreRows = [0.33, 0.93];
 const blockLength = 2;
 const hutBack = 2.6;
 const gateGap = 3;
+const craneBack = 6.5;
+const craneBoom = 9;
 const hutHalf = [1.1, 1.2, 1.1];
 const lightWide = 1.1;
 const lightTall = 0.7;
@@ -790,6 +792,34 @@ function tyreColumn(builder: Builder, centre: number[]): void {
   }
 }
 
+function tyreLine(
+  builder: Builder,
+  rows: Station[],
+  run: Run,
+  back: number,
+): void {
+  const points = rows.map((station) =>
+    place(station, run.sign * (run.lateral(station) - back), 0),
+  );
+  let carry = tyreRadius;
+  for (let k = 1; k < points.length; k++) {
+    const a = points[k - 1] ?? [];
+    const b = points[k] ?? [];
+    const length = Math.hypot(
+      (b[0] ?? 0) - (a[0] ?? 0),
+      (b[2] ?? 0) - (a[2] ?? 0),
+    );
+    for (; carry < length; carry += tyreRadius * 2.05) {
+      const t = carry / length;
+      tyreColumn(
+        builder,
+        a.map((v, i) => v + ((b[i] ?? 0) - v) * t),
+      );
+    }
+    carry -= length;
+  }
+}
+
 function tyres(builder: Builder, rubber: Builder, site: OasisSite): void {
   for (const tyre of plan.tyres) {
     const sign = tyre.side === "left" ? 1 : -1;
@@ -813,14 +843,7 @@ function tyres(builder: Builder, rubber: Builder, site: OasisSite): void {
     const tail = rows[rows.length - 1];
     if (head) tyreEnd(builder, head, run, -1, row);
     if (tail) tyreEnd(builder, tail, run, 1, row);
-    for (let along = tyreRadius; along < span; along += tyreRadius * 2.05) {
-      const station = stationAt(site.list, site.length, from + along);
-      for (const back of tyreRows)
-        tyreColumn(
-          rubber,
-          place(station, sign * (run.lateral(station) - back), 0),
-        );
-    }
+    for (const back of tyreRows) tyreLine(rubber, rows, run, back);
   }
 }
 
@@ -916,6 +939,98 @@ function panelFace(
     axes,
     fill(row),
   );
+}
+
+function craneHook(
+  builder: Builder,
+  rubber: Builder,
+  foot: number[],
+  tip: number[],
+  base: number,
+  axes: number[][],
+): void {
+  const [across = [1, 0, 0], , along = [0, 0, 1]] = axes;
+  const reach = tip.map((v, i) => v - (foot[i] ?? 0));
+  const length = Math.hypot(...reach) || 1;
+  const boom = reach.map((v) => v / length);
+  const rise = [0, 1, 2].map(
+    (i) =>
+      (up[i] ?? 0) * Math.hypot(boom[0] ?? 0, boom[2] ?? 0) -
+      (along[i] ?? 0) * (boom[1] ?? 0),
+  );
+  box(
+    builder,
+    foot.map((v, i) => v + (reach[i] ?? 0) / 2),
+    [0.32, 0.36, length / 2],
+    [across, rise, boom],
+    fill(rowOf("courier yellow")),
+  );
+  const [x = 0, , z = 0] = tip;
+  const top = tip[1] ?? 0;
+  box(
+    rubber,
+    [x, (top + base + 3.2) / 2, z],
+    [0.03, (top - base - 3.2) / 2, 0.03],
+    axes,
+  );
+  box(rubber, [x, base + 3.1, z], [0.2, 0.25, 0.2], axes);
+}
+
+function crane(
+  builder: Builder,
+  rubber: Builder,
+  site: OasisSite,
+  station: Station,
+  run: Run,
+): void {
+  const along = [-station.lz, 0, station.lx];
+  const across = outward(station, run.sign);
+  const axes = [across, up, along];
+  const at = place(station, run.sign * (run.lateral(station) + craneBack), 0);
+  const base = site.ground(at[0] ?? 0, at[2] ?? 0);
+  const point = (a: number, h: number, c = 0) =>
+    [0, 1, 2].map(
+      (i) =>
+        (at[i] ?? 0) * (i === 1 ? 0 : 1) +
+        (i === 1 ? base + h : 0) +
+        (along[i] ?? 0) * a +
+        (across[i] ?? 0) * c,
+    );
+  const yellow = fill(rowOf("courier yellow"));
+  box(builder, point(0, 1.15), [1.25, 0.35, 4.2], axes, yellow);
+  box(builder, point(3.3, 2.05), [1.2, 0.6, 0.9], axes, yellow);
+  box(rubber, point(4.21, 2.25), [1.05, 0.32, 0.02], axes);
+  for (const a of [-3.1, -1.7, 1.2, 3.3])
+    for (const c of [-1, 1])
+      box(rubber, point(a, 0.55, c * 1.1), [0.22, 0.55, 0.55], axes);
+  box(builder, point(-1.2, 1.9, 0), [1, 0.45, 1.3], axes, yellow);
+  const foot = point(-1.2, 2.3);
+  const tip = point(-1.2 + craneBoom * 0.55, 2.3 + craneBoom * 0.83);
+  craneHook(builder, rubber, foot, tip, base, axes);
+  for (const a of [-3.6, 3.6])
+    for (const c of [-1, 1])
+      box(rubber, point(a, 0.15, c * 2.1), [0.25, 0.15, 0.25], axes);
+}
+
+function cranes(
+  builder: Builder,
+  rubber: Builder,
+  frame: Builder,
+  site: OasisSite,
+): void {
+  for (const spot of plan.cranes) {
+    const sign = spot.side === "left" ? 1 : -1;
+    const run = site.runs.find((r) => r.sign === sign && !r.backed);
+    if (!run) continue;
+    const station = nearest(site.list, spot.at);
+    crane(builder, rubber, site, station, run);
+    for (const a of [-gateWide / 2, gateWide / 2])
+      gateFrame(
+        frame,
+        stationAt(site.list, site.length, station.s + 7 + a),
+        run,
+      );
+  }
 }
 
 function postsOf(site: OasisSite, run: Run): number[] {
@@ -1068,6 +1183,7 @@ export function oasisBarrierParts(site: OasisSite): Part[] {
   const rubber = new Builder(1);
   tyres(printed, rubber, site);
   panels(signs, printed, frame, site);
+  cranes(printed, rubber, frame, site);
   screens(site, steel, glow);
   return [
     printed.part("oasis boards", "track oasis boards"),
