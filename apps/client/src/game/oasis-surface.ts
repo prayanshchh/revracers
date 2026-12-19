@@ -17,7 +17,7 @@ import {
 } from "./training-layout.ts";
 
 const columnSpacing = 8;
-const beyondWall = 6;
+const beyondWall = 1.5;
 const sink = -0.003;
 
 function band(

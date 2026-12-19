@@ -66,7 +66,7 @@ class Canvas:
         return map_coordinates(field, coords, order=order, mode="constant", cval=0)
 
 
-def gravel_bounds(spans, side):
+def span_bounds(spans, side):
     near = np.full(FOLD, np.nan)
     far = np.zeros(FOLD)
     for s, low, high in spans:
@@ -90,6 +90,33 @@ def corner_rubber(track, s):
     bending = gaussian_filter1d(np.sum((np.roll(tangent, -1, 0) - tangent) * left, 1), 12, mode="wrap")
     index = (s % track["length"]).astype(int) % len(pos)
     return np.clip(np.abs(bending[index]) * 40, 0, 1), np.sign(bending[index])
+
+
+BAND = 2.4
+LINE = 0.3
+BAND_RED = (172, 36, 52)
+BAND_BLUE = (46, 84, 160)
+LONG_KERB = 50
+
+
+def exit_bands(track, rows, lateral, beyond, b, c):
+    for kerb in track["surfaces"]:
+        if kerb["kind"] != "kerb":
+            continue
+        length = (kerb["to"] - kerb["from"]) % track["length"]
+        if length < LONG_KERB:
+            continue
+        along = (rows - kerb["from"]) % track["length"]
+        taper = np.clip(np.minimum(along, length - along) / 8, 0, 1) * (along <= length)
+        side = 1 if kerb["side"] == "left" else -1
+        out = beyond - kerb["width"]
+        reach = BAND * taper[:, None]
+        on_side = side * lateral[None] > 0
+        red = on_side & (out >= 0) & (out < reach)
+        blue = on_side & (out >= reach) & (out < reach + LINE) & (taper[:, None] > 0)
+        b[red] = BAND_RED
+        b[blue] = BAND_BLUE
+        c[..., 0][red | blue] = 255
 
 
 def build(root):
@@ -124,12 +151,16 @@ def build(root):
         b[start : start + len(s)] = palette[canvas.sample(painted, x, z, order=0).astype(int)]
     across = np.abs(lateral)[None]
     for side in (1, -1):
-        start, end = gravel_bounds(track["gravel"], side)
+        start, end = span_bounds(track["gravel"], side)
         lane = (side * lateral[None] > 0) & (across >= start[:, None]) & (across < end[:, None])
         c[..., 1][lane] = 255
+        start, end = span_bounds(track.get("turf", []), side)
+        lawn = (side * lateral[None] > 0) & (across >= start[:, None]) & (across < end[:, None])
+        a[..., 2][lawn] = 255
     bend, turning = corner_rubber(track, rows)
     half = np.interp(rows, np.arange(len(track["centerline"])) * 2.0, [p["width"] / 2 for p in track["centerline"]], period=FOLD)
     beyond = across - half[:, None]
+    exit_bands(track, rows, lateral, beyond, b, c)
     outside = (np.sign(lateral)[None] == -turning[:, None]) | (bend[:, None] < 0.15)
     reach = np.where(outside, 5.5, 2.5)
     wear = np.exp(-np.maximum(beyond, 0) / reach) * (beyond > 0) * (0.35 + 0.65 * bend[:, None])
