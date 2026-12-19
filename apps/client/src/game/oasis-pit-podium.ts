@@ -101,11 +101,11 @@ export function podium(pit: PitPlan, block: Block, signs: Block) {
   block.box(span, [0.4, 0.7], [floor, floor + pod.canopy - 0.4], "white");
   block.box(
     [u - 4.5, u + 4.5],
-    [0.36, 0.4],
+    [-0.7, -0.42],
     [floor + 1.6, floor + 3.9],
     "screen",
   );
-  podiumPrint(signs, [u - 4.42, u + 4.42], [floor + 1.65, floor + 3.85], 0.35);
+  podiumPrint(signs, [u - 4.42, u + 4.42], [floor + 1.65, floor + 3.85], -0.71);
   block.box(
     [span[0] - 0.5, span[1] + 0.5],
     [out - 0.6, 0.7],
