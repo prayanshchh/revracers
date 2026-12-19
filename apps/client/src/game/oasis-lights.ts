@@ -1,6 +1,7 @@
 import * as THREE from "three/webgpu";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import plan from "../../../../content/tracks/pearl-oasis/lights.json";
+import pit from "../../../../content/tracks/pearl-oasis/pit.json";
 import { lampGains } from "./desert-lamps.ts";
 import type { MastStyle, Pole, TrackPoint } from "./floodlights.ts";
 import type { OasisSite } from "./oasis-site.ts";
@@ -14,7 +15,26 @@ interface Mast {
   base?: number;
 }
 
-const masts: Mast[] = [...plan.masts, ...plan.roof];
+const coreInset = 27.5;
+const coreMast = 2.6;
+
+function onCores(): Mast[] {
+  const [nx = 0, nz = 0] = pit.front.north;
+  const [sx = 0, sz = 0] = pit.front.south;
+  const along = Math.hypot(sx - nx, sz - nz);
+  const ux = (sx - nx) / along;
+  const uz = (sz - nz) / along;
+  const bx = uz;
+  const bz = -ux;
+  return pit.cores.map((core) => {
+    const t = (core.z - nz) / (sz - nz);
+    const x = nx + (sx - nx) * t + bx * coreInset;
+    const z = core.z + bz * coreInset;
+    return { x, z, h: coreMast, base: pit.storeys.tower };
+  });
+}
+
+const masts: Mast[] = [...plan.masts, ...onCores()];
 const aimBeyond = 2.5;
 const cone: [number, number] = [
   Math.cos((22 * Math.PI) / 180),
@@ -33,12 +53,6 @@ const bodyWidth = 0.5;
 const bodyHeight = 0.4;
 const bodyDepth = 0.32;
 const armOut = 0.42;
-const pitSpacing = 18;
-const pitLateral = -17.5;
-const pitHigh = 8.5;
-const paddockSpacing = 36;
-const paddockLateral = -60;
-const paddockHigh = 11;
 
 function nearestOn(points: TrackPoint[], x: number, z: number): TrackPoint {
   let best = points[0] as TrackPoint;
@@ -219,32 +233,6 @@ function stationNear(site: OasisSite, x: number, z: number): Station {
   return best;
 }
 
-function spotRow(
-  site: OasisSite,
-  from: number,
-  to: number,
-  spacing: number,
-  lateral: number,
-  high: number,
-  gain: number,
-  reach: number,
-): void {
-  const span = (to - from + site.length) % site.length;
-  for (let along = 0; along <= span; along += spacing) {
-    const station = site.at((from + along) % site.length);
-    const x = station.x + station.lx * lateral;
-    const z = station.z + station.lz * lateral;
-    const toward = lateral > 0 ? -4 : 4;
-    const ground = station.y;
-    site.spots.push({
-      head: [x, ground + high, z],
-      aim: [x + station.lx * toward, ground, z + station.lz * toward],
-      gain,
-      reach,
-    });
-  }
-}
-
 function placedRows(site: OasisSite): void {
   for (const row of plan.rows) {
     const [ax = 0, az = 0] = row.from;
@@ -283,27 +271,6 @@ function gardens(site: OasisSite): void {
 }
 
 export const oasisLightParts: (site: OasisSite) => Part[] = (site) => {
-  const pit = site.track.pitLane;
-  spotRow(
-    site,
-    pit.entry,
-    pit.exit,
-    pitSpacing,
-    pitLateral,
-    pitHigh,
-    lampGains.pit,
-    22,
-  );
-  spotRow(
-    site,
-    pit.entry,
-    pit.exit,
-    paddockSpacing,
-    paddockLateral,
-    paddockHigh,
-    lampGains.lot,
-    40,
-  );
   placedRows(site);
   gardens(site);
   return [];
