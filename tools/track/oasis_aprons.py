@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw
-from scipy.ndimage import distance_transform_edt, gaussian_filter, gaussian_filter1d, map_coordinates
+from scipy.ndimage import binary_closing, distance_transform_edt, gaussian_filter, gaussian_filter1d, map_coordinates
 
 REACH = 120
 FOLD = 5412
@@ -119,6 +119,31 @@ def exit_bands(track, rows, lateral, beyond, b, c):
         c[..., 0][red | blue] = 255
 
 
+WORLD_CELL = 0.2
+
+
+def world_paint(paints, box, path):
+    x0, z0, x1, z1 = box
+    w, h = int((x1 - x0) / WORLD_CELL), int((z1 - z0) / WORLD_CELL)
+    rgb = np.zeros((h, w, 3), np.uint8)
+    cover = np.zeros((h, w), bool)
+    for paint in paints:
+        mask = np.zeros((h, w), bool)
+        for ring in paint["rings"]:
+            col = (np.asarray(ring[0::2]) - x0) / WORLD_CELL
+            row = (np.asarray(ring[1::2]) - z0) / WORLD_CELL
+            image = Image.new("1", (w, h), 0)
+            ImageDraw.Draw(image).polygon(list(zip(col, row)), fill=1)
+            mask ^= np.asarray(image)
+        rgb[mask] = paint["colour"]
+        cover |= mask
+    nearest = distance_transform_edt(~cover, return_distances=False, return_indices=True)
+    rgb = rgb[nearest[0], nearest[1]]
+    cover = binary_closing(cover, np.ones((5, 5), bool))
+    alpha = (cover * 255).astype(np.uint8)
+    Image.fromarray(np.dstack((rgb, alpha))).save(path, optimize=True)
+
+
 def build(root):
     track = json.loads((root / "track.json").read_text())
     surface = json.loads((root / "source" / "runoff.json").read_text())
@@ -172,6 +197,8 @@ def build(root):
     for pixels, name, fold in ((a, "apron_a", FOLD), (b, "apron_b", FOLD), (c, "apron_c", FOLD)):
         folded = np.hstack((pixels[:fold], pixels[fold:]))
         Image.fromarray(folded).save(out / f"{name}.png", optimize=True)
+    placed = json.loads((root / "surface.json").read_text())["mosaic"]
+    world_paint([p for p in surface["paint"] if p.get("world")], placed["box"], out / "mosaic.png")
 
 
 if __name__ == "__main__":

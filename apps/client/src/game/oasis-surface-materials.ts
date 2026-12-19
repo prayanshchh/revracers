@@ -27,7 +27,7 @@ function gridYellow() {
 }
 
 export function oasisSurfaceMaterials(look: OasisLook): AreaMaterials {
-  const { base, maps, soil, gravel, sky } = look;
+  const { base, maps, soil, sky } = look;
   const kerb = base["track road kerb"];
   if (kerb) kerb.userData["kerb"] = kerbPaint;
   const ground = {
@@ -45,7 +45,7 @@ export function oasisSurfaceMaterials(look: OasisLook): AreaMaterials {
     special: { "track oasis road dust": roadDustMaterial() },
     decorate: {
       "track desert sand": (made) => {
-        const zones = shadeOasisGround(made, ground, gravel);
+        const zones = shadeOasisGround(made, ground);
         wetRunoff(made, sky, zones.sealed, zones.gravel, 0.32);
       },
       "track road asphalt": (made) => {
