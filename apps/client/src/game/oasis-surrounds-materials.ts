@@ -1,6 +1,7 @@
 import * as THREE from "three/webgpu";
 import {
   abs,
+  cameraPosition,
   float,
   floor,
   fract,
@@ -14,6 +15,7 @@ import {
   uv,
   vec2,
   vec3,
+  vec4,
 } from "three/tsl";
 import { lawnMaterial, lotMaterial, roadMaterial } from "./desert-ground.ts";
 import type { AreaMaterials, OasisLook } from "./oasis-site.ts";
@@ -147,6 +149,56 @@ function yardMaterial(grain: THREE.Texture): THREE.MeshStandardNodeMaterial {
   return material;
 }
 
+function groundDetailMaterial(): THREE.MeshBasicNodeMaterial {
+  const material = new THREE.MeshBasicNodeMaterial({
+    side: THREE.DoubleSide,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.MultiplyBlending,
+    premultipliedAlpha: true,
+  });
+  material.name = "oasis ground detail";
+  material.toneMapped = false;
+  material.fog = false;
+  const place = uv();
+  const at = (scale: number, seed: number) =>
+    mx_noise_float(vec3(place.x, place.y, seed).mul(scale));
+  const broad = at(1 / 340, 1)
+    .mul(0.6)
+    .add(at(1 / 110, 2).mul(0.4));
+  const fine = at(1 / 23, 3);
+  const tone = mix(
+    vec3(0.8, 0.74, 0.66),
+    vec3(1.08, 1.07, 1.05),
+    smoothstep(-0.45, 0.45, broad.add(fine.mul(0.3))),
+  );
+  const lane = abs(at(1 / 260, 4).add(at(1 / 37, 5).mul(0.03)));
+  const ruts = smoothstep(0.006, 0.002, abs(lane.sub(0.012))).add(
+    smoothstep(0.006, 0.002, abs(lane.sub(0.03))),
+  );
+  const rut = ruts.mul(step(0, at(1 / 500, 6))).clamp(0, 1);
+  const rock = smoothstep(0.38, 0.48, at(1 / 70, 7)).mul(
+    smoothstep(0.05, 0.25, at(1 / 400, 8)),
+  );
+  const pebble = at(1.3, 9).mul(0.5).add(0.5);
+  const stone = mix(vec3(0.42, 0.4, 0.38), vec3(0.8, 0.76, 0.7), pebble);
+  const scrub = smoothstep(0.5, 0.7, at(1 / 9, 10)).mul(0.16);
+  const detail = mix(
+    mix(tone.mul(float(1).sub(scrub)), vec3(0.74, 0.7, 0.64), rut),
+    stone,
+    rock,
+  );
+  const fade = smoothstep(
+    3200,
+    1200,
+    positionWorld.sub(cameraPosition).length(),
+  )
+    .mul(uv(1).x)
+    .clamp(0, 1);
+  material.colorNode = vec4(mix(vec3(1), detail, fade), 1);
+  return material;
+}
+
 function racewayMaterial(grain: THREE.Texture): THREE.MeshStandardNodeMaterial {
   const material = new SkyLitMaterial();
   material.name = "oasis raceway";
@@ -190,6 +242,7 @@ export function oasisSurroundMaterials(look: OasisLook): AreaMaterials {
       "track oasis facade": facadeMaterial(),
       "track oasis raceway": racewayMaterial(look.maps.asphalt),
       "track oasis yard": yardMaterial(look.maps.pavement),
+      "track oasis ground detail": groundDetailMaterial(),
       "track lot asphalt": lotMaterial(),
       "track service road": roadMaterial(look.soil),
       "track desert lawn": lawnMaterial(look.maps.grass),
