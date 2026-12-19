@@ -83,6 +83,7 @@ export interface SkyLook {
   milk: readonly [number, number, number];
   photo: Rgb;
   sunlight?: Rgb;
+  overcast?: { sky: Rgb; diffuse: Rgb };
   sun: number;
   exposure: number;
 }

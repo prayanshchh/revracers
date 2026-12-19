@@ -16,6 +16,7 @@ export const oasisNight: NightLook = {
 };
 
 export const oasisDay: DayLook = {
+  overcast: { sky: [0.38, 0.41, 0.493], diffuse: [1.76, 1.89, 1.96] },
   path: { latitude: 26.03, declination: 5.7, highest: 69.67 },
   tint: [0.61, 0.95, 1.33],
   haze: [0.89, 1.17, 0.37],
@@ -54,11 +55,11 @@ export const oasisDay: DayLook = {
       air: [1.09, 0.97, 0.94],
     },
     dusk: {
-      photo: [0.71, 0.74, 1.12],
-      sunlight: [1.27, 0.86, 0.61],
+      photo: [2.09, 1.67, 1.25],
+      sunlight: [1.08, 1.08, 0.96],
       sun: 1.08,
       air: [1.23, 0.85, 0.86],
-      exposure: 0.82,
+      exposure: 1.5,
       visibility: 2600,
     },
     dawn: {
