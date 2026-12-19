@@ -801,7 +801,13 @@ function floodlight(kit: Kit, shape: MainShape, a: number, d: number) {
   const { frame } = shape;
   const hang = roofAt(shape, a, d, -1.0);
   const h = hang[1] - frame.origin[1];
-  kit.beam(roofAt(shape, a, d, -0.3), hang, 0.06, dark);
+  for (const side of [-0.29, 0.29]) {
+    const anchor = roofAt(shape, a + side, d);
+    const pin = local(frame, a + side, d, h - 0.21);
+    kit.beam(anchor, pin, 0.054, dark);
+    kit.beam(pin, hang, 0.048, galvanised);
+    kit.block(anchor, [0.09, 0.041, 0.108], axesOf(frame), galvanised);
+  }
   kit.block(
     local(frame, a, d, h - 0.25),
     [0.32, 0.22, 0.4],
