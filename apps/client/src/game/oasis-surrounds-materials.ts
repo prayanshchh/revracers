@@ -1,38 +1,151 @@
 import * as THREE from "three/webgpu";
-import { vec3 } from "three/tsl";
 import {
-  facadeMaterial,
-  lawnMaterial,
-  lotMaterial,
-  roadMaterial,
-  skylineMaterial,
-} from "./desert-ground.ts";
+  abs,
+  float,
+  floor,
+  fract,
+  mix,
+  mx_noise_float,
+  positionWorld,
+  sin,
+  smoothstep,
+  step,
+  texture,
+  uv,
+  vec2,
+  vec3,
+} from "three/tsl";
+import { lawnMaterial, lotMaterial, roadMaterial } from "./desert-ground.ts";
 import type { AreaMaterials, OasisLook } from "./oasis-site.ts";
-import { villageCentre } from "./oasis-village.ts";
+import { SkyLitMaterial } from "./sky-ambient.ts";
 import { cityGlow } from "./street-city.ts";
-import { wheelMesh } from "./street-landmarks.ts";
 
 const serviceWindow: [number, number, number] = [0.32, 0.25, 0.17];
+const storey = 3.9;
+const bay = 3.4;
+const ribPitch = 0.9;
+const raceTile = 6;
+
+function hash(value: THREE.Node<"float">) {
+  return fract(sin(value.mul(12.9898)).mul(43758.5453));
+}
+
+function facadeMaterial(): THREE.MeshStandardNodeMaterial {
+  const material = new SkyLitMaterial({ side: THREE.DoubleSide });
+  material.name = "oasis facade";
+  const u = uv().x;
+  const v = uv().y;
+  const tag = uv(2).y;
+  const code = floor(tag.div(100).add(0.001));
+  const top = tag.sub(code.mul(100));
+  const is = (n: number) => step(abs(code.sub(n)), float(0.5));
+  const base = vec3(uv(1).x, uv(1).y, uv(2).x);
+  const mottle = mx_noise_float(positionWorld.mul(0.37)).mul(0.07).add(1);
+  const level = fract(v.div(storey));
+  const column = fract(u.div(bay));
+  const placeSeed = floor(positionWorld.x.mul(0.02)).add(
+    floor(positionWorld.z.mul(0.02)).mul(31.7),
+  );
+  const cell = floor(u.div(bay))
+    .add(floor(v.div(storey)).mul(57.3))
+    .add(placeSeed);
+  const roll = hash(cell);
+  const wall = is(1);
+  const zone = step(0.8, v).mul(step(v, top.sub(1.3)));
+  const pane = step(0.3, level)
+    .mul(step(level, 0.64))
+    .mul(step(0.32, column))
+    .mul(step(column, 0.68))
+    .mul(zone)
+    .mul(wall);
+  const reveal = step(0.26, level)
+    .mul(step(level, 0.68))
+    .mul(step(0.29, column))
+    .mul(step(column, 0.71))
+    .mul(zone)
+    .mul(wall)
+    .sub(pane);
+  const streakSeed = hash(floor(u.mul(1.7)).add(placeSeed));
+  const streak = smoothstep(top, top.sub(3.2), v)
+    .mul(streakSeed)
+    .mul(0.16)
+    .mul(wall);
+  const plinth = step(v, 0.5).mul(0.26).mul(wall);
+  const splash = smoothstep(1.4, 0, v).mul(0.12).mul(wall);
+  const rib = smoothstep(0.32, 0.5, abs(fract(u.div(ribPitch)).sub(0.5))).mul(
+    0.18,
+  );
+  const joint = step(fract(v.div(3)), 0.03).mul(0.12);
+  const clad = is(2).mul(rib.add(joint));
+  const shade = float(1).sub(streak).sub(plinth).sub(splash).sub(clad);
+  const glass = vec3(0.04, 0.046, 0.052);
+  const surface = mix(
+    mix(
+      base.mul(mottle).mul(shade.max(0.2)),
+      base.mul(0.55),
+      reveal.clamp(0, 1),
+    ),
+    glass,
+    pane,
+  );
+  const lit = step(0.6, roll).mul(pane);
+  const warm = mix(vec3(1, 0.74, 0.45), vec3(0.86, 0.9, 1), step(0.88, roll));
+  material.colorNode = surface;
+  material.roughnessNode = mix(
+    mix(float(0.88), float(0.45), is(2)),
+    float(0.12),
+    pane,
+  );
+  material.emissiveNode = warm
+    .mul(lit.mul(0.85))
+    .add(base.mul(is(4).mul(6)))
+    .mul(cityGlow)
+    .add(base.mul(is(6).mul(9)));
+  return material;
+}
+
+function racewayMaterial(grain: THREE.Texture): THREE.MeshStandardNodeMaterial {
+  const material = new SkyLitMaterial();
+  material.name = "oasis raceway";
+  const along = uv().x;
+  const lateral = uv().y;
+  const half = uv(1).x;
+  const karting = uv(1).y;
+  const edge = abs(lateral);
+  const asphalt = texture(
+    grain,
+    vec2(positionWorld.x, positionWorld.z).div(raceTile),
+  ).rgb;
+  const line = step(half.sub(0.75), edge)
+    .mul(step(edge, half.sub(0.45)))
+    .mul(float(1).sub(karting));
+  const kerb = step(half.sub(1), edge).mul(karting);
+  const stripe = step(0.5, fract(along.div(1.4)));
+  const dust = smoothstep(half.sub(0.4), half, edge).mul(0.35);
+  const road = mix(
+    asphalt.mul(vec3(0.5, 0.52, 0.55)),
+    vec3(0.42, 0.37, 0.3),
+    dust,
+  );
+  const kerbPaint = mix(vec3(0.5, 0.03, 0.03), vec3(0.72, 0.71, 0.68), stripe);
+  material.colorNode = mix(
+    mix(road, vec3(0.7, 0.7, 0.68), line),
+    kerbPaint,
+    kerb,
+  );
+  material.roughnessNode = float(0.9);
+  return material;
+}
 
 export function oasisLandmarks(): THREE.Object3D {
-  const wheel = wheelMesh({
-    x: 0,
-    y: 0,
-    z: 0,
-    diameter: 136,
-    height: 146,
-    turn: -Math.atan2(4, 3),
-  });
-  wheel.scale.setScalar(0.4);
-  wheel.position.set(...villageCentre);
-  return wheel;
+  return new THREE.Group();
 }
 
 export function oasisSurroundMaterials(look: OasisLook): AreaMaterials {
   return {
     special: {
-      "track dune skyline": skylineMaterial(),
-      "track scenery facade": facadeMaterial(),
+      "track oasis facade": facadeMaterial(),
+      "track oasis raceway": racewayMaterial(look.maps.asphalt),
       "track lot asphalt": lotMaterial(),
       "track service road": roadMaterial(look.soil),
       "track desert lawn": lawnMaterial(look.maps.grass),

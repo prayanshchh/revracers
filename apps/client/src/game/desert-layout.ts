@@ -254,7 +254,7 @@ export function overheads(
   ];
 }
 
-export function surroundings(
+function surroundings(
   list: Station[],
   length: number,
   venue: DesertVenue,
