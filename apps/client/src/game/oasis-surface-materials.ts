@@ -3,6 +3,7 @@ import { vec3 } from "three/tsl";
 import type { AreaMaterials, OasisLook } from "./oasis-site.ts";
 import { oasisGroundFiles, shadeOasisGround } from "./oasis-surface-ground.ts";
 import { padMaterial } from "./oasis-surface-pads.ts";
+import { racingLine, roadAge, roadDustMaterial } from "./oasis-surface-road.ts";
 import { floodSheen } from "./pavement.ts";
 import { wetRunoff } from "./road.ts";
 import type { KerbPaint } from "./track-surface.ts";
@@ -15,8 +16,18 @@ const kerbPaint: KerbPaint = {
   white: [0.71, 0.7, 0.63],
 };
 
+function gridYellow() {
+  return new THREE.MeshStandardMaterial({
+    color: new THREE.Color().setRGB(0.68, 0.46, 0.03),
+    roughness: 0.72,
+    polygonOffset: true,
+    polygonOffsetFactor: 2,
+    polygonOffsetUnits: 4,
+  });
+}
+
 export function oasisSurfaceMaterials(look: OasisLook): AreaMaterials {
-  const { base, maps, soil, gravel, sky } = look;
+  const { base, maps, soil, sky } = look;
   const kerb = base["track road kerb"];
   if (kerb) kerb.userData["kerb"] = kerbPaint;
   const ground = {
@@ -27,17 +38,21 @@ export function oasisSurfaceMaterials(look: OasisLook): AreaMaterials {
     streaks: maps.streaks,
   };
   return {
-    plain: { "track oasis pad paint": padMaterial() },
+    plain: {
+      "track oasis pad paint": padMaterial(),
+      "track grid pit yellow": gridYellow(),
+    },
+    special: { "track oasis road dust": roadDustMaterial() },
     decorate: {
       "track desert sand": (made) => {
-        const zones = shadeOasisGround(made, ground, gravel);
+        const zones = shadeOasisGround(made, ground);
         wetRunoff(made, sky, zones.sealed, zones.gravel, 0.32);
       },
       "track road asphalt": (made) => {
         if (made.colorNode)
-          made.colorNode = (made.colorNode as THREE.Node<"vec3">).mul(
-            vec3(...roadTone),
-          );
+          made.colorNode = roadAge(
+            (made.colorNode as THREE.Node<"vec3">).mul(vec3(...roadTone)),
+          ).mul(racingLine());
         made.emissiveNode = vec3(0.014, 0.016, 0.018).mul(
           floodSheen(maps.pavement),
         );

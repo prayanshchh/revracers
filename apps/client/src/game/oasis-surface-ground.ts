@@ -14,15 +14,17 @@ import {
 import apronAUrl from "../../../../content/tracks/pearl-oasis/textures/apron_a.png?url";
 import apronBUrl from "../../../../content/tracks/pearl-oasis/textures/apron_b.png?url";
 import apronCUrl from "../../../../content/tracks/pearl-oasis/textures/apron_c.png?url";
+import mosaicUrl from "../../../../content/tracks/pearl-oasis/textures/mosaic.png?url";
+import surface from "../../../../content/tracks/pearl-oasis/surface.json";
 import { paintedFinish } from "./pavement.ts";
 import { releaseOnceUploaded } from "./preload.ts";
-import { gravelBed, type GravelMaps, screenBump } from "./track-surface.ts";
+import { screenBump } from "./track-surface.ts";
 
 type Node = THREE.Node<"float">;
 type Node3 = THREE.Node<"vec3">;
 type Rgb = [number, number, number];
 
-export const oasisGroundFiles = [apronAUrl, apronBUrl, apronCUrl];
+export const oasisGroundFiles = [apronAUrl, apronBUrl, apronCUrl, mosaicUrl];
 
 const reach = 120;
 const fold = 5412;
@@ -31,10 +33,12 @@ const chalk: Rgb = [0.52, 0.42, 0.29];
 const ochre: Rgb = [0.4, 0.31, 0.2];
 const crust: Rgb = [0.58, 0.49, 0.36];
 const runoffAsphalt: Rgb = [0.115, 0.125, 0.105];
-const cream: Rgb = [0.66, 0.58, 0.32];
+const cream: Rgb = [0.71, 0.61, 0.33];
 const turfGreen: Rgb = [0.035, 0.1, 0.02];
 const rubberBlack: Rgb = [0.035, 0.036, 0.034];
-const gravelTone: Rgb = [0.85, 0.74, 0.6];
+const stripRed: Rgb = [0.47, 0.016, 0.042];
+const stripWhite: Rgb = [0.71, 0.7, 0.63];
+const stripBlock = 5;
 const grainTile = 3.1;
 const grainMean = 0.0144;
 
@@ -69,9 +73,41 @@ function strip(lateral: Node, s: Node) {
   );
 }
 
+function placedPaint(map: THREE.Texture, paint: Node3): Node3 {
+  const [x0, z0, x1, z1] = surface.mosaic.box as [
+    number,
+    number,
+    number,
+    number,
+  ];
+  const at = uv()
+    .mul(3)
+    .sub(vec2(x0, z0))
+    .div(vec2(x1 - x0, z1 - z0));
+  const tile = texture(map, at.clamp(0, 1));
+  const inside = step(0, at.x)
+    .mul(step(at.x, 1))
+    .mul(step(0, at.y))
+    .mul(step(at.y, 1));
+  return mix(paint, tile.rgb, tile.a.mul(inside));
+}
+
 function edge(mask: Node): Node {
   const soft = fwidth(mask).max(0.03);
   return smoothstep(float(0.5).sub(soft), float(0.5).add(soft), mask);
+}
+
+function flatStrip(paint: Node3, s: Node): Node3 {
+  const key = smoothstep(0.12, 0.28, paint.x.sub(paint.y.mul(4)));
+  const phase = s.div(stripBlock).fract();
+  const soft = fwidth(s.div(stripBlock)).max(1e-4);
+  const white = smoothstep(
+    float(0.5).sub(soft),
+    float(0.5).add(soft),
+    phase,
+  ).mul(smoothstep(float(1).sub(soft.mul(2)), float(1), phase).oneMinus());
+  const blocks = mix(vec3(...stripRed), vec3(...stripWhite), white);
+  return mix(paint, blocks, key);
 }
 
 function desert(soil: THREE.Texture) {
@@ -104,10 +140,10 @@ function desert(soil: THREE.Texture) {
 export function shadeOasisGround(
   made: THREE.MeshStandardNodeMaterial,
   maps: OasisGroundMaps,
-  gravel: GravelMaps,
 ): { sealed: Node; gravel: Node } {
   const a = load(apronAUrl, false);
   const b = load(apronBUrl, true);
+  const placed = load(mosaicUrl, true);
   const c = load(apronCUrl, false);
   const lateral = uv(1).x;
   const s = uv(1).y;
@@ -115,7 +151,7 @@ export function shadeOasisGround(
   const within = step(lateral.abs(), reach - 0.5);
   const surface = texture(a, at).mul(within);
   const extra = texture(c, at).mul(within);
-  const paint = texture(b, at).rgb;
+  const paint = placedPaint(placed, texture(b, at).rgb);
   const world = positionWorld.xy;
   const grain = texture(maps.grain, world.div(grainTile))
     .rgb.dot(vec3(1 / 3))
@@ -159,7 +195,7 @@ export function shadeOasisGround(
     );
   cover(sealedCream, worn(vec3(...cream)), 0.82, finish.relief.mul(0.5));
   const mural = edge(extra.r);
-  cover(mural, worn(paint), 0.8, finish.relief.mul(0.5));
+  cover(mural, worn(flatStrip(paint, s)), 0.8, finish.relief.mul(0.5));
   const sealed = asphalt.max(sealedCream).max(mural);
   const marks = texture(maps.streaks, vec2(lateral.div(0.9), s.div(23))).r;
   const rubber = extra.b
@@ -168,13 +204,8 @@ export function shadeOasisGround(
     .mul(0.75);
   colour = mix(colour, vec3(...rubberBlack), rubber);
   roughness = mix(roughness, float(0.6), rubber);
-  const bed = gravelBed(gravel, extra.g, lateral, s);
-  const stones = bed.cover.mul(within);
-  colour = mix(colour, bed.colour.mul(vec3(...gravelTone)), stones);
-  relief = mix(relief, bed.relief, stones);
-  roughness = mix(roughness, bed.roughness, stones);
   made.colorNode = colour;
   made.normalNode = screenBump(relief, 1);
   made.roughnessNode = roughness;
-  return { sealed: sealed.mul(stones.oneMinus()), gravel: stones };
+  return { sealed, gravel: float(0) };
 }

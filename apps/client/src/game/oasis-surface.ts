@@ -1,6 +1,7 @@
 import { terrain } from "./desert-layout.ts";
 import type { LaneEdges } from "./desert-pitlane.ts";
 import { apronLettering } from "./oasis-aprons.ts";
+import { roadDust } from "./oasis-surface-road.ts";
 import type { OasisSite } from "./oasis-site.ts";
 import { pitMarkings, pitSign, wallAt } from "./street-layout.ts";
 import {
@@ -8,16 +9,29 @@ import {
   closedRows,
   edgeLines,
   kerbs,
-  markings,
   type Part,
   place,
+  rectangle,
   road,
   type Station,
+  stationAt,
   up,
 } from "./training-layout.ts";
 
 const columnSpacing = 8;
-const beyondWall = 6;
+const timingLineWidth = 0.4;
+const poleLine = 246.3;
+const poleLineWidth = 0.2;
+const edgeLine = 0.25;
+const box = {
+  half: 1.3,
+  leg: 1,
+  bar: 0.15,
+  nose: 2.6,
+  ahead: 0.5,
+  yellow: 0.12,
+};
+const beyondWall = 1.5;
 const sink = -0.003;
 
 function band(
@@ -70,12 +84,75 @@ function runoffGround(site: OasisSite, edges: LaneEdges): Part {
   return mesh.part("verge", "track desert sand");
 }
 
+type Span = [number, number];
+
+function fullWidth(site: OasisSite, s: number, width: number): [Span, Span] {
+  const span = stationAt(site.list, site.track.length, s).half - edgeLine;
+  return [
+    [s - width / 2, s + width / 2],
+    [-span, span],
+  ];
+}
+
+function gridBoxes(site: OasisSite) {
+  const white: [Span, Span][] = [];
+  const yellow: [Span, Span][] = [];
+  for (const slot of site.track.grid) {
+    const front = slot.distance + box.nose;
+    const [l, r] = [slot.offset - box.half, slot.offset + box.half];
+    white.push([
+      [front - box.bar, front],
+      [l, r],
+    ]);
+    for (const side of [l, r - box.bar])
+      white.push([
+        [front - box.leg, front - box.bar],
+        [side, side + box.bar],
+      ]);
+    const line = front + box.ahead;
+    yellow.push([
+      [line, line + box.yellow],
+      [l, r],
+    ]);
+  }
+  return { white, yellow };
+}
+
+function paintParts(
+  site: OasisSite,
+  sets: [string, string, [Span, Span][]][],
+): Part[] {
+  return sets.map(([name, material, list]) => {
+    const builder = new Builder(1);
+    for (const [along, across] of list)
+      rectangle(builder, site.list, site.track.length, along, across);
+    return builder.part(name, material);
+  });
+}
+
+function oasisMarkings(site: OasisSite): Part[] {
+  const { white, yellow } = gridBoxes(site);
+  return paintParts(site, [
+    [
+      "markings",
+      "track road paint",
+      [
+        fullWidth(site, 0, timingLineWidth),
+        fullWidth(site, poleLine, poleLineWidth),
+        ...white,
+      ],
+    ],
+    ["grid lines", "track grid pit yellow", yellow],
+  ]);
+}
+
 export function oasisSurfaceParts(site: OasisSite): Part[] {
   const { list, track, edges } = site;
   return [
     road(list, track),
     edgeLines(list, track),
-    markings(list, track),
+    roadDust(site),
+    ...oasisMarkings(site),
     pitMarkings(list, track, false),
     kerbs(list, track),
     runoffGround(site, edges),
