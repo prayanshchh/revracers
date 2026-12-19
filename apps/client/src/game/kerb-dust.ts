@@ -76,7 +76,7 @@ const runoffKind: PuffKind = {
   start: 0.1,
   peak: [0.3, 0.6],
   life: [0.25, 0.5],
-  alpha: [0.14, 0.22],
+  alpha: [0.1, 0.16],
   carry: [0.15, 0.45],
   thrown: [0.4, 2],
   up: [0.4, 1.2],
