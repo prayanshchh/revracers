@@ -229,5 +229,40 @@
       "back": 26,
       "face": "left"
     }
-  ]
+  ],
+  "cushions": [
+    {
+      "from": [11.9, -482.8],
+      "to": [77.2, -442.7],
+      "side": "left",
+      "design": "courier yellow"
+    },
+    {
+      "from": [773.8, -336.9],
+      "to": [730.2, -271.3],
+      "side": "left",
+      "design": "energy blue"
+    },
+    {
+      "from": [261.8, -285.7],
+      "to": [209.3, -303.2],
+      "side": "right",
+      "design": "cruise navy"
+    },
+    {
+      "from": [191.2, 413.1],
+      "to": [283.5, 406.3],
+      "side": "right",
+      "design": "crypto navy"
+    },
+    {
+      "from": [14.4, 713.7],
+      "to": [-25.5, 661.4],
+      "side": "left",
+      "design": "flag navy"
+    }
+  ],
+  "panels": {
+    "every": 260
+  }
 }

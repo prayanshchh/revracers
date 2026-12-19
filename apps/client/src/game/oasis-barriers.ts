@@ -1,7 +1,13 @@
 import plan from "../../../../content/tracks/pearl-oasis/barriers.json";
 import layout from "../../../../content/tracks/pearl-oasis/textures/boards/boards.json";
 import type { OasisSite } from "./oasis-site.ts";
-import { barrierBody, beam, spanRows, wallAt } from "./street-layout.ts";
+import {
+  barrierBody,
+  beam,
+  facing,
+  spanRows,
+  wallAt,
+} from "./street-layout.ts";
 import {
   box,
   Builder,
@@ -63,6 +69,9 @@ const signFlare = 0.26;
 const screenWide = 9;
 const screenTall = 4.5;
 const screenLift = 2.6;
+const cushionDepth = 1.25;
+const lightWide = 1.1;
+const lightTall = 0.7;
 
 const panelTall = layout.panel[1] ?? 256;
 const rowOf = (name: string) => Math.max(0, layout.rows.indexOf(name));
@@ -175,12 +184,13 @@ function boardStrip(
   design: string,
   start: number,
   end: number,
+  standoff = boardStandoff,
 ): void {
   const { sign } = run;
   const row = rowOf(design);
   const first = builder.count;
   for (const station of rows) {
-    const wall = run.lateral(station) - boardStandoff;
+    const wall = run.lateral(station) - standoff;
     const normal = outward(station, -sign);
     const u = (sign > 0 ? station.s - start : end - station.s) / boardLength;
     for (const height of [boardLow, boardHigh])
@@ -192,7 +202,7 @@ function boardStrip(
   const top = builder.count;
   for (const station of rows) {
     const wall = run.lateral(station);
-    for (const distance of [wall - boardStandoff, wall + 0.02])
+    for (const distance of [wall - standoff, wall + 0.02])
       builder.vertex(place(station, sign * distance, boardHigh), up, fill(row));
   }
   builder.grid(rows.length, 2, top, sign < 0);
@@ -548,6 +558,102 @@ function screens(site: OasisSite, steel: Builder, glow: Builder): void {
   }
 }
 
+function cushionEnd(
+  builder: Builder,
+  station: Station,
+  run: Run,
+  ahead: number,
+  row: number,
+) {
+  const wall = run.lateral(station);
+  const forward = [-station.lz * ahead, 0, station.lx * ahead];
+  facing(
+    builder,
+    [
+      place(station, run.sign * (wall - cushionDepth), 0),
+      place(station, run.sign * wall, 0),
+      place(station, run.sign * wall, boardHigh),
+      place(station, run.sign * (wall - cushionDepth), boardHigh),
+    ],
+    forward,
+    [fill(row), fill(row), fill(row), fill(row)],
+  );
+}
+
+function cushions(builder: Builder, site: OasisSite): void {
+  for (const cushion of plan.cushions) {
+    const sign = cushion.side === "left" ? 1 : -1;
+    const run = site.runs.find((r) => r.sign === sign && !r.backed);
+    if (!run) continue;
+    const from = nearest(site.list, cushion.from).s;
+    const span = wrap(nearest(site.list, cushion.to).s - from, site.length);
+    const rows = spanRows(site.list, site.length, from, span, 1);
+    const row = rowOf(cushion.design);
+    boardStrip(
+      builder,
+      rows,
+      run,
+      cushion.design,
+      from,
+      from + span,
+      cushionDepth,
+    );
+    const head = rows[0];
+    const tail = rows[rows.length - 1];
+    if (head) cushionEnd(builder, head, run, -1, row);
+    if (tail) cushionEnd(builder, tail, run, 1, row);
+  }
+}
+
+function panelFace(
+  builder: Builder,
+  station: Station,
+  sign: number,
+  wall: number,
+) {
+  const forward = [-station.lz, 0, station.lx];
+  const across = [station.lx, 0, station.lz];
+  const axes = [across, up, forward];
+  const row = rowOf("distance");
+  const at = place(station, sign * (wall + fenceBack - 0.3), fenceKnee - 0.55);
+  box(builder, at, [lightWide / 2, lightTall / 2, 0.09], axes, fill(row));
+  box(
+    builder,
+    at.map(
+      (v, i) =>
+        v + (forward[i] ?? 0) * 0.13 + (i === 1 ? lightTall / 2 + 0.05 : 0),
+    ),
+    [lightWide / 2 + 0.06, 0.03, 0.08],
+    axes,
+    fill(row),
+  );
+  box(
+    builder,
+    place(station, sign * (wall + fenceBack - 0.12), fenceKnee - 0.55),
+    [0.16, 0.05, 0.05],
+    axes,
+    fill(row),
+  );
+}
+
+function panels(builder: Builder, site: OasisSite): void {
+  for (const run of site.runs) {
+    if (run.backed) continue;
+    const rows = runStations(site, run);
+    const from = rows[0]?.s ?? 0;
+    const span = (rows[rows.length - 1]?.s ?? 0) - from;
+    const offset = run.sign > 0 ? 0 : plan.panels.every / 2;
+    for (
+      let along = offset + 40;
+      along < span - 20;
+      along += plan.panels.every
+    ) {
+      const station = stationAt(site.list, site.length, from + along);
+      panelFace(builder, station, run.sign, run.lateral(station));
+    }
+  }
+}
+
 export function oasisBarrierParts(site: OasisSite): Part[] {
   const rails = new Builder(1);
   const posts = new Builder(1);
@@ -570,6 +676,8 @@ export function oasisBarrierParts(site: OasisSite): Part[] {
   bridges(site, steel, printed);
   startBridge(site, printed);
   distanceBoards(site, signs);
+  cushions(printed, site);
+  panels(signs, site);
   screens(site, steel, glow);
   return [
     printed.part("oasis boards", "track oasis boards"),
