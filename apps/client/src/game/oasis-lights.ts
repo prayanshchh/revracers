@@ -269,6 +269,15 @@ function lampMaterial(glow: THREE.Node<"float">): THREE.Material {
   return material;
 }
 
+function haloShape(): THREE.BufferGeometry {
+  const mesh = new THREE.PlaneGeometry(0, 0).rotateX(lampPitch);
+  mesh.boundingSphere = new THREE.Sphere(
+    new THREE.Vector3(),
+    Math.hypot(haloRadius, haloRadius, 0.36),
+  );
+  return mesh;
+}
+
 function haloMaterial(glow: THREE.Node<"float">): THREE.Material {
   const material = new THREE.MeshBasicNodeMaterial({
     transparent: true,
@@ -338,7 +347,7 @@ export const oasisMasts: MastStyle = {
         place: lowerCluster,
       },
       {
-        geometry: () => new THREE.PlaneGeometry(0, 0).rotateX(lampPitch),
+        geometry: haloShape,
         material: (glow) => haloMaterial(glow),
         place: (_, look) => look.clone().multiply(haloOffset),
       },

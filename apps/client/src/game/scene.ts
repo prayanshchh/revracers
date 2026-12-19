@@ -331,6 +331,16 @@ function needsMasts(circuit: Circuit, lamps: number): boolean {
   return lamps > 0 || circuit.night?.permanentMasts === true;
 }
 
+function cullMasts(
+  culler: WorldCuller,
+  circuit: Circuit,
+  lights: Floodlights | null,
+): void {
+  if (!lights || !circuit.night?.permanentMasts) return;
+  for (const mesh of lights.root.children)
+    if (mesh instanceof THREE.InstancedMesh) culler.add(mesh);
+}
+
 function circuitLights(
   circuit: Circuit,
   data: TrackData,
@@ -1112,6 +1122,7 @@ export class Scene {
       venue && needsMasts(circuit, light.lamps)
         ? circuitLights(circuit, gridData, road, frame, start)
         : null;
+    cullMasts(culler, circuit, floodlights);
     const track = new THREE.Group();
     track.add(
       placed,
