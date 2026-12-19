@@ -1,6 +1,7 @@
 import * as THREE from "three/webgpu";
 import {
   float,
+  mx_noise_float,
   sin,
   fwidth,
   mix,
@@ -113,12 +114,19 @@ function flatStrip(paint: Node3, s: Node): Node3 {
 
 function desert(soil: THREE.Texture) {
   const world = positionWorld.xy;
-  const sheet = texture(soil, world.div(241)).toVar();
-  const patch = texture(soil, world.mul(vec2(0.023, 0.017)).add(0.31)).toVar();
+  const zone = mx_noise_float(vec3(world.div(422), 0.76));
+  const dunes = mx_noise_float(vec3(world.mul(vec2(0.0073, 0.012)), 3.46));
+  const warp = world.add(vec2(zone, dunes).mul(vec2(62, 17)));
+  const sheet = texture(soil, warp.div(317)).toVar();
+  const patch = texture(soil, warp.mul(vec2(0.019, 0.013)).add(0.31)).toVar();
   const mid = texture(soil, world.div(9.7)).toVar();
   const chips = texture(soil, world.div(1.31)).toVar();
   const fine = texture(soil, world.div(0.37)).toVar();
-  const mineral = sheet.r.mul(0.55).add(patch.r.mul(0.45));
+  const mineral = sheet.r
+    .mul(0.55)
+    .add(patch.r.mul(0.45))
+    .add(zone.mul(0.41))
+    .add(dunes.mul(0.18));
   const base = mix(
     mix(vec3(...ochre), vec3(...chalk), smoothstep(0.25, 0.7, mineral)),
     vec3(...crust),
@@ -146,7 +154,11 @@ function desert(soil: THREE.Texture) {
     .mul(-0.42)
     .add(1);
   return {
-    colour: base.mul(pigment).mul(ripple).mul(scree),
+    colour: base
+      .mul(pigment)
+      .mul(ripple)
+      .mul(scree)
+      .mul(zone.mul(0.22).add(dunes.mul(0.134)).add(0.98)),
     relief: pebbles.mul(0.07).add(mid.r.sub(0.5).mul(0.02)),
     roughness: float(0.9).sub(smoothstep(0.55, 0.85, patch.a).mul(0.08)),
   };

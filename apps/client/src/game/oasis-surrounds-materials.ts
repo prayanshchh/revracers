@@ -4,6 +4,8 @@ import {
   cameraPosition,
   float,
   floor,
+  fwidth,
+  reflectVector,
   fract,
   mix,
   mx_noise_float,
@@ -17,6 +19,7 @@ import {
   vec3,
   vec4,
 } from "three/tsl";
+import { screenBump } from "./track-surface.ts";
 import { lawnMaterial, lotMaterial, roadMaterial } from "./desert-ground.ts";
 import type { AreaMaterials, OasisLook } from "./oasis-site.ts";
 import { SkyLitMaterial } from "./sky-ambient.ts";
@@ -33,7 +36,9 @@ function hash(value: THREE.Node<"float">) {
   return fract(sin(value.mul(12.9898)).mul(43758.5453));
 }
 
-function facadeMaterial(): THREE.MeshStandardNodeMaterial {
+function facadeMaterial(
+  pavement: THREE.Texture,
+): THREE.MeshStandardNodeMaterial {
   const material = new SkyLitMaterial({ side: THREE.DoubleSide });
   material.name = "oasis facade";
   const u = uv().x;
@@ -47,7 +52,7 @@ function facadeMaterial(): THREE.MeshStandardNodeMaterial {
   const level = fract(v.div(storey));
   const column = fract(u.div(bay));
   const placeSeed = floor(positionWorld.x.mul(0.02)).add(
-    floor(positionWorld.z.mul(0.02)).mul(31.7),
+    floor(positionWorld.y.mul(0.02)).mul(31.7),
   );
   const cell = floor(u.div(bay))
     .add(floor(v.div(storey)).mul(57.3))
@@ -102,17 +107,44 @@ function facadeMaterial(): THREE.MeshStandardNodeMaterial {
   const joint = step(fract(v.div(3)), 0.03).mul(0.12);
   const clad = is(2).mul(rib.add(joint));
   const shade = float(1).sub(streak).sub(plinth).sub(splash).sub(clad);
-  const glass = vec3(0.04, 0.046, 0.052);
+  const x = column.sub(0.5).abs();
+  const pattern = column
+    .mul(10)
+    .add(level.mul(7))
+    .fract()
+    .sub(0.5)
+    .abs()
+    .min(column.mul(10).sub(level.mul(7)).fract().sub(0.5).abs());
+  const fine = smoothstep(0.12, 0.004, fwidth(column));
+  const grille = smoothstep(0.153, 0.063, pattern)
+    .mul(step(roll, 0.36))
+    .mul(fine);
+  const stile = smoothstep(0.019, 0.004, x)
+    .max(smoothstep(0.017, 0.002, level.sub(0.567).abs()))
+    .max(grille);
+  const glass = mix(vec3(0.039, 0.053, 0.069), base.mul(0.71), stile);
+  const grit = texture(pavement, uv().mul(vec2(0.314, 0.27)));
+  const sand = grit.g.sub(0.51).mul(wall).mul(0.37);
+  material.normalNode = screenBump(
+    sand
+      .mul(0.13)
+      .sub(reveal.mul(0.026))
+      .sub(clad.mul(0.12))
+      .sub(pane.mul(0.021)),
+    1,
+  );
   const surface = mix(
     mix(
-      base.mul(mottle).mul(shade.max(0.2)),
+      base.mul(mottle).mul(shade.add(sand).max(0.2)),
       base.mul(0.55),
       reveal.clamp(0, 1),
     ),
     glass,
     pane,
   );
-  const lit = step(0.6, roll).mul(pane);
+  const lit = step(0.55, roll)
+    .mul(pane)
+    .mul(float(1).sub(stile.mul(0.89)));
   const warm = mix(vec3(1, 0.74, 0.45), vec3(0.86, 0.9, 1), step(0.88, roll));
   const solar = is(7);
   const cellU = abs(fract(u.div(1.05)).sub(0.5));
@@ -172,6 +204,7 @@ function yardMaterial(grain: THREE.Texture): THREE.MeshStandardNodeMaterial {
     .mul(grit)
     .mul(float(1).sub(tracks).sub(stain.mul(textured)));
   material.colorNode = base.mul(shade);
+  material.normalNode = screenBump(fine.g.mul(0.038).add(seam.mul(0.16)), 1);
   material.roughnessNode = mix(float(0.92), float(0.7), is(3));
   return material;
 }
@@ -231,10 +264,15 @@ const sodium = vec3(1, 0.46, 0.13);
 function pondMaterial(): THREE.MeshStandardNodeMaterial {
   const material = new SkyLitMaterial();
   material.name = "oasis pond";
-  const ripple = mx_noise_float(
-    vec3(positionWorld.x, positionWorld.z, 0).mul(0.9),
-  ).mul(0.08);
-  material.colorNode = vec3(uv(1).x, uv(1).y, uv(2).x).mul(ripple.add(1));
+  const ripple = mx_noise_float(vec3(positionWorld.xy, 0).mul(0.9)).mul(0.08);
+  const wind = sin(
+    positionWorld.x.mul(21).add(positionWorld.y.mul(6.28)).add(ripple.mul(79)),
+  );
+  const slope = ripple.add(wind.mul(0.019));
+  const fresnel = reflectVector.z.abs().oneMinus().pow(4);
+  const water = vec3(uv(1).x, uv(1).y, uv(2).x).mul(slope.mul(2.5).add(0.95));
+  material.colorNode = mix(water, vec3(0.23, 0.33, 0.42), fresnel.mul(0.73));
+  material.normalNode = screenBump(slope, 0.9);
   material.roughnessNode = float(0.06).add(ripple.abs());
   return material;
 }
@@ -270,10 +308,7 @@ function racewayMaterial(grain: THREE.Texture): THREE.MeshStandardNodeMaterial {
   const half = uv(1).x;
   const karting = uv(1).y;
   const edge = abs(lateral);
-  const asphalt = texture(
-    grain,
-    vec2(positionWorld.x, positionWorld.z).div(raceTile),
-  ).rgb;
+  const asphalt = texture(grain, positionWorld.xy.div(raceTile)).rgb;
   const line = step(half.sub(0.75), edge)
     .mul(step(edge, half.sub(0.45)))
     .mul(float(1).sub(karting));
@@ -299,17 +334,31 @@ export function oasisLandmarks(): THREE.Object3D {
   return new THREE.Group();
 }
 
+function parkingSurface(grain: THREE.Texture) {
+  const material = lotMaterial();
+  const dust = texture(grain, uv().mul(0.31));
+  const tracks = uv().x.div(2.7).fract().sub(0.5).abs().sub(0.289).abs();
+  const smear = smoothstep(0.093, 0.017, tracks)
+    .mul(dust.g)
+    .mul(smoothstep(0.28, 0.06, fwidth(uv().x)));
+  if (material.colorNode)
+    material.colorNode = material.colorNode.mul(
+      dust.r.mul(0.32).add(0.87).sub(smear.mul(0.52)),
+    );
+  material.normalNode = screenBump(dust.g.mul(0.02), 1);
+  return material;
+}
 export function oasisSurroundMaterials(look: OasisLook): AreaMaterials {
   return {
     special: {
-      "track oasis facade": facadeMaterial(),
+      "track oasis facade": facadeMaterial(look.maps.pavement),
       "track oasis raceway": racewayMaterial(look.maps.asphalt),
       "track oasis yard": yardMaterial(look.maps.pavement),
       "track oasis ground detail": groundDetailMaterial(),
       "track oasis lamp pool": lampPoolMaterial(),
       "track oasis pond": pondMaterial(),
       "track oasis lamp bulb": lampBulbMaterial(),
-      "track lot asphalt": lotMaterial(),
+      "track lot asphalt": parkingSurface(look.maps.pavement),
       "track service road": roadMaterial(look.soil),
       "track desert lawn": lawnMaterial(look.maps.grass),
     },
