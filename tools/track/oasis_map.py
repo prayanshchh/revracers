@@ -384,7 +384,7 @@ SUPPORT_CROSS = (
 )
 SUPPORT_WALLS = (((8, 300), (44, 300)), ((53, 300), (75, 300), (75, 392)), ((75, 400), (75, 449), (45, 449)),
                  ((32, 449), (8, 449), (8, 300)))
-SUPPORT_CLEAR = 3.0
+SUPPORT_CLEAR = 5.0
 
 
 def track_zone(frame, margin):
