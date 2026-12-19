@@ -15,6 +15,16 @@ const kerbPaint: KerbPaint = {
   white: [0.71, 0.7, 0.63],
 };
 
+function gridYellow() {
+  return new THREE.MeshStandardMaterial({
+    color: new THREE.Color().setRGB(0.68, 0.46, 0.03),
+    roughness: 0.72,
+    polygonOffset: true,
+    polygonOffsetFactor: 2,
+    polygonOffsetUnits: 4,
+  });
+}
+
 export function oasisSurfaceMaterials(look: OasisLook): AreaMaterials {
   const { base, maps, soil, gravel, sky } = look;
   const kerb = base["track road kerb"];
@@ -27,7 +37,10 @@ export function oasisSurfaceMaterials(look: OasisLook): AreaMaterials {
     streaks: maps.streaks,
   };
   return {
-    plain: { "track oasis pad paint": padMaterial() },
+    plain: {
+      "track oasis pad paint": padMaterial(),
+      "track grid pit yellow": gridYellow(),
+    },
     decorate: {
       "track desert sand": (made) => {
         const zones = shadeOasisGround(made, ground, gravel);
