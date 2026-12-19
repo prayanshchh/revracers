@@ -134,6 +134,8 @@ def build(root):
     reach = np.where(outside, 5.5, 2.5)
     wear = np.exp(-np.maximum(beyond, 0) / reach) * (beyond > 0) * (0.35 + 0.65 * bend[:, None])
     c[..., 2] = np.clip(wear * 255, 0, 255)
+    for masks in (a, c):
+        masks[:] = np.round(masks / 17.0) * 17
     out = root / "textures"
     out.mkdir(exist_ok=True)
     for pixels, name, fold in ((a, "apron_a", FOLD), (b, "apron_b", FOLD), (c, "apron_c", FOLD)):
