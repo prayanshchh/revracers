@@ -53,21 +53,42 @@ function facadeMaterial(): THREE.MeshStandardNodeMaterial {
     .add(floor(v.div(storey)).mul(57.3))
     .add(placeSeed);
   const roll = hash(cell);
-  const wall = is(1);
+  const arched = is(8);
+  const wall = is(1).add(arched);
   const zone = step(0.8, v).mul(step(v, top.sub(1.3)));
-  const pane = step(0.3, level)
+  const square = step(0.3, level)
     .mul(step(level, 0.64))
     .mul(step(0.32, column))
-    .mul(step(column, 0.68))
-    .mul(zone)
-    .mul(wall);
-  const reveal = step(0.26, level)
+    .mul(step(column, 0.68));
+  const squareRim = step(0.26, level)
     .mul(step(level, 0.68))
     .mul(step(0.29, column))
-    .mul(step(column, 0.71))
-    .mul(zone)
-    .mul(wall)
-    .sub(pane);
+    .mul(step(column, 0.71));
+  const across = abs(column.sub(0.5)).mul(bay);
+  const rise = level.mul(storey);
+  const ground = step(v, storey);
+  const half = mix(float(0.62), float(1.15), ground);
+  const spring = mix(float(2.2), float(2.55), ground);
+  const sill = mix(float(1.15), float(0), ground);
+  const capped = (width: THREE.Node<"float">) =>
+    step(sill, rise)
+      .mul(step(across, width))
+      .mul(
+        step(rise, spring).max(
+          step(
+            rise.sub(spring).mul(rise.sub(spring)).add(across.mul(across)),
+            width.mul(width),
+          ),
+        ),
+      );
+  const arch = capped(half);
+  const archRim = capped(half.add(0.14)).sub(arch);
+  const pane = mix(square, arch, arched)
+    .mul(zone.max(ground.mul(arched)))
+    .mul(wall);
+  const reveal = mix(squareRim.sub(square), archRim, arched)
+    .mul(zone.max(ground.mul(arched)))
+    .mul(wall);
   const streakSeed = hash(floor(u.mul(1.7)).add(placeSeed));
   const streak = smoothstep(top, top.sub(3.2), v)
     .mul(streakSeed)
@@ -207,6 +228,17 @@ function groundDetailMaterial(): THREE.MeshBasicNodeMaterial {
 
 const sodium = vec3(1, 0.46, 0.13);
 
+function pondMaterial(): THREE.MeshStandardNodeMaterial {
+  const material = new SkyLitMaterial();
+  material.name = "oasis pond";
+  const ripple = mx_noise_float(
+    vec3(positionWorld.x, positionWorld.z, 0).mul(0.9),
+  ).mul(0.08);
+  material.colorNode = vec3(uv(1).x, uv(1).y, uv(2).x).mul(ripple.add(1));
+  material.roughnessNode = float(0.06).add(ripple.abs());
+  return material;
+}
+
 function lampPoolMaterial(): THREE.MeshBasicNodeMaterial {
   const material = new THREE.MeshBasicNodeMaterial({
     transparent: true,
@@ -275,6 +307,7 @@ export function oasisSurroundMaterials(look: OasisLook): AreaMaterials {
       "track oasis yard": yardMaterial(look.maps.pavement),
       "track oasis ground detail": groundDetailMaterial(),
       "track oasis lamp pool": lampPoolMaterial(),
+      "track oasis pond": pondMaterial(),
       "track oasis lamp bulb": lampBulbMaterial(),
       "track lot asphalt": lotMaterial(),
       "track service road": roadMaterial(look.soil),

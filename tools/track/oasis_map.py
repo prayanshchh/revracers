@@ -404,6 +404,21 @@ def clipped(ring, blocked):
             if piece.area > 20]
 
 
+POND_CLEAR = 4.0
+
+
+def ponds(osm, frame):
+    blocked = track_zone(frame, POND_CLEAR)
+    out = []
+    for way in sorted(osm.shapes.values(), key=lambda w: w["id"]):
+        if way.get("tags", {}).get("natural") != "water":
+            continue
+        ring = ring_of(osm, way)
+        if ring is not None:
+            out += clipped(ring, blocked)
+    return out
+
+
 def support(frame, keep_out):
     blocked = unary_union([track_zone(frame, SUPPORT_CLEAR), built_out(), keep_out])
     yards = [{"kind": kind, "ring": ring} for kind, outline in SUPPORT_YARDS for ring in clipped(outline, blocked)]
@@ -626,6 +641,7 @@ def venue_plan(osm, track):
     venue["tents"] = tents(frame, venue, keep_out)
     venue["raceways"] = raceways(osm, frame)
     venue["support"] = support(frame, keep_out)
+    venue["ponds"] = ponds(osm, frame)
     return venue, frame, keep_out
 
 
@@ -739,6 +755,7 @@ def flora(osm, frame, venue, keep_out, rng):
 def paved_shapes(venue):
     shapes = [LineString(np.array(r["line"]).reshape(-1, 2)).buffer(r["width"] / 2 + 1.5) for r in venue["raceways"]]
     shapes += [Polygon(np.array(b["ring"]).reshape(-1, 2)).buffer(2) for b in venue["buildings"]]
+    shapes += [Polygon(np.array(ring).reshape(-1, 2)).buffer(1.5) for ring in venue.get("ponds", [])]
     return unary_union(shapes) if shapes else None
 
 

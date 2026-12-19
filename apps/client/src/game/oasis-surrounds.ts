@@ -7,13 +7,18 @@ import { oasisBuildings } from "./oasis-surrounds-buildings.ts";
 import { oasisRaceways, type Raceway } from "./oasis-surrounds-raceways.ts";
 import { oasisLampPools } from "./oasis-surrounds-lamps.ts";
 import { oasisGroundDetail } from "./oasis-surrounds-ground.ts";
-import { oasisSupport, type Support } from "./oasis-surrounds-support.ts";
+import {
+  oasisPonds,
+  oasisSupport,
+  type Support,
+} from "./oasis-surrounds-support.ts";
 import type { Part } from "./training-layout.ts";
 
 interface OasisSurrounds {
   raceways?: Raceway[];
   relief?: Relief;
   support?: Support;
+  ponds?: number[][];
 }
 
 export function oasisSurroundParts(site: OasisSite): Part[] {
@@ -32,6 +37,7 @@ export function oasisSurroundParts(site: OasisSite): Part[] {
     ...oasisBuildings(venue.buildings, ground),
     oasisRaceways(extra.raceways ?? [], ground),
     ...oasisSupport(extra.support, ground),
+    ...oasisPonds(extra.ponds ?? [], ground),
     oasisGroundDetail(list, ground),
     ...lotParts(venue.lots ?? [], base, lotLamps),
     ...pavingParts(venue.roads ?? [], venue.lawns ?? [], base, roadLamps, null),

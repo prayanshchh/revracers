@@ -19,6 +19,7 @@ const facadeCode = {
   lamp: 4,
   fabric: 5,
   solar: 7,
+  arched: 8,
 };
 
 const sands: Colour[] = [
@@ -76,10 +77,17 @@ const wallPiece = 40;
 const bowlSteps = 16;
 const bowlReach = 0.78;
 const bowlWall: Colour = [0.6, 0.5, 0.37];
-const bowlSeat: Colour = [0.7, 0.66, 0.6];
-const bowlAisle: Colour = [0.64, 0.6, 0.55];
+const bowlSeat: Colour = [0.78, 0.74, 0.65];
+const bowlAisle: Colour = [0.72, 0.68, 0.6];
 const bowlFloor: Colour = [0.2, 0.2, 0.21];
 const plantReach = 150;
+const archedFrom = 600;
+const aisleEvery = 4;
+const aisleWide = 2;
+const crossAisle = 8;
+const aisleTone: Colour = [0.22, 0.21, 0.2];
+const stageHouse: [number, number, number] = [18, 13, 20];
+const stageRoof: Colour = [0.82, 0.81, 0.78];
 
 export function seeded(index: number): number {
   const x = Math.sin(index * 127.1 + 311.7) * 43758.5453;
@@ -444,10 +452,44 @@ function bowl(
     const inner = shrink(((k + 1) / bowlSteps) * bowlReach);
     const high = top - (building.height - 1) * (k / bowlSteps);
     const low = top - (building.height - 1) * ((k + 1) / bowlSteps);
-    site.terrace(outer, inner, high, k % 2 ? bowlSeat : bowlAisle);
-    site.wall(inner, low, high, bowlSeat, facadeCode.plain);
+    site.terrace(outer, inner, high, k === crossAisle ? aisleTone : bowlSeat);
+    site.wall(inner, low, high, bowlAisle, facadeCode.plain);
+    aisles(site, outer, inner, high);
   }
   site.roof(shrink(bowlReach), base + 1, bowlFloor);
+  const toward = focus.clone().sub(stage).normalize();
+  const house = stage
+    .clone()
+    .add(toward.clone().multiplyScalar(stageHouse[0] / 2));
+  site.block(
+    [house.x, base + stageHouse[1] / 2, house.y],
+    [stageHouse[0], stageHouse[1] + 0.8, stageHouse[2]],
+    toward,
+    bowlWall,
+    facadeCode.stucco,
+  );
+  site.block(
+    [house.x, base + stageHouse[1] + 0.5, house.y],
+    [stageHouse[0] + 2, 0.6, stageHouse[2] + 2],
+    toward,
+    stageRoof,
+    facadeCode.fabric,
+  );
+}
+
+function aisles(site: Site, outer: Vector2[], inner: Vector2[], high: number) {
+  for (let i = 0; i < outer.length; i += aisleEvery) {
+    const a = outer[i];
+    const b = inner[i];
+    if (!a || !b || a.distanceTo(b) < 0.2) continue;
+    const mid = a.clone().add(b).multiplyScalar(0.5);
+    site.block(
+      [mid.x, high + 0.03, mid.y],
+      [a.distanceTo(b), 0.08, aisleWide],
+      b.clone().sub(a).normalize(),
+      aisleTone,
+    );
+  }
 }
 
 function stuccoBlock(
@@ -460,7 +502,14 @@ function stuccoBlock(
   const size = Math.abs(ShapeUtils.area(ring));
   const colour = pick(sands, seeded(seed));
   const top = base + building.height;
-  site.wall(ring, base - sink, top, colour, facadeCode.stucco);
+  const arched = size > archedFrom;
+  site.wall(
+    ring,
+    base - sink,
+    top,
+    colour,
+    arched ? facadeCode.arched : facadeCode.stucco,
+  );
   const service = building.style === "kiosk" && seeded(seed + 3) < 0.5;
   const trim: Colour = service
     ? roofRed
@@ -478,7 +527,7 @@ function stuccoBlock(
       0.05,
     );
   });
-  if (size > 150 && seeded(seed + 7) < crenellatedShare)
+  if (arched || (size > 150 && seeded(seed + 7) < crenellatedShare))
     crenellate(site, ring, top + copingRise, trim);
   const roof = top - parapetDrop;
   site.roof(ring, roof, roofTone);

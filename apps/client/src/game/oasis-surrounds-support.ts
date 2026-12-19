@@ -53,6 +53,10 @@ const wallTone: Colour = [0.5, 0.31, 0.23];
 const copingTone: Colour = [0.66, 0.6, 0.5];
 
 const yardLift = 0.012;
+const pondLift = 0.022;
+const pondRim = 1.8;
+const rimTone: Colour = [0.56, 0.52, 0.44];
+const pondTone: Colour = [0.04, 0.075, 0.06];
 const paintLift = 0.02;
 const crossLift = 0.024;
 const piece = 40;
@@ -330,6 +334,30 @@ function buildWalls(boxes: Boxes, walls: number[][]) {
         new Vector2(line[i * 2] ?? 0, line[i * 2 + 1] ?? 0),
         new Vector2(line[i * 2 + 2] ?? 0, line[i * 2 + 3] ?? 0),
       );
+}
+
+function grown(ring: Vector2[], by: number): Vector2[] {
+  return ring.map((p, i) => {
+    const before = ring[(i + ring.length - 1) % ring.length] ?? p;
+    const after = ring[(i + 1) % ring.length] ?? p;
+    const tangent = after.clone().sub(before).normalize();
+    return p.clone().add(new Vector2(tangent.y, -tangent.x).multiplyScalar(by));
+  });
+}
+
+export function oasisPonds(ponds: number[][], ground: Ground): Part[] {
+  const rim = new Flat(ground);
+  const water = new Flat(ground);
+  for (const flat of ponds) {
+    const ring = ringOf(flat);
+    if (ring.length < 3) continue;
+    rim.polygon(grown(ring, pondRim), yardLift, paint(rimTone, 0));
+    water.polygon(ring, pondLift, paint(pondTone, 0));
+  }
+  return [
+    rim.mesh.part("pond rims", "track oasis yard"),
+    water.mesh.part("ponds", "track oasis pond"),
+  ];
 }
 
 export function oasisSupport(
