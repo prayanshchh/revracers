@@ -27,6 +27,7 @@ import {
 export { carField, carStride, carWheel, frameIndex } from "./frame-layout.ts";
 import {
   carStride,
+  dustStride,
   frameIndex,
   pitStateSize,
   tyreField,
@@ -207,7 +208,8 @@ type Scratch =
   | "tyres"
   | "barrier"
   | "passes"
-  | "sectors";
+  | "sectors"
+  | "dust";
 
 function scratchSizes(cars: number): Record<Scratch, number> {
   return {
@@ -221,6 +223,7 @@ function scratchSizes(cars: number): Record<Scratch, number> {
     barrier: barrierValues,
     passes: passBatch * passFields,
     sectors: fieldSectorsSize(cars),
+    dust: cars * dustStride,
   };
 }
 
@@ -231,6 +234,7 @@ export class Engine {
   private readonly scratch = new Map<Scratch, number>();
   private readonly sizes: Record<Scratch, number>;
   private seat: EngineSeat | null = null;
+  private dustView: Float64Array | null = null;
   private stepper: ((now: number) => void) | null = null;
 
   private constructor(
@@ -766,6 +770,15 @@ export class Engine {
       tyreCondition: wheels(14),
       tyreTread: wheels(18),
     };
+  }
+
+  carsDust(): Float64Array {
+    const pointer = this.memory("dust");
+    this.module._sdCarsDust(pointer, this.carCount);
+    const buffer = this.module.HEAPF64.buffer;
+    if (this.dustView?.buffer !== buffer)
+      this.dustView = new Float64Array(buffer, pointer, this.sizes.dust);
+    return this.swapped(this.dustView, dustStride);
   }
 
   carsGravel(limit: number): Float64Array {

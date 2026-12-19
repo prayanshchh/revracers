@@ -61,6 +61,17 @@ export const carField = {
 
 export const carWheel = { from: 16, stride: 6, yaw: 5 } as const;
 
+export const dustField = {
+  surface: 0,
+  side: 1,
+  edge: 2,
+  slip: 3,
+  load: 4,
+  skid: 5,
+  stride: 6,
+} as const;
+export const dustStride = 4 * dustField.stride;
+
 export const pitStateSize = 7;
 export const aiPit = {
   phase: 0,
