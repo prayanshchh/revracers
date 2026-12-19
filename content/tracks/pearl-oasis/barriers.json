@@ -1,157 +1,237 @@
 {
   "boards": [
     {
-      "at": [-33.5, 587.6],
+      "at": [-33.9, 612.6],
       "side": "left",
       "design": "flag navy"
     },
     {
-      "at": [-0.3, -264.9],
+      "at": [-5.2, -128.8],
       "side": "left",
       "design": "none"
     },
     {
-      "at": [3.8, -384.7],
+      "at": [3.4, -338.7],
       "side": "left",
       "design": "courier yellow"
     },
     {
-      "at": [59.6, -460.2],
+      "at": [48.8, -467.6],
       "side": "left",
-      "design": "energy blue"
+      "design": "hashtag navy"
     },
     {
-      "at": [163.9, -447.5],
+      "at": [150.8, -443.2],
       "side": "left",
       "design": "courier yellow"
     },
     {
-      "at": [774.3, -327.0],
+      "at": [772.6, -319.7],
       "side": "left",
       "design": "energy blue"
     },
     {
-      "at": [579.1, -108.3],
-      "side": "left",
-      "design": "energy blue"
-    },
-    {
-      "at": [283.7, 106.3],
+      "at": [347.2, 25.2],
       "side": "left",
       "design": "cruise navy"
     },
     {
-      "at": [220.6, -311.7],
+      "at": [286.3, -249.7],
+      "side": "left",
+      "design": "none"
+    },
+    {
+      "at": [205.1, -259.6],
       "side": "left",
       "design": "painted blocks"
     },
     {
-      "at": [171.3, 380.2],
+      "at": [172.4, 339.1],
       "side": "left",
       "design": "crypto navy"
     },
     {
-      "at": [399.9, 232.7],
+      "at": [361.3, 314.4],
       "side": "left",
       "design": "none"
     },
     {
-      "at": [667.7, 272.5],
+      "at": [589.9, 225.4],
       "side": "left",
       "design": "courier yellow"
     },
     {
-      "at": [482.2, 454.9],
-      "side": "left",
-      "design": "device red"
-    },
-    {
-      "at": [412.3, 494.1],
-      "side": "left",
-      "design": "courier yellow"
-    },
-    {
-      "at": [255.2, 582.4],
-      "side": "left",
-      "design": "device red"
-    },
-    {
-      "at": [185.4, 621.6],
-      "side": "left",
-      "design": "courier yellow"
-    },
-    {
-      "at": [-33.5, 587.6],
+      "at": [-4.1, 706.7],
       "side": "right",
       "design": "flag navy"
     },
     {
-      "at": [-23.0, 317.4],
-      "side": "right",
-      "design": "flag navy"
-    },
-    {
-      "at": [59.6, -460.2],
-      "side": "right",
-      "design": "flag navy"
-    },
-    {
-      "at": [163.9, -447.5],
-      "side": "right",
-      "design": "courier yellow"
-    },
-    {
-      "at": [774.3, -327.0],
+      "at": [-28.0, 450.7],
       "side": "right",
       "design": "energy blue"
     },
     {
-      "at": [579.1, -108.3],
+      "at": [-24.2, 355.8],
       "side": "right",
-      "design": "device red"
+      "design": "flag navy"
     },
     {
-      "at": [283.7, 106.3],
-      "side": "right",
-      "design": "cruise navy"
-    },
-    {
-      "at": [220.6, -311.7],
-      "side": "right",
-      "design": "watch green"
-    },
-    {
-      "at": [171.3, 380.2],
-      "side": "right",
-      "design": "crypto navy"
-    },
-    {
-      "at": [399.9, 232.7],
+      "at": [-1.3, -229.8],
       "side": "right",
       "design": "none"
     },
     {
-      "at": [667.7, 272.5],
+      "at": [63.1, -453.6],
       "side": "right",
       "design": "courier yellow"
     },
     {
-      "at": [525.8, 430.4],
+      "at": [772.6, -319.7],
+      "side": "right",
+      "design": "energy blue"
+    },
+    {
+      "at": [603.1, -154.3],
       "side": "right",
       "design": "device red"
     },
     {
-      "at": [456.0, 469.6],
+      "at": [347.2, 25.2],
+      "side": "right",
+      "design": "cruise navy"
+    },
+    {
+      "at": [286.3, -249.7],
+      "side": "right",
+      "design": "none"
+    },
+    {
+      "at": [205.1, -259.6],
+      "side": "right",
+      "design": "watch green"
+    },
+    {
+      "at": [172.4, 339.1],
+      "side": "right",
+      "design": "crypto navy"
+    },
+    {
+      "at": [361.3, 314.4],
+      "side": "right",
+      "design": "none"
+    },
+    {
+      "at": [589.9, 225.4],
       "side": "right",
       "design": "courier yellow"
     },
     {
-      "at": [220.3, 602.0],
+      "at": [572.5, 404.5],
+      "side": "left",
+      "design": "device red"
+    },
+    {
+      "at": [562.0, 410.4],
+      "side": "left",
+      "design": "courier yellow"
+    },
+    {
+      "at": [459.1, 468.1],
+      "side": "left",
+      "design": "device red"
+    },
+    {
+      "at": [448.7, 474.0],
+      "side": "left",
+      "design": "courier yellow"
+    },
+    {
+      "at": [337.1, 536.7],
+      "side": "left",
+      "design": "device red"
+    },
+    {
+      "at": [326.6, 542.6],
+      "side": "left",
+      "design": "courier yellow"
+    },
+    {
+      "at": [215.1, 605.5],
+      "side": "left",
+      "design": "device red"
+    },
+    {
+      "at": [204.7, 611.4],
+      "side": "left",
+      "design": "courier yellow"
+    },
+    {
+      "at": [101.6, 668.8],
+      "side": "left",
+      "design": "device red"
+    },
+    {
+      "at": [91.0, 674.5],
+      "side": "left",
+      "design": "courier yellow"
+    },
+    {
+      "at": [616.0, 379.8],
       "side": "right",
       "design": "device red"
     },
     {
-      "at": [150.5, 641.2],
+      "at": [605.5, 385.6],
+      "side": "right",
+      "design": "courier yellow"
+    },
+    {
+      "at": [502.8, 443.8],
+      "side": "right",
+      "design": "device red"
+    },
+    {
+      "at": [492.3, 449.6],
+      "side": "right",
+      "design": "courier yellow"
+    },
+    {
+      "at": [389.5, 507.4],
+      "side": "right",
+      "design": "device red"
+    },
+    {
+      "at": [379.0, 513.3],
+      "side": "right",
+      "design": "courier yellow"
+    },
+    {
+      "at": [267.4, 576.0],
+      "side": "right",
+      "design": "device red"
+    },
+    {
+      "at": [257.0, 581.9],
+      "side": "right",
+      "design": "courier yellow"
+    },
+    {
+      "at": [154.1, 639.7],
+      "side": "right",
+      "design": "device red"
+    },
+    {
+      "at": [143.6, 645.5],
+      "side": "right",
+      "design": "courier yellow"
+    },
+    {
+      "at": [57.7, 692.7],
+      "side": "right",
+      "design": "device red"
+    },
+    {
+      "at": [47.2, 698.5],
       "side": "right",
       "design": "courier yellow"
     }
@@ -159,32 +239,42 @@
   "pitWall": "flag navy",
   "bridges": [
     {
-      "at": [417.8, -419.2],
+      "at": [417.3, -419.6],
       "banner": "banner yellow",
       "legs": "truss"
     },
     {
-      "at": [253.8, 17.5],
+      "at": [695.0, -244.5],
+      "banner": "banner energy",
+      "legs": "truss"
+    },
+    {
+      "at": [255.4, 17.9],
       "banner": "banner navy",
       "legs": "truss"
     },
     {
-      "at": [183.8, 52.9],
+      "at": [184.0, 53.4],
       "banner": "banner green",
       "legs": "truss"
     },
     {
-      "at": [582.7, 398.5],
+      "at": [361.0, 315.3],
+      "banner": "banner purple",
+      "legs": "truss"
+    },
+    {
+      "at": [582.9, 398.5],
       "banner": "banner yellow",
       "legs": "clad"
     },
     {
-      "at": [37.4, 704.9],
+      "at": [127.9, 654.3],
       "banner": "banner yellow",
       "legs": "truss"
     },
     {
-      "at": [-30.5, 508.5],
+      "at": [-30.3, 508.7],
       "banner": "banner navy",
       "legs": "truss"
     }
@@ -192,77 +282,110 @@
   "startBanner": "banner navy",
   "distance": [
     {
-      "at": [25.2, -487.5],
+      "at": [5.7, -398.6],
       "sides": ["left"]
     },
     {
-      "at": [773.3, -338.8],
+      "at": [739.6, -358.6],
       "sides": ["left", "right"]
     },
     {
-      "at": [275.2, 111.4],
+      "at": [325.9, 52.9],
       "sides": ["left", "right"]
     },
     {
-      "at": [250.5, -295.5],
+      "at": [284.4, -254.3],
       "sides": ["left", "right"]
     },
     {
-      "at": [171.3, 380.2],
+      "at": [172.8, 329.2],
       "sides": ["left", "right"]
     },
     {
-      "at": [-3.4, 706.0],
+      "at": [48.9, 697.5],
       "sides": ["left", "right"]
     }
   ],
-  "screens": [
+  "tyres": [
     {
-      "at": [6.0, -464.3],
-      "side": "right",
-      "back": 1,
-      "face": "left"
-    },
-    {
-      "at": [107.0, 665.7],
-      "side": "right",
-      "back": 26,
-      "face": "left"
-    }
-  ],
-  "cushions": [
-    {
-      "from": [11.9, -482.8],
-      "to": [77.2, -442.7],
+      "from": [7.5, -448.6],
+      "to": [84.7, -432.8],
       "side": "left",
       "design": "courier yellow"
     },
     {
-      "from": [773.8, -336.9],
-      "to": [730.2, -271.3],
+      "from": [772.3, -339.5],
+      "to": [711.5, -257.6],
       "side": "left",
       "design": "energy blue"
     },
     {
-      "from": [261.8, -285.7],
-      "to": [209.3, -303.2],
+      "from": [256.0, -288.6],
+      "to": [205.1, -259.6],
       "side": "right",
       "design": "cruise navy"
     },
     {
-      "from": [191.2, 413.1],
-      "to": [283.5, 406.3],
+      "from": [189.9, 412.0],
+      "to": [295.3, 399.8],
       "side": "right",
       "design": "crypto navy"
     },
     {
-      "from": [14.4, 713.7],
-      "to": [-25.5, 661.4],
+      "from": [13.2, 714.9],
+      "to": [-33.9, 622.6],
       "side": "left",
       "design": "flag navy"
     }
   ],
+  "screens": [
+    {
+      "at": [43.4, -427.3],
+      "wide": 5,
+      "tall": 7
+    },
+    {
+      "at": [209.1, -490.9],
+      "wide": 10,
+      "tall": 5.6
+    },
+    {
+      "at": [163.9, 616.2],
+      "wide": 5,
+      "tall": 7
+    }
+  ],
   "panels": {
     "every": 260
-  }
+  },
+  "cranes": [
+    {
+      "at": [50.2, -466.2],
+      "side": "left"
+    },
+    {
+      "at": [768.4, -306.4],
+      "side": "left"
+    },
+    {
+      "at": [247.1, 80.3],
+      "side": "left"
+    },
+    {
+      "at": [207.1, -273.5],
+      "side": "right"
+    },
+    {
+      "at": [227.0, 419.1],
+      "side": "right"
+    },
+    {
+      "at": [663.7, 350.8],
+      "side": "left"
+    },
+    {
+      "at": [-15.1, 683.2],
+      "side": "left"
+    }
+  ]
 }

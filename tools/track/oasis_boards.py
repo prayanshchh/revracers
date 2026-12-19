@@ -203,6 +203,16 @@ def banner_purple(fonts):
     return image
 
 
+def banner_energy(fonts):
+    image = blank("#0e9bd8")
+    draw = ImageDraw.Draw(image)
+    draw.rectangle([1024, 0, 2048, 256], fill="#5fb336")
+    for left in (0, 1024):
+        word(image, "cordave", font(fonts, "montserrat", 240, 600), "#ffffff", (left + 560, 128), 150, 1.0, 6, room=760)
+        draw.arc([left + 60, 48, left + 220, 208], 200, 520, fill="#ffffff", width=18)
+    return image
+
+
 def screen(fonts):
     image = np.zeros((PANEL[1], PANEL[0], 3), np.float32) + rgb("#07080b")
     y, x = np.mgrid[0 : PANEL[1], 0 : PANEL[0]].astype(np.float32)
@@ -231,6 +241,7 @@ DESIGNS = (
     ("banner green", banner_green),
     ("banner navy", banner_navy),
     ("banner purple", banner_purple),
+    ("banner energy", banner_energy),
     ("screen", screen),
 )
 PRINTED = {"distance", "screen", "painted blocks"}
