@@ -60,6 +60,10 @@ export function oasisBarrierMaterials(look: OasisLook): AreaMaterials {
         roughness: 0.3,
         metalness: 0.55,
       }),
+      "track oasis tyre rubber": made("track oasis tyre rubber", {
+        color: new THREE.Color(0.045, 0.045, 0.048),
+        roughness: 0.86,
+      }),
       "track oasis gantry steel": made("track oasis gantry steel", {
         color: new THREE.Color(0.8, 0.81, 0.82),
         roughness: 0.5,
