@@ -184,6 +184,7 @@ SMALLEST = 12.0
 PIT_PLOT = ((-6.0, -200.0), (175.0, -200.0), (175.0, 205.0), (36.0, 205.0), (36.0, 272.0), (-6.0, 272.0))
 TOWER_GARDEN = ((77.0, -340.0), 48.0)
 AIRFIELD_EAST = 780.0
+BOWL_HEIGHT = 13.0
 
 
 def built_out():
@@ -224,7 +225,8 @@ def scenery(osm, frame, keep_out):
     plot = unary_union([keep_out, built_out()])
     for way in sorted(osm.shapes.values(), key=lambda w: w["id"]):
         tags = way.get("tags", {})
-        if "building" not in tags or way["id"] in modelled or tags.get("building") == "grandstand":
+        bowl = tags.get("amenity") == "theatre" and "building" not in tags
+        if ("building" not in tags and not bowl) or way["id"] in modelled or tags.get("building") == "grandstand":
             continue
         ring = ring_of(osm, way)
         if ring is None:
@@ -236,6 +238,9 @@ def scenery(osm, frame, keep_out):
         if Polygon(ring).buffer(0).intersects(plot):
             continue
         if (ring.max(0) - ring.min(0)).max() > LONGEST:
+            continue
+        if bowl and ring is not None:
+            out.append({"height": BOWL_HEIGHT, "ring": flat(ring), "style": "bowl"})
             continue
         kind = tags["building"]
         size = area(ring)
@@ -568,6 +573,7 @@ GARDEN_HEIGHT = (1.2, 3.0)
 WOOD_AREA = 260.0
 MESQUITE = 7
 DESERT_TREE = (2.2, 6.0)
+DESERT_PALM = (5.0, 9.5)
 DESERT_DUPLICATE = 4.0
 WALL_CLEAR = 5.0
 PIT_CLEAR = 40.0
@@ -604,16 +610,18 @@ def flora_shapes(osm):
 
 
 def desert_trees(venue):
-    values = np.array(venue.get("shrubs", []), float).reshape(-1, 3)
-    height = np.clip(0.55 * values[:, 2] + 1.3, *DESERT_TREE)
-    return values[:, :2], height
+    values = np.array(venue.get("shrubs", []), float).reshape(-1, 4)
+    palm = values[:, 3] > 0.5
+    height = np.where(palm, np.clip(0.8 * values[:, 2] + 3.5, *DESERT_PALM), np.clip(0.55 * values[:, 2] + 1.3, *DESERT_TREE))
+    kind = np.where(palm, PALM, MESQUITE)
+    return values[:, :2], height, kind
 
 
 def flora(osm, frame, venue, keep_out, rng):
     rows, gardens, woods, blocked, built, trees = flora_shapes(osm)
     near_built = cKDTree(np.vstack([np.array(g.exterior.coords) for g in getattr(built, "geoms", [built])]))
     groves = near_built.query(trees)[0] > GROVE_PALM_REACH if len(trees) else np.zeros(0, bool)
-    desert, desert_height = desert_trees(venue)
+    desert, desert_height, desert_kind = desert_trees(venue)
     grove = trees[groves]
     if len(desert) and len(grove):
         grove = grove[cKDTree(desert).query(grove)[0] > DESERT_DUPLICATE]
@@ -626,7 +634,7 @@ def flora(osm, frame, venue, keep_out, rng):
          GARDEN_HEIGHT, False),
     ]
     points = np.vstack([g[0] for g in groups] + [desert])
-    kind = np.concatenate([np.full(len(g[0]), g[1]) for g in groups] + [np.full(len(desert), MESQUITE)])
+    kind = np.concatenate([np.full(len(g[0]), g[1]) for g in groups] + [desert_kind])
     low = np.concatenate([np.full(len(g[0]), g[2][0]) for g in groups] + [desert_height * 0.92])
     high = np.concatenate([np.full(len(g[0]), g[3][1]) for g in groups] + [desert_height * 1.08])
     exempt = np.concatenate([np.full(len(g[0]), g[4]) for g in groups] + [np.ones(len(desert), bool)])

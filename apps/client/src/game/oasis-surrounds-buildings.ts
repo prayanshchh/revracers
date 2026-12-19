@@ -21,12 +21,13 @@ const facadeCode = {
 };
 
 const sands: Colour[] = [
-  [0.52, 0.41, 0.28],
-  [0.6, 0.5, 0.36],
-  [0.47, 0.37, 0.25],
-  [0.66, 0.6, 0.5],
-  [0.56, 0.45, 0.31],
+  [0.5, 0.37, 0.22],
+  [0.58, 0.46, 0.3],
+  [0.45, 0.33, 0.2],
+  [0.62, 0.55, 0.43],
+  [0.54, 0.41, 0.26],
 ];
+const roofRed: Colour = [0.42, 0.05, 0.04];
 const cladding: Colour[] = [
   [0.62, 0.6, 0.56],
   [0.55, 0.47, 0.36],
@@ -68,6 +69,12 @@ const carportPost = 0.14;
 const carportBay = 5.5;
 const tentRidge = 2.4;
 const wallPiece = 40;
+const bowlSteps = 16;
+const bowlReach = 0.78;
+const bowlWall: Colour = [0.6, 0.5, 0.37];
+const bowlSeat: Colour = [0.7, 0.66, 0.6];
+const bowlAisle: Colour = [0.64, 0.6, 0.55];
+const bowlFloor: Colour = [0.2, 0.2, 0.21];
 const plantReach = 150;
 
 function seeded(index: number): number {
@@ -183,6 +190,17 @@ class Site {
       }
       run += span;
     });
+  }
+
+  terrace(outer: Vector2[], inner: Vector2[], height: number, colour: Colour) {
+    const faces = ShapeUtils.triangulateShape(outer, [inner]);
+    const points = [...outer, ...inner];
+    for (const [a = 0, b = 0, c = 0] of faces) {
+      const pa = points[a];
+      const pb = points[b];
+      const pc = points[c];
+      if (pa && pb && pc) this.facet(pa, pb, pc, height, colour);
+    }
   }
 
   roof(ring: Vector2[], height: number, colour: Colour) {
@@ -398,6 +416,36 @@ function frontage(
   });
 }
 
+function bowl(
+  site: Site,
+  building: OasisBuilding,
+  ring: Vector2[],
+  base: number,
+) {
+  let focus = ring[0] ?? new Vector2();
+  for (const p of ring) if (p.x > focus.x) focus = p;
+  const centre = ring
+    .reduce((sum, p) => sum.add(p), new Vector2())
+    .multiplyScalar(1 / ring.length);
+  const stage = centre.clone().lerp(focus, 0.55);
+  const shrink = (t: number) => ring.map((p) => p.clone().lerp(stage, t));
+  const top = base + building.height;
+  site.wall(ring, base - sink, top, bowlWall, facadeCode.stucco);
+  ring.forEach((a, i) => {
+    const b = ring[(i + 1) % ring.length] ?? a;
+    site.edgeBlock(a, b, top, copingRise, copingWide, bowlSeat);
+  });
+  for (let k = 0; k < bowlSteps; k++) {
+    const outer = shrink((k / bowlSteps) * bowlReach);
+    const inner = shrink(((k + 1) / bowlSteps) * bowlReach);
+    const high = top - (building.height - 1) * (k / bowlSteps);
+    const low = top - (building.height - 1) * ((k + 1) / bowlSteps);
+    site.terrace(outer, inner, high, k % 2 ? bowlSeat : bowlAisle);
+    site.wall(inner, low, high, bowlSeat, facadeCode.plain);
+  }
+  site.roof(shrink(bowlReach), base + 1, bowlFloor);
+}
+
 function stuccoBlock(
   site: Site,
   building: OasisBuilding,
@@ -409,7 +457,10 @@ function stuccoBlock(
   const colour = pick(sands, seeded(seed));
   const top = base + building.height;
   site.wall(ring, base - sink, top, colour, facadeCode.stucco);
-  const trim: Colour = [colour[0] * 1.12, colour[1] * 1.12, colour[2] * 1.12];
+  const service = building.style === "kiosk" && seeded(seed + 3) < 0.5;
+  const trim: Colour = service
+    ? roofRed
+    : [colour[0] * 1.12, colour[1] * 1.12, colour[2] * 1.12];
   ring.forEach((a, i) => {
     const b = ring[(i + 1) % ring.length] ?? a;
     site.edgeBlock(a, b, top, copingRise, copingWide, trim);
@@ -654,6 +705,7 @@ export function oasisBuildings(
     else if (building.kind === "marquee") marquee(site, building, ring, base);
     else if (building.style === "hangar")
       hangar(site, building, ring, base, seed);
+    else if (building.style === "bowl") bowl(site, building, ring, base);
     else if (building.style === "hall")
       cladHall(site, building, ring, base, seed);
     else stuccoBlock(site, building, ring, base, seed);

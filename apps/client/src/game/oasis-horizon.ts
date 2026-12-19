@@ -46,6 +46,12 @@ const flameTone: Colour = [1, 0.55, 0.18];
 const stucco = 1;
 const lamp = 4;
 const flame = 6;
+const minaretEvery = 90;
+const upright = [
+  [1, 0, 0],
+  [0, 1, 0],
+  [0, 0, 1],
+];
 
 const towns: Town[] = [
   {
@@ -180,6 +186,30 @@ function townPart(centre: [number, number]): Part {
       const colour =
         townTones[Math.floor(roll(seed + 0.7) * townTones.length)] ?? sand;
       const y = -drop(x, z, centre);
+      if (k % minaretEvery === 0) {
+        const tall = 18 + 10 * roll(seed + 0.8);
+        box(
+          mesh,
+          [x + w, y + tall / 2, z],
+          [1.4, tall / 2, 1.4],
+          upright,
+          paint(townTones[1] ?? sand, 0),
+        );
+        box(
+          mesh,
+          [x + w, y + tall + 1.2, z],
+          [0.8, 1.6, 0.8],
+          upright,
+          paint(townTones[3] ?? sand, 0),
+        );
+        box(
+          mesh,
+          [x + w, y + tall * 0.8, z],
+          [2, 0.5, 2],
+          upright,
+          paint(townTones[1] ?? sand, 0),
+        );
+      }
       box(
         mesh,
         [x, y + h / 2 - 1, z],
