@@ -4,8 +4,10 @@ import path from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 import { oasisParts } from "../../apps/client/src/game/oasis-layout.ts";
 import type { OasisVenue } from "../../apps/client/src/game/oasis-site.ts";
+import { height } from "../../apps/client/src/game/oasis-terrain.ts";
 import type { StreetTrack } from "../../apps/client/src/game/street-layout.ts";
 import { tracks } from "../../apps/client/src/game/settings.ts";
+import type { Part } from "../../apps/client/src/game/training-layout.ts";
 import { centrelineFrame } from "../support/centreline.ts";
 import { floating } from "../support/floating.ts";
 import { repoRoot, run } from "../support/repo.ts";
@@ -48,8 +50,66 @@ function kerbWidth(side: "left" | "right", s: number): number {
   return width;
 }
 
+function sorted(part: Part, axis: number): number[] {
+  const seen = new Set<number>();
+  for (let i = axis; i < part.position.length; i += 3)
+    seen.add(part.position[i] ?? 0);
+  return [...seen].sort((a, b) => a - b);
+}
+
+function cellOf(lines: number[], value: number): [number, number] {
+  let low = 0;
+  let high = lines.length - 1;
+  while (high - low > 1) {
+    const middle = (low + high) >> 1;
+    if ((lines[middle] ?? 0) <= value) low = middle;
+    else high = middle;
+  }
+  const from = lines[low] ?? 0;
+  return [low, (value - from) / ((lines[high] ?? 0) - from)];
+}
+
+function shownLand(terrain: Part): (x: number, z: number) => number {
+  const xs = sorted(terrain, 0);
+  const zs = sorted(terrain, 2);
+  const at = (i: number, j: number) =>
+    terrain.position[(j * xs.length + i) * 3 + 1] ?? 0;
+  return (x, z) => {
+    const [i, a] = cellOf(xs, x);
+    const [j, b] = cellOf(zs, z);
+    const east = at(i + 1, j);
+    const south = at(i, j + 1);
+    return a + b <= 1
+      ? at(i, j) + (east - at(i, j)) * a + (south - at(i, j)) * b
+      : at(i + 1, j + 1) +
+          (south - at(i + 1, j + 1)) * (1 - a) +
+          (east - at(i + 1, j + 1)) * (1 - b);
+  };
+}
+
+function lifts(part: Part, floor: (x: number, z: number) => number) {
+  let low = Infinity;
+  let high = -Infinity;
+  for (let i = 0; i < part.position.length; i += 3) {
+    const lift =
+      (part.position[i + 1] ?? 0) -
+      floor(part.position[i] ?? 0, part.position[i + 2] ?? 0);
+    low = Math.min(low, lift);
+    high = Math.max(high, lift);
+  }
+  return { low, high };
+}
+
 describe("pearl oasis circuit", () => {
   const scratch = mkdtempSync(path.join(tmpdir(), "pearl-oasis-"));
+  let made: Part[] | null = null;
+  const built = () =>
+    (made ??= oasisParts(track, null, read("venue.json") as OasisVenue).parts);
+  const named = (name: string): Part => {
+    const found = built().find((part) => part.name === name);
+    if (!found) throw new Error(`no part called ${name}`);
+    return found;
+  };
   afterAll(() => {
     rmSync(scratch, { recursive: true, force: true });
   });
@@ -186,10 +246,14 @@ describe("pearl oasis circuit", () => {
   });
 
   test("nothing built around the circuit hangs in the air, and the pit lane and its barriers stay off the racing surface", () => {
-    const venue = read("venue.json") as OasisVenue;
-    const { parts } = oasisParts(track, null, venue);
+    const parts = built();
     expect(parts.length).toBeGreaterThan(20);
-    expect(floating(parts, () => 0)).toEqual([]);
+    expect(
+      floating(
+        parts.filter((part) => part.name !== "terrain"),
+        height,
+      ),
+    ).toEqual([]);
     const pit = parts.filter((part) =>
       /^(pit lane|pit cushions red|pit cushions white|pit bollards)$/.test(
         part.name,
@@ -207,6 +271,53 @@ describe("pearl oasis circuit", () => {
           `${part.name} at s ${s.toFixed(0)}`,
         ).toBeGreaterThan(frameAt(s).point.width / 2);
       }
+  });
+
+  test("the lap climbs and falls with the real land, and the road lies exactly on it", () => {
+    const levels = points.map((point) => point.y);
+    const climb = Math.max(...levels) - Math.min(...levels);
+    expect(climb).toBeGreaterThan(16);
+    expect(climb).toBeLessThan(17.3);
+    for (const point of points)
+      expect(Math.abs(height(point.x, point.z) - point.y)).toBeLessThan(0.002);
+    const road = lifts(named("road"), height);
+    expect(road.low).toBeGreaterThan(-0.03);
+    expect(road.high).toBeLessThan(0.03);
+  });
+
+  test("the land has no cliffs, reaches the hills on the horizon and never shows through the road or the paving around it", () => {
+    const terrain = named("terrain");
+    expect(lifts(terrain, height).high).toBeLessThan(-0.05);
+    const xs = sorted(terrain, 0);
+    const zs = sorted(terrain, 2);
+    expect(Math.min(-(xs[0] ?? 0), xs.at(-1) ?? 0)).toBeGreaterThan(6000);
+    expect(Math.min(-(zs[0] ?? 0), zs.at(-1) ?? 0)).toBeGreaterThan(6000);
+    expect(height(3000, -900)).toBeGreaterThan(60);
+    const shown = shownLand(terrain);
+    expect(lifts(named("road"), shown).low).toBeGreaterThan(0.03);
+    for (const name of ["lot surface", "service roads", "lawns"]) {
+      const real = lifts(named(name), height);
+      expect(real.low, name).toBeGreaterThan(0);
+      expect(real.high, name).toBeLessThan(0.1);
+      expect(lifts(named(name), shown).low, name).toBeGreaterThan(0.03);
+    }
+    for (const name of ["lot cars dark", "lot poles", "road lamp posts"])
+      expect(lifts(named(name), height).low, name).toBeGreaterThan(-0.02);
+    const x0 = Math.min(...points.map((point) => point.x)) - 150;
+    const x1 = Math.max(...points.map((point) => point.x)) + 150;
+    const z0 = Math.min(...points.map((point) => point.z)) - 150;
+    const z1 = Math.max(...points.map((point) => point.z)) + 150;
+    let steepest = { rise: 0, x: 0, z: 0 };
+    for (let x = x0; x <= x1; x += 3)
+      for (let z = z0; z <= z1; z += 3) {
+        const here = height(x, z);
+        const rise = Math.max(
+          Math.abs(height(x + 0.5, z) - here),
+          Math.abs(height(x, z + 0.5) - here),
+        );
+        if (rise > steepest.rise) steepest = { rise, x, z };
+      }
+    expect(steepest.rise, JSON.stringify(steepest)).toBeLessThan(0.5);
   });
 
   test("every tree and shrub grows outside the walls", () => {

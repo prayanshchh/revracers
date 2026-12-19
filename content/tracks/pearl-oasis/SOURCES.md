@@ -28,8 +28,15 @@ time under floodlights.
   it, the start lights 276 m and the first apex 743 m. The two sector lines and
   the speed trap sit where public timing data places them.
 - Walls follow the mapped barrier lines out to the far side of each run-off.
-  Every run-off is sealed, so the circuit has no gravel. The driving surface
-  is flat.
+  Every run-off is sealed, so the circuit has no gravel.
+- Height along the lap: public timing data, saved with the survey. The lap
+  rises and falls 16.6 m, and its lowest point, the main straight, is height
+  zero.
+- Land around the circuit: Copernicus DEM GLO-30, © DLR e.V. 2010-2014 and
+  © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the
+  European Union and ESA; all rights reserved. `source/dem.png` holds the
+  model on 20 m cells in the game frame, and `source/dem.json` its origin and
+  units.
 
 ## Scenery
 
@@ -50,6 +57,7 @@ only queries Overpass if the extract is missing.
 uv run --project tools/track python tools/track/oasis_fetch.py
 uv run --project tools/track python tools/track/oasis.py
 uv run --project tools/track python tools/track/oasis_map.py
+uv run --project tools/track python tools/track/oasis_terrain.py
 uv run --project tools/track python tools/track/oasis_aprons.py
 node tools/sd-track.mjs content/tracks/pearl-oasis
 uv run --project tools/track python tools/track/racing_line.py content/tracks/pearl-oasis
@@ -58,7 +66,14 @@ pnpm run build:engine
 ```
 
 The map step writes the circuit map, the venue plan and the vegetation. The
-apron step packs two half-laps side by side in each texture. In RGB order,
+terrain step writes `terrain.json`, the land the game stands everything on:
+one grid of heights with 8 m cells around the lap and wider cells out to the
+horizon. Inside the walls it is the road's own height. Past them it joins the
+facing stretches of track and then the elevation model. The paddock is
+levelled, the ground under each stand follows the road beside it, and a ring
+listed in `source/pads.json` is levelled too.
+
+The apron step packs two half-laps side by side in each texture. In RGB order,
 `apron_a.png` records red paint, white paint and sealed pavement, and
 `apron_b.png` records blue paint, gravel and gold paint. The shader in
 `oasis-surface-materials.ts` reads a 120 m reach on each side and two rows per
