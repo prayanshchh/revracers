@@ -1,4 +1,5 @@
 import * as THREE from "three/webgpu";
+import { normalView, positionViewDirection, vec3 } from "three/tsl";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import plan from "../../../../content/tracks/pearl-oasis/lights.json";
 import pit from "../../../../content/tracks/pearl-oasis/pit.json";
@@ -117,11 +118,19 @@ function poleShape(): THREE.BufferGeometry {
   );
 }
 
-function slots(): { x: number; y: number }[] {
+interface Cluster {
+  tiers: number;
+  across: number;
+}
+
+const upper: Cluster = { tiers, across: perTier };
+const lower: Cluster = { tiers: 2, across: 3 };
+
+function slots({ tiers: rows, across }: Cluster): { x: number; y: number }[] {
   const out: { x: number; y: number }[] = [];
-  for (let tier = 0; tier < tiers; tier++)
-    for (let k = 0; k < perTier; k++)
-      out.push({ x: (k - (perTier - 1) / 2) * pitch, y: tier * tierGap });
+  for (let tier = 0; tier < rows; tier++)
+    for (let k = 0; k < across; k++)
+      out.push({ x: (k - (across - 1) / 2) * pitch, y: tier * tierGap });
   return out;
 }
 
@@ -135,18 +144,19 @@ function tilted(
     .translate(x, y - 0.12, armOut + bodyDepth / 2);
 }
 
-function rackShape(): THREE.BufferGeometry {
-  const top = (tiers - 1) * tierGap;
+function rackShape(cluster: Cluster = upper): THREE.BufferGeometry {
+  const top = (cluster.tiers - 1) * tierGap;
+  const width = cluster.across * pitch + 0.3;
   const parts: THREE.BufferGeometry[] = [
     new THREE.BoxGeometry(0.26, top + 1.1, 0.26).translate(0, top / 2, 0),
     new THREE.CylinderGeometry(0.09, 0.09, 0.5, 8).translate(0, top + 0.8, 0),
   ];
-  for (let tier = 0; tier < tiers; tier++) {
+  for (let tier = 0; tier < cluster.tiers; tier++) {
     const y = tier * tierGap;
     parts.push(
-      new THREE.BoxGeometry(armWidth, 0.1, 0.12).translate(0, y, armOut - 0.05),
+      new THREE.BoxGeometry(width, 0.1, 0.12).translate(0, y, armOut - 0.05),
       new THREE.BoxGeometry(0.1, 0.1, armOut).translate(0, y, armOut / 2),
-      new THREE.BoxGeometry(armWidth * 0.55, 0.08, 0.1).translate(0, y, -0.32),
+      new THREE.BoxGeometry(width * 0.55, 0.08, 0.1).translate(0, y, -0.32),
     );
     for (const side of [-1, 1])
       parts.push(
@@ -155,7 +165,7 @@ function rackShape(): THREE.BufferGeometry {
           .translate(side * 0.55, y - 0.1, -0.32 - bodyDepth / 2),
       );
   }
-  for (const { x, y } of slots()) {
+  for (const { x, y } of slots(cluster)) {
     parts.push(
       tilted(new THREE.BoxGeometry(bodyWidth, bodyHeight, bodyDepth), x, y),
       tilted(
@@ -177,9 +187,9 @@ function rackShape(): THREE.BufferGeometry {
   return mergeGeometries(parts.map((part) => part.toNonIndexed()));
 }
 
-function lampShape(): THREE.BufferGeometry {
+function lampShape(cluster: Cluster = upper): THREE.BufferGeometry {
   return mergeGeometries(
-    slots().map(({ x, y }) =>
+    slots(cluster).map(({ x, y }) =>
       tilted(
         new THREE.PlaneGeometry(bodyWidth - 0.06, bodyHeight - 0.06).translate(
           0,
@@ -192,6 +202,66 @@ function lampShape(): THREE.BufferGeometry {
     ),
   );
 }
+
+const lampTint: [number, number, number] = [0.8, 0.88, 1];
+const haloRadius = 2.6;
+const haloOffset = new THREE.Matrix4().makeTranslation(0, 1.5, 0.9);
+const beaconOffset = new THREE.Matrix4().makeTranslation(
+  0,
+  (tiers - 1) * tierGap + 1.2,
+  0,
+);
+const lowerShare = 0.45;
+const lowerAt = 0.62;
+const lowerFrom = 26;
+
+function lowerCluster(pole: Pole, look: THREE.Matrix4): THREE.Matrix4 | null {
+  const tall = pole.head.y - pole.base.y;
+  const seed = Math.abs(Math.sin(pole.head.x * 12.9898 + pole.head.z * 78.233));
+  if (tall < lowerFrom || (seed * 43758.5453) % 1 > lowerShare) return null;
+  const at = look.clone();
+  at.elements[13] = pole.base.y + tall * lowerAt;
+  return at;
+}
+
+function metalMaterial(): THREE.Material {
+  return new THREE.MeshStandardNodeMaterial({
+    color: 0x7d8186,
+    roughness: 0.55,
+    metalness: 0.7,
+  });
+}
+
+function lampMaterial(glow: THREE.Node<"float">): THREE.Material {
+  const material = new THREE.MeshBasicNodeMaterial();
+  material.colorNode = vec3(...lampTint).mul(glow.mul(lowerPeak).add(0.04));
+  return material;
+}
+
+function haloMaterial(glow: THREE.Node<"float">): THREE.Material {
+  const material = new THREE.MeshBasicNodeMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const facing = normalView.dot(positionViewDirection).abs();
+  material.colorNode = vec3(...haloTint).mul(
+    glow.mul(haloPeak).mul(facing.pow(haloFalloff)),
+  );
+  return material;
+}
+
+function beaconMaterial(glow: THREE.Node<"float">): THREE.Material {
+  const material = new THREE.MeshBasicNodeMaterial();
+  material.colorNode = vec3(1, 0.06, 0.03).mul(glow.mul(beaconPeak).add(0.25));
+  return material;
+}
+
+const lowerPeak = 30;
+const haloTint: [number, number, number] = [0.62, 0.74, 1];
+const haloPeak = 0.55;
+const haloFalloff = 5;
+const beaconPeak = 6;
 
 export const oasisMasts: MastStyle = {
   spacing: 46,
@@ -206,7 +276,7 @@ export const oasisMasts: MastStyle = {
   lampColumns: perTier,
   lampRows: tiers,
   lampSize: bodyWidth,
-  lampPeak: 42,
+  lampPeak: 60,
   metal: 0x7d8186,
   spill: 0.03,
   floor: 0.002,
@@ -214,8 +284,34 @@ export const oasisMasts: MastStyle = {
   washNear: 14,
   washFar: 40,
   place: placeMasts,
-  shape: { pole: poleShape, rack: rackShape, lamps: lampShape },
-  lamp: [0.9, 0.95, 1],
+  shape: {
+    pole: () => poleShape(),
+    rack: () => rackShape(),
+    lamps: () => lampShape(),
+    dress: [
+      {
+        geometry: () => rackShape(lower),
+        material: () => metalMaterial(),
+        place: lowerCluster,
+      },
+      {
+        geometry: () => lampShape(lower),
+        material: (glow) => lampMaterial(glow),
+        place: lowerCluster,
+      },
+      {
+        geometry: () => new THREE.SphereGeometry(haloRadius, 20, 12),
+        material: (glow) => haloMaterial(glow),
+        place: (_, look) => look.clone().multiply(haloOffset),
+      },
+      {
+        geometry: () => new THREE.SphereGeometry(0.16, 10, 6),
+        material: (glow) => beaconMaterial(glow),
+        place: (_, look) => look.clone().multiply(beaconOffset),
+      },
+    ],
+  },
+  lamp: lampTint,
 };
 
 type Gain = keyof typeof lampGains;
