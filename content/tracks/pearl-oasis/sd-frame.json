@@ -1,25 +1,25 @@
 {
   "origin": [
-    -13.272929975706447,
+    -16.637490597221543,
     0,
-    155.42520459241035
+    250.99913617043185
   ],
-  "heading": 1.531461303714884,
-  "width": 14,
+  "heading": 1.531010487943172,
+  "width": 13.2,
   "segments": 5412,
   "pit": {
-    "length": 5412.464330289823,
-    "entry": 5120.613,
-    "wallStart": 5262,
-    "wallEnd": 378,
-    "exit": 487.402,
+    "length": 5412.4618683508015,
+    "entry": 5212.251,
+    "wallStart": 5307.377,
+    "wallEnd": 481.098,
+    "exit": 554.117,
     "side": -1,
-    "pitWall": 10.4,
+    "pitWall": 10,
     "shift": -3.4000000000000004,
     "ramp": 30,
-    "fastLane": 14.5,
+    "fastLane": 14.2,
     "speedLimit": 80,
-    "boxDistance": 118,
-    "boxLateral": 20.5
+    "boxDistance": 154.181,
+    "boxLateral": 20.1
   }
 }

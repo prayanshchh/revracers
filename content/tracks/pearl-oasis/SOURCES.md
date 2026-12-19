@@ -15,13 +15,21 @@ time under floodlights.
   [pit lane way](https://www.openstreetmap.org/way/187123422). Saved in
   `source/osm.json` by `tools/track/oasis_fetch.py`; see
   [source/LICENSE.md](source/LICENSE.md).
-- Lap length, corner numbers and sector lines: published circuit maps. The
-  generator scales the smoothed loop to the 5,412 m lap, applies the same
-  scale to the whole site and samples the centreline every two metres. The
-  timing origin sits 280 m before the start lights, with the first apex about
-  368 m beyond them.
-- The driving surface is flat. Widths, kerb spans, missing barrier sections,
-  gravel and sealed run-off areas are estimates.
+- Lap length and corner numbers: published circuit maps. The generator scales
+  the smoothed loop to the 5,412 m lap, applies the same scale to the whole
+  site and samples the centreline every two metres.
+- Track edges, kerb spans and run-off surfaces: measured on aerial imagery
+  (Esri World Imagery, used as a reference only and not included). The
+  measurements are saved in `source/survey.json`, one row every two metres
+  along the first survey centreline, and `source/runoff.json`, the paved, turf
+  and sand outlines. The generator moves the centreline onto the middle of the
+  measured edges and keeps the lap at 5,412 m.
+- Lap distance zero is the painted timing line. The pole line is 246 m beyond
+  it, the start lights 276 m and the first apex 743 m. The two sector lines and
+  the speed trap sit where public timing data places them.
+- Walls follow the mapped barrier lines out to the far side of each run-off.
+  Every run-off is sealed, so the circuit has no gravel. The driving surface
+  is flat.
 
 ## Scenery
 
