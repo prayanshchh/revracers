@@ -1,4 +1,3 @@
-import { Vector3 } from "three";
 import { charcoal, Frame, type Point } from "./desert-frame.ts";
 import { facing } from "./street-layout.ts";
 import { type Paint, painted } from "./street-pit.ts";
@@ -9,58 +8,6 @@ export const steel: Paint = { colour: [0.21, 0.235, 0.25], glow: 0.19 };
 export const red: Paint = { colour: [0.55, 0.018, 0.041], glow: 0.47 };
 export const redLight: Paint = { colour: [0.98, 0.019, 0.042], glow: 1.55 };
 export const creamLight: Paint = { colour: [1, 0.81, 0.53], glow: 1.8 };
-export const cloth: Paint = { colour: [0.91, 0.93, 0.96], glow: 0.42 };
-export const lining: Paint = { colour: [0.79, 0.75, 0.66], glow: 0.5 };
-
-export type Surface = (u: number, v: number) => Point;
-
-export function sheet(
-  mesh: Builder,
-  point: Surface,
-  columns: number,
-  rows: number,
-  outer: Paint,
-  inner: Paint,
-) {
-  const points = Array.from({ length: rows + 1 }, (_, r) =>
-    Array.from(
-      { length: columns + 1 },
-      (_, c) => new Vector3(...point(c / columns, r / rows)),
-    ),
-  );
-  const at = (c: number, r: number) => points[r]?.[c] ?? new Vector3();
-  for (const [paint, sign] of [
-    [outer, 1],
-    [inner, -1],
-  ] as const) {
-    const first = mesh.count;
-    const finish = painted(paint);
-    points.forEach((row, r) => {
-      row.forEach((p, c) => {
-        const across = at(Math.min(columns, c + 1), r)
-          .clone()
-          .sub(at(Math.max(0, c - 1), r));
-        const depth = at(c, Math.min(rows, r + 1))
-          .clone()
-          .sub(at(c, Math.max(0, r - 1)));
-        const normal = depth.cross(across).normalize().multiplyScalar(sign);
-        mesh.vertex(p.toArray(), normal.toArray(), finish);
-      });
-    });
-    mesh.grid(rows + 1, columns + 1, first, sign < 0);
-  }
-}
-
-export function cable(
-  frame: Frame,
-  point: (t: number) => Point,
-  steps: number,
-  size: number,
-  paint: Paint,
-) {
-  for (let k = 0; k < steps; k++)
-    frame.beam(point(k / steps), point((k + 1) / steps), size, paint);
-}
 
 export function pane(
   mesh: Builder,
