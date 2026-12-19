@@ -85,8 +85,8 @@ export function roadDustMaterial(): THREE.MeshStandardNodeMaterial {
   const clumps = mx_noise_float(world.mul(0.9).add(vec2(s.mul(0.001), 7.1)))
     .mul(0.5)
     .add(0.5);
-  const grit = mx_noise_float(world.mul(23)).mul(0.5).add(0.5);
-  const blur = fwidth(world.x.mul(23)).max(1e-4);
+  const grit = mx_noise_float(world.mul(39)).mul(0.5).add(0.5);
+  const blur = fwidth(world.x.mul(39)).max(1e-4);
   const specks = mix(
     smoothstep(float(0.62).sub(blur), float(0.62).add(blur), grit),
     float(0.3),
@@ -96,7 +96,7 @@ export function roadDustMaterial(): THREE.MeshStandardNodeMaterial {
     .mul(smoothstep(marbleReach, 1.5, depth))
     .mul(bend)
     .mul(smoothstep(0.3, 0.7, clumps))
-    .mul(specks.mul(0.82).add(0.09));
+    .mul(specks.mul(0.64).add(0.045));
   const overspray = smoothstep(0.041, 0, depth.sub(0.25).abs())
     .mul(specks)
     .mul(0.48);

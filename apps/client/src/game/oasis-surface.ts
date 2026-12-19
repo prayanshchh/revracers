@@ -35,6 +35,7 @@ const beyondWall = 1.5;
 const sink = -0.003;
 
 function band(
+  site: OasisSite,
   mesh: Builder,
   rows: Station[],
   sign: number,
@@ -49,9 +50,12 @@ function band(
       const t = sign > 0 ? k / (columns - 1) : 1 - k / (columns - 1);
       const lateral = sign * (near + (far - near) * t);
       const p = place(station, lateral, sink);
+      const wall = wallAt(station, sign) - Math.abs(lateral);
+      if (wall < 0) p[1] = site.ground(p[0] ?? 0, p[2] ?? 0) + sink;
       mesh.vertex(p, up, [
         [(p[0] ?? 0) / 3, (p[2] ?? 0) / 3],
         [lateral, station.s],
+        [wall, Math.abs(lateral) - station.half],
       ]);
     }
   }
@@ -60,28 +64,31 @@ function band(
 
 function runoffGround(site: OasisSite, edges: LaneEdges): Part {
   const { list, track } = site;
-  const mesh = new Builder(2);
+  const mesh = new Builder(3);
   const rows = closedRows(list, track.length);
   const pit = pitSign(track);
   const kerbside = (station: Station) => station.half + track.runoff;
   for (const sign of [1, -1]) {
     const far = (station: Station) => wallAt(station, sign) + beyondWall;
     if (sign !== pit) {
-      band(mesh, rows, sign, (station) => [kerbside(station), far(station)]);
+      band(site, mesh, rows, sign, (station) => [
+        kerbside(station),
+        far(station),
+      ]);
       continue;
     }
-    band(mesh, rows, sign, (station) => {
+    band(site, mesh, rows, sign, (station) => {
       const cut = edges(station.s);
       const near = kerbside(station);
       return [near, cut ? Math.max(near, cut[0]) : far(station)];
     });
-    band(mesh, rows, sign, (station) => {
+    band(site, mesh, rows, sign, (station) => {
       const cut = edges(station.s);
       const end = far(station);
       return cut ? [Math.min(cut[1], end), Math.max(cut[1], end)] : [end, end];
     });
   }
-  return mesh.part("verge", "track desert sand");
+  return mesh.part("verge", "track oasis apron");
 }
 
 type Span = [number, number];

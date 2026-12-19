@@ -1,7 +1,11 @@
 import * as THREE from "three/webgpu";
 import { float, mix, vec3 } from "three/tsl";
 import type { AreaMaterials, OasisLook } from "./oasis-site.ts";
-import { oasisGroundFiles, shadeOasisGround } from "./oasis-surface-ground.ts";
+import {
+  oasisGroundFiles,
+  shadeBasin,
+  shadeOasisGround,
+} from "./oasis-surface-ground.ts";
 import { padMaterial } from "./oasis-surface-pads.ts";
 import { racingLine, roadAge, roadDustMaterial } from "./oasis-surface-road.ts";
 import { floodSheen } from "./pavement.ts";
@@ -41,11 +45,19 @@ export function oasisSurfaceMaterials(look: OasisLook): AreaMaterials {
   return {
     plain: {
       "track oasis pad paint": padMaterial(),
+      "track oasis apron": new THREE.MeshStandardMaterial({
+        name: "track oasis apron",
+        roughness: 0.85,
+      }),
       "track grid pit yellow": gridYellow(),
     },
     special: { "track oasis road dust": roadDustMaterial() },
     decorate: {
       "track desert sand": (made) => {
+        shadeBasin(made, soil);
+        wetRunoff(made, sky, float(0), float(0), 0.32);
+      },
+      "track oasis apron": (made) => {
         const zones = shadeOasisGround(made, ground);
         wetRunoff(made, sky, zones.sealed, zones.gravel, 0.32);
       },
