@@ -66,10 +66,8 @@ const signWide = 1.25;
 const signLow = 0.4;
 const signHigh = 1.12;
 const signFlare = 0.26;
-const screenWide = 9;
-const screenTall = 4.5;
 const screenLift = 2.6;
-const cushionDepth = 1.25;
+const tyreDepth = 1.25;
 const lightWide = 1.1;
 const lightTall = 0.7;
 
@@ -516,29 +514,31 @@ function distanceBoards(site: OasisSite, builder: Builder): void {
 function screens(site: OasisSite, steel: Builder, glow: Builder): void {
   const row = rowOf("screen");
   for (const screen of plan.screens) {
+    const [x = 0, z = 0] = screen.at;
     const station = nearest(site.list, screen.at);
-    const sign = screen.side === "left" ? 1 : -1;
-    const lateral = sign * (wallAt(station, sign) + screen.back);
-    const look = screen.face === "left" ? 1 : -1;
-    const normal = [station.lx * look, 0, station.lz * look];
-    const along = [-station.lz, 0, station.lx];
-    const centre = place(station, lateral, screenLift + screenTall / 2);
+    const reach = Math.hypot(station.x - x, station.z - z) || 1;
+    const normal = [(station.x - x) / reach, 0, (station.z - z) / reach];
+    const along = [-(normal[2] ?? 0), 0, normal[0] ?? 0];
+    const base = site.ground(x, z);
+    const half = screen.wide / 2;
+    const centre = [x, base + screenLift + screen.tall / 2, z];
     box(
       steel,
       centre.map((v, i) => v - (normal[i] ?? 0) * 0.35),
-      [screenWide / 2 + 0.2, screenTall / 2 + 0.2, 0.3],
+      [half + 0.2, screen.tall / 2 + 0.2, 0.3],
       [along, up, normal],
     );
-    for (const a of [-screenWide / 3, screenWide / 3])
+    for (const a of [-screen.wide / 3, screen.wide / 3])
       box(
         steel,
-        place(station, lateral, screenLift / 2).map(
+        [x, base + screenLift / 2, z].map(
           (v, i) => v + (along[i] ?? 0) * a - (normal[i] ?? 0) * 0.5,
         ),
         [0.18, screenLift / 2, 0.18],
         [along, up, normal],
       );
     const first = glow.count;
+    const spread = Math.min(1, screen.wide / screen.tall / 2) * 0.125;
     for (const [a, h] of [
       [-1, 0],
       [1, 0],
@@ -548,17 +548,17 @@ function screens(site: OasisSite, steel: Builder, glow: Builder): void {
       const p = centre.map(
         (v, i) =>
           v +
-          (along[i] ?? 0) * a * -look * (screenWide / 2) +
-          (i === 1 ? (h - 0.5) * screenTall : 0) +
+          (along[i] ?? 0) * a * half +
+          (i === 1 ? (h - 0.5) * screen.tall : 0) +
           (normal[i] ?? 0) * 0.06,
       );
-      glow.vertex(p, normal, [[0.375 + ((a + 1) / 2) * 0.25, atlasV(row, h)]]);
+      glow.vertex(p, normal, [[0.5 + a * spread, atlasV(row, h)]]);
     }
     glow.quad(first, first + 1, first + 2, first + 3);
   }
 }
 
-function cushionEnd(
+function tyreEnd(
   builder: Builder,
   station: Station,
   run: Run,
@@ -570,38 +570,30 @@ function cushionEnd(
   facing(
     builder,
     [
-      place(station, run.sign * (wall - cushionDepth), 0),
+      place(station, run.sign * (wall - tyreDepth), 0),
       place(station, run.sign * wall, 0),
       place(station, run.sign * wall, boardHigh),
-      place(station, run.sign * (wall - cushionDepth), boardHigh),
+      place(station, run.sign * (wall - tyreDepth), boardHigh),
     ],
     forward,
     [fill(row), fill(row), fill(row), fill(row)],
   );
 }
 
-function cushions(builder: Builder, site: OasisSite): void {
-  for (const cushion of plan.cushions) {
-    const sign = cushion.side === "left" ? 1 : -1;
+function tyres(builder: Builder, site: OasisSite): void {
+  for (const tyre of plan.tyres) {
+    const sign = tyre.side === "left" ? 1 : -1;
     const run = site.runs.find((r) => r.sign === sign && !r.backed);
     if (!run) continue;
-    const from = nearest(site.list, cushion.from).s;
-    const span = wrap(nearest(site.list, cushion.to).s - from, site.length);
+    const from = nearest(site.list, tyre.from).s;
+    const span = wrap(nearest(site.list, tyre.to).s - from, site.length);
     const rows = spanRows(site.list, site.length, from, span, 1);
-    const row = rowOf(cushion.design);
-    boardStrip(
-      builder,
-      rows,
-      run,
-      cushion.design,
-      from,
-      from + span,
-      cushionDepth,
-    );
+    const row = rowOf(tyre.design);
+    boardStrip(builder, rows, run, tyre.design, from, from + span, tyreDepth);
     const head = rows[0];
     const tail = rows[rows.length - 1];
-    if (head) cushionEnd(builder, head, run, -1, row);
-    if (tail) cushionEnd(builder, tail, run, 1, row);
+    if (head) tyreEnd(builder, head, run, -1, row);
+    if (tail) tyreEnd(builder, tail, run, 1, row);
   }
 }
 
@@ -676,7 +668,7 @@ export function oasisBarrierParts(site: OasisSite): Part[] {
   bridges(site, steel, printed);
   startBridge(site, printed);
   distanceBoards(site, signs);
-  cushions(printed, site);
+  tyres(printed, site);
   panels(signs, site);
   screens(site, steel, glow);
   return [
