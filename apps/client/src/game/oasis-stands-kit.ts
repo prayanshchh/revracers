@@ -73,12 +73,20 @@ export class Kit {
     this.mesh.quad(first, first + 1, first + 2, first + 3);
   }
 
+  facing(corners: Vec[], coat: Coat, up: boolean) {
+    const [a, b, c] = corners;
+    if (!a || !b || !c) return;
+    const lift = cross(sub(b, a), sub(c, a))[1];
+    this.face(lift > 0 === up ? corners : [...corners].reverse(), coat);
+  }
+
   surface(
     point: (u: number, v: number) => Vec,
     columns: number,
     rows: number,
     outer: Coat,
     inner: Coat,
+    keep?: (u: number, v: number) => boolean,
   ) {
     const grid: Vec[] = [];
     for (let r = 0; r <= rows; r++)
@@ -109,8 +117,26 @@ export class Kit {
             paint,
           );
         }
-      this.mesh.grid(rows + 1, columns + 1, first, sign < 0);
+      if (keep) this.cells(first, columns, rows, sign < 0, keep);
+      else this.mesh.grid(rows + 1, columns + 1, first, sign < 0);
     }
+  }
+
+  private cells(
+    first: number,
+    columns: number,
+    rows: number,
+    flip: boolean,
+    keep: (u: number, v: number) => boolean,
+  ) {
+    for (let r = 0; r < rows; r++)
+      for (let c = 0; c < columns; c++) {
+        if (!keep((c + 0.5) / columns, (r + 0.5) / rows)) continue;
+        const a = first + r * (columns + 1) + c;
+        const b = a + columns + 1;
+        if (flip) this.mesh.quad(a, a + 1, b + 1, b);
+        else this.mesh.quad(a, b, b + 1, a + 1);
+      }
   }
 
   truss(top: Vec[], bottom: Vec[], chord: number, web: number, coat: Coat) {

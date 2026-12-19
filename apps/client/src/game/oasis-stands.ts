@@ -1,6 +1,7 @@
 import plan from "../../../../content/tracks/pearl-oasis/stands.json";
 import { arcade, mainEnds } from "./oasis-stands-ends.ts";
 import { Kit } from "./oasis-stands-kit.ts";
+import { screen, type ScreenSpec } from "./oasis-stands-screens.ts";
 import {
   type LightSpec,
   lightShape,
@@ -37,6 +38,8 @@ export function oasisStandParts(site: OasisSite): Part[] {
   mainEnds(kit, main);
   arcade(kit, main);
   seats(chairs, main.rows);
+  for (const spec of plan.screens as ScreenSpec[])
+    screen(kit, spec, site.ground);
   for (const shape of light) {
     lightStand(kit, shape);
     seats(chairs, shape.rows, seatPalette);
