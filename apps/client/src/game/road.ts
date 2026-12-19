@@ -63,14 +63,13 @@ import {
   type AsphaltDetail,
   gravelBed,
   type GravelMaps,
-  type KerbPaint,
   lushGrass,
   mownAlong,
   meadow,
   screenBump,
-  shadeKerb,
   turf,
 } from "./track-surface.ts";
+import { type KerbPaint, shadeKerb } from "./kerb-paint.ts";
 import { releaseOnceUploaded } from "./preload.ts";
 import { prime, primed } from "./prime.ts";
 import { reliefKerbs } from "./kerb-relief.ts";
@@ -1332,6 +1331,29 @@ function hillMaps(
   if (source.name === hillHorizon) source.map = maps.horizon;
 }
 
+function splitKerbs(root: THREE.Object3D): void {
+  const kerbs: THREE.Mesh<THREE.BufferGeometry, THREE.Material>[] = [];
+  root.traverse((object) => {
+    if (object instanceof THREE.Mesh) {
+      const mesh = object as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+      if (mesh.material.name === kerbMaterial) kerbs.push(mesh);
+    }
+  });
+  for (const kerb of kerbs) {
+    const parent = kerb.parent;
+    if (!parent) continue;
+    for (const geometry of reliefKerbs(kerb.geometry)) {
+      const piece = new THREE.Mesh(geometry, kerb.material);
+      piece.name = kerb.name;
+      piece.matrix.copy(kerb.matrix);
+      piece.matrix.decompose(piece.position, piece.quaternion, piece.scale);
+      parent.add(piece);
+    }
+    parent.remove(kerb);
+    kerb.geometry.dispose();
+  }
+}
+
 export async function loadRoad(
   url: string,
   anisotropy: number,
@@ -1347,12 +1369,11 @@ export async function loadRoad(
     frames,
   ]);
   const surfaces = new Map<THREE.Material, THREE.Material>();
+  splitKerbs(gltf.scene);
   gltf.scene.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return;
     const source = object.material as THREE.MeshStandardMaterial;
     hillMaps(source, baked);
-    if (source.name === kerbMaterial)
-      object.geometry = reliefKerbs(object.geometry as THREE.BufferGeometry);
     const made =
       surfaces.get(source) ?? surface(source, anisotropy, baked, sky);
     surfaces.set(source, made);

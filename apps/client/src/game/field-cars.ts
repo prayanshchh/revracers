@@ -53,6 +53,8 @@ import type { Simplify } from "./simplify-jobs.ts";
 import type { TyreMount } from "./tyre-stones.ts";
 import { compounds } from "./tyres.ts";
 import { TyreFlex } from "./tyre-flex.ts";
+import { FieldBounce } from "./field-bounce.ts";
+import { type KerbRide, type WheelSpot, wheelSpot } from "./kerb-ride.ts";
 import {
   deflatedSag,
   setTreadFinish,
@@ -282,6 +284,14 @@ export class FieldCars {
   private viewHeight = referenceHeight;
   private readonly bounds = new THREE.Sphere(new THREE.Vector3(), carReach);
   private tyreDust: ArrayLike<number> = [];
+  private ride: KerbRide | null = null;
+  private readonly bounce = new FieldBounce();
+  private readonly spot: WheelSpot = {
+    x: 0,
+    y: 0,
+    forward: [1, 0],
+    right: [0, 1],
+  };
 
   private constructor(private readonly wheels: FieldWheels | null) {
     if (wheels) this.root.add(...wheels.meshes);
@@ -289,6 +299,31 @@ export class FieldCars {
 
   useTyreDust(film: ArrayLike<number>): void {
     this.tyreDust = film;
+  }
+
+  useRide(ride: KerbRide): void {
+    this.ride = ride;
+  }
+
+  private kerbLift(
+    data: Float64Array,
+    at: number,
+    wheel: number,
+    seconds: number,
+  ): number {
+    if (!this.ride) return 0;
+    const from = at + carWheel.from + wheel * carWheel.stride;
+    wheelSpot(data, at, data[from] ?? 0, data[from + 1] ?? 0, this.spot);
+    const lift = this.ride.lift(at / carStride, wheel, this.spot, seconds);
+    return (
+      lift +
+      this.bounce.planted(
+        at / carStride,
+        data[from] ?? 0,
+        data[from + 1] ?? 0,
+        data[from + 2] ?? 0,
+      )
+    );
   }
 
   static async load(teams: string[], env: CarEnvironment): Promise<FieldCars> {
@@ -427,7 +462,7 @@ export class FieldCars {
         .makeTranslation(
           w(0) + slump.back,
           w(1) + slump.out,
-          w(2) - slump.drop - sag,
+          w(2) - slump.drop - sag + this.kerbLift(data, at, i, seconds),
         )
         .multiply(scratch.makeRotationZ(w(5) + slump.toe));
       wheel.pivot.matrix.multiply(scratch.makeRotationX(w(3) + slump.camber));
@@ -654,7 +689,7 @@ export class FieldCars {
     car.root.visible = shown;
     if (!shown) return;
     if (!car.placed) this.place(car, data, at);
-    this.lift(car, data, at);
+    this.lift(car, data, at, seconds);
     this.setShadow(car, distance < shadowDistance);
     this.setCompound(car, data[at + carField.compound] ?? 1);
     this.setMotion(car, data, at);
@@ -664,11 +699,26 @@ export class FieldCars {
     this.updateFlaps(car, data[at + carField.rearFlap] ?? 0);
   }
 
-  private lift(car: FieldCar, data: Float64Array, at: number): void {
+  private lift(
+    car: FieldCar,
+    data: Float64Array,
+    at: number,
+    seconds: number,
+  ): void {
     car.root.matrix.fromArray(data, at);
     if (car.lift.heave !== 0 || car.lift.pitch !== 0)
       car.root.matrix.multiply(
         lifted.makeRotationY(-car.lift.pitch).setPosition(0, 0, car.lift.heave),
+      );
+    if (this.ride)
+      car.root.matrix.multiply(
+        this.bounce.shake(
+          at / carStride,
+          this.ride,
+          data[at + carField.speed] ?? 0,
+          seconds,
+          performance.now() / 1000,
+        ),
       );
     car.root.matrixWorldNeedsUpdate = true;
   }

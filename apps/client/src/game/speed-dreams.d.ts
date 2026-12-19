@@ -178,6 +178,7 @@ declare module "*/wasm/speed-dreams.js" {
     _sdTyresInfo(out: number): void;
     _sdCarsGravel(out: number, limit: number): number;
     _sdCarsDust(out: number, limit: number): number;
+    _sdCarsKerb(out: number, limit: number): number;
     _sdCarPlace(
       index: number,
       distance: number,

@@ -1,3 +1,14 @@
+import * as THREE from "three/webgpu";
+
+import {
+  fieldKerbs,
+  type KerbRow,
+  type KerbStyle,
+  type KerbTrace,
+  kerbKindOf,
+  kerbStrip,
+} from "./kerb-shape.ts";
+
 interface CentrePoint {
   x: number;
   y: number;
@@ -38,6 +49,7 @@ export interface Part {
   normal: Float32Array;
   uvs: Float32Array[];
   index: Uint32Array;
+  kerb?: KerbTrace;
 }
 
 const subdivide = 2;
@@ -49,16 +61,7 @@ const gridHalfWidth = 1.3;
 const gridLeg = 1.0;
 const gridBar = 0.15;
 const gridNose = 2.6;
-const kerbProfile: [number, number][] = [
-  [0, 0],
-  [0.1, 0.007],
-  [0.4, 0.016],
-  [1.05, 0.02],
-  [1.2, 0.02],
-];
 const kerbTaper = 16;
-const kerbLift = 0.008;
-const kerbTile = 5;
 const asphaltTile = 2;
 const grassTile = 3;
 const spaceReach = 60;
@@ -371,45 +374,51 @@ export function markings(list: Station[], track: TrainingTrack): Part {
   return builder.part("markings", "track road paint");
 }
 
-function kerbRows(list: Station[], track: TrainingTrack, span: KerbSpan) {
+function kerbRows(
+  list: Station[],
+  track: TrainingTrack,
+  span: KerbSpan,
+): KerbRow[] {
   const n = list.length;
   const spacing = track.length / n;
   const extent = wrap(span.to - span.from, track.length);
   const count = Math.max(2, Math.round(extent / spacing) + 1);
+  const sign = span.side === "left" ? 1 : -1;
   return Array.from({ length: count }, (_, k) => {
-    const s = span.from + (k * extent) / (count - 1);
     const done = (k * extent) / (count - 1);
+    const s = span.from + done;
+    const station = stationAt(list, track.length, s);
+    const edge = (lateral: number) =>
+      new THREE.Vector3(...place(station, sign * lateral, 0));
     return {
-      station: stationAt(list, track.length, s),
-      along: s,
+      inner: edge(station.half),
+      outer: edge(station.half + span.width),
       taper: Math.min(1, Math.min(done, extent - done) / kerbTaper),
+      along: s,
     };
   });
 }
 
-export function kerbs(list: Station[], track: TrainingTrack): Part {
-  const builder = new Builder(1);
-  const last = kerbProfile[kerbProfile.length - 1]?.[0] ?? 1;
-  for (const span of track.surfaces) {
-    if (span.kind !== "kerb") continue;
-    const sign = span.side === "left" ? 1 : -1;
-    const first = builder.count;
-    const rows = kerbRows(list, track, span);
-    for (const row of rows) {
-      const profile = sign > 0 ? kerbProfile : [...kerbProfile].reverse();
-      for (const [across, height] of profile) {
-        const offset = (across * span.width) / last;
-        const lateral = sign * (row.station.half + offset);
-        builder.vertex(
-          place(row.station, lateral, kerbLift + height * row.taper),
-          up,
-          [[offset / span.width, row.along / kerbTile]],
-        );
-      }
-    }
-    builder.grid(rows.length, kerbProfile.length, first);
-  }
-  return builder.part("kerbs", "track road kerb");
+export function kerbParts(
+  list: Station[],
+  track: TrainingTrack,
+  style: KerbStyle = fieldKerbs,
+): Part[] {
+  return track.surfaces
+    .filter((span) => span.kind === "kerb")
+    .map((span) => {
+      const rows = kerbRows(list, track, span);
+      const mesh = kerbStrip(rows, kerbKindOf(rows, style), style.skirt);
+      return {
+        name: "kerbs",
+        material: "track road kerb",
+        position: mesh.position,
+        normal: mesh.normal,
+        uvs: [mesh.uv, mesh.shape],
+        index: mesh.index,
+        kerb: mesh.trace,
+      };
+    });
 }
 
 function verges(list: Station[], track: TrainingTrack): Part {
@@ -715,7 +724,7 @@ export function trainingParts(
     road(list, track),
     edgeLines(list, track),
     markings(list, track),
-    kerbs(list, track),
+    ...kerbParts(list, track),
     verges(list, track),
     walls(list, track, false),
     walls(list, track, true),

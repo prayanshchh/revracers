@@ -42,7 +42,7 @@ import {
   streetFiles,
   streetSources,
 } from "./street-ground.ts";
-import type { KerbPaint } from "./track-surface.ts";
+import type { KerbPaint } from "./kerb-paint.ts";
 
 export const desertFiles = [
   ...streetFiles,

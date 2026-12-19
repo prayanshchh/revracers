@@ -45,6 +45,7 @@ import type { WingParts } from "./pit-props.ts";
 import type { TyreMount } from "./tyre-stones.ts";
 import { compounds, type WheelTyre } from "./tyres.ts";
 import { TyreFlex } from "./tyre-flex.ts";
+import { type KerbRide, type WheelSpot, wheelSpot } from "./kerb-ride.ts";
 import {
   deflatedSag,
   markTyres,
@@ -307,6 +308,13 @@ export class GltfCar {
   private wingHidden = false;
   private readonly bounce = new THREE.Matrix4();
   private readonly unbounce = new THREE.Matrix4();
+  private ride: KerbRide | null = null;
+  private readonly spot: WheelSpot = {
+    x: 0,
+    y: 0,
+    forward: [1, 0],
+    right: [0, 1],
+  };
   private readonly basisY = new THREE.Vector3();
   private readonly basisZ = new THREE.Vector3();
   private readonly compoundColour = new THREE.Color(compounds[1].colour);
@@ -597,6 +605,23 @@ export class GltfCar {
     if (this.driverHead) this.driverHead.visible = driver;
   }
 
+  useRide(ride: KerbRide): void {
+    this.ride = ride;
+  }
+
+  private kerbLift(frame: Float64Array, i: number, seconds: number): number {
+    if (!this.ride) return 0;
+    const at = frameIndex.wheels + i * 7;
+    wheelSpot(
+      frame,
+      frameIndex.posMat,
+      frame[at] ?? 0,
+      frame[at + 1] ?? 0,
+      this.spot,
+    );
+    return this.ride.lift(0, i, this.spot, seconds);
+  }
+
   setRumble(heave: number, pitch: number, roll: number): void {
     this.body.heave = heave;
     this.body.pitch = pitch;
@@ -857,7 +882,12 @@ export class GltfCar {
         back[14];
       w.pivot.position.set(
         w.rest.x + slump.out,
-        w.rest.y + (wheel(i, 2) - w.restZ) + planted - w.look.sag - slump.drop,
+        w.rest.y +
+          (wheel(i, 2) - w.restZ) +
+          planted +
+          this.kerbLift(frame, i, seconds) -
+          w.look.sag -
+          slump.drop,
         w.rest.z + slump.back,
       );
       w.pivot.rotation.set(0, 0, 0);

@@ -76,6 +76,7 @@ import {
   Sunlight,
 } from "./road.ts";
 import { Rumble, type RumbleWheel, type Shake } from "./rumble.ts";
+import { KerbRide, kerbField } from "./kerb-ride.ts";
 import type { AtmosphereState } from "./atmosphere.ts";
 import type { CameraPose } from "./buildup-shots.ts";
 import type { RacingLineData, RacingLineMode } from "./racing-line.ts";
@@ -840,6 +841,8 @@ export class Scene {
   private irisClock = 0;
   private irisTurn = 0;
   private cars: Float64Array | null = null;
+  private ride: KerbRide | null = null;
+  private kerbRises: (() => Float64Array) | null = null;
   private pits: Float64Array | null = null;
   private pitFeed: PitFeed | null = null;
   private crewGuest = -1;
@@ -1175,6 +1178,9 @@ export class Scene {
       (x, y) => engine.groundHeight(x, y),
       (x, y) => engine.barriers(x, y),
     );
+    scene.useKerbs(new KerbRide(kerbField(placed), engine.carCount), () =>
+      engine.carsKerb(engine.carCount),
+    );
     engine.barriers(0, 0);
     return scene;
   }
@@ -1334,6 +1340,13 @@ export class Scene {
     this.marbles.setGround(ground);
     this.debris.setGround(ground);
     this.debris.setWalls(walls);
+  }
+
+  useKerbs(ride: KerbRide, rises: () => Float64Array): void {
+    this.ride = ride;
+    this.kerbRises = rises;
+    this.car.useRide(ride);
+    this.field?.useRide(ride);
   }
 
   private placeDamaged(index: number, frame: Float64Array): boolean {
@@ -1602,7 +1615,7 @@ export class Scene {
     tyreRough: number,
   ): number {
     this.shake = this.rumble.update(
-      wheels,
+      this.kerbKinds(wheels),
       speed,
       now - this.lastFeel,
       now,
@@ -1611,6 +1624,19 @@ export class Scene {
     this.lastFeel = now;
     this.car.setRumble(this.shake.heave, this.shake.pitch, this.shake.roll);
     return this.shake.amount;
+  }
+
+  private feelKerbs(): void {
+    if (this.ride && this.kerbRises) this.ride.useRises(this.kerbRises());
+  }
+
+  private kerbKinds(wheels: RumbleWheel[]): RumbleWheel[] {
+    const ride = this.ride;
+    if (!ride) return wheels;
+    return wheels.map((wheel, i) => ({
+      surface: wheel.surface,
+      ribbed: ride.onKerb(0, i) ? ride.ribbed(0, i) : undefined,
+    }));
   }
 
   updatePit(control: PitControl, frame: Float64Array, fresh: number): void {
@@ -1884,6 +1910,7 @@ export class Scene {
       this.liveDraw = this.car.drawn;
       this.liveShown = this.presentOnly().map((root) => root.visible);
     }
+    this.ride?.useRises(null);
     this.car.pose(frame);
     this.car.showPastLamps(frame);
     this.car.setDraw(true, true, false);
@@ -1924,6 +1951,7 @@ export class Scene {
     const time = frame[frameIndex.time] ?? 0;
     this.stepFieldLamps(time);
     if (this.cinematic) this.showPast(time);
+    this.feelKerbs();
     this.car.update(frame);
     this.updateContact(frame);
     this.racingLine.update(

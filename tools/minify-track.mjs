@@ -11,6 +11,8 @@ const sideParts = [
   "width",
   "height",
   "style",
+  "kerb start",
+  "kerb width",
 ];
 const parts = {
   startWidth: ["Side", "start width"],
