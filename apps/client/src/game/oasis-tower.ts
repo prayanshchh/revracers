@@ -42,7 +42,7 @@ const ledBand: Coat = {
   colour: [0.58, 0.6, 0.61],
   glow: 0,
   gloss: 0.6,
-  light: 1.7,
+  light: 1.15,
 };
 const ledCrown: Coat = { ...membrane, glow: 0.08, gloss: 0.6, light: 0.9 };
 const ledCrownInside: Coat = {
@@ -52,6 +52,7 @@ const ledCrownInside: Coat = {
   light: 1.4,
 };
 const lawn: Coat = { colour: [0.12, 0.26, 0.07], glow: 0.02 };
+const asphalt: Coat = { colour: [0.13, 0.13, 0.13], glow: 0.03 };
 const paving: Coat = { colour: [0.66, 0.6, 0.5], glow: 0.08 };
 
 class Lathe {
@@ -173,40 +174,50 @@ function crown(lathe: Lathe, kit: Kit) {
   );
   lathe.disc(glassRadius - 0.6, y + 1.3, concrete);
   const span = turn / petals;
+  const roof = y + 1.3;
+  const peakR = glassRadius - 1.2;
+  const peakH = roof + 5.2;
+  const outR = bandRadius + 1.9;
   for (let i = 0; i < petals; i++) {
     const mid = (i + 0.5) * span;
-    const point = (u: number, v: number): Vec => {
+    const outer = (u: number, v: number): Vec => {
       const across = u - 0.5;
-      const angle = mid + across * span * (1 - v * 0.96);
+      const angle = mid + across * span * (1 - v);
+      const lip = 1.7 * Math.sin(Math.PI * u) ** 1.5;
       const r =
-        bandRadius -
-        0.6 +
-        2.4 * v ** 1.4 +
-        0.5 * Math.sin(Math.PI * u) * (1 - v);
-      const h =
-        y + 1.3 + 7.6 * v - 2.2 * (1 - Math.abs(2 * across)) * (1 - v) * v * 2;
+        outR -
+        (outR - peakR) * v ** 0.85 -
+        0.6 * Math.sin(Math.PI * u) * (1 - v);
+      const h = roof + 0.9 + lip * (1 - v) + (peakH - roof - 0.9) * v ** 1.25;
       return lathe.at(angle, r, h);
     };
-    kit.surface((u, v) => point(1 - u, v), 8, 10, ledCrown, ledCrownInside);
-    const apex = point(0.5, 1);
-    const foot = lathe.at(mid, glassRadius - 0.4, y + 1.3);
-    kit.beam(foot, apex, 0.22, white);
-    kit.beam(apex, [apex[0], apex[1] + 1.1, apex[2]], 0.12, white);
+    const inner = (u: number, v: number): Vec => {
+      const angle = mid + (u - 0.5) * span * v;
+      const r = peakR - (peakR - 6.5) * v;
+      return lathe.at(angle, r, peakH - (peakH - roof - 1.4) * v ** 0.8);
+    };
+    kit.surface((u, v) => outer(1 - u, v), 8, 8, ledCrown, ledCrownInside);
+    kit.surface(inner, 6, 5, ledCrown, ledCrownInside);
+    const apex = lathe.at(mid, peakR, peakH);
     kit.beam(
-      lathe.at(i * span, bandRadius - 0.6, y + 1.3),
-      lathe.at(i * span, glassRadius - 1.6, y + 4.2),
-      0.12,
+      lathe.at(mid, peakR, roof),
+      [apex[0], apex[1] + 4.4, apex[2]],
+      0.16,
       white,
     );
     kit.beam(
-      lathe.at(i * span, glassRadius - 1.6, y + 4.2),
-      lathe.at(mid, glassRadius - 0.4, y + 6.4),
-      0.1,
+      lathe.at(mid, peakR, peakH - 0.4),
+      lathe.at(mid, peakR, peakH + 0.7),
+      0.6,
       white,
     );
+    const hook = lathe.at(i * span, outR + 0.1, roof + 0.85);
+    kit.beam(lathe.at(i * span, bandRadius - 0.4, roof), hook, 0.14, white);
+    kit.beam(hook, lathe.at(i * span, outR + 0.1, roof + 1.5), 0.08, white);
+    kit.beam(hook, [apex[0], apex[1] + 3.6, apex[2]], 0.035, galvanised);
   }
   const box: [number, number, number, number] = [-11, 7, -7, 7];
-  const top = y + 1.3;
+  const top = roof;
   const [x0, x1, z0, z1] = box;
   const c = lathe.centre;
   kit.block(
@@ -281,6 +292,22 @@ function base(lathe: Lathe, kit: Kit) {
     [
       [45, -0.4],
       [45, 0.12],
+      [39.4, 0.12],
+      [39.4, 0.02],
+    ],
+    lawn,
+  );
+  lathe.ring(
+    [
+      [39.4, 0.02],
+      [31, 0.02],
+    ],
+    asphalt,
+  );
+  lathe.ring(
+    [
+      [31, 0.02],
+      [31, 0.12],
       [glassRadius + 1.4, 0.12],
     ],
     lawn,

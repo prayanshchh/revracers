@@ -69,8 +69,9 @@ const backLine = 29.4;
 const roofBack = 30.6;
 const mastLine = 25.5;
 const mastHalf = 2.75;
-const mastTop = 35.5;
-const cageFloor = 28.6;
+const mastTop = 42;
+const mastWaist = 27;
+const cageFloor = 35;
 const aisleEvery = 2;
 const aisleHalf = 0.6;
 const seatPitch = 0.5;
@@ -552,7 +553,7 @@ function roofHeight(shape: MainShape, a: number, d: number): number {
     );
     edge = Math.max(edge, Math.exp(-((a - m) ** 2) / 260));
   }
-  return 21.4 + 0.03 * d + 6.4 * cone ** 1.3 + 1.6 * edge * (1 - d / 40);
+  return 25.2 + 0.02 * d + 5.2 * cone ** 1.3 + 0.6 * edge * (1 - d / 40);
 }
 
 function scallop(shape: MainShape, a: number): number {
@@ -572,7 +573,7 @@ function roof(kit: Kit, shape: MainShape) {
     const a = u * length;
     const front = frontEdge(shape, a);
     const d = front + (roofBack - front) * v;
-    const sag = 0.9 * scallop(shape, a) * (1 - v) ** 3;
+    const sag = 0.5 * scallop(shape, a) * (1 - v) ** 3;
     return local(frame, a, d, roofHeight(shape, a, d) - sag);
   };
   kit.surface(
@@ -598,12 +599,9 @@ function roof(kit: Kit, shape: MainShape) {
       const t = k / steps;
       const d = front + 0.2 + (backLine - front - 0.2) * t;
       const h =
-        roofHeight(shape, a, d) -
-        0.95 * scallop(shape, a) * (1 - t) ** 3 -
-        0.25;
+        roofHeight(shape, a, d) - 0.5 * scallop(shape, a) * (1 - t) ** 3 - 0.25;
       top.push(local(frame, a, d, h));
-      const deep =
-        0.35 + 1.5 * Math.sin(Math.PI * Math.min(1, t * 1.15)) ** 0.7;
+      const deep = 0.4 + 0.9 * Math.sin(Math.PI * Math.min(1, t * 1.15)) ** 0.7;
       bottom.push(local(frame, a, d, Math.max(deckTop, h - deep)));
     }
     kit.truss(top, bottom, 0.2, 0.08, white);
@@ -731,19 +729,30 @@ function windTower(kit: Kit, shape: MainShape, m: number) {
   for (let k = 0; k < 4; k++) {
     const [x0, z0] = corners[k] ?? [0, 0];
     const [x1, z1] = corners[(k + 1) % 4] ?? [0, 0];
-    for (const h of [deckTop + 0.3, 24.2, cageFloor, 32.2, mastTop])
+    for (const h of [
+      deckTop + 0.3,
+      mastWaist,
+      cageFloor,
+      cageFloor + 3.6,
+      mastTop,
+    ])
       kit.beam(at(x0, z0, h), at(x1, z1, h), h === mastTop ? 0.4 : 0.26, white);
-    kit.beam(at(x0, z0, deckTop + 0.3), at(x1, z1, 24.2), 0.14, white);
-    kit.beam(at(x1, z1, deckTop + 0.3), at(x0, z0, 24.2), 0.14, white);
-    kit.beam(at(x0, z0, 24.2), at(x1, z1, cageFloor), 0.14, white);
-    kit.beam(at(x1, z1, 24.2), at(x0, z0, cageFloor), 0.14, white);
+    kit.beam(at(x0, z0, deckTop + 0.3), at(x1, z1, mastWaist), 0.14, white);
+    kit.beam(at(x1, z1, deckTop + 0.3), at(x0, z0, mastWaist), 0.14, white);
+    kit.beam(at(x0, z0, mastWaist), at(x1, z1, cageFloor), 0.14, white);
+    kit.beam(at(x1, z1, mastWaist), at(x0, z0, cageFloor), 0.14, white);
     const mx = (x0 + x1) / 2;
     const mz = (z0 + z1) / 2;
     kit.beam(at(mx, mz, cageFloor), at(mx, mz, mastTop), 0.22, white);
     cageArch(kit, at, [x0, z0, mx, mz]);
     cageArch(kit, at, [mx, mz, x1, z1]);
   }
-  kit.beam(at(0, 0, deckTop), at(0, 0, 31.5), 0.6, white);
+  kit.beam(
+    at(0, 0, deckTop),
+    at(0, 0, roofHeight(shape, m, mastLine) + 1),
+    0.6,
+    white,
+  );
   const ringH = roofHeight(shape, m, mastLine) + 0.2;
   const ring: Vec[] = [];
   for (let k = 0; k <= 12; k++) {

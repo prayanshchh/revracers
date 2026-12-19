@@ -33,7 +33,7 @@ function standPaint() {
     .add(vec3(0.13, 0.05, 1).mul(uv().y).mul(tint));
   material.emissiveNode = night
     .mul(cityGlow)
-    .add(colour.mul(kind.mul(fabric).mul(2.2)).mul(float(1).sub(cityGlow)));
+    .add(colour.mul(kind.mul(fabric).mul(1.5)).mul(float(1).sub(cityGlow)));
   return material;
 }
 
