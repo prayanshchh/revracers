@@ -55,10 +55,10 @@ interface Frame {
   heading: number;
 }
 
-function circuitFrame(): Frame {
+function circuitFrame(circuit = "hill-country"): Frame {
   const read = (file: string): unknown =>
     JSON.parse(
-      readFileSync(`${repoRoot}/content/tracks/hill-country/${file}`, "utf8"),
+      readFileSync(`${repoRoot}/content/tracks/${circuit}/${file}`, "utf8"),
     );
   const track = read("track.json") as CircuitTrack;
   const frame = read("sd-frame.json") as { origin: number[]; heading: number };
@@ -275,28 +275,32 @@ describe.runIf(existsSync(wasm))("race weekend on the real engine", () => {
     expect(stops).toBeGreaterThanOrEqual(4);
   }, 600_000);
 
-  test("every car starts with its front wheels in its own painted grid box", async () => {
-    const plan = planWeekend("corvus", lastSlot, null);
-    const m = await startField({
-      kind: sessionKind.race,
-      laps: 5,
-      seed: 4,
-      plan,
-    });
-    m._sdStep(1);
-    const frame = circuitFrame();
-    const start = trackPoint(m, 0, 0);
-    carPoses(m, fieldSize).forEach((car, index) => {
-      const box = paintedBox(frame, start, plan.slots[index] ?? -1);
-      const dx = car.x + car.headingX * car.frontAxle - box.x;
-      const dy = car.y + car.headingY * car.frontAxle - box.y;
-      const along = dx * box.forwardX + dy * box.forwardY;
-      const across = dy * box.forwardX - dx * box.forwardY;
-      expect(Math.abs(across)).toBeLessThan(0.3);
-      expect(along).toBeLessThan(0);
-      expect(along).toBeGreaterThan(-boxDepth);
-    });
-  });
+  test.each(["hill-country", "pearl-oasis"])(
+    "every car starts with its front wheels in its own painted grid box at %s",
+    async (track) => {
+      const plan = planWeekend("corvus", lastSlot, null);
+      const m = await startField({
+        kind: sessionKind.race,
+        laps: 5,
+        seed: 4,
+        plan,
+        track,
+      });
+      m._sdStep(1);
+      const frame = circuitFrame(track);
+      const start = trackPoint(m, 0, 0);
+      carPoses(m, fieldSize).forEach((car, index) => {
+        const box = paintedBox(frame, start, plan.slots[index] ?? -1);
+        const dx = car.x + car.headingX * car.frontAxle - box.x;
+        const dy = car.y + car.headingY * car.frontAxle - box.y;
+        const along = dx * box.forwardX + dy * box.forwardY;
+        const across = dy * box.forwardX - dx * box.forwardY;
+        expect(Math.abs(across)).toBeLessThan(0.3);
+        expect(along).toBeLessThan(0);
+        expect(along).toBeGreaterThan(-boxDepth);
+      });
+    },
+  );
 
   test("qualifying sends one car out at a time for an out lap and one timed lap", async () => {
     const plan = subset(planWeekend("corvus", 0, null), 6);
