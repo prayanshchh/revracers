@@ -62,7 +62,7 @@ describe("Pearl Oasis run-off surface", () => {
         ["L", station.wallLeft],
         ["R", station.wallRight],
       ] as const) {
-        const key = `${String(Math.round(s / 2) * 2)}${side}`;
+        const key = `${String(Math.floor(s / 2) * 2)}${side}`;
         const where = `s ${String(s)} ${side}`;
         expect(reach.get(key) ?? 0, where).toBeGreaterThan(wall);
         expect(near.get(key) ?? Infinity, where).toBeLessThan(
