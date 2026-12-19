@@ -1,6 +1,8 @@
 import * as THREE from "three/webgpu";
+import { normalView, positionViewDirection, vec3 } from "three/tsl";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import plan from "../../../../content/tracks/pearl-oasis/lights.json";
+import pit from "../../../../content/tracks/pearl-oasis/pit.json";
 import { lampGains } from "./desert-lamps.ts";
 import type { MastStyle, Pole, TrackPoint } from "./floodlights.ts";
 import type { OasisSite } from "./oasis-site.ts";
@@ -12,9 +14,29 @@ interface Mast {
   z: number;
   h: number;
   base?: number;
+  reach?: number;
 }
 
-const masts: Mast[] = [...plan.masts, ...plan.roof];
+const coreInset = 27.5;
+const coreMast = 2.6;
+
+function onCores(): Mast[] {
+  const [nx = 0, nz = 0] = pit.front.north;
+  const [sx = 0, sz = 0] = pit.front.south;
+  const along = Math.hypot(sx - nx, sz - nz);
+  const ux = (sx - nx) / along;
+  const uz = (sz - nz) / along;
+  const bx = uz;
+  const bz = -ux;
+  return pit.cores.map((core) => {
+    const t = (core.z - nz) / (sz - nz);
+    const x = nx + (sx - nx) * t + bx * coreInset;
+    const z = core.z + bz * coreInset;
+    return { x, z, h: coreMast, base: pit.storeys.tower };
+  });
+}
+
+const masts: Mast[] = [...plan.masts, ...onCores()];
 const aimBeyond = 2.5;
 const cone: [number, number] = [
   Math.cos((22 * Math.PI) / 180),
@@ -33,12 +55,6 @@ const bodyWidth = 0.5;
 const bodyHeight = 0.4;
 const bodyDepth = 0.32;
 const armOut = 0.42;
-const pitSpacing = 18;
-const pitLateral = -17.5;
-const pitHigh = 8.5;
-const paddockSpacing = 36;
-const paddockLateral = -60;
-const paddockHigh = 11;
 
 function nearestOn(points: TrackPoint[], x: number, z: number): TrackPoint {
   let best = points[0] as TrackPoint;
@@ -53,20 +69,22 @@ function nearestOn(points: TrackPoint[], x: number, z: number): TrackPoint {
   return best;
 }
 
+function aimOf(mast: Mast, road: TrackPoint): THREE.Vector3 {
+  const dx = road.x - mast.x;
+  const dz = road.z - mast.z;
+  const reach = Math.hypot(dx, dz) || 1;
+  const out = Math.min(reach + aimBeyond, mast.reach ?? Infinity);
+  const x = mast.x + (dx / reach) * out;
+  const z = mast.z + (dz / reach) * out;
+  return new THREE.Vector3(x, out > reach ? road.y : height(x, z), z);
+}
+
 function placeMasts(points: TrackPoint[]): Pole[] {
   return masts.map((mast) => {
-    const road = nearestOn(points, mast.x, mast.z);
-    const dx = road.x - mast.x;
-    const dz = road.z - mast.z;
-    const reach = Math.hypot(dx, dz) || 1;
     const ground = height(mast.x, mast.z) + (mast.base ?? 0);
     const foot = mast.base === undefined ? ground - plinth : ground;
     const head = new THREE.Vector3(mast.x, ground + mast.h, mast.z);
-    const aim = new THREE.Vector3(
-      road.x + (dx / reach) * aimBeyond,
-      road.y,
-      road.z + (dz / reach) * aimBeyond,
-    );
+    const aim = aimOf(mast, nearestOn(points, mast.x, mast.z));
     return {
       base: new THREE.Vector3(mast.x, foot, mast.z),
       head,
@@ -103,11 +121,19 @@ function poleShape(): THREE.BufferGeometry {
   );
 }
 
-function slots(): { x: number; y: number }[] {
+interface Cluster {
+  tiers: number;
+  across: number;
+}
+
+const upper: Cluster = { tiers, across: perTier };
+const lower: Cluster = { tiers: 2, across: 3 };
+
+function slots({ tiers: rows, across }: Cluster): { x: number; y: number }[] {
   const out: { x: number; y: number }[] = [];
-  for (let tier = 0; tier < tiers; tier++)
-    for (let k = 0; k < perTier; k++)
-      out.push({ x: (k - (perTier - 1) / 2) * pitch, y: tier * tierGap });
+  for (let tier = 0; tier < rows; tier++)
+    for (let k = 0; k < across; k++)
+      out.push({ x: (k - (across - 1) / 2) * pitch, y: tier * tierGap });
   return out;
 }
 
@@ -121,18 +147,19 @@ function tilted(
     .translate(x, y - 0.12, armOut + bodyDepth / 2);
 }
 
-function rackShape(): THREE.BufferGeometry {
-  const top = (tiers - 1) * tierGap;
+function rackShape(cluster: Cluster = upper): THREE.BufferGeometry {
+  const top = (cluster.tiers - 1) * tierGap;
+  const width = cluster.across * pitch + 0.3;
   const parts: THREE.BufferGeometry[] = [
     new THREE.BoxGeometry(0.26, top + 1.1, 0.26).translate(0, top / 2, 0),
     new THREE.CylinderGeometry(0.09, 0.09, 0.5, 8).translate(0, top + 0.8, 0),
   ];
-  for (let tier = 0; tier < tiers; tier++) {
+  for (let tier = 0; tier < cluster.tiers; tier++) {
     const y = tier * tierGap;
     parts.push(
-      new THREE.BoxGeometry(armWidth, 0.1, 0.12).translate(0, y, armOut - 0.05),
+      new THREE.BoxGeometry(width, 0.1, 0.12).translate(0, y, armOut - 0.05),
       new THREE.BoxGeometry(0.1, 0.1, armOut).translate(0, y, armOut / 2),
-      new THREE.BoxGeometry(armWidth * 0.55, 0.08, 0.1).translate(0, y, -0.32),
+      new THREE.BoxGeometry(width * 0.55, 0.08, 0.1).translate(0, y, -0.32),
     );
     for (const side of [-1, 1])
       parts.push(
@@ -141,7 +168,7 @@ function rackShape(): THREE.BufferGeometry {
           .translate(side * 0.55, y - 0.1, -0.32 - bodyDepth / 2),
       );
   }
-  for (const { x, y } of slots()) {
+  for (const { x, y } of slots(cluster)) {
     parts.push(
       tilted(new THREE.BoxGeometry(bodyWidth, bodyHeight, bodyDepth), x, y),
       tilted(
@@ -163,9 +190,9 @@ function rackShape(): THREE.BufferGeometry {
   return mergeGeometries(parts.map((part) => part.toNonIndexed()));
 }
 
-function lampShape(): THREE.BufferGeometry {
+function lampShape(cluster: Cluster = upper): THREE.BufferGeometry {
   return mergeGeometries(
-    slots().map(({ x, y }) =>
+    slots(cluster).map(({ x, y }) =>
       tilted(
         new THREE.PlaneGeometry(bodyWidth - 0.06, bodyHeight - 0.06).translate(
           0,
@@ -178,6 +205,66 @@ function lampShape(): THREE.BufferGeometry {
     ),
   );
 }
+
+const lampTint: [number, number, number] = [0.8, 0.88, 1];
+const haloRadius = 2.6;
+const haloOffset = new THREE.Matrix4().makeTranslation(0, 1.5, 0.9);
+const beaconOffset = new THREE.Matrix4().makeTranslation(
+  0,
+  (tiers - 1) * tierGap + 1.2,
+  0,
+);
+const lowerShare = 0.45;
+const lowerAt = 0.62;
+const lowerFrom = 26;
+
+function lowerCluster(pole: Pole, look: THREE.Matrix4): THREE.Matrix4 | null {
+  const tall = pole.head.y - pole.base.y;
+  const seed = Math.abs(Math.sin(pole.head.x * 12.9898 + pole.head.z * 78.233));
+  if (tall < lowerFrom || (seed * 43758.5453) % 1 > lowerShare) return null;
+  const at = look.clone();
+  at.elements[13] = pole.base.y + tall * lowerAt;
+  return at;
+}
+
+function metalMaterial(): THREE.Material {
+  return new THREE.MeshStandardNodeMaterial({
+    color: 0x7d8186,
+    roughness: 0.55,
+    metalness: 0.7,
+  });
+}
+
+function lampMaterial(glow: THREE.Node<"float">): THREE.Material {
+  const material = new THREE.MeshBasicNodeMaterial();
+  material.colorNode = vec3(...lampTint).mul(glow.mul(lowerPeak).add(0.04));
+  return material;
+}
+
+function haloMaterial(glow: THREE.Node<"float">): THREE.Material {
+  const material = new THREE.MeshBasicNodeMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const facing = normalView.dot(positionViewDirection).abs();
+  material.colorNode = vec3(...haloTint).mul(
+    glow.mul(haloPeak).mul(facing.pow(haloFalloff)),
+  );
+  return material;
+}
+
+function beaconMaterial(glow: THREE.Node<"float">): THREE.Material {
+  const material = new THREE.MeshBasicNodeMaterial();
+  material.colorNode = vec3(1, 0.06, 0.03).mul(glow.mul(beaconPeak).add(0.25));
+  return material;
+}
+
+const lowerPeak = 30;
+const haloTint: [number, number, number] = [0.62, 0.74, 1];
+const haloPeak = 0.55;
+const haloFalloff = 5;
+const beaconPeak = 6;
 
 export const oasisMasts: MastStyle = {
   spacing: 46,
@@ -192,7 +279,7 @@ export const oasisMasts: MastStyle = {
   lampColumns: perTier,
   lampRows: tiers,
   lampSize: bodyWidth,
-  lampPeak: 42,
+  lampPeak: 60,
   metal: 0x7d8186,
   spill: 0.03,
   floor: 0.002,
@@ -200,8 +287,34 @@ export const oasisMasts: MastStyle = {
   washNear: 14,
   washFar: 40,
   place: placeMasts,
-  shape: { pole: poleShape, rack: rackShape, lamps: lampShape },
-  lamp: [0.9, 0.95, 1],
+  shape: {
+    pole: () => poleShape(),
+    rack: () => rackShape(),
+    lamps: () => lampShape(),
+    dress: [
+      {
+        geometry: () => rackShape(lower),
+        material: () => metalMaterial(),
+        place: lowerCluster,
+      },
+      {
+        geometry: () => lampShape(lower),
+        material: (glow) => lampMaterial(glow),
+        place: lowerCluster,
+      },
+      {
+        geometry: () => new THREE.SphereGeometry(haloRadius, 20, 12),
+        material: (glow) => haloMaterial(glow),
+        place: (_, look) => look.clone().multiply(haloOffset),
+      },
+      {
+        geometry: () => new THREE.SphereGeometry(0.16, 10, 6),
+        material: (glow) => beaconMaterial(glow),
+        place: (_, look) => look.clone().multiply(beaconOffset),
+      },
+    ],
+  },
+  lamp: lampTint,
 };
 
 type Gain = keyof typeof lampGains;
@@ -217,32 +330,6 @@ function stationNear(site: OasisSite, x: number, z: number): Station {
     }
   }
   return best;
-}
-
-function spotRow(
-  site: OasisSite,
-  from: number,
-  to: number,
-  spacing: number,
-  lateral: number,
-  high: number,
-  gain: number,
-  reach: number,
-): void {
-  const span = (to - from + site.length) % site.length;
-  for (let along = 0; along <= span; along += spacing) {
-    const station = site.at((from + along) % site.length);
-    const x = station.x + station.lx * lateral;
-    const z = station.z + station.lz * lateral;
-    const toward = lateral > 0 ? -4 : 4;
-    const ground = station.y;
-    site.spots.push({
-      head: [x, ground + high, z],
-      aim: [x + station.lx * toward, ground, z + station.lz * toward],
-      gain,
-      reach,
-    });
-  }
 }
 
 function placedRows(site: OasisSite): void {
@@ -283,27 +370,6 @@ function gardens(site: OasisSite): void {
 }
 
 export const oasisLightParts: (site: OasisSite) => Part[] = (site) => {
-  const pit = site.track.pitLane;
-  spotRow(
-    site,
-    pit.entry,
-    pit.exit,
-    pitSpacing,
-    pitLateral,
-    pitHigh,
-    lampGains.pit,
-    22,
-  );
-  spotRow(
-    site,
-    pit.entry,
-    pit.exit,
-    paddockSpacing,
-    paddockLateral,
-    paddockHigh,
-    lampGains.lot,
-    40,
-  );
   placedRows(site);
   gardens(site);
   return [];
