@@ -319,12 +319,15 @@ function boxKit(
   at: (s: number) => Station,
   side: PitSide,
   bay: number,
+  booms: boolean,
 ): void {
   const centre = side.from + (bay + 1) * side.bay;
   const team: Paint = { colour: teamColour(bay), glow: 0.35 };
   const front = side.front;
-  boom(builder, at(centre - boomSpread), front, team, false);
-  boom(builder, at(centre + boomSpread), front, team, side.sign === -1);
+  if (booms) {
+    boom(builder, at(centre - boomSpread), front, team, false);
+    boom(builder, at(centre + boomSpread), front, team, side.sign === -1);
+  }
   for (let k = 0; k < 4; k++)
     gunCart(builder, at(centre + cartsAhead + k * 0.68), front - 0.4, team);
   frontJack(builder, at(centre + jackAhead), front - 0.5, team);
@@ -548,6 +551,7 @@ export function pitKit(
   length: number,
   side: PitSide,
   ends: PitEnds,
+  own = { stands: false, booms: false },
 ): Part[] {
   const builder = new Builder(3);
   const faces = new Builder(1);
@@ -557,8 +561,9 @@ export function pitKit(
   for (const bay of bays) {
     bayKit(builder, at, side, bay);
     if ((bay - firstTeamBay) % 2 !== 0) continue;
-    boxKit(builder, at, side, bay);
-    pitStand(builder, at, side, side.from + (bay + 1) * side.bay, bay);
+    boxKit(builder, at, side, bay, !own.booms);
+    if (!own.stands)
+      pitStand(builder, at, side, side.from + (bay + 1) * side.bay, bay);
   }
   pitSigns(builder, faces, at, side, ends);
   return [

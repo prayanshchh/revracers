@@ -1,0 +1,21 @@
+{
+  "stand": {
+    "back": 0.65,
+    "depth": 1.9,
+    "length": 7.4,
+    "floor": 0.9,
+    "roof": 3.4,
+    "overhang": 0.45,
+    "peak": 1.5,
+    "screens": 5,
+    "stools": 4
+  },
+  "rig": {
+    "spread": 3.2,
+    "height": 4.5,
+    "reach": 6.2,
+    "drop": 2.3,
+    "mast": 0.24,
+    "arm": 0.2
+  }
+}
