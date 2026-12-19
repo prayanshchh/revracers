@@ -3,82 +3,84 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from PIL import Image, ImageDraw
+from scipy.ndimage import median_filter, minimum_filter1d
+from scipy.spatial import cKDTree
 
-from oasis_geo import LAP_WAYS, PIT_WAY, Osm
-from boulevard import box, corners, curvature, densify, eased, kerbs, on_arc, resample, smooth_path
-from dunebay import calmed, centerline_rows, lane_offsets, right_pit_lane, rolled, straights, walls
+from oasis_geo import LAP_WAYS, Osm
+from boulevard import box, curvature, densify, eased, on_arc, resample, smooth_path
+from dunebay import calmed, centerline_rows, filled, first_hits, right_pit_lane, rolled, straights
 
 MAX_RADIUS = 2000.0
 LAP_LENGTH = 5412.0
-WIDTH = 14.0
-BASE_WIDTH = 14.6
-WIDTH_SMOOTHING = 30.0
-WIDTHS = (
-    (4960.0, 560.0, 17.0, 60.0),
-    (540.0, 610.0, 18.0, 30.0),
-    (1380.0, 1470.0, 15.2, 40.0),
-    (3330.0, 3430.0, 15.2, 40.0),
-    (4020.0, 4090.0, 15.2, 40.0),
-    (4830.0, 4950.0, 15.2, 40.0),
-)
-NARROW = ((760.0, 850.0, 14.2, 30.0), (1690.0, 1950.0, 14.0, 40.0), (2560.0, 2680.0, 14.2, 30.0))
-LIGHTS_BEFORE_T1 = 368.0
-TIMING_LINE_BEFORE_START = 280.0
+WIDTH = 13.2
+NARROWEST = 11.4
+SURVEY_T1 = 2005
+SURVEY_ORIGIN_BEFORE_T1 = 648.0
+EDGE_SMOOTHING = 12.0
+CENTRE_SMOOTHING = 14.0
+CORNER_KAPPA = 1 / 400
+CORNER_SMOOTHING = 60.0
+TIMING_LINE = 5316.5
+START_LIGHTS = 180.5
+POLE_LINE = 150.5
 GRID_SLOTS = 22
 GRID_SPACING = 8.0
-GRID_LATERAL = 3.6
-GRID_BEHIND_LIGHTS = 12.0
-PIT_WALL_START = -150.0
-PIT_WALL_END = 378.0
-PIT_EXIT_AFTER = 8.0
-PIT_WALL = 10.4
+GRID_LATERAL = 3.5
+GRID_NOSE = 2.6
+PIT_ENTRY = 5117.0
+PIT_WALL_START = 5212.0
+GARAGE_START = 5373.0
+PIT_WALL_END = 385.0
+PIT_EXIT = 458.0
+PIT_WALL = 10.0
 PIT_WALL_DECK = 0.6
 PIT_LANE_SIGN = 16.0
 PIT_SPEED = 80
-GARAGE_FRONT = 24.5
-GARAGE_START = 4.0
+GARAGE_FRONT = 24.0
 GARAGE_BAYS = 25
-BAY_SPACING = 14.25
-FAST_LANE = 14.5
-BOX_LATERAL = 20.5
+BAY_SPACING = 12.2
+FAST_LANE = 14.2
+BOX_LATERAL = 20.1
 PLAYER_BAY = 7
 ENTRY_LANE = 4.4
 ENTRY_OUTER = 3.2
+LANE = (
+    (5117.0, 9.4), (5160.0, 10.4), (5190.0, 11.6), (5212.0, 13.0), (5235.0, 14.2), (5270.0, 15.1), (5300.0, 15.4),
+    (5412.0 + 330.0, 15.4), (5412.0 + 385.0, 15.0), (5412.0 + 420.0, 10.2), (5412.0 + 458.0, 9.8),
+)
 KERB_WIDTH = 1.5
 RUNOFF = 0.25
 TURN_SNAP = 40.0
-TURNS_RAW = (
-    (1, 2005), (2, 2108), (3, 2199), (4, 2800), (5, 3010), (6, 3147), (7, 3292), (8, 3544),
-    (9, 3933), (10, 4017), (11, 4752), (12, 5031), (13, 5400), (14, 787), (15, 866),
+TURNS = (
+    (1, 647.2), (2, 750.3), (3, 841.2), (4, 1440.0), (5, 1695.4), (6, 1786.0), (7, 1930.8), (8, 2182.3),
+    (9, 2570.0), (10, 2653.9), (11, 3387.5), (12, 3665.2), (13, 4051.7), (14, 4844.2), (15, 4923.6),
 )
-SECTORS_RAW = (2560.0, 4930.0)
-SPEED_TRAP_BEFORE_T1 = 160.0
-SEALED_STRAIGHT = 4.0
-SEALED_INSIDE = 5.0
-SEALED_OUTSIDE = 34.0
-RUNOFF_BEFORE = 60.0
-RUNOFF_AFTER = 110.0
+SECTORS = (1704.0, 3908.0)
+SPEED_TRAP = 450.0
+WALL_KINDS = ("wall",)
+FENCE_KINDS = ("fence", "block", "guard_rail", "jersey_barrier")
+WALL_NEAREST = 3.2
+WALL_REACH = 118.0
+WALL_DEFAULT = 30.0
+WALL_MEDIAN = 9
 WALL_GAP = 1.5
-WALL_STRAIGHT = 6.0
-WALL_OUTSIDE = 62.0
-WALL_INSIDE = 22.0
-WALL_SLOPE = 0.45
-WALL_SMOOTHING = 8.0
-MAIN_STRAIGHT_LEFT = 13.0
-MAIN_STRAIGHT = (4990.0, 560.0)
-GRAVEL = (
-    (2, "right", -30.0, 60.0, 7.0),
-    (3, "left", -20.0, 90.0, 6.0),
-    (4, "left", -40.0, 140.0, 9.0),
-    (6, "left", -30.0, 80.0, 6.0),
-    (7, "right", -30.0, 80.0, 6.0),
-    (9, "right", -40.0, 60.0, 8.0),
-    (10, "right", -20.0, 90.0, 7.0),
-    (11, "right", -30.0, 140.0, 8.0),
-    (12, "left", -50.0, 150.0, 10.0),
-)
+WALL_SLOPE = 8.0
+WALL_SMOOTHING = 4.0
+INSIDE_SHARE = 0.72
+MAIN_STRAIGHT = (5082.0, 500.0)
+STAND_WALL = ((5082.0, 30.0), (5130.0, 11.4), (5412.0 + 400.0, 11.4), (5412.0 + 480.0, 13.0), (5412.0 + 560.0, 15.0), (5412.0 + 626.0, 15.0), (5412.0 + 636.0, 21.0))
+NEIGHBOUR_STEP = 1.0
+NEIGHBOUR_SMOOTHING = 9
+NEIGHBOUR_MARGIN = 1.0
+CLASS_CELL = 0.5
+CLASS_MARGIN = 140.0
+PAVED, TURF, SAND = 1, 2, 3
+SPAN_STEP = 0.25
+SPAN_PAUSE = 2.0
+SPAN_SHORTEST = 1.0
+SPAN_MEDIAN = 9
 STEP_LATERAL = 0.25
-ROUND = 4
 
 
 def quarter(value):
@@ -92,148 +94,102 @@ def lap_path(osm):
     return lap
 
 
-def width_profile(s, length):
-    out = np.full(len(s), BASE_WIDTH)
-    for spans, pick in ((WIDTHS, np.maximum), (NARROW, np.minimum)):
-        for begin, end, value, ease in spans:
-            a = begin % length
-            b = end % length
-            rise = eased(((s - a) % length) / ease)
-            fall = eased(((b - s) % length) / ease)
-            inside = on_arc(s, a, b, length)
-            share = np.where(inside, np.minimum(rise, fall), 0.0)
-            out = pick(out, out + (value - out) * share)
-    return out
+def fitted_lap(root):
+    osm = Osm(root / "source" / "osm.json")
+    for _ in range(3):
+        lap = lap_path(osm)
+        raw, raw_length, _ = densify(lap, np.zeros(len(lap)))
+        smooth = smooth_path(raw, raw_length, calmed)
+        smooth_length = float(np.sum(np.linalg.norm(np.roll(smooth, -1, 0) - smooth, axis=1)))
+        osm.scale *= LAP_LENGTH / smooth_length
+    return osm, raw, raw_length, smooth
 
 
-def lane_profile(osm, path, half):
-    profile, first, last = lane_offsets(osm.way(PIT_WAY), path)
-    return np.maximum(box(profile, 12.0), half + ENTRY_LANE / 2), first, last
+def survey_lap(root):
+    osm, raw, raw_length, smooth = fitted_lap(root)
+    step = raw_length / len(smooth)
+    kappa = curvature(smooth, step)
+    window = (int(round(SURVEY_T1 / step)) + np.arange(-160, 161)) % len(smooth)
+    t1 = int(window[np.argmax(np.abs(box(kappa, 6.0)[window]))]) * step
+    start = smooth[int(round((t1 - SURVEY_ORIGIN_BEFORE_T1) / step)) % len(smooth)]
+    base, _ = rolled(smooth, np.zeros(len(smooth)), start)
+    return osm, base
 
 
-def held_out(s, lane, length, spans):
-    out = lane.copy()
-    spacing = length / len(s)
-    for start, end, backwards in spans:
-        rows = np.flatnonzero(on_arc(s, start % length, end % length, length))
-        rows = rows[np.argsort((s[rows] - start) % length)]
-        if backwards:
-            rows = rows[::-1]
-        out[rows] = np.maximum.accumulate(lane[rows])
-    count = max(1, int(round(30.0 / spacing)))
-    padded = np.concatenate([out[-count:], out, out[:count]])
-    return np.maximum(np.convolve(padded, np.ones(count) / count, "same")[count:-count], lane)
+def spread(values, count):
+    rows = len(values)
+    return np.interp(np.arange(count) * rows / count, np.arange(rows), values, period=rows)
 
 
-def converged(s, lane, half, length, exit_):
-    held = float(np.median(lane[on_arc(s, 0.0, PIT_WALL_END - 60.0, length)]))
-    rows = on_arc(s, (PIT_WALL_END - 60.0) % length, exit_, length)
-    t = ((s - (PIT_WALL_END + 8.0)) % length) / max((exit_ - PIT_WALL_END - 8.0) % length, 1.0)
-    t = np.where(((s - (PIT_WALL_END + 8.0)) % length) > length / 2, 0.0, t)
-    floor = half + ENTRY_LANE / 2
-    target = floor + (held - floor) * (1 - eased(t))
-    return np.where(rows, np.maximum(target, floor), lane)
+def left_normals(path):
+    tangent = np.roll(path, -1, 0) - np.roll(path, 1, 0)
+    tangent /= np.linalg.norm(tangent, axis=1)[:, None]
+    return np.stack([-tangent[:, 1], tangent[:, 0]], 1)
 
 
-def pit_side(s, right, lane, length, entry, exit_):
-    inside = on_arc(s, entry, exit_, length)
-    opening = eased(((s - entry) % length) / 40.0)
-    closing = eased(((exit_ - s) % length) / 40.0)
-    ramp = np.where(inside, np.minimum(opening, closing), 0.0)
-    walled = on_arc(s, (PIT_WALL_START - 60.0) % length, (PIT_WALL_END + 60.0) % length, length)
-    grow = eased(((s - (PIT_WALL_START - 60.0)) % length) / 60.0)
-    shrink = eased((((PIT_WALL_END + 60.0) - s) % length) / 60.0)
-    building = np.where(walled, np.minimum(grow, shrink), 0.0)
-    outer = lane + ENTRY_LANE / 2 + ENTRY_OUTER
-    wall = outer + (GARAGE_FRONT + 0.5 - outer) * building
-    return right + (wall - right) * ramp
+def perimeter(path):
+    return float(np.sum(np.linalg.norm(np.roll(path, -1, 0) - path, axis=1)))
 
 
-PIT_LAYOUT = {
-    "garageStart": GARAGE_START, "bays": GARAGE_BAYS, "baySpacing": BAY_SPACING, "wallStart": PIT_WALL_START,
-    "wallEnd": PIT_WALL_END, "pitWall": PIT_WALL, "speedLimit": PIT_SPEED, "garageFront": GARAGE_FRONT,
-    "pitWallDeck": PIT_WALL_DECK, "pitLaneSign": PIT_LANE_SIGN, "playerBay": PLAYER_BAY,
-    "boxLateral": BOX_LATERAL, "fastLane": FAST_LANE,
-}
+def real_centre(base, centre, values, closing):
+    step = perimeter(base) / len(base)
+    normal = left_normals(base)
+    kappa = box(curvature(base, step), CORNER_SMOOTHING)
+    outward = -box(np.clip(kappa / CORNER_KAPPA, -1, 1), CORNER_SMOOTHING)
+    bias = 0.0
+    for _ in range(6):
+        path, spread_values = evenly(base + normal * (centre + bias * outward)[:, None], values, closing)
+        longer, _ = evenly(base + normal * (centre + (bias + 1.0) * outward)[:, None], {}, {})
+        bias += (LAP_LENGTH - perimeter(path)) / (perimeter(longer) - perimeter(path))
+    path, spread_values = evenly(base + normal * (centre + bias * outward)[:, None], values, closing)
+    return path, spread_values, bias
 
 
-def numbered(kappa, step, shift, length):
-    local = box(kappa, 6.0)
-    reach = int(round(TURN_SNAP / step))
-    out = []
-    for number, raw in TURNS_RAW:
-        guess = (raw - shift) % length
-        window = (int(round(guess / step)) + np.arange(-reach, reach + 1)) % len(local)
-        best = int(window[np.argmax(np.abs(local[window]))])
-        out.append({"number": number, "distance": round(best * step, 1), "side": "left" if local[best] > 0 else "right"})
-    return out
+def evenly(path, values, closing):
+    count = len(path)
+    seg = np.linalg.norm(np.roll(path, -1, 0) - path, axis=1)
+    along = np.concatenate([[0.0], np.cumsum(seg)])
+    even = np.arange(count) * along[-1] / count
+    closed = np.vstack([path, path[:1]])
+    out = np.stack([np.interp(even, along, closed[:, k]) for k in range(2)], 1)
+    return out, {k: np.interp(even, along, np.concatenate([v, [closing.get(k, v[0])]])) for k, v in values.items()}
 
 
-def arc_share(s, a, b, lead, trail, length):
-    inside = on_arc(s, (a - lead) % length, (b + trail) % length, length)
-    rise = eased(((s - (a - lead)) % length) / max(lead, 1.0))
-    fall = eased((((b + trail) - s) % length) / max(trail, 1.0))
-    return np.where(inside, np.minimum(rise, fall), 0.0)
+def surveyed(root):
+    osm, base = survey_lap(root)
+    survey = json.loads((root / "source" / "survey.json").read_text())
+    count = len(base)
+    left = box(spread(np.array(survey["left"]), count), EDGE_SMOOTHING)
+    right = box(spread(np.array(survey["right"]), count), EDGE_SMOOTHING)
+    centre = box(box((left + right) / 2, CENTRE_SMOOTHING), CENTRE_SMOOTHING)
+    width = np.maximum(left - right, NARROWEST)
+    mark = np.arange(count) * LAP_LENGTH / count
+    path, values, bias = real_centre(base, centre, {"width": width, "mark": mark}, {"mark": LAP_LENGTH})
+    first = int(np.argmin(np.abs(values["mark"] - TIMING_LINE)))
+    path = np.roll(path, -first, 0)
+    values = {k: np.roll(v, -first) for k, v in values.items()}
+    return osm, survey, path, values, bias
 
 
-def runoff(s, values, kappa_s, turns, surfaces, length, pit):
-    half = values["width"] / 2
-    kerbed = {side: np.zeros(len(s), bool) for side in ("left", "right")}
-    for span in surfaces:
-        kerbed[span["side"]] |= on_arc(s, span["from"], span["to"], length)
-    broad = box(kappa_s, 30.0)
-    step = length / len(s)
-    reach_before = int(round(RUNOFF_BEFORE / step))
-    reach_after = int(round(RUNOFF_AFTER / step))
-    outside = {"left": np.zeros(len(s)), "right": np.zeros(len(s))}
-    for side, sign in (("left", -1), ("right", 1)):
-        pull = np.clip(sign * broad * 400.0, 0, 1)
-        spread = pull.copy()
-        for k in range(-reach_after, reach_before + 1, 2):
-            spread = np.maximum(spread, np.roll(pull, -k))
-        outside[side] = box(spread, 20.0)
-    gravel_share = {"left": np.zeros(len(s)), "right": np.zeros(len(s))}
-    gravel_from = {"left": np.full(len(s), np.inf), "right": np.full(len(s), np.inf)}
-    for number, side, lead, trail, band in GRAVEL:
-        apex = next(t["distance"] for t in turns if t["number"] == number)
-        share = arc_share(s, apex, apex, -lead, trail, length)
-        gravel_share[side] = np.maximum(gravel_share[side], share)
-        gravel_from[side] = np.where(share > 0.5, np.minimum(gravel_from[side], band), gravel_from[side])
-    pit_rows = on_arc(s, pit["entry"], pit["exit"], length)
-    sealed, gravel = [], []
-    metres = np.arange(0, int(length))
-    rows = np.clip(np.round(metres / step).astype(int), 0, len(s) - 1)
-    for metre, i in zip(metres, rows):
-        for side, sign in (("left", 1), ("right", -1)):
-            wall = values[side][i]
-            edge = half[i] + (KERB_WIDTH if kerbed[side][i] else RUNOFF)
-            limit = wall - WALL_GAP
-            if side == "right" and pit_rows[i]:
-                limit = min(limit, values["lane"][i] - ENTRY_LANE / 2 - 0.5)
-            if limit <= edge + 0.5:
-                continue
-            reach = SEALED_STRAIGHT + (SEALED_OUTSIDE - SEALED_STRAIGHT) * outside[side][i]
-            reach = max(reach, SEALED_INSIDE * (1 - outside[side][i]) + SEALED_STRAIGHT * outside[side][i])
-            if gravel_share[side][i] > 0.5:
-                band = gravel_from[side][i]
-                seal_end = min(edge + band, limit)
-                sealed.append([float(metre), *sorted((sign * quarter(edge), sign * quarter(seal_end)))])
-                if limit - seal_end > 1.0:
-                    gravel.append([float(metre), *sorted((sign * quarter(seal_end), sign * quarter(limit)))])
-                continue
-            seal_end = min(edge + reach, limit)
-            sealed.append([float(metre), *sorted((sign * quarter(edge), sign * quarter(seal_end)))])
-    return sealed, gravel
+class Marks:
+    def __init__(self, mark, length):
+        self.along = (mark - mark[0]) % LAP_LENGTH
+        self.along[0] = 0.0
+        self.origin = mark[0]
+        self.s = np.arange(len(mark)) * length / len(mark)
+        self.length = length
+
+    def __call__(self, survey):
+        return float(np.interp((survey - self.origin) % LAP_LENGTH, self.along, self.s, right=self.length)) % self.length
 
 
-def outside_share(kappa_s, length, sign):
-    step = length / len(kappa_s)
-    broad = box(kappa_s, 30.0)
-    pull = np.clip(sign * broad * 400.0, 0, 1)
-    spread = pull.copy()
-    for k in range(-int(round(RUNOFF_AFTER / step)), int(round(RUNOFF_BEFORE / step)) + 1):
-        spread = np.maximum(spread, np.roll(pull, -k))
-    return np.clip(box(spread, 20.0), 0, 1)
+def segments(osm, kinds):
+    starts, ends = [], []
+    for way in osm.tagged("barrier", kinds):
+        points = osm.local(way["geometry"])
+        starts.append(points[:-1])
+        ends.append(points[1:])
+    return np.vstack(starts), np.vstack(ends)
 
 
 def limited(values, rate):
@@ -249,68 +205,208 @@ def limited(values, rate):
     return out
 
 
-def shaped_walls(s, values, length):
-    step = length / len(s)
-    half = values["width"] / 2
+def barrier_walls(osm, path, kappa, half, step):
+    normal = left_normals(path)
+    every = int(round(1.0 / step))
+    rows = slice(None, None, every)
+    nearest = half[rows] + WALL_NEAREST
+    local = box(kappa, 8.0)
+    cap = np.where(np.abs(local) > 1e-6, INSIDE_SHARE / np.maximum(np.abs(local), 1e-6), np.inf)
     floor = half + KERB_WIDTH + 1.0
-    main = on_arc(s, MAIN_STRAIGHT[0] % length, MAIN_STRAIGHT[1] % length, length)
-    for side, sign in (("left", -1), ("right", 1)):
-        out = outside_share(values["kappa"], length, sign)
-        inside = outside_share(values["kappa"], length, -sign) * (1 - out)
-        cap = half + WALL_STRAIGHT + (WALL_OUTSIDE - WALL_STRAIGHT) * out + (WALL_INSIDE - WALL_STRAIGHT) * inside
-        wall = np.minimum(values[side], cap)
-        if side == "left":
-            wall = np.where(main, np.minimum(wall, MAIN_STRAIGHT_LEFT), wall)
-        wall = box(limited(wall, WALL_SLOPE * step), WALL_SMOOTHING)
-        values[side] = np.maximum(wall, floor)
+    index = np.arange(len(path))
+    out = []
+    for sign in (1, -1):
+        hits = first_hits(path[rows], sign * normal[rows], *segments(osm, WALL_KINDS), nearest)
+        fences = first_hits(path[rows], sign * normal[rows], *segments(osm, FENCE_KINDS), nearest)
+        hits = np.where(np.isfinite(hits), hits, fences)
+        coarse = median_filter(filled(hits, WALL_DEFAULT), WALL_MEDIAN, mode="wrap")
+        coarse = limited(np.minimum(coarse, WALL_REACH), WALL_SLOPE * every * step)
+        wall = np.interp(index, index[rows], coarse, period=len(path))
+        inside = np.sign(local) == sign
+        wall = np.minimum(wall, np.where(inside, np.maximum(cap, floor), np.inf))
+        out.append(np.maximum(box(wall, WALL_SMOOTHING), floor))
+    return out[0], out[1]
 
 
-def fitted_lap(root):
-    osm = Osm(root / "source" / "osm.json")
-    for _ in range(3):
-        lap = lap_path(osm)
-        raw, raw_length, _ = densify(lap, np.zeros(len(lap)))
-        smooth = smooth_path(raw, raw_length, calmed)
-        smooth_length = float(np.sum(np.linalg.norm(np.roll(smooth, -1, 0) - smooth, axis=1)))
-        osm.scale *= LAP_LENGTH / smooth_length
-    return osm, raw, raw_length, smooth
+def profile(s, points, at, length):
+    first = at(points[0][0])
+    along = np.array([(at(mark) - first) % length for mark, _ in points])
+    values = np.array([value for _, value in points])
+    return (s - first) % length <= along[-1], np.interp((s - first) % length, along, values)
+
+
+def stand_wall(s, left, at, length):
+    inside, wall = profile(s, STAND_WALL, at, length)
+    return np.where(inside, np.minimum(left, wall), left)
+
+
+def apart(path, wall, sign, step):
+    every = int(round(1.0 / step))
+    rows = np.arange(0, len(path), every)
+    tree = cKDTree(path[rows])
+    normal = left_normals(path)[rows]
+    limit = wall[rows].copy()
+    for reach in np.arange(WALL_REACH, 2.0, -NEIGHBOUR_STEP):
+        gap, _ = tree.query(path[rows] + sign * normal * reach)
+        crowded = gap < reach - NEIGHBOUR_MARGIN
+        limit = np.where(crowded, np.minimum(limit, reach - NEIGHBOUR_STEP), limit)
+    limit = minimum_filter1d(limited(limit, WALL_SLOPE), NEIGHBOUR_SMOOTHING, mode="wrap")
+    padded = np.concatenate([limit[-NEIGHBOUR_SMOOTHING:], limit, limit[:NEIGHBOUR_SMOOTHING]])
+    limit = np.convolve(padded, np.ones(NEIGHBOUR_SMOOTHING) / NEIGHBOUR_SMOOTHING, "same")[NEIGHBOUR_SMOOTHING:-NEIGHBOUR_SMOOTHING]
+    return np.interp(np.arange(len(path)), rows, limit, period=len(path))
+
+
+def lane_profile(s, half, at, length):
+    inside, lane = profile(s, LANE, at, length)
+    return np.maximum(np.where(inside, lane, LANE[-1][1]), half + ENTRY_LANE / 2)
+
+
+def pit_side(s, right, lane, length, pit):
+    entry, exit_, start, end = pit
+    inside = on_arc(s, entry, exit_, length)
+    opening = eased(((s - entry) % length) / 40.0)
+    closing = eased(((exit_ - s) % length) / 40.0)
+    ramp = np.where(inside, np.minimum(opening, closing), 0.0)
+    walled = on_arc(s, (start - 60.0) % length, (end + 60.0) % length, length)
+    grow = eased(((s - (start - 60.0)) % length) / 60.0)
+    shrink = eased((((end + 60.0) - s) % length) / 60.0)
+    building = np.where(walled, np.minimum(grow, shrink), 0.0)
+    outer = lane + ENTRY_LANE / 2 + ENTRY_OUTER
+    wall = outer + (GARAGE_FRONT + 0.5 - outer) * building
+    return right + (wall - right) * ramp
+
+
+def numbered(kappa, step, at):
+    local = box(kappa, 6.0)
+    reach = int(round(TURN_SNAP / step))
+    out = []
+    for number, mark in TURNS:
+        window = (int(round(at(mark) / step)) + np.arange(-reach, reach + 1)) % len(local)
+        best = int(window[np.argmax(np.abs(local[window]))])
+        out.append({"number": number, "distance": round(best * step, 1), "side": "left" if local[best] > 0 else "right"})
+    return out
+
+
+def kerb_spans(survey, at, length):
+    out = [
+        {"kind": "kerb", "side": side, "from": round(at(a), 3), "to": round(at(b), 3), "width": KERB_WIDTH}
+        for side in ("left", "right")
+        for a, b in survey["kerbs"][side]
+    ]
+    return sorted(out, key=lambda k: k["from"] % length)
+
+
+class Ground:
+    def __init__(self, root, xy):
+        rings = json.loads((root / "source" / "runoff.json").read_text())
+        self.x0 = float(xy[:, 0].min()) - CLASS_MARGIN
+        self.z0 = float(-xy[:, 1].max()) - CLASS_MARGIN
+        size = (
+            int((xy[:, 0].max() - xy[:, 0].min() + 2 * CLASS_MARGIN) / CLASS_CELL),
+            int((xy[:, 1].max() - xy[:, 1].min() + 2 * CLASS_MARGIN) / CLASS_CELL),
+        )
+        image = Image.new("L", size, 0)
+        draw = ImageDraw.Draw(image)
+        for code, key in ((SAND, "sand"), (PAVED, "paved"), (TURF, "turf")):
+            for ring in rings[key]:
+                points = [((x - self.x0) / CLASS_CELL, (z - self.z0) / CLASS_CELL) for x, z in zip(ring[0::2], ring[1::2])]
+                draw.polygon(points, fill=code)
+        self.cells = np.asarray(image)
+
+    def __call__(self, points):
+        column = np.clip(((points[:, 0] - self.x0) / CLASS_CELL).astype(int), 0, self.cells.shape[1] - 1)
+        row = np.clip(((-points[:, 1] - self.z0) / CLASS_CELL).astype(int), 0, self.cells.shape[0] - 1)
+        return self.cells[row, column]
+
+
+def first_run(mask, pause):
+    on = np.flatnonzero(mask)
+    if len(on) == 0:
+        return None
+    gaps = np.flatnonzero(np.diff(on) > pause)
+    last = on[gaps[0]] if len(gaps) else on[-1]
+    return int(on[0]), int(last)
+
+
+def runoff(root, s, xy, values, surfaces, length, pit, at):
+    ground = Ground(root, xy)
+    normal = left_normals(xy)
+    half = values["width"] / 2
+    step = length / len(s)
+    kerbed = {side: np.zeros(len(s), bool) for side in ("left", "right")}
+    for span in surfaces:
+        kerbed[span["side"]] |= on_arc(s, span["from"], span["to"], length)
+    pit_rows = on_arc(s, pit["entry"], pit["exit"], length)
+    straight = on_arc(s, at(MAIN_STRAIGHT[0]), at(MAIN_STRAIGHT[1]), length)
+    walled = on_arc(s, pit["wallStart"], pit["wallEnd"], length)
+    metres = np.arange(0, int(length))
+    rows = np.clip(np.round(metres / step).astype(int), 0, len(s) - 1)
+    pause = int(SPAN_PAUSE / SPAN_STEP)
+    reach = {"left": [], "right": []}
+    lawn = {"left": [], "right": []}
+    for i in rows:
+        for side, sign in (("left", 1), ("right", -1)):
+            edge = half[i] + (KERB_WIDTH if kerbed[side][i] else RUNOFF)
+            limit = values[side][i] - WALL_GAP
+            if side == "right" and pit_rows[i]:
+                limit = min(limit, values["lane"][i] - ENTRY_LANE / 2 - 0.5)
+            if side == "right" and walled[i]:
+                limit = PIT_WALL - RUNOFF
+            lateral = np.arange(edge, max(limit, edge), SPAN_STEP)
+            kinds = ground(xy[i] + sign * normal[i] * lateral[:, None]) if len(lateral) else np.zeros(0, int)
+            if straight[i]:
+                kinds = np.full(len(lateral), TURF if side == "left" else PAVED)
+            paved = first_run(kinds == PAVED, pause)
+            turf = first_run(kinds == TURF, pause)
+            reach[side].append((edge, lateral[paved[1]] + SPAN_STEP if paved and paved[0] <= pause else edge))
+            lawn[side].append((lateral[turf[0]], lateral[turf[1]] + SPAN_STEP) if turf else (edge, edge))
+    sealed, turf = [], []
+    for side, sign in (("left", 1), ("right", -1)):
+        for spans, out in ((reach[side], sealed), (lawn[side], turf)):
+            near = np.array([a for a, _ in spans])
+            far = median_filter(np.array([b for _, b in spans]), SPAN_MEDIAN, mode="wrap")
+            for metre, a, b in zip(metres, near, far):
+                if b - a >= SPAN_SHORTEST:
+                    out.append([float(metre), *sorted((sign * quarter(a), sign * quarter(b)))])
+    order = lambda span: (span[0], span[1] < 0)
+    return sorted(sealed, key=order), sorted(turf, key=order)
 
 
 def build(root):
-    osm, raw, raw_length, smooth = fitted_lap(root)
-    step0 = raw_length / len(smooth)
-    raw_kappa = curvature(smooth, step0)
-    t1_window = (int(round(TURNS_RAW[0][1] / step0)) + np.arange(-160, 161)) % len(smooth)
-    t1_raw = int(t1_window[np.argmax(np.abs(box(raw_kappa, 6.0)[t1_window]))]) * step0
-    shift = t1_raw - LIGHTS_BEFORE_T1 - TIMING_LINE_BEFORE_START
-    start = smooth[int(round(shift / step0)) % len(smooth)]
-    path, _ = rolled(smooth, np.zeros(len(smooth)), start)
-    length = float(np.sum(np.linalg.norm(np.roll(path, -1, 0) - path, axis=1)))
+    osm, survey, path, fine, bias = surveyed(root)
+    length = LAP_LENGTH
+    if abs(perimeter(path) - length) > 0.01:
+        raise ValueError("the centreline is not the lap length")
     step = length / len(path)
+    at = Marks(fine["mark"], length)
     kappa = curvature(path, step)
-    fine_s = np.arange(len(path)) * step
-    t1 = (t1_raw - shift) % length
-    width = box(width_profile(fine_s, length), WIDTH_SMOOTHING)
+    width = fine["width"]
     half = width / 2
-    left, right = walls(osm, path, kappa, half, step)
-    lane, first, last = lane_profile(osm, path, half)
-    entry = first * step
-    exit_ = (last * step + PIT_EXIT_AFTER) % length
-    found = corners(kappa, step)
-    surfaces = [{**k, "width": KERB_WIDTH} for k in kerbs(kappa, found, length)]
-    s, xy, values = resample(path, {"width": width, "left": left, "right": right, "lane": lane, "kappa": kappa}, length)
-    values["lane"] = held_out(s, values["lane"], length, ((entry, PIT_WALL_START + 40.0, False), (PIT_WALL_END - 40.0, exit_, True)))
-    values["lane"] = converged(s, values["lane"], values["width"] / 2, length, exit_)
-    shaped_walls(s, values, length)
-    values["right"] = pit_side(s, values["right"], values["lane"], length, entry, exit_)
-    turns = numbered(kappa, step, shift, length)
-    pit = right_pit_lane(s, xy, values, length, entry, exit_, PIT_LAYOUT)
-    sealed, gravel = runoff(s, values, values["kappa"], turns, surfaces, length, pit)
-    centerline = centerline_rows(xy, values)
-    start_line = TIMING_LINE_BEFORE_START
+    left, right = barrier_walls(osm, path, kappa, half, step)
+    floor = half + KERB_WIDTH + 1.0
+    left = np.maximum(apart(path, left, 1, step), floor)
+    right = np.maximum(apart(path, right, -1, step), floor)
+    s, xy, values = resample(path, {"width": width, "left": left, "right": right, "kappa": kappa}, length)
+    values["left"] = stand_wall(s, values["left"], at, length)
+    values["lane"] = lane_profile(s, values["width"] / 2, at, length)
+    entry, exit_ = at(PIT_ENTRY), at(PIT_EXIT)
+    wall_start, wall_end = at(PIT_WALL_START), at(PIT_WALL_END)
+    values["right"] = pit_side(s, values["right"], values["lane"], length, (entry, exit_, wall_start, wall_end))
+    layout = {
+        "garageStart": at(GARAGE_START), "bays": GARAGE_BAYS, "baySpacing": BAY_SPACING, "wallStart": wall_start,
+        "wallEnd": wall_end, "pitWall": PIT_WALL, "speedLimit": PIT_SPEED, "garageFront": GARAGE_FRONT,
+        "pitWallDeck": PIT_WALL_DECK, "pitLaneSign": PIT_LANE_SIGN, "playerBay": PLAYER_BAY,
+        "boxLateral": BOX_LATERAL, "fastLane": FAST_LANE,
+    }
+    pit = right_pit_lane(s, xy, values, length, entry, exit_, layout)
+    turns = numbered(kappa, step, at)
+    surfaces = kerb_spans(survey, at, length)
+    sealed, turf = runoff(root, s, xy, values, surfaces, length, pit, at)
+    lights = round(at(START_LIGHTS), 1)
+    pole = at(POLE_LINE)
     grid = [
         {
-            "distance": round(start_line - GRID_BEHIND_LIGHTS - GRID_SPACING * slot, 3),
+            "distance": round(pole - GRID_NOSE - GRID_SPACING * slot, 3),
             "offset": GRID_LATERAL if slot % 2 == 0 else -GRID_LATERAL,
         }
         for slot in range(GRID_SLOTS)
@@ -324,34 +420,37 @@ def build(root):
         "sideSurface": "asphalt-lines",
         "maxRadius": MAX_RADIUS,
         "local": {"station": "OBBI", "precipitation": 70, "timeOfDay": 20.0, "latitude": 26.0325, "longitude": 50.5106, "altitude": 7},
-        "centerline": centerline,
+        "centerline": centerline_rows(xy, values),
         "surfaces": surfaces,
-        "gravel": gravel,
+        "gravel": [],
         "sealed": sealed,
+        "turf": turf,
         "pitLane": pit,
-        "sectors": [round((v - shift) % length, 1) for v in SECTORS_RAW],
-        "startLine": start_line,
+        "sectors": [round(at(mark), 1) for mark in SECTORS],
+        "startLine": lights,
         "grid": grid,
         "turns": turns,
         "straights": straights(kappa, step, length),
-        "speedTrap": round(t1 - SPEED_TRAP_BEFORE_T1, 1),
+        "speedTrap": round(at(SPEED_TRAP), 1),
     }
     report = {
-        "rawLength": round(float(raw_length), 1),
+        "length": round(length, 3),
         "scale": round(float(osm.scale), 6),
-        "length": round(length, 1),
-        "timingShift": round(float(shift), 1),
-        "deviation": round(float(np.max(np.min(np.linalg.norm(raw[::8, None, :] - smooth[None, ::8, :], axis=2), axis=1))), 2),
+        "cornerBias": round(float(bias), 3),
+        "timingLine": [round(float(v), 1) for v in xy[0]],
         "minRadius": round(float(1 / np.max(np.abs(box(kappa, 2.0)))), 1),
         "turns": [(t["number"], t["distance"], t["side"]) for t in turns],
         "width": [round(float(width.min()), 2), round(float(width.max()), 2)],
         "walls": [round(float(v), 1) for v in (left.min(), np.median(left), left.max(), right.min(), np.median(right), right.max())],
         "pit": [pit["entry"], pit["wallStart"], pit["garageStart"], pit["garageEnd"], pit["wallEnd"], pit["exit"]],
+        "lights": lights,
+        "pole": round(pole, 1),
         "straights": track["straights"],
         "sectors": track["sectors"],
+        "speedTrap": track["speedTrap"],
         "kerbs": len(surfaces),
-        "gravel": len(gravel),
         "sealed": len(sealed),
+        "turf": len(turf),
     }
     return track, report
 

@@ -109,6 +109,52 @@ describe("pearl oasis circuit", () => {
     }
   });
 
+  test("a car in the pit lane clears both ends of the pit wall", () => {
+    const pit = track.pitLane as unknown as {
+      centerline: { x: number; z: number }[];
+      wallStart: number;
+      wallEnd: number;
+      pitWall: number;
+    };
+    const wallAndHalfCar = 1.4;
+    const room = 1;
+    for (const end of [pit.wallStart, pit.wallEnd]) {
+      const passing = pit.centerline
+        .map((p) => lateralOf(p.x, p.z))
+        .filter(({ s }) => Math.abs(s - end) <= step);
+      expect(passing.length).toBeGreaterThan(0);
+      for (const { lateral } of passing)
+        expect(lateral * pitSign).toBeGreaterThan(
+          pit.pitWall + wallAndHalfCar + room,
+        );
+    }
+  });
+
+  test("no wall cuts across another stretch of the lap", () => {
+    const apart = 120;
+    const kerb = 1.5;
+    const crossed: string[] = [];
+    points.forEach((c, i) => {
+      const { lx, lz } = frameAt(i * step);
+      for (const reach of [c.wallLeft, -c.wallRight]) {
+        const x = c.x + lx * reach;
+        const z = c.z + lz * reach;
+        const hit = points.findIndex((other, j) => {
+          const along = Math.abs(j - i) * step;
+          return (
+            Math.min(along, track.length - along) >= apart &&
+            Math.hypot(x - other.x, z - other.z) <= other.width / 2 + kerb
+          );
+        });
+        if (hit >= 0)
+          crossed.push(
+            `wall at s ${(i * step).toFixed(0)} reaches the lap at s ${(hit * step).toFixed(0)}`,
+          );
+      }
+    });
+    expect(crossed).toEqual([]);
+  });
+
   test.each(["ai-line.json", "racing-line.json"])(
     "%s follows the current track.json and stays on the asphalt or the kerbs",
     (file) => {
