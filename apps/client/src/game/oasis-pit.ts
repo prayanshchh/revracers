@@ -1,24 +1,37 @@
-import { paddockFloor, pitLights } from "./desert-layout.ts";
 import { pitLaneParts } from "./desert-pitlane.ts";
-import { galleryParts } from "./oasis-galleries.ts";
+import { buildingParts } from "./oasis-pit-building.ts";
+import { garageParts, garageSide, pitLamps } from "./oasis-pit-garages.ts";
+import { paddockParts } from "./oasis-pit-paddock.ts";
+import { pitPlan } from "./oasis-pit-plan.ts";
 import type { OasisSite } from "./oasis-site.ts";
 import {
   type CrewSpot,
   crewSpots,
   type GarageCar,
   garageCars,
+  pitKit,
 } from "./street-pit.ts";
-import { venueParts } from "./street-venue.ts";
-import type { Part } from "./training-layout.ts";
+import { Builder, type Part } from "./training-layout.ts";
 
 export function oasisPitParts(site: OasisSite): Part[] {
-  const { list, track, edges, paddock, spots } = site;
-  if (paddock) pitLights(list, track, paddock, spots);
+  const pit = pitPlan(site);
+  const body = new Builder(3);
+  const fabric = new Builder(3);
+  const ground = new Builder(3);
+  const garage = new Builder(3);
+  const interior = new Builder(3);
+  buildingParts(pit, body, fabric);
+  garageParts(pit, body, { garage, interior });
+  paddockParts(pit, body, ground);
+  site.spots.push(...pitLamps(pit));
   return [
-    ...(paddock ? [paddockFloor(list, track, paddock)] : []),
-    ...pitLaneParts(list, track, edges),
-    ...galleryParts(site),
-    ...venueParts(list, track, { stands: [], paddock }, track.pitLane),
+    ...pitLaneParts(site.list, site.track, site.edges),
+    body.part("pit building", "track oasis pit paint"),
+    fabric.part("pit membranes", "track oasis pit membrane"),
+    ground.part("paddock paving", "track oasis pit paint"),
+    garage.part("garage front", "track garage front"),
+    interior.part("garage interior", "track garage interior"),
+    ...pitKit(site.list, site.length, garageSide(pit), site.track.pitLane),
   ];
 }
 
@@ -26,10 +39,9 @@ export function oasisPitCrew(site: OasisSite): {
   crew: CrewSpot[];
   cars: GarageCar[];
 } {
-  const { paddock, track, list, length } = site;
-  const side = paddock ? { ...paddock, wall: track.pitLane.pitWall } : null;
+  const side = garageSide(pitPlan(site));
   return {
-    crew: side ? crewSpots(list, length, side) : [],
-    cars: side ? garageCars(side, length) : [],
+    crew: crewSpots(site.list, site.length, side),
+    cars: garageCars(side, site.length),
   };
 }

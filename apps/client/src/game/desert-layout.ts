@@ -167,7 +167,7 @@ function verge(list: Station[], track: StreetTrack, edges: LaneEdges): Part {
   return builder.part("verge", "track desert sand");
 }
 
-export function paddockFloor(
+function paddockFloor(
   list: Station[],
   track: StreetTrack,
   paddock: NonNullable<DesertVenue["paddock"]>,
@@ -192,7 +192,7 @@ export function paddockFloor(
   return builder.part("paddock floor", "track stand concrete");
 }
 
-export function pitLights(
+function pitLights(
   list: Station[],
   track: StreetTrack,
   paddock: NonNullable<DesertVenue["paddock"]>,
