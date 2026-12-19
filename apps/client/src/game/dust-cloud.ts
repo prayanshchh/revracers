@@ -109,32 +109,54 @@ function valueNoise(u: number, v: number, cells: number, seed: number) {
   return top + (bottom - top) * sy;
 }
 
+function fractal(u: number, v: number, cells: number, seed: number): number {
+  let sum = 0;
+  let weight = 0.5;
+  for (let octave = 0; octave < 4; octave++) {
+    sum += valueNoise(u, v, cells << octave, seed + octave) * weight;
+    weight *= 0.5;
+  }
+  return sum;
+}
+
+function grain(x: number, y: number, u: number, v: number, seed: number) {
+  const speck = hash(x, y, seed);
+  const clump = valueNoise(u, v, 40, seed + 5);
+  return Math.max(0, Math.min(1, (speck * 0.55 + clump * 0.65 - 0.42) * 2.4));
+}
+
+function lobeValue(x: number, y: number, size: number, layer: number) {
+  const u = (x + 0.5) / size;
+  const v = (y + 0.5) / size;
+  const radial = Math.hypot(u - 0.5, (v - 0.5) * 1.1) * 2;
+  const cloud = fractal(u, v, 3, layer * 9);
+  const lobe = Math.max(0, 1 - radial * (1.2 - cloud * 0.55));
+  const soft = lobe * lobe * (3 - 2 * lobe);
+  const fine = grain(x, y, u, v, layer * 17 + 3);
+  return soft * (0.3 + cloud * 0.45 + fine * 0.55);
+}
+
+function streakValue(x: number, y: number, size: number) {
+  const u = (x + 0.5) / size;
+  const v = (y + 0.5) / size;
+  const band = Math.max(0, 1 - Math.abs(v - 0.5) * 2.4);
+  const ends = Math.min(1, Math.min(u, 1 - u) * 5);
+  const lines = valueNoise(u * 0.12, v, 28, 21);
+  const fine = grain(x * 0.25, y, u * 0.2, v, 29);
+  return band * band * ends * (0.35 + lines * 0.6 + fine * 0.35);
+}
+
 function dustTexture(): THREE.DataTexture {
   const size = textureSize;
   const data = new Uint8Array(size * size * 4);
+  const byte = (value: number) =>
+    Math.round(255 * Math.max(0, Math.min(1, value)));
   for (let y = 0; y < size; y++)
     for (let x = 0; x < size; x++) {
-      const u = (x + 0.5) / size;
-      const v = (y + 0.5) / size;
-      const radial = Math.hypot(u - 0.5, v - 0.5) * 2;
       const at = (y * size + x) * 4;
-      for (let layer = 0; layer < 2; layer++) {
-        let cloud = 0;
-        let weight = 0.5;
-        for (let octave = 0; octave < 4; octave++) {
-          cloud += valueNoise(u, v, 3 << octave, layer * 9 + octave) * weight;
-          weight *= 0.5;
-        }
-        const lobe = Math.max(0, 1 - radial * (1.15 - cloud * 0.5));
-        const soft = lobe * lobe * (3 - 2 * lobe);
-        const value = Math.max(0, Math.min(1, soft * (0.45 + cloud * 1.1)));
-        data[at + layer] = Math.round(value * 255);
-      }
-      const streak = valueNoise(u, v * 0.2, 6, 21);
-      const band = Math.max(0, 1 - Math.abs(v - 0.5) * 2.4);
-      data[at + 2] = Math.round(
-        255 * Math.max(0, Math.min(1, band * band * (0.4 + streak * 0.9))),
-      );
+      data[at] = byte(lobeValue(x, y, size, 0));
+      data[at + 1] = byte(lobeValue(x, y, size, 1));
+      data[at + 2] = byte(streakValue(x, y, size));
       data[at + 3] = 255;
     }
   const map = new THREE.DataTexture(data, size, size);
