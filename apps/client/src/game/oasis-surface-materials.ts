@@ -3,6 +3,7 @@ import { vec3 } from "three/tsl";
 import type { AreaMaterials, OasisLook } from "./oasis-site.ts";
 import { oasisGroundFiles, shadeOasisGround } from "./oasis-surface-ground.ts";
 import { padMaterial } from "./oasis-surface-pads.ts";
+import { racingLine, roadAge, roadDustMaterial } from "./oasis-surface-road.ts";
 import { floodSheen } from "./pavement.ts";
 import { wetRunoff } from "./road.ts";
 import type { KerbPaint } from "./track-surface.ts";
@@ -41,6 +42,7 @@ export function oasisSurfaceMaterials(look: OasisLook): AreaMaterials {
       "track oasis pad paint": padMaterial(),
       "track grid pit yellow": gridYellow(),
     },
+    special: { "track oasis road dust": roadDustMaterial() },
     decorate: {
       "track desert sand": (made) => {
         const zones = shadeOasisGround(made, ground, gravel);
@@ -48,9 +50,9 @@ export function oasisSurfaceMaterials(look: OasisLook): AreaMaterials {
       },
       "track road asphalt": (made) => {
         if (made.colorNode)
-          made.colorNode = (made.colorNode as THREE.Node<"vec3">).mul(
-            vec3(...roadTone),
-          );
+          made.colorNode = roadAge(
+            (made.colorNode as THREE.Node<"vec3">).mul(vec3(...roadTone)),
+          ).mul(racingLine());
         made.emissiveNode = vec3(0.014, 0.016, 0.018).mul(
           floodSheen(maps.pavement),
         );

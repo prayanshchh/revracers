@@ -1,6 +1,7 @@
 import { terrain } from "./desert-layout.ts";
 import type { LaneEdges } from "./desert-pitlane.ts";
 import { apronLettering } from "./oasis-aprons.ts";
+import { roadDust } from "./oasis-surface-road.ts";
 import type { OasisSite } from "./oasis-site.ts";
 import { pitMarkings, pitSign, wallAt } from "./street-layout.ts";
 import {
@@ -150,6 +151,7 @@ export function oasisSurfaceParts(site: OasisSite): Part[] {
   return [
     road(list, track),
     edgeLines(list, track),
+    roadDust(site),
     ...oasisMarkings(site),
     pitMarkings(list, track, false),
     kerbs(list, track),
