@@ -11,6 +11,7 @@ import {
   sin,
   smoothstep,
   step,
+  texture,
   uv,
   vec3,
 } from "three/tsl";
@@ -119,11 +120,78 @@ function membrane() {
   return material;
 }
 
+function pitPrintedArt() {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1024;
+  const ink = canvas.getContext("2d");
+  if (!ink) throw new Error("No canvas context for pit signage");
+  const text = (
+    words: string,
+    x: number,
+    y: number,
+    width: number,
+    font: string,
+    fill: string,
+  ) => {
+    ink.textAlign = "center";
+    ink.textBaseline = "middle";
+    ink.font = font;
+    ink.fillStyle = fill;
+    ink.fillText(words, x, y, width);
+  };
+  ink.fillStyle = "#f0c220";
+  ink.fillRect(0, 0, 1024, 512);
+  ink.fillStyle = "#ffd941";
+  ink.fillRect(0, 5, 1024, 7);
+  ink.fillStyle = "#d49e16";
+  ink.fillRect(0, 247, 1024, 5);
+  text("REVRACERS", 512, 128, 770, "900 italic 126px sans-serif", "#a92d26");
+  text("REVRACERS", 512, 373, 850, "900 italic 120px sans-serif", "#a92d26");
+  text("MOTORSPORT", 512, 428, 640, "700 32px sans-serif", "#91322a");
+
+  ink.fillStyle = "#142538";
+  ink.fillRect(0, 512, 1024, 256);
+  ink.fillStyle = "#115164";
+  ink.beginPath();
+  ink.moveTo(762, 512);
+  ink.lineTo(1024, 512);
+  ink.lineTo(1024, 768);
+  ink.lineTo(668, 768);
+  ink.fill();
+  text("PEARL OASIS", 405, 615, 614, "800 85px sans-serif", "#f5eddd");
+  text("G R A N D  P R I X", 405, 685, 480, "700 32px sans-serif", "#7ce0e5");
+  ink.strokeStyle = "#82d6da";
+  ink.lineWidth = 8;
+  ink.beginPath();
+  ink.ellipse(850, 640, 103, 49, -0.7, 0, Math.PI * 2);
+  ink.stroke();
+
+  ink.fillStyle = "#152935";
+  ink.fillRect(0, 768, 1024, 256);
+  ink.fillStyle = "#147892";
+  ink.fillRect(0, 768, 1024, 45);
+  text("PEARL OASIS CIRCUIT", 512, 792, 936, "800 31px sans-serif", "#ebf7fa");
+  text("RACE CONTROL", 512, 902, 844, "800 67px sans-serif", "#e5e9e4");
+  ink.fillStyle = "#b88830";
+  ink.fillRect(58, 978, 908, 7);
+
+  const atlas = new THREE.CanvasTexture(canvas);
+  atlas.colorSpace = THREE.SRGBColorSpace;
+  atlas.anisotropy = 8;
+  const print = texture(atlas);
+  const material = new SkyLitMaterial();
+  material.colorNode = print.rgb.mul(0.89);
+  material.emissiveNode = print.rgb.mul(cityGlow).mul(0.52);
+  material.roughnessNode = float(0.69);
+  return material;
+}
+
 export function oasisPitMaterials(): AreaMaterials {
   return {
     special: {
       "track oasis pit paint": paint(),
       "track oasis pit membrane": membrane(),
+      "track oasis pit print": pitPrintedArt(),
     },
   };
 }

@@ -14,6 +14,7 @@ import {
   plan,
   type Span,
 } from "./oasis-pit-plan.ts";
+import { fasciaPrint } from "./oasis-pit-signs.ts";
 import { type PitSide, teamColour } from "./street-pit.ts";
 import { frontFace, frontKinds, garageBay } from "./street-venue.ts";
 import {
@@ -262,7 +263,7 @@ function merged(spans: Span[]): Span[] {
 export function garageParts(
   pit: PitPlan,
   mesh: Builder,
-  parts: { garage: Builder; interior: Builder },
+  parts: { garage: Builder; interior: Builder; signage: Builder },
 ) {
   const block = pit.block(mesh);
   const all = openings(pit);
@@ -272,7 +273,11 @@ export function garageParts(
     edges.add(Math.round(o.u1 * 100) / 100);
   }
   for (const u of edges) column(block, u);
-  for (const span of merged([...moduleSpans(pit), ...all])) fascia(block, span);
+  const signs = pit.block(parts.signage);
+  for (const span of merged([...moduleSpans(pit), ...all])) {
+    fascia(block, span);
+    fasciaPrint(signs, span);
+  }
   for (const o of all) {
     if (o.bay === null || o.bay < 0) {
       plainDoor(block, o);

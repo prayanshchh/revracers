@@ -24,14 +24,16 @@ export function oasisPitParts(site: OasisSite): Part[] {
   const ground = new Builder(3);
   const garage = new Builder(3);
   const interior = new Builder(3);
-  buildingParts(pit, body, fabric);
-  garageParts(pit, body, { garage, interior });
+  const signage = new Builder(1);
+  buildingParts(pit, body, fabric, signage);
+  garageParts(pit, body, { garage, interior, signage });
   paddockParts(pit, body, ground);
   site.spots.push(...pitLamps(pit), ...paddockLamps(pit));
   return [
     ...pitLaneParts(site.list, site.track, site.edges),
     body.part("pit building", "track oasis pit paint"),
     fabric.part("pit membranes", "track oasis pit membrane"),
+    signage.part("pit signage", "track oasis pit print"),
     ground.part("paddock paving", "track oasis pit paint"),
     garage.part("garage front", "track garage front"),
     interior.part("garage interior", "track garage interior"),

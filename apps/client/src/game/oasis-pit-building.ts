@@ -1,3 +1,4 @@
+import { coreSigns } from "./oasis-pit-signs.ts";
 import { podium } from "./oasis-pit-podium.ts";
 import { sheet } from "./oasis-structure.ts";
 import {
@@ -308,46 +309,6 @@ function roofDeck(block: Block, { u0, u1 }: Span) {
     "cream",
     kinds.stone,
   );
-}
-
-function signFrame(block: Block, core: Core) {
-  const middle = (core.u0 + core.u1) / 2;
-  const half = 8.2;
-  const base = level.core;
-  const top = level.sign;
-  const w = 0.6;
-  for (let u = middle - half; u <= middle + half + 0.01; u += (2 * half) / 10)
-    block.box(
-      [u - 0.07, u + 0.07],
-      [w - 0.07, w + 0.07],
-      [base, top],
-      "rail",
-      kinds.metal,
-    );
-  for (let h = base + 0.4; h <= top; h += (top - base - 0.4) / 6)
-    block.box(
-      [middle - half, middle + half],
-      [w - 0.06, w + 0.06],
-      [h - 0.06, h + 0.06],
-      "rail",
-      kinds.metal,
-    );
-  for (let k = 0; k < 10; k += 3)
-    block.beam(
-      [middle - half + (2 * half * k) / 10, w, base + 0.4],
-      [middle - half + (2 * half * (k + 1)) / 10, w, top - 0.2],
-      0.08,
-      "rail",
-      kinds.metal,
-    );
-  for (const side of [-1, 1])
-    block.beam(
-      [middle + side * half * 0.7, w + 0.2, top - 0.5],
-      [middle + side * half * 0.7, w + 6, base],
-      0.16,
-      "steel",
-      kinds.metal,
-    );
 }
 
 function windTower(block: Block, core: Core) {
@@ -842,8 +803,10 @@ export function buildingParts(
   pit: PitPlan,
   mesh: Block["mesh"],
   fabric: Block["mesh"],
+  signage: Block["mesh"],
 ) {
   const block = pit.block(mesh);
+  const signs = pit.block(signage);
   podium(pit, block);
   const spans = moduleSpans(pit);
   spans.forEach((span, k) => {
@@ -869,7 +832,10 @@ export function buildingParts(
     const last = index === pit.cores.length - 1;
     if (first || last) {
       endBlock(block, core, last);
-      if (last) pylon(block, core);
+      if (last) {
+        coreSigns(block, signs, core, index);
+        pylon(block, core);
+      }
       return;
     }
     for (const span of groundSpans(core, pit))
@@ -881,7 +847,7 @@ export function buildingParts(
         kinds.stone,
       );
     coreBody(block, core, level.fascia, index);
-    signFrame(block, core);
+    coreSigns(block, signs, core, index);
     windTower(block, core);
   });
 }
