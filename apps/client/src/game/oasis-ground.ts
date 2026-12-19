@@ -88,7 +88,7 @@ export async function buildOasisCircuit(
     {
       track,
       anisotropy,
-      baked: { ...bakedGround(maps), street: true },
+      baked: { ...bakedGround(maps), street: true, roadDrainage: true },
       sky,
       special: merged<THREE.Material>([
         {

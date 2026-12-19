@@ -94,11 +94,86 @@ function fullWidth(site: OasisSite, s: number, width: number): [Span, Span] {
   ];
 }
 
+function racingSurface(site: OasisSite): Part {
+  const mesh = road(site.list, site.track);
+  const rows = closedRows(site.list, site.length);
+  const profile = new Float32Array((mesh.position.length / 3) * 2);
+  const columns = profile.length / 2 / rows.length;
+  const stops = [743, 1534, 2276, 2747, 3479, 4144, 4938];
+  rows.forEach((p, i) => {
+    const before = site.at(p.s - 42).y - p.y;
+    const after = site.at(p.s + 42).y - p.y;
+    const hollow = Math.max(0, Math.min(1, (before + after) * 2.5));
+    const slope = Math.min(1, Math.abs(after - before) * 0.85);
+    const hold =
+      1.02 - slope * 0.27 + hollow * 0.4 + Math.max(0, 1 - p.y / 2) * 0.14;
+    const brake = Math.max(
+      ...stops.map((apex) => {
+        const to = apex - p.s;
+        return Math.min(
+          1,
+          Math.max(0, (to + 28) / 56),
+          Math.max(0, (160 - to) / 74),
+        );
+      }),
+    );
+    for (let k = 0; k < columns; k++) {
+      const j = (i * columns + k) * 2;
+      profile[j] = brake;
+      profile[j + 1] = hold;
+    }
+  });
+  mesh.uvs.push(profile);
+  return mesh;
+}
+
+type Stencil = [Span, Span];
+
+function gridNumber(
+  marks: Stencil[],
+  index: number,
+  s: number,
+  centre: number,
+) {
+  const digits = String(index);
+  const masks = [63, 6, 91, 79, 102, 109, 125, 7, 127, 111];
+  for (let i = 0; i < digits.length; i++) {
+    const bits = masks[Number(digits[i])] ?? 0;
+    const x = centre + ((digits.length - 1) / 2 - i) * 0.4;
+    const stroke = (
+      bit: number,
+      y: number,
+      l: number,
+      dy: number,
+      dx: number,
+    ) => {
+      if (bits & bit)
+        marks.push([
+          [s + y - dy, s + y + dy],
+          [x + l - dx, x + l + dx],
+        ]);
+    };
+    stroke(1, 0.29, 0, 0.032, 0.155);
+    stroke(2, 0.145, -0.13, 0.12, 0.03);
+    stroke(4, -0.145, -0.13, 0.12, 0.03);
+    stroke(8, -0.29, 0, 0.032, 0.155);
+    stroke(16, -0.145, 0.13, 0.12, 0.03);
+    stroke(32, 0.145, 0.13, 0.12, 0.03);
+    stroke(64, 0, 0, 0.03, 0.155);
+  }
+}
+
 function gridBoxes(site: OasisSite) {
   const white: [Span, Span][] = [];
   const yellow: [Span, Span][] = [];
-  for (const slot of site.track.grid) {
+  for (const [i, slot] of site.track.grid.entries()) {
     const front = slot.distance + box.nose;
+    gridNumber(
+      white,
+      i + 1,
+      front - 0.5,
+      slot.offset + Math.sign(slot.offset) * 1.84,
+    );
     const [l, r] = [slot.offset - box.half, slot.offset + box.half];
     white.push([
       [front - box.bar, front],
@@ -130,6 +205,21 @@ function paintParts(
   });
 }
 
+function laneLimits(site: OasisSite): Part {
+  const lane = site.track.pitLane;
+  const b = new Builder(1);
+  for (const s of [lane.wallStart, lane.wallEnd - 0.5]) {
+    const span = site.edges(s);
+    if (!span) continue;
+    const first = b.count;
+    for (const d of [s, s + 0.5])
+      for (const l of [-span[1], -span[0]])
+        b.vertex(place(site.at(d), l, 0.018), up, [[l, d]]);
+    b.quad(first, first + 2, first + 3, first + 1);
+  }
+  return b.part("speed lines", "track grid pit yellow");
+}
+
 function oasisMarkings(site: OasisSite): Part[] {
   const { white, yellow } = gridBoxes(site);
   return paintParts(site, [
@@ -138,6 +228,8 @@ function oasisMarkings(site: OasisSite): Part[] {
       "track road paint",
       [
         fullWidth(site, 0, timingLineWidth),
+        fullWidth(site, site.track.pitLane.entry, 0.14),
+        fullWidth(site, site.track.pitLane.exit, 0.14),
         fullWidth(site, poleLine, poleLineWidth),
         ...white,
       ],
@@ -149,7 +241,8 @@ function oasisMarkings(site: OasisSite): Part[] {
 export function oasisSurfaceParts(site: OasisSite): Part[] {
   const { list, track, edges } = site;
   return [
-    road(list, track),
+    racingSurface(site),
+    laneLimits(site),
     edgeLines(list, track),
     roadDust(site),
     ...oasisMarkings(site),

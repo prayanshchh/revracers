@@ -1,16 +1,17 @@
 import * as THREE from "three/webgpu";
-import { vec3 } from "three/tsl";
+import { float, mix, vec3 } from "three/tsl";
 import type { AreaMaterials, OasisLook } from "./oasis-site.ts";
 import { oasisGroundFiles, shadeOasisGround } from "./oasis-surface-ground.ts";
 import { padMaterial } from "./oasis-surface-pads.ts";
 import { racingLine, roadAge, roadDustMaterial } from "./oasis-surface-road.ts";
 import { floodSheen } from "./pavement.ts";
+import { cityGlow } from "./street-city.ts";
 import { wetRunoff } from "./road.ts";
 import type { KerbPaint } from "./track-surface.ts";
 
 export const oasisSurfaceFiles = oasisGroundFiles;
 
-const roadTone: [number, number, number] = [0.68, 0.68, 0.6];
+const roadTone: [number, number, number] = [0.54, 0.56, 0.54];
 const kerbPaint: KerbPaint = {
   red: [0.47, 0.016, 0.042],
   white: [0.71, 0.7, 0.63],
@@ -51,11 +52,13 @@ export function oasisSurfaceMaterials(look: OasisLook): AreaMaterials {
       "track road asphalt": (made) => {
         if (made.colorNode)
           made.colorNode = roadAge(
+            made,
+            maps.pavement,
             (made.colorNode as THREE.Node<"vec3">).mul(vec3(...roadTone)),
           ).mul(racingLine());
-        made.emissiveNode = vec3(0.014, 0.016, 0.018).mul(
-          floodSheen(maps.pavement),
-        );
+        made.emissiveNode = vec3(0.043, 0.047, 0.068)
+          .mul(mix(float(0.055), float(1), cityGlow))
+          .mul(floodSheen(maps.pavement));
       },
     },
   };
