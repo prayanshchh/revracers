@@ -1,14 +1,33 @@
-import { surroundings } from "./desert-layout.ts";
-import { skylineHorizon } from "./oasis-horizon.ts";
+import type { LampSpot } from "./desert-lamps.ts";
+import { lotParts } from "./desert-lots.ts";
+import { pavingParts } from "./desert-paving.ts";
+import { oasisHorizon, type Relief } from "./oasis-horizon.ts";
 import type { OasisSite } from "./oasis-site.ts";
-import { fanVillage } from "./oasis-village.ts";
+import { oasisBuildings } from "./oasis-surrounds-buildings.ts";
+import { oasisRaceways, type Raceway } from "./oasis-surrounds-raceways.ts";
 import type { Part } from "./training-layout.ts";
 
+interface OasisSurrounds {
+  raceways?: Raceway[];
+  relief?: Relief;
+}
+
 export function oasisSurroundParts(site: OasisSite): Part[] {
-  const { list, length, venue, spots } = site;
+  const { list, venue, ground } = site;
+  const unlit: LampSpot[] = [];
+  const extra = venue as OasisSurrounds;
+  const xs = list.map((p) => p.x);
+  const zs = list.map((p) => p.z);
+  const centre: [number, number] = [
+    (Math.min(...xs) + Math.max(...xs)) / 2,
+    (Math.min(...zs) + Math.max(...zs)) / 2,
+  ];
+  const base = list[0]?.y ?? 0;
   return [
-    fanVillage(spots),
-    ...skylineHorizon(list),
-    ...surroundings(list, length, venue, spots),
+    ...oasisBuildings(venue.buildings, ground),
+    oasisRaceways(extra.raceways ?? [], ground),
+    ...lotParts(venue.lots ?? [], base, unlit),
+    ...pavingParts(venue.roads ?? [], venue.lawns ?? [], base, unlit, null),
+    ...oasisHorizon(extra.relief, centre),
   ];
 }

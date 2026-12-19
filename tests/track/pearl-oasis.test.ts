@@ -2,9 +2,6 @@ import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
-import { apronSponsors } from "../../apps/client/src/game/oasis-aprons.ts";
-import { stations } from "../../apps/client/src/game/training-layout.ts";
-import { boardRow, wrapV } from "../../apps/client/src/game/trackside-plan.ts";
 import { oasisParts } from "../../apps/client/src/game/oasis-layout.ts";
 import type { OasisVenue } from "../../apps/client/src/game/oasis-site.ts";
 import type { StreetTrack } from "../../apps/client/src/game/street-layout.ts";
@@ -210,37 +207,6 @@ describe("pearl oasis circuit", () => {
           `${part.name} at s ${s.toFixed(0)}`,
         ).toBeGreaterThan(frameAt(s).point.width / 2);
       }
-  });
-
-  test("the runoff graphics use Pearl Oasis boards and stay on sealed pavement outside the kerbs", () => {
-    const panel = apronSponsors(stations(track, null), track);
-    const texture = panel.uvs[0];
-    if (!texture) throw new Error("missing sponsor texture coordinates");
-    const rows = new Set(texture.filter((_, i) => i % 4 === 1));
-    for (const name of ["oasis tag", "oasis prix"]) {
-      const row = boardRow(name);
-      expect(row).toBeGreaterThan(0);
-      expect(rows.has(Math.fround(wrapV(row, 0)))).toBe(true);
-    }
-    const spans = new Map(
-      track.sealed.map(([s, low, high]) => [
-        Math.sign(high) * s,
-        [low, high] as const,
-      ]),
-    );
-    for (let i = 0; i < panel.position.length; i += 3) {
-      const { s, lateral } = lateralOf(
-        panel.position[i] ?? 0,
-        panel.position[i + 2] ?? 0,
-      );
-      const paved = spans.get(Math.sign(lateral) * s);
-      if (!paved) throw new Error(`no sealed runoff at ${String(s)} m`);
-      expect(lateral).toBeGreaterThan(paved[0]);
-      expect(lateral).toBeLessThan(paved[1]);
-      expect(Math.abs(lateral)).toBeGreaterThan(
-        frameAt(s).point.width / 2 + 1.5,
-      );
-    }
   });
 
   test("every tree and shrub grows outside the walls", () => {

@@ -73,9 +73,12 @@ STAND_WALL = ((5082.0, 30.0), (5130.0, 11.4), (5412.0 + 400.0, 11.4), (5412.0 + 
 NEIGHBOUR_STEP = 1.0
 NEIGHBOUR_SMOOTHING = 9
 NEIGHBOUR_MARGIN = 1.0
+MAST_GAP = 1.2
+MAST_LINK = 70.0
+MAST_SLOPE = 2.5
 CLASS_CELL = 0.5
 CLASS_MARGIN = 140.0
-PAVED, TURF, SAND = 1, 2, 3
+PAVED, TURF = 1, 2
 SPAN_STEP = 0.25
 SPAN_PAUSE = 2.0
 SPAN_SHORTEST = 1.0
@@ -256,6 +259,46 @@ def apart(path, wall, sign, step):
     return np.interp(np.arange(len(path)), rows, limit, period=len(path))
 
 
+def mast_limits(root, xy, values):
+    plan = json.loads((root / "lights.json").read_text())
+    masts = np.array([[mast["x"], -mast["z"]] for mast in plan["masts"]])
+    tree = cKDTree(xy)
+    normal = left_normals(xy)
+
+    def seen(points):
+        gap, row = tree.query(points)
+        lateral = np.einsum("ij,ij->i", points - xy[row], normal[row])
+        return gap, row, lateral
+
+    gap, row, lateral = seen(masts)
+    limits = {"left": [], "right": []}
+    inside = []
+    for k in range(len(masts)):
+        side = "left" if lateral[k] > 0 else "right"
+        if gap[k] < WALL_REACH and abs(lateral[k]) < values[side][row[k]] + MAST_GAP:
+            inside.append(k)
+            limits[side].append((row[k], abs(lateral[k]) - MAST_GAP))
+    for a in inside:
+        for b in inside:
+            span = np.linalg.norm(masts[b] - masts[a])
+            if b <= a or span > MAST_LINK or lateral[a] * lateral[b] < 0:
+                continue
+            between = masts[a] + (masts[b] - masts[a]) * np.linspace(0, 1, int(span) + 2)[:, None]
+            _, rows, laterals = seen(between)
+            side = "left" if lateral[a] > 0 else "right"
+            limits[side] += [(i, abs(v) - MAST_GAP) for i, v in zip(rows, laterals) if v * lateral[a] > 0]
+    return limits
+
+
+def behind_masts(root, xy, values, step):
+    floor = values["width"] / 2 + KERB_WIDTH + 1.0
+    for side, found in mast_limits(root, xy, values).items():
+        cap = np.full(len(xy), WALL_REACH * 4)
+        for row, limit in found:
+            cap[row] = min(cap[row], max(limit, floor[row]))
+        values[side] = np.minimum(values[side], limited(cap, MAST_SLOPE * step))
+
+
 def lane_profile(s, half, at, length):
     inside, lane = profile(s, LANE, at, length)
     return np.maximum(np.where(inside, lane, LANE[-1][1]), half + ENTRY_LANE / 2)
@@ -298,20 +341,30 @@ def kerb_spans(survey, at, length):
 
 class Ground:
     def __init__(self, root, xy):
-        rings = json.loads((root / "source" / "runoff.json").read_text())
+        traced = json.loads((root / "source" / "runoff.json").read_text())
         self.x0 = float(xy[:, 0].min()) - CLASS_MARGIN
         self.z0 = float(-xy[:, 1].max()) - CLASS_MARGIN
-        size = (
-            int((xy[:, 0].max() - xy[:, 0].min() + 2 * CLASS_MARGIN) / CLASS_CELL),
+        self.shape = (
             int((xy[:, 1].max() - xy[:, 1].min() + 2 * CLASS_MARGIN) / CLASS_CELL),
+            int((xy[:, 0].max() - xy[:, 0].min() + 2 * CLASS_MARGIN) / CLASS_CELL),
         )
-        image = Image.new("L", size, 0)
-        draw = ImageDraw.Draw(image)
-        for code, key in ((SAND, "sand"), (PAVED, "paved"), (TURF, "turf")):
-            for ring in rings[key]:
-                points = [((x - self.x0) / CLASS_CELL, (z - self.z0) / CLASS_CELL) for x, z in zip(ring[0::2], ring[1::2])]
-                draw.polygon(points, fill=code)
-        self.cells = np.asarray(image)
+        areas = traced["areas"]
+        paved = [*areas["asphalt"], *areas["cream"], *(ring for paint in traced["paint"] for ring in paint["rings"])]
+        self.cells = np.where(self.covered(areas["turf"]), TURF, np.where(self.covered(paved), PAVED, 0)).astype(np.uint8)
+
+    def covered(self, rings):
+        mask = np.zeros(self.shape, bool)
+        for ring in rings:
+            column = (np.asarray(ring[0::2]) - self.x0) / CLASS_CELL
+            row = (np.asarray(ring[1::2]) - self.z0) / CLASS_CELL
+            c0, r0 = max(int(column.min()), 0), max(int(row.min()), 0)
+            c1, r1 = min(int(column.max()) + 2, self.shape[1]), min(int(row.max()) + 2, self.shape[0])
+            if c1 <= c0 or r1 <= r0:
+                continue
+            image = Image.new("1", (c1 - c0, r1 - r0), 0)
+            ImageDraw.Draw(image).polygon(list(zip(column - c0, row - r0)), fill=1)
+            mask[r0:r1, c0:c1] ^= np.asarray(image)
+        return mask
 
     def __call__(self, points):
         column = np.clip(((points[:, 0] - self.x0) / CLASS_CELL).astype(int), 0, self.cells.shape[1] - 1)
@@ -392,6 +445,7 @@ def build(root):
     entry, exit_ = at(PIT_ENTRY), at(PIT_EXIT)
     wall_start, wall_end = at(PIT_WALL_START), at(PIT_WALL_END)
     values["right"] = pit_side(s, values["right"], values["lane"], length, (entry, exit_, wall_start, wall_end))
+    behind_masts(root, xy, values, length / len(s))
     layout = {
         "garageStart": at(GARAGE_START), "bays": GARAGE_BAYS, "baySpacing": BAY_SPACING, "wallStart": wall_start,
         "wallEnd": wall_end, "pitWall": PIT_WALL, "speedLimit": PIT_SPEED, "garageFront": GARAGE_FRONT,

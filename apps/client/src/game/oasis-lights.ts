@@ -1,7 +1,310 @@
-import { desertMasts, type MastStyle } from "./floodlights.ts";
+import * as THREE from "three/webgpu";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import plan from "../../../../content/tracks/pearl-oasis/lights.json";
+import { lampGains } from "./desert-lamps.ts";
+import type { MastStyle, Pole, TrackPoint } from "./floodlights.ts";
 import type { OasisSite } from "./oasis-site.ts";
-import type { Part } from "./training-layout.ts";
+import { height } from "./oasis-terrain.ts";
+import type { Part, Station } from "./training-layout.ts";
 
-export const oasisMasts: MastStyle = desertMasts;
+interface Mast {
+  x: number;
+  z: number;
+  h: number;
+  base?: number;
+}
 
-export const oasisLightParts: (site: OasisSite) => Part[] = () => [];
+const masts: Mast[] = [...plan.masts, ...plan.roof];
+const aimBeyond = 2.5;
+const cone: [number, number] = [
+  Math.cos((22 * Math.PI) / 180),
+  Math.cos((36 * Math.PI) / 180),
+];
+const plinth = 0.4;
+const throwNear = 1;
+const throwFar = 1.3;
+const tiers = 4;
+const tierGap = 1.05;
+const perTier = 5;
+const lampPitch = (34 * Math.PI) / 180;
+const pitch = 0.62;
+const armWidth = perTier * pitch + 0.3;
+const bodyWidth = 0.5;
+const bodyHeight = 0.4;
+const bodyDepth = 0.32;
+const armOut = 0.42;
+const pitSpacing = 18;
+const pitLateral = -17.5;
+const pitHigh = 8.5;
+const paddockSpacing = 36;
+const paddockLateral = -60;
+const paddockHigh = 11;
+
+function nearestOn(points: TrackPoint[], x: number, z: number): TrackPoint {
+  let best = points[0] as TrackPoint;
+  let gap = Infinity;
+  for (const p of points) {
+    const d = (p.x - x) ** 2 + (p.z - z) ** 2;
+    if (d < gap) {
+      gap = d;
+      best = p;
+    }
+  }
+  return best;
+}
+
+function placeMasts(points: TrackPoint[]): Pole[] {
+  return masts.map((mast) => {
+    const road = nearestOn(points, mast.x, mast.z);
+    const dx = road.x - mast.x;
+    const dz = road.z - mast.z;
+    const reach = Math.hypot(dx, dz) || 1;
+    const ground = height(mast.x, mast.z) + (mast.base ?? 0);
+    const foot = mast.base === undefined ? ground - plinth : ground;
+    const head = new THREE.Vector3(mast.x, ground + mast.h, mast.z);
+    const aim = new THREE.Vector3(
+      road.x + (dx / reach) * aimBeyond,
+      road.y,
+      road.z + (dz / reach) * aimBeyond,
+    );
+    return {
+      base: new THREE.Vector3(mast.x, foot, mast.z),
+      head,
+      aim,
+      power: head.distanceToSquared(aim),
+      cone,
+      fade: [head.distanceTo(aim) * throwNear, head.distanceTo(aim) * throwFar],
+    };
+  });
+}
+
+function poleShape(): THREE.BufferGeometry {
+  const profile = [
+    [0.7, 0],
+    [0.7, 0.018],
+    [0.34, 0.019],
+    [0.34, 0.03],
+    [0.31, 0.33],
+    [0.35, 0.331],
+    [0.35, 0.338],
+    [0.29, 0.339],
+    [0.24, 0.66],
+    [0.28, 0.661],
+    [0.28, 0.668],
+    [0.23, 0.669],
+    [0.17, 0.99],
+    [0.21, 0.991],
+    [0.21, 1],
+    [0, 1],
+  ];
+  return new THREE.LatheGeometry(
+    profile.map(([r, y]) => new THREE.Vector2(r, y)),
+    12,
+  );
+}
+
+function slots(): { x: number; y: number }[] {
+  const out: { x: number; y: number }[] = [];
+  for (let tier = 0; tier < tiers; tier++)
+    for (let k = 0; k < perTier; k++)
+      out.push({ x: (k - (perTier - 1) / 2) * pitch, y: tier * tierGap });
+  return out;
+}
+
+function tilted(
+  geometry: THREE.BufferGeometry,
+  x: number,
+  y: number,
+): THREE.BufferGeometry {
+  return geometry
+    .rotateX(lampPitch)
+    .translate(x, y - 0.12, armOut + bodyDepth / 2);
+}
+
+function rackShape(): THREE.BufferGeometry {
+  const top = (tiers - 1) * tierGap;
+  const parts: THREE.BufferGeometry[] = [
+    new THREE.BoxGeometry(0.26, top + 1.1, 0.26).translate(0, top / 2, 0),
+    new THREE.CylinderGeometry(0.09, 0.09, 0.5, 8).translate(0, top + 0.8, 0),
+  ];
+  for (let tier = 0; tier < tiers; tier++) {
+    const y = tier * tierGap;
+    parts.push(
+      new THREE.BoxGeometry(armWidth, 0.1, 0.12).translate(0, y, armOut - 0.05),
+      new THREE.BoxGeometry(0.1, 0.1, armOut).translate(0, y, armOut / 2),
+      new THREE.BoxGeometry(armWidth * 0.55, 0.08, 0.1).translate(0, y, -0.32),
+    );
+    for (const side of [-1, 1])
+      parts.push(
+        new THREE.BoxGeometry(bodyWidth * 0.9, bodyHeight * 0.9, bodyDepth)
+          .rotateX(-lampPitch)
+          .translate(side * 0.55, y - 0.1, -0.32 - bodyDepth / 2),
+      );
+  }
+  for (const { x, y } of slots()) {
+    parts.push(
+      tilted(new THREE.BoxGeometry(bodyWidth, bodyHeight, bodyDepth), x, y),
+      tilted(
+        new THREE.BoxGeometry(
+          bodyWidth + 0.06,
+          0.02,
+          bodyDepth + 0.16,
+        ).translate(0, bodyHeight / 2 + 0.01, 0.08),
+        x,
+        y,
+      ),
+      tilted(
+        new THREE.BoxGeometry(0.06, 0.22, 0.06).translate(0, 0.2, -0.12),
+        x,
+        y,
+      ),
+    );
+  }
+  return mergeGeometries(parts.map((part) => part.toNonIndexed()));
+}
+
+function lampShape(): THREE.BufferGeometry {
+  return mergeGeometries(
+    slots().map(({ x, y }) =>
+      tilted(
+        new THREE.PlaneGeometry(bodyWidth - 0.06, bodyHeight - 0.06).translate(
+          0,
+          0,
+          bodyDepth / 2 + 0.005,
+        ),
+        x,
+        y,
+      ),
+    ),
+  );
+}
+
+export const oasisMasts: MastStyle = {
+  spacing: 46,
+  clearance: 4,
+  farthest: 60,
+  baseHeight: 28,
+  heightPerMetre: 0,
+  tallest: 34,
+  brightest: 1.6,
+  headWidth: armWidth,
+  headHeight: tiers * tierGap,
+  lampColumns: perTier,
+  lampRows: tiers,
+  lampSize: bodyWidth,
+  lampPeak: 42,
+  metal: 0x7d8186,
+  spill: 0.03,
+  floor: 0.002,
+  wash: 0.35,
+  washNear: 14,
+  washFar: 40,
+  place: placeMasts,
+  shape: { pole: poleShape, rack: rackShape, lamps: lampShape },
+  lamp: [0.9, 0.95, 1],
+};
+
+type Gain = keyof typeof lampGains;
+
+function stationNear(site: OasisSite, x: number, z: number): Station {
+  let best = site.list[0] as Station;
+  let gap = Infinity;
+  for (const station of site.list) {
+    const d = (station.x - x) ** 2 + (station.z - z) ** 2;
+    if (d < gap) {
+      gap = d;
+      best = station;
+    }
+  }
+  return best;
+}
+
+function spotRow(
+  site: OasisSite,
+  from: number,
+  to: number,
+  spacing: number,
+  lateral: number,
+  high: number,
+  gain: number,
+  reach: number,
+): void {
+  const span = (to - from + site.length) % site.length;
+  for (let along = 0; along <= span; along += spacing) {
+    const station = site.at((from + along) % site.length);
+    const x = station.x + station.lx * lateral;
+    const z = station.z + station.lz * lateral;
+    const toward = lateral > 0 ? -4 : 4;
+    const ground = station.y;
+    site.spots.push({
+      head: [x, ground + high, z],
+      aim: [x + station.lx * toward, ground, z + station.lz * toward],
+      gain,
+      reach,
+    });
+  }
+}
+
+function placedRows(site: OasisSite): void {
+  for (const row of plan.rows) {
+    const [ax = 0, az = 0] = row.from;
+    const [bx = 0, bz = 0] = row.to;
+    const [dx = 0, dz = 0] = row.aim;
+    const steps = Math.round(Math.hypot(bx - ax, bz - az) / row.spacing);
+    for (let k = 0; k <= steps; k++) {
+      const x = ax + ((bx - ax) * k) / steps;
+      const z = az + ((bz - az) * k) / steps;
+      const ground = stationNear(site, x, z).y;
+      site.spots.push({
+        head: [x, ground + row.high, z],
+        aim: [x + dx, ground, z + dz],
+        gain: lampGains[row.gain as Gain],
+        reach: row.reach,
+      });
+    }
+  }
+}
+
+function gardens(site: OasisSite): void {
+  for (const garden of plan.gardens) {
+    const ground = height(garden.x, garden.z);
+    for (let k = 0; k < garden.count; k++) {
+      const turn = (k / garden.count) * Math.PI * 2;
+      const x = garden.x + Math.cos(turn) * garden.r;
+      const z = garden.z + Math.sin(turn) * garden.r;
+      site.spots.push({
+        head: [x, ground + garden.high, z],
+        aim: [x + (garden.x - x) * 0.3, ground, z + (garden.z - z) * 0.3],
+        gain: lampGains[garden.gain as Gain],
+        reach: garden.reach,
+      });
+    }
+  }
+}
+
+export const oasisLightParts: (site: OasisSite) => Part[] = (site) => {
+  const pit = site.track.pitLane;
+  spotRow(
+    site,
+    pit.entry,
+    pit.exit,
+    pitSpacing,
+    pitLateral,
+    pitHigh,
+    lampGains.pit,
+    22,
+  );
+  spotRow(
+    site,
+    pit.entry,
+    pit.exit,
+    paddockSpacing,
+    paddockLateral,
+    paddockHigh,
+    lampGains.lot,
+    40,
+  );
+  placedRows(site);
+  gardens(site);
+  return [];
+};

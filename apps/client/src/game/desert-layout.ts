@@ -73,11 +73,7 @@ export interface DesertVenue extends Venue {
 
 const flat = (): number | null => null;
 
-export function props(
-  list: Station[],
-  length: number,
-  venue: DesertVenue,
-): Part[] {
+function props(list: Station[], length: number, venue: DesertVenue): Part[] {
   const markers = markerParts(
     list,
     length,
@@ -141,11 +137,7 @@ function vergeStrip(
   builder.grid(rows.length, vergeColumns, first);
 }
 
-export function verge(
-  list: Station[],
-  track: StreetTrack,
-  edges: LaneEdges,
-): Part {
+function verge(list: Station[], track: StreetTrack, edges: LaneEdges): Part {
   const builder = new Builder(2);
   const rows = closedRows(list, track.length);
   const pit = pitSign(track);
@@ -175,7 +167,7 @@ export function verge(
   return builder.part("verge", "track desert sand");
 }
 
-export function paddockFloor(
+function paddockFloor(
   list: Station[],
   track: StreetTrack,
   paddock: NonNullable<DesertVenue["paddock"]>,
@@ -200,7 +192,7 @@ export function paddockFloor(
   return builder.part("paddock floor", "track stand concrete");
 }
 
-export function pitLights(
+function pitLights(
   list: Station[],
   track: StreetTrack,
   paddock: NonNullable<DesertVenue["paddock"]>,
@@ -241,11 +233,7 @@ export function terrain(list: Station[]): Part {
   return builder.part("terrain", "track desert sand");
 }
 
-export function overheads(
-  list: Station[],
-  length: number,
-  specs: GantrySpec[],
-) {
+function overheads(list: Station[], length: number, specs: GantrySpec[]) {
   const built = gantryParts(list, length, specs);
   return [
     built.steel.part("overhead steel", "track gantry steel"),
@@ -254,7 +242,7 @@ export function overheads(
   ];
 }
 
-export function surroundings(
+function surroundings(
   list: Station[],
   length: number,
   venue: DesertVenue,

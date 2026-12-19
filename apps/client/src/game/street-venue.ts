@@ -47,7 +47,7 @@ const garageCeiling = 6.4;
 const pillar = 1.1;
 const garageDepth = 12;
 const interiorKinds = { back: 1, ceiling: 3, floor: 4 };
-const frontKinds = {
+export const frontKinds = {
   cladding: 0,
   board: 1,
   band: 2,
@@ -135,7 +135,7 @@ function garagePanel(
   );
 }
 
-interface FrontFace {
+export interface FrontFace {
   from: number;
   to: number;
   lateral: number;
@@ -166,7 +166,7 @@ function readable(
   ]);
 }
 
-function frontFace(
+export function frontFace(
   builder: Builder,
   at: (s: number) => Station,
   face: FrontFace,
@@ -303,12 +303,13 @@ function bandFaces(
   }
 }
 
-function garageBay(
+export function garageBay(
   list: Station[],
   length: number,
   paddock: Paddock,
   bay: number,
   parts: { garage: Builder; interior: Builder },
+  withFront = true,
 ): void {
   const s0 = paddock.from + bay * paddock.bay;
   const s1 = s0 + paddock.bay;
@@ -318,7 +319,7 @@ function garageBay(
     sided(stationAt(list, length, wrap(s, length)), sign);
   const front = paddock.front;
   const inward = (station: Station) => [-station.lx, 0, -station.lz];
-  bayFront(parts.garage, at, paddock, bay);
+  if (withFront) bayFront(parts.garage, at, paddock, bay);
   const seat = seatOfBay(bay);
   if (!seat) return;
   const a = at(s0 + pillar);

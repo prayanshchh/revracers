@@ -78,7 +78,7 @@ export function downlightMaterial(): THREE.MeshBasicNodeMaterial {
   return material;
 }
 
-export function facadeMaterial(): THREE.MeshStandardNodeMaterial {
+function facadeMaterial(): THREE.MeshStandardNodeMaterial {
   const material = new SkyLitMaterial({ side: THREE.DoubleSide });
   material.name = "venue render";
   const u = uv().x;
@@ -124,7 +124,7 @@ export function facadeMaterial(): THREE.MeshStandardNodeMaterial {
   return material;
 }
 
-export function skylineMaterial() {
+function skylineMaterial() {
   const material = new SkyLitMaterial();
   const colour = vec3(uv(1).x, uv(1).y, uv(2).x);
   const h = positionLocal.y.div(4.4);
@@ -220,7 +220,7 @@ function sandMaterial(): THREE.MeshStandardMaterial {
   });
 }
 
-export function apronMap(url: string): THREE.Texture {
+function apronMap(url: string): THREE.Texture {
   const map = releaseOnceUploaded(new THREE.TextureLoader().load(url));
   map.flipY = false;
   map.colorSpace = THREE.NoColorSpace;

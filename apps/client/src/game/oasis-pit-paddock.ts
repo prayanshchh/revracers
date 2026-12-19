@@ -1,0 +1,326 @@
+import {
+  type Block,
+  kinds,
+  type PitPlan,
+  plan,
+  type Point,
+} from "./oasis-pit-plan.ts";
+
+const pad = plan.paddock;
+const back = plan.depth;
+
+function hashed(value: number): number {
+  const x = Math.sin(value * 127.1 + 311.7) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+function frond(
+  block: Block,
+  base: Point,
+  angle: number,
+  droop: number,
+  size: number,
+  paint: "frond" | "frondDry",
+) {
+  const segments = 5;
+  const du = Math.cos(angle);
+  const dw = Math.sin(angle);
+  const across = [-dw, du];
+  let prev = base;
+  for (let k = 1; k <= segments; k++) {
+    const t = k / segments;
+    const reach = size * t;
+    const next: Point = [
+      base[0] + du * reach,
+      base[1] + dw * reach,
+      base[2] + size * 0.45 * t - droop * t * t * size,
+    ];
+    const half0 = 0.3 * Math.sin(Math.PI * ((k - 1) / segments) * 0.85 + 0.2);
+    const half1 = 0.3 * Math.sin(Math.PI * t * 0.85 + 0.2);
+    const fold = 0.06;
+    const a: Point = [
+      prev[0] + (across[0] ?? 0) * half0,
+      prev[1] + (across[1] ?? 0) * half0,
+      prev[2] - fold,
+    ];
+    const b: Point = [
+      prev[0] - (across[0] ?? 0) * half0,
+      prev[1] - (across[1] ?? 0) * half0,
+      prev[2] - fold,
+    ];
+    const c: Point = [
+      next[0] - (across[0] ?? 0) * half1,
+      next[1] - (across[1] ?? 0) * half1,
+      next[2] - fold,
+    ];
+    const d: Point = [
+      next[0] + (across[0] ?? 0) * half1,
+      next[1] + (across[1] ?? 0) * half1,
+      next[2] - fold,
+    ];
+    block.quad([a, prev, next, d], paint);
+    block.quad([prev, b, c, next], paint);
+    prev = next;
+  }
+}
+
+function palm(block: Block, u: number, w: number, seed: number) {
+  const height = 6.5 + hashed(seed) * 2.2;
+  block.drum([u, w], [0, height], [0.32, 0.24], "trunk");
+  for (let h = 0.5; h < height - 0.3; h += 0.32)
+    block.drum([u, w], [h, h + 0.16], [0.3, 0.27], "trunk");
+  block.drum([u, w], [height - 0.4, height + 0.5], [0.42, 0.2], "trunk");
+  const top: Point = [u, w, height + 0.2];
+  for (let k = 0; k < 20; k++) {
+    const tier = k % 3;
+    const angle = (k / 20) * Math.PI * 2 + hashed(seed + k) * 0.25;
+    const dry = tier === 2 && hashed(seed + k * 3) < 0.5;
+    frond(
+      block,
+      top,
+      angle,
+      dry ? 1.3 : 0.35 + tier * 0.35 + hashed(seed + k * 7) * 0.3,
+      dry ? 2.2 : 3.0 + hashed(seed + k * 5) * 1.1,
+      dry ? "frondDry" : "frond",
+    );
+  }
+  block.box(
+    [u - 1.1, u + 1.1],
+    [w - 1.1, w + 1.1],
+    [0, 0.45],
+    "sandstone",
+    kinds.stone,
+  );
+  block.box([u - 0.95, u + 0.95], [w - 0.95, w + 0.95], [0.45, 0.5], "hedge");
+}
+
+function hedge(block: Block, [u0, u1]: [number, number], w: number) {
+  const step = 1.1;
+  for (let u = u0; u + step <= u1 + 0.01; u += step) {
+    const lift = 0.75 + hashed(u * 3.1 + w) * 0.2;
+    block.box([u, u + step], [w - 0.6, w + 0.6], [0.2, lift], "hedge");
+    block.box(
+      [u + 0.12, u + step - 0.12],
+      [w - 0.45, w + 0.45],
+      [lift, lift + 0.18],
+      "hedge",
+    );
+  }
+}
+
+function tentPeak(
+  block: Block,
+  u: number,
+  w: number,
+  base: number,
+  half: number,
+  rise: number,
+) {
+  const corners: [number, number][] = [
+    [u - half, w - half],
+    [u + half, w - half],
+    [u + half, w + half],
+    [u - half, w + half],
+  ];
+  for (let k = 0; k < 4; k++) {
+    const [au, aw] = corners[k] ?? [0, 0];
+    const [bu, bw] = corners[(k + 1) % 4] ?? [0, 0];
+    const mu = (au + bu) / 2;
+    const mw = (aw + bw) / 2;
+    const sag = 0.55;
+    block.quad(
+      [
+        [au, aw, base],
+        [mu + (u - mu) * 0.12, mw + (w - mw) * 0.12, base + sag],
+        [u, w, base + rise],
+        [u, w, base + rise],
+      ],
+      "white",
+    );
+    block.quad(
+      [
+        [mu + (u - mu) * 0.12, mw + (w - mw) * 0.12, base + sag],
+        [bu, bw, base],
+        [u, w, base + rise],
+        [u, w, base + rise],
+      ],
+      "white",
+    );
+  }
+  block.beam(
+    [u, w, base + rise - 0.4],
+    [u, w, base + rise + 1.6],
+    0.1,
+    "white",
+    kinds.metal,
+  );
+}
+
+function teamBuilding(
+  block: Block,
+  u: number,
+  w: number,
+  along: number,
+  across: number,
+  index: number,
+) {
+  const u0 = u - along / 2;
+  const u1 = u + along / 2;
+  const w0 = w - across / 2;
+  const w1 = w + across / 2;
+  const floor = pad.storey;
+  const top = pad.storeys * floor;
+  block.box([u0, u1], [w0 + 1.6, w1], [0, top], "sandstone", kinds.stone);
+  block.box(
+    [u0 - 0.2, u1 + 0.2],
+    [w0 - 0.2, w1 + 0.2],
+    [top, top + 0.9],
+    "sandstone",
+    kinds.stone,
+  );
+  block.box(
+    [u0 - 0.3, u1 + 0.3],
+    [w0 - 0.3, w1 + 0.3],
+    [top + 0.9, top + 1.05],
+    "cream",
+    kinds.stone,
+  );
+  block.box(
+    [u0, u1],
+    [w0, w0 + 1.6],
+    [floor - 0.3, floor],
+    "cream",
+    kinds.stone,
+  );
+  const bays = Math.round(along / 4.4);
+  for (let k = 0; k < bays; k++) {
+    const a = u0 + (k * along) / bays;
+    const b = a + along / bays;
+    block.box(
+      [a - 0.3, a + 0.3],
+      [w0, w0 + 0.6],
+      [0, top],
+      "sandstone",
+      kinds.stone,
+    );
+    block.box(
+      [a + 0.35, b - 0.35],
+      [w0 + 1.58, w0 + 1.62],
+      [0.1, floor - 0.5],
+      (k + index) % 4 === 0 ? "glassLit" : "glass",
+      kinds.glass,
+    );
+    block.box(
+      [a + 0.35, b - 0.35],
+      [w0 + 1.58, w0 + 1.62],
+      [floor + 0.4, top - 0.5],
+      (k + index) % 3 === 0 ? "glassLit" : "glass",
+      kinds.glass,
+    );
+    block.box(
+      [(a + b) / 2 - 0.04, (a + b) / 2 + 0.04],
+      [w0 + 1.5, w0 + 1.58],
+      [0.1, top - 0.5],
+      "mullion",
+      kinds.metal,
+    );
+    for (const h of [floor + 0.35, floor + 0.7, floor + 1.05])
+      block.box(
+        [a + 0.3, b - 0.3],
+        [w0 + 0.05, w0 + 0.1],
+        [h - 0.025, h + 0.025],
+        "rail",
+        kinds.metal,
+      );
+  }
+  block.box([u1 - 4, u1 - 0.4], [w1, w1 + 0.08], [0.5, top - 0.5], "coreRed");
+  block.box(
+    [u0, u1],
+    [w1 + 0.0, w1 + 0.05],
+    [floor - 0.1, floor + 0.1],
+    "cream",
+  );
+  const peaks = 3;
+  for (let k = 0; k < peaks; k++)
+    tentPeak(
+      block,
+      u0 + (along * (k + 0.5)) / peaks,
+      w,
+      top + 1.05,
+      Math.min(along / peaks, across) / 2 - 0.3,
+      5.2,
+    );
+}
+
+function hospitality(block: Block) {
+  const [hx, hz] = pad.hospitality.at as [number, number];
+  const [hu, hw] = block.local(hx, hz);
+  const { along, across } = pad.hospitality;
+  const span: [number, number] = [hu - along / 2, hu + along / 2];
+  block.box(span, [hw - across / 2, hw + across / 2], [0, 4.6], "white");
+  block.box(
+    span,
+    [hw - across / 2 - 0.05, hw - across / 2],
+    [0.3, 3.6],
+    "glass",
+    kinds.glass,
+  );
+  for (let k = 0; k < 4; k++)
+    for (const side of [-1, 1])
+      tentPeak(
+        block,
+        hu - along / 2 + (along * (k + 0.5)) / 4,
+        hw + (side * across) / 4,
+        4.6,
+        across / 4 - 0.2,
+        4.2,
+      );
+}
+
+function avenue(block: Block, [first, last]: [number, number]) {
+  const [palmX, palmY] = pad.palms as [number, number];
+  const [, palmA] = block.local(palmX, 40);
+  const [, palmB] = block.local(palmY, 40);
+  block.box(
+    [first, last],
+    [palmA - 1.6, palmB + 1.6],
+    [0, 0.18],
+    "cream",
+    kinds.stone,
+  );
+  block.box([first, last], [palmA - 1.4, palmB + 1.4], [0.18, 0.2], "lawn");
+  let seed = 1;
+  for (let u = first + 4; u < last - 4; u += pad.palmEvery) {
+    palm(block, u, palmA, seed++);
+    palm(block, u + pad.palmEvery / 2, palmB, seed++);
+    hedge(block, [u + 1.6, u + pad.palmEvery - 1.6], palmA);
+    hedge(block, [u + 1.6, u + pad.palmEvery - 1.6], palmB);
+  }
+}
+
+export function paddockParts(
+  pit: PitPlan,
+  mesh: Block["mesh"],
+  ground: Block["mesh"],
+) {
+  const block = pit.block(mesh);
+  const floor = pit.block(ground);
+  const first = (pit.cores[0]?.u0 ?? 0) - 14;
+  const last = (pit.cores[pit.cores.length - 1]?.u1 ?? pit.length) + 14;
+  const [, roadIn] = block.local(pad.road[0] as number, 40);
+  floor.box(
+    [first, last],
+    [back + 0.6, pad.reach],
+    [-0.05, 0.02],
+    "pavers",
+    kinds.pavers,
+  );
+  floor.box([first, last], [roadIn - 7, roadIn], [-0.05, 0.035], "steel");
+  avenue(block, [first, last]);
+  pad.teams.forEach((team, index) => {
+    const [x, z] = team.at as [number, number];
+    const [u, w] = block.local(x, z);
+    teamBuilding(block, u, w, team.along, team.across, index);
+  });
+  hospitality(block);
+}
