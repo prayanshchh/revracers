@@ -141,11 +141,7 @@ function vergeStrip(
   builder.grid(rows.length, vergeColumns, first);
 }
 
-export function verge(
-  list: Station[],
-  track: StreetTrack,
-  edges: LaneEdges,
-): Part {
+function verge(list: Station[], track: StreetTrack, edges: LaneEdges): Part {
   const builder = new Builder(2);
   const rows = closedRows(list, track.length);
   const pit = pitSign(track);
