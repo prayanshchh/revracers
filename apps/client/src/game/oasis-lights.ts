@@ -1,5 +1,16 @@
 import * as THREE from "three/webgpu";
-import { normalView, positionViewDirection, vec3 } from "three/tsl";
+import {
+  exp,
+  modelViewMatrix,
+  normalView,
+  positionLocal,
+  positionViewDirection,
+  smoothstep,
+  transpose,
+  uv,
+  vec3,
+  vec4,
+} from "three/tsl";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import plan from "../../../../content/tracks/pearl-oasis/lights.json";
 import pit from "../../../../content/tracks/pearl-oasis/pit.json";
@@ -224,7 +235,7 @@ function lampShape(cluster: Cluster = upper): THREE.BufferGeometry {
 }
 
 const lampTint: [number, number, number] = [0.66, 0.78, 1];
-const haloRadius = 3.4;
+const haloRadius = 4.9;
 const haloOffset = new THREE.Matrix4().makeTranslation(0, 1.5, 0.9);
 const beaconOffset = new THREE.Matrix4().makeTranslation(
   0,
@@ -264,9 +275,18 @@ function haloMaterial(glow: THREE.Node<"float">): THREE.Material {
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
-  const facing = normalView.dot(positionViewDirection).abs();
+  const disc = uv().mul(2).sub(1);
+  const offset = vec4(disc.mul(haloRadius), 0.36, 0);
+  material.positionNode = positionLocal.add(
+    transpose(modelViewMatrix).mul(offset).xyz,
+  );
+  const aim = normalView.dot(positionViewDirection);
+  const strength = smoothstep(-0.12, 0.68, aim);
+  const r2 = disc.dot(disc);
+  const core = exp(r2.mul(-23)).mul(0.58);
+  const veil = exp(r2.mul(-5.8)).mul(0.19);
   material.colorNode = vec3(...haloTint).mul(
-    glow.mul(haloPeak).mul(facing.pow(haloFalloff)),
+    glow.mul(strength).mul(core.add(veil)),
   );
   return material;
 }
@@ -279,8 +299,6 @@ function beaconMaterial(glow: THREE.Node<"float">): THREE.Material {
 
 const lowerPeak = 30;
 const haloTint: [number, number, number] = [0.39, 0.51, 1];
-const haloPeak = 0.74;
-const haloFalloff = 6.5;
 const beaconPeak = 10;
 
 export const oasisMasts: MastStyle = {
@@ -320,7 +338,7 @@ export const oasisMasts: MastStyle = {
         place: lowerCluster,
       },
       {
-        geometry: () => new THREE.SphereGeometry(haloRadius, 20, 12),
+        geometry: () => new THREE.PlaneGeometry(0, 0).rotateX(lampPitch),
         material: (glow) => haloMaterial(glow),
         place: (_, look) => look.clone().multiply(haloOffset),
       },
