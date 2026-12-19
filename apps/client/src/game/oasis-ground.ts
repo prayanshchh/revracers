@@ -3,7 +3,10 @@ import { finishCircuit } from "./circuit-materials.ts";
 import { clubScreens, duneTrim } from "./desert-club.ts";
 import { downlightMaterial, venueSources } from "./desert-ground.ts";
 import { desertMaps, surfaceFiles } from "./desert-surface.ts";
-import { oasisBarrierMaterials } from "./oasis-barriers-materials.ts";
+import {
+  oasisBarrierFiles,
+  oasisBarrierMaterials,
+} from "./oasis-barriers-materials.ts";
 import { oasisParts } from "./oasis-layout.ts";
 import { oasisLightMaterials } from "./oasis-lights-materials.ts";
 import { oasisPitMaterials } from "./oasis-pit-materials.ts";
@@ -34,7 +37,12 @@ import { bakedGround, loadMaps, meshOf, sources } from "./training-ground.ts";
 import type { LinePath } from "./training-layout.ts";
 
 export function oasisFiles(): string[] {
-  return [...streetFiles, ...surfaceFiles, ...oasisSurfaceFiles];
+  return [
+    ...streetFiles,
+    ...surfaceFiles,
+    ...oasisSurfaceFiles,
+    ...oasisBarrierFiles,
+  ];
 }
 
 function merged<T>(tables: (Record<string, T> | undefined)[]) {
@@ -47,7 +55,7 @@ function areaMaterials(look: OasisLook): AreaMaterials[] {
   return [
     oasisSurfaceMaterials(look),
     oasisPitMaterials(),
-    oasisBarrierMaterials(),
+    oasisBarrierMaterials(look),
     oasisLightMaterials(),
     oasisStandMaterials(),
     oasisTowerMaterials(),

@@ -1,0 +1,24 @@
+{
+  "rows": [
+    "flag navy",
+    "courier yellow",
+    "energy blue",
+    "device red",
+    "cruise navy",
+    "watch green",
+    "painted blocks",
+    "hashtag navy",
+    "crypto navy",
+    "white name",
+    "distance",
+    "banner yellow",
+    "banner green",
+    "banner navy",
+    "banner purple",
+    "screen"
+  ],
+  "row": 272,
+  "gutter": 8,
+  "panel": [2048, 256],
+  "height": 4352
+}

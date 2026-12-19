@@ -73,11 +73,7 @@ export interface DesertVenue extends Venue {
 
 const flat = (): number | null => null;
 
-export function props(
-  list: Station[],
-  length: number,
-  venue: DesertVenue,
-): Part[] {
+function props(list: Station[], length: number, venue: DesertVenue): Part[] {
   const markers = markerParts(
     list,
     length,
@@ -241,11 +237,7 @@ export function terrain(list: Station[]): Part {
   return builder.part("terrain", "track desert sand");
 }
 
-export function overheads(
-  list: Station[],
-  length: number,
-  specs: GantrySpec[],
-) {
+function overheads(list: Station[], length: number, specs: GantrySpec[]) {
   const built = gantryParts(list, length, specs);
   return [
     built.steel.part("overhead steel", "track gantry steel"),
