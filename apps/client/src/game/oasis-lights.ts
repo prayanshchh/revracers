@@ -14,6 +14,7 @@ interface Mast {
   z: number;
   h: number;
   base?: number;
+  reach?: number;
 }
 
 const coreInset = 27.5;
@@ -68,20 +69,22 @@ function nearestOn(points: TrackPoint[], x: number, z: number): TrackPoint {
   return best;
 }
 
+function aimOf(mast: Mast, road: TrackPoint): THREE.Vector3 {
+  const dx = road.x - mast.x;
+  const dz = road.z - mast.z;
+  const reach = Math.hypot(dx, dz) || 1;
+  const out = Math.min(reach + aimBeyond, mast.reach ?? Infinity);
+  const x = mast.x + (dx / reach) * out;
+  const z = mast.z + (dz / reach) * out;
+  return new THREE.Vector3(x, out > reach ? road.y : height(x, z), z);
+}
+
 function placeMasts(points: TrackPoint[]): Pole[] {
   return masts.map((mast) => {
-    const road = nearestOn(points, mast.x, mast.z);
-    const dx = road.x - mast.x;
-    const dz = road.z - mast.z;
-    const reach = Math.hypot(dx, dz) || 1;
     const ground = height(mast.x, mast.z) + (mast.base ?? 0);
     const foot = mast.base === undefined ? ground - plinth : ground;
     const head = new THREE.Vector3(mast.x, ground + mast.h, mast.z);
-    const aim = new THREE.Vector3(
-      road.x + (dx / reach) * aimBeyond,
-      road.y,
-      road.z + (dz / reach) * aimBeyond,
-    );
+    const aim = aimOf(mast, nearestOn(points, mast.x, mast.z));
     return {
       base: new THREE.Vector3(mast.x, foot, mast.z),
       head,
