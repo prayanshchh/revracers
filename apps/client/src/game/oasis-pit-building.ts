@@ -601,6 +601,63 @@ function coreBody(block: Block, core: Core, ground: number, index: number) {
     );
 }
 
+function pylon(block: Block, core: Core) {
+  const u = core.u1 + plan.ends.north.beyond + 8;
+  const w = 2.5;
+  block.box(
+    [u - 1.3, u + 1.3],
+    [w - 0.9, w + 0.9],
+    [0, 18],
+    "pylon",
+    kinds.metal,
+  );
+  block.box(
+    [u - 1.5, u + 1.5],
+    [w - 1.1, w + 1.1],
+    [0, 1.2],
+    "sandstone",
+    kinds.stone,
+  );
+  block.box(
+    [u - 3.2, u + 3.2],
+    [w - 1.2, w + 1.2],
+    [18, 24.5],
+    "pylon",
+    kinds.metal,
+  );
+  for (const face of [-1.25, 1.21])
+    block.box(
+      [u - 2.9, u + 2.9],
+      [w + face, w + face + 0.04],
+      [18.4, 24.1],
+      "pylonScreen",
+      kinds.glass,
+    );
+  block.box(
+    [u - 3.3, u + 3.3],
+    [w - 1.3, w + 1.3],
+    [24.5, 24.8],
+    "steel",
+    kinds.metal,
+  );
+  block.box(
+    [u - 0.15, u + 0.15],
+    [w - 0.15, w + 0.15],
+    [24.8, 27],
+    "steel",
+    kinds.metal,
+  );
+  block.box([u - 0.2, u + 0.2], [w - 0.2, w + 0.2], [27, 27.35], "capRed");
+  for (let h = 2; h < 17; h += 3)
+    block.box(
+      [u - 1.32, u + 1.32],
+      [w - 0.95, w + 0.95],
+      [h, h + 0.08],
+      "steel",
+      kinds.metal,
+    );
+}
+
 function endBlock(block: Block, core: Core, north: boolean) {
   const { u0, u1 } = core;
   const height = north ? plan.ends.north.height : plan.ends.south.height;
@@ -810,6 +867,7 @@ export function buildingParts(
     const last = index === pit.cores.length - 1;
     if (first || last) {
       endBlock(block, core, last);
+      if (last) pylon(block, core);
       return;
     }
     for (const span of groundSpans(core, pit))
