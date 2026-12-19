@@ -6,7 +6,7 @@ import { padMaterial } from "./oasis-surface-pads.ts";
 import { racingLine, roadAge, roadDustMaterial } from "./oasis-surface-road.ts";
 import { floodSheen } from "./pavement.ts";
 import { wetRunoff } from "./road.ts";
-import type { KerbPaint } from "./track-surface.ts";
+import type { KerbPaint } from "./kerb-paint.ts";
 
 export const oasisSurfaceFiles = oasisGroundFiles;
 
