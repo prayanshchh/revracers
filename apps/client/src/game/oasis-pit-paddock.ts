@@ -6,6 +6,7 @@ import {
   plan,
   type Point,
 } from "./oasis-pit-plan.ts";
+import { colonnade, lounge, orders, piece } from "./oasis-pit-loggia.ts";
 import { accessControl, reception } from "./oasis-pit-reception.ts";
 import { serviceCart } from "./oasis-pit-service-cart.ts";
 import { eventPrint } from "./oasis-pit-signs.ts";
@@ -391,10 +392,12 @@ function teamBuilding(
     "cream",
     kinds.stone,
   );
+  orders(block, u1, w0, floor, -1);
   const bays = Math.round(along / 4.4);
   for (let k = 0; k < bays; k++) {
     const a = u0 + (k * along) / bays;
     const b = a + along / bays;
+    colonnade(block, (a + b) / 2, w0, b - a, k + index * 3);
     block.box(
       [a - 0.3, a + 0.3],
       [w0, w0 + 0.6],
@@ -479,6 +482,7 @@ function hospitality(block: Block, signs: Block) {
   block.box(span, [face, hw + across / 2], [0, 4.6], "white");
   for (let k = 0; k < 16; k++) {
     const x = span[0] + (along * k) / 16;
+    lounge(block, x + along / 32, face, k);
     block.box(
       [x, x + along / 16],
       [face - 0.05, face],
@@ -556,6 +560,7 @@ function hospitality(block: Block, signs: Block) {
     "carpet",
   );
   block.box([hu - 8.2, hu + 8.2], [face - 3.55, face], [3.62, 4.2], "cream");
+  piece(block, [hu, face - 3.21, 3.6], [16.1, 0.17, 0.07], "lamp");
   eventPrint(signs, [hu - 2.9, hu + 2.9], [3.68, 4.14], face - 3.56);
   for (const side of [-1, 1]) {
     const u = hu + side * 7.5;

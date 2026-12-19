@@ -55,7 +55,7 @@ function paint(pavement: THREE.Texture, grass: THREE.Texture) {
     .add(positionLocal.x.mul(0.68));
   const surface = vec2(run, vertical.add(positionLocal.x.mul(0.71)));
   const chip = texture(pavement, surface.mul(0.74));
-  const grain = chip.g.sub(0.49).mul(look.grain * 3.2);
+  const grain = chip.g.sub(0.49).mul(look.grain * 5.2);
   const water = texture(pavement, vec2(run.mul(0.32), vertical.mul(0.031)));
   const oxidation = smoothstep(0.46, 0.86, water.g).mul(
     smoothstep(0.04, 0.51, fract(vertical.mul(0.29))),
@@ -72,14 +72,16 @@ function paint(pavement: THREE.Texture, grass: THREE.Texture) {
   const resolvable = smoothstep(0.28, 0.014, fwidth(course).add(fwidth(run)));
   const jointShade = smoothstep(0.023, 0.002, jointIn).mul(resolvable).mul(0.4);
   const salts = smoothstep(0.14, 0.47, chip.b).mul(oxidation);
-  const stoneColour = colour.mul(
-    float(1)
-      .add(grain)
-      .sub(stain)
-      .sub(jointShade)
-      .sub(oxidation.mul(0.23))
-      .add(salts.mul(0.31)),
-  );
+  const stoneColour = colour
+    .mul(vec3(0.89, 0.705, 0.504))
+    .mul(
+      float(1)
+        .add(grain)
+        .sub(stain)
+        .sub(jointShade)
+        .sub(oxidation.mul(0.23))
+        .add(salts.mul(0.31)),
+    );
   const ray = cameraPosition.sub(positionWorld).normalize();
   const edge = float(1)
     .sub(abs(normalWorld.dot(ray)))
@@ -192,7 +194,7 @@ function paint(pavement: THREE.Texture, grass: THREE.Texture) {
     .add(look.towerNight.mul(glow).mul(tower).mul(2.65))
     .mul(cityGlow)
     .add(reflect.mul(glass).mul(0.4))
-    .add(stoneColour.mul(stone).mul(float(1).sub(cityGlow)).mul(0.13));
+    .add(stoneColour.mul(stone).mul(float(1).sub(cityGlow)).mul(0.059));
   return material;
 }
 

@@ -1,4 +1,5 @@
 import { fabricSheet } from "./oasis-pit-fabric.ts";
+import { courtyard } from "./oasis-pit-loggia.ts";
 import { coreSigns } from "./oasis-pit-signs.ts";
 import { podium } from "./oasis-pit-podium.ts";
 import {
@@ -973,6 +974,7 @@ function rearFacade(block: Block, { u0, u1 }: Span) {
       const a = u0 + k * step + 0.55;
       const b = u0 + (k + 1) * step - 0.55;
       const middle = (a + b) / 2;
+      if (!h0) courtyard(block, middle, step, back + 0.34, wall, k);
       profiledLintel(block, a, b, h1 - 0.45);
       arcadeLight(block, middle, back - 1.45, h1 - 0.45);
       const window: [number, number] = [middle - 1.1, middle + 1.1];
