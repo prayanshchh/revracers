@@ -770,7 +770,7 @@ function buildMaterial(
     float(wallRoughness).add(scuff.mul(0.12)).sub(wall.b.sub(0.5).mul(0.42)),
     float(treadRoughness)
       .sub(shoulder.mul(0.08))
-      .sub(polished.mul(0.32))
+      .sub(polished.mul(0.12))
       .add(abrasion.mul(0.14))
       .add(scoured.mul(0.1))
       .sub(rolls.mul(0.32))
@@ -817,7 +817,7 @@ function buildMaterial(
     tyreWetness,
   ).mul(float(1).sub(groove.mul(0.6)));
   material.clearcoatRoughnessNode = mix(
-    float(0.26),
+    float(0.55),
     float(wetCoatRoughness),
     tyreWetness,
   );

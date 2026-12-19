@@ -39,7 +39,7 @@ import { gridFile } from "./car-files.ts";
 import { mergedMesh, placedCopy } from "./merge.ts";
 import { bounceMatrix } from "./rumble.ts";
 import { RearFlap } from "./rear-flap.ts";
-import { setTyreShadows, shadowOnlyLayer } from "./road.ts";
+import { setTyreShadows, shadowOnlyLayer, type TyreShadow } from "./road.ts";
 import { carFile } from "./teams.ts";
 import type { WingParts } from "./pit-props.ts";
 import type { TyreMount } from "./tyre-stones.ts";
@@ -299,7 +299,7 @@ export class GltfCar {
   private visualAxleMid = 0;
   private visualWheelHeight = 0;
   private offsetReady = false;
-  private contacts: { centre: THREE.Vector3; axis: THREE.Vector3 }[] = [];
+  private contacts: TyreShadow[] = [];
   private readonly pitLift = { heave: 0, pitch: 0 };
   private readonly pitTurn = new THREE.Matrix4();
   private readonly body = { heave: 0, pitch: 0, roll: 0 };
@@ -420,9 +420,14 @@ export class GltfCar {
       ((this.wheels[0]?.rest.z ?? 0) + (this.wheels[2]?.rest.z ?? 0)) / 2;
     this.visualWheelHeight =
       this.wheels.reduce((sum, w) => sum + w.rest.y, 0) / this.wheels.length;
-    this.contacts = this.wheels.map(() => ({
+    const size = new THREE.Vector3();
+    this.contacts = this.wheels.map((wheel, i) => ({
       centre: new THREE.Vector3(),
       axis: new THREE.Vector3(),
+      radius: this.radii[i] ?? lostWheelRadius,
+      halfWidth:
+        new THREE.Box3().setFromObject(wheel.tyre ?? wheel.spin).getSize(size)
+          .x / 2,
     }));
   }
 
