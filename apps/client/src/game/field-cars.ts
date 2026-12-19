@@ -414,23 +414,12 @@ export class FieldCars {
     );
     car.look.blur = blur;
     for (const look of car.looks) look.blur = blur;
-    const clock = performance.now() / 1000;
+    this.flexTyres(car, data, at);
     car.wheels.forEach((wheel, i) => {
       const w = (k: number) =>
         data[at + carWheel.from + i * carWheel.stride + k] ?? 0;
       const slump = car.slumps[i] ?? noSlump;
       const look = car.looks[i];
-      const flex = car.flexes[i];
-      if (look && flex) {
-        look.dust = this.tyreDust[(at / carStride) * wheelCount + i] ?? 0;
-        flex.step(
-          data,
-          at + carField.tyreLoads + i * tyreLoad.stride,
-          clock,
-          car.wheelPieces[i]?.width ?? 0,
-        );
-        flex.apply(look, car.radius);
-      }
       const sag = look?.sag ?? 0;
       look?.down.set(-Math.cos(w(4)), Math.sin(w(4)));
       wheel.spin.matrix.makeRotationY(w(4));
@@ -442,6 +431,24 @@ export class FieldCars {
         )
         .multiply(scratch.makeRotationZ(w(5) + slump.toe));
       wheel.pivot.matrix.multiply(scratch.makeRotationX(w(3) + slump.camber));
+    });
+  }
+
+  private flexTyres(car: FieldCar, data: Float64Array, at: number): void {
+    const clock = performance.now() / 1000;
+    const first = (at / carStride) * wheelCount;
+    car.looks.forEach((look, i) => {
+      const piece = car.wheelPieces[i];
+      const flex = car.flexes[i];
+      if (!piece || !flex) return;
+      look.dust = this.tyreDust[first + i] ?? 0;
+      flex.step(
+        data,
+        at + carField.tyreLoads + i * tyreLoad.stride,
+        clock,
+        piece.width,
+      );
+      flex.apply(look, piece.radius);
     });
   }
 
