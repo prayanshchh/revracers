@@ -1,14 +1,14 @@
 import type { NightLook } from "./circuits.ts";
 
 export const oasisNight: NightLook = {
-  zenith: [0.0011, 0.0028, 0.0125],
-  horizon: [0.009, 0.016, 0.045],
-  glow: [0.064, 0.037, 0.013],
-  haze: [0.052, 0.039, 0.024],
-  visibility: 2500,
-  flood: 1.4,
-  tint: [1, 0.97, 0.91],
-  dome: 0.12,
+  zenith: [0.0024, 0.003, 0.0105],
+  horizon: [0.0062, 0.0078, 0.0175],
+  glow: [0.026, 0.029, 0.041],
+  haze: [0.03, 0.033, 0.042],
+  visibility: 2200,
+  flood: 2.8,
+  tint: [0.93, 0.97, 1],
+  dome: 0.5,
   layer: 22,
-  glare: 0.95,
+  glare: 2.4,
 };
