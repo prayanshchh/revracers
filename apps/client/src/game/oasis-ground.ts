@@ -103,7 +103,13 @@ export async function buildOasisCircuit(
   const root = new THREE.Group();
   root.name = "oasis circuit";
   const { parts, crew, cars, lamps } = oasisParts(track, line, venue);
-  for (const part of parts) root.add(meshOf(part, materialOf(part.material)));
+  const cast =
+    /^(?:grandstands|tower|pit (?:building|membranes|rigs|gantries|wall stands)|oasis (?:boards|gantry steel|broadcast|building walls|screens))/;
+  for (const part of parts) {
+    const mesh = meshOf(part, materialOf(part.material));
+    mesh.castShadow ||= cast.test(part.name);
+    root.add(mesh);
+  }
   root.add(oasisLandmarks());
   root.userData["poles"] = [];
   root.userData["lamps"] = lamps;
