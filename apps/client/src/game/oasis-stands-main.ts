@@ -192,15 +192,26 @@ export function spans(length: number, each: (a0: number, a1: number) => void) {
     each((i * length) / count, ((i + 1) * length) / count);
 }
 
-export function seatSpots(rows: SeatRow[], spots: number[]) {
-  for (const row of rows) {
+function crowdFill(row: SeatRow, a: number, rank: number, emptyTop: number) {
+  const edge = Math.min(a - row.from, row.to - a) / (row.to - row.from);
+  const ends = 0.5 + 0.5 * Math.min(1, edge / 0.2) ** 0.8;
+  const top = rank > 0.65 ? 1 - ((rank - 0.65) / 0.35) * emptyTop : 1;
+  const block =
+    0.78 + 0.22 * hash(Math.floor(a / 6.5) * 17.3 + row.seed * 0.71);
+  return row.full * ends * top * block;
+}
+
+export function seatSpots(rows: SeatRow[], spots: number[], emptyTop = 0) {
+  rows.forEach((row, i) => {
+    const rank = rows.length > 1 ? i / (rows.length - 1) : 0;
     let n = 0;
     for (let a = row.from + seatPitch / 2; a < row.to; a += seatPitch, n++) {
       if (row.gaps.some(([lo, hi]) => a > lo - 0.25 && a < hi + 0.25)) continue;
-      if (hash(row.seed * 7919 + n * 0.37) > row.full) continue;
+      if (hash(row.seed * 7919 + n * 0.37) > crowdFill(row, a, rank, emptyTop))
+        continue;
       spots.push(...local(row.frame, a, row.d + 0.45, row.h));
     }
-  }
+  });
 }
 
 const seatCoat = (k: number) => {

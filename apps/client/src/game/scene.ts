@@ -40,7 +40,7 @@ import {
   type TrainingTrack,
 } from "./training-layout.ts";
 import { standSeats } from "./grandstand.ts";
-import { oasisSeats } from "./oasis-stands.ts";
+import { oasisSeats, oasisStewards } from "./oasis-stands.ts";
 import { clearedTrees, type Frames, venuePeople } from "./venue-dressing.ts";
 import { unbuilt } from "./landmark-footprints.ts";
 import { dressed } from "./street-venue.ts";
@@ -622,7 +622,7 @@ async function desertCrowd(
     ? oasisSeats()
     : standSeats(list, track.length, plan.stands.map(dressed));
   return placedCrowd(
-    clubGuests(list, track.length, oasis ? null : plan.paddock),
+    oasis ? oasisStewards() : clubGuests(list, track.length, plan.paddock),
     seats,
     [],
     plainSprites,
