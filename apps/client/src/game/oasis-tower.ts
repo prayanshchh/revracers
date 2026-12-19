@@ -7,6 +7,7 @@ import {
   lamp,
   membrane,
   redSeat,
+  sandstone,
   underside,
   white,
 } from "./oasis-stands-paint.ts";
@@ -42,14 +43,14 @@ const ledBand: Coat = {
   colour: [0.58, 0.6, 0.61],
   glow: 0,
   gloss: 0.6,
-  light: 1.15,
+  light: 2.21,
 };
-const ledCrown: Coat = { ...membrane, glow: 0.08, gloss: 0.6, light: 0.9 };
+const ledCrown: Coat = { ...membrane, glow: 0.08, gloss: 0.6, light: 1.58 };
 const ledCrownInside: Coat = {
   ...underside,
   glow: 0.1,
   gloss: 0.6,
-  light: 1.4,
+  light: 2.07,
 };
 const lawn: Coat = { colour: [0.12, 0.26, 0.07], glow: 0.02 };
 const asphalt: Coat = { colour: [0.13, 0.13, 0.13], glow: 0.03 };
@@ -107,6 +108,13 @@ class Lathe {
 }
 
 function floorBand(lathe: Lathe, y: number) {
+  lathe.ring(
+    [
+      [bandRadius + 0.019, y + 0.26],
+      [bandRadius + 0.019, y + 0.367],
+    ],
+    ledBand,
+  );
   lathe.ring(
     [
       [glassRadius - 0.1, y - 0.55],
@@ -257,6 +265,65 @@ function crown(lathe: Lathe, kit: Kit) {
   kit.surface((u, v) => flagAt(0.27 + 0.73 * u, v), 6, 4, redSeat, redSeat);
 }
 
+function gardens(lathe: Lathe) {
+  for (const r of [31.4, 39.03])
+    lathe.ring(
+      [
+        [r + 0.12, 0.039],
+        [r, 0.039],
+      ],
+      white,
+    );
+  for (let j = 0; j < 72; j++) {
+    const a = (j * turn) / 72;
+    lathe.ring(
+      [
+        [35.27, 0.036],
+        [35.1, 0.036],
+      ],
+      white,
+      a,
+      a + 0.031,
+    );
+  }
+  for (let k = 0; k < 20; k++) {
+    const a = 0.94 + k * 0.23;
+    const r = 28.81;
+    const p = lathe.at(a, r, 0.13);
+    const h = 2.25 + hash(k * 5) * 1.55;
+    const at = (x: number, y: number, z: number): Vec => [
+      p[0] + x,
+      p[1] + y,
+      p[2] + z,
+    ];
+    const kit = lathe.kit;
+    const root = at(0, h, 0);
+    kit.beam(p, root, 0.167, sandstone);
+    for (let i = 0; i < 10; i++) {
+      const b = i * 2.4 + a;
+      const x = Math.cos(b),
+        z = Math.sin(b);
+      const y = h + 0.46 + hash(k * 31 + i) * 0.42;
+      const mid = at(x * 0.68, y, z * 0.68);
+      const end = at(x * 1.58, h - 0.73 + hash(5 * i + k), z * 1.58);
+      const side = at(x * 0.68 - z * 0.23, y - 0.11, z * 0.68 + x * 0.23);
+      const other = at(x * 0.68 + z * 0.23, y - 0.11, z * 0.68 - x * 0.23);
+      const leaf = { ...lawn, glow: 0.055 + hash(i) * 0.16 };
+      for (const s of [side, other]) {
+        kit.facing([root, s, end, mid], leaf, true);
+        kit.facing([root, s, end, mid], leaf, false);
+      }
+    }
+    for (let i = 0; i < 10; i++) {
+      const b = (i * turn) / 10,
+        c = ((i + 1) * turn) / 10;
+      const v = (t: number, y: number) =>
+        at(Math.cos(t) * 0.9, y, Math.sin(t) * 0.9);
+      kit.beam(v(b, 0.087), v(c, 0.087), 0.19, concrete);
+    }
+    kit.beam(at(-0.35, 0, 0), at(-0.35, 0.18, 0), 0.16, lamp);
+  }
+}
 function base(lathe: Lathe, kit: Kit) {
   lathe.ring(
     [
@@ -414,6 +481,7 @@ export function oasisTowerParts(site: OasisSite): Part[] {
   const [x = 0, z = 0] = plan.tower.centre;
   const lathe = new Lathe(kit, [x, site.ground(x, z), z]);
   base(lathe, kit);
+  gardens(lathe);
   for (let level = 0; level < floors; level++) {
     const y = lobby + level * storey;
     floorBand(lathe, y);

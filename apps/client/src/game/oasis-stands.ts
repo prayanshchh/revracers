@@ -35,18 +35,20 @@ export function oasisStandParts(site: OasisSite): Part[] {
   const { main, light } = shapes(site.ground);
   const kit = new Kit(new Builder(3));
   const chairs = new Kit(new Builder(3));
+  const displays = new Builder(1);
   mainStand(kit, main);
   mainEnds(kit, main);
   arcade(kit, main);
   seats(chairs, main.rows);
   for (const spec of plan.screens as ScreenSpec[])
-    screen(kit, spec, site.ground);
+    screen(kit, spec, site.ground, displays);
   for (const shape of light) {
     lightStand(kit, shape);
     seats(chairs, shape.rows, seatPalette);
   }
   fanDressing(chairs, main, light);
   return [
+    displays.part("grandstand displays", "track oasis venue display"),
     kit.mesh.part("grandstands", "track oasis stands"),
     chairs.mesh.part("grandstand seats", "track oasis stands"),
   ];

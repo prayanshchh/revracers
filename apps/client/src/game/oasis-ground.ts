@@ -57,7 +57,7 @@ function areaMaterials(look: OasisLook): AreaMaterials[] {
     oasisPitMaterials(look),
     oasisBarrierMaterials(look),
     oasisLightMaterials(),
-    oasisStandMaterials(),
+    oasisStandMaterials(look),
     oasisTowerMaterials(),
     oasisSurroundMaterials(look),
   ];

@@ -59,21 +59,23 @@ function striped(
     const t0 = i / design.length;
     const t1 = (i + 1) / design.length;
     const coat: Coat = { colour, glow: 0.22, gloss: 0.3 };
-    const corners = upright
-      ? [
-          place(t0 * w, 0),
-          place(t1 * w, 0),
-          place(t1 * w, -h),
-          place(t0 * w, -h),
-        ]
-      : [
-          place(0, -t0 * h),
-          place(w, -t0 * h),
-          place(w, -t1 * h),
-          place(0, -t1 * h),
-        ];
-    kit.face(corners, coat);
-    kit.face([...corners].reverse(), coat);
+    const count = upright ? 3 : 7;
+    const left = upright ? t0 * w : 0;
+    const right = upright ? t1 * w : w;
+    const high = upright ? 0 : -t0 * h;
+    const low = upright ? -h : -t1 * h;
+    for (let k = 0; k < count; k++) {
+      const x = left + ((right - left) * k) / count;
+      const y = left + ((right - left) * (k + 1)) / count;
+      const corners = [
+        place(x, high),
+        place(y, high),
+        place(y, low),
+        place(x, low),
+      ];
+      kit.face(corners, coat);
+      kit.face([...corners].reverse(), coat);
+    }
   });
 }
 
@@ -118,8 +120,8 @@ function waved(kit: Kit, rows: SeatRow[], seed: number) {
           local(
             row.frame,
             at + 0.25 + u,
-            row.d + 0.2 + u * 0.25,
-            row.h + 2.6 + h,
+            row.d + 0.2 + u * 0.21 + u * 0.123 * Math.sin(7 * u + at + h),
+            row.h + 2.6 + h - 0.094 * u * u,
           ),
         [1.2, 0.8],
         design,

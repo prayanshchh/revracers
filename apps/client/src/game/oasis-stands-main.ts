@@ -228,7 +228,18 @@ export function seats(kit: Kit, rows: SeatRow[], palette = seatCoat) {
     let n = 0;
     for (let a = row.from + seatPitch / 2; a < row.to; a += seatPitch, n++) {
       if (row.gaps.some(([lo, hi]) => a > lo - 0.25 && a < hi + 0.25)) continue;
-      const coat = palette(row.seed * 1009 + n);
+      const original = palette(row.seed * 1009 + n);
+      const bleach = hash(n * 3.41 + row.seed * 31.12);
+      const [r, g, b] = original.colour;
+      const shade = 0.82 + 0.2 * bleach;
+      const coat: Coat = {
+        ...original,
+        colour: [
+          r * shade + 0.032 * bleach,
+          g * shade + 0.03 * bleach,
+          b * shade + 0.025 * bleach,
+        ],
+      };
       const p = (da: number, dd: number, dh: number) =>
         local(row.frame, a + da, row.d + dd, row.h + dh);
       kit.face(
@@ -243,9 +254,18 @@ export function seats(kit: Kit, rows: SeatRow[], palette = seatCoat) {
       kit.face(
         [
           p(-0.22, 0.62, 0.42),
-          p(-0.22, 0.68, 0.84),
-          p(0.22, 0.68, 0.84),
+          p(-0.204, 0.68, 0.84),
+          p(0.204, 0.68, 0.84),
           p(0.22, 0.62, 0.42),
+        ],
+        coat,
+      );
+      kit.face(
+        [
+          p(-0.204, 0.68, 0.84),
+          p(-0.19, 0.641, 0.875),
+          p(0.19, 0.641, 0.875),
+          p(0.204, 0.68, 0.84),
         ],
         coat,
       );
@@ -429,7 +449,38 @@ function undercroft(kit: Kit, shape: MainShape) {
         0.6 +
         ((d - walkFront) / (deckFront - walkFront)) *
           (boxFloor - walkLift + 0.1);
-  for (const a of bays) {
+  for (const [index, a] of bays.entries()) {
+    const next = bays[index + 1];
+    if (next !== undefined) {
+      for (const z of [walkFront + 0.19, walkFront + 0.43]) {
+        kit.beam(
+          at(a, z, walkLift - 1.19),
+          at(next, z, walkLift - 1.19),
+          0.105,
+          galvanised,
+        );
+        kit.beam(
+          at(a, z, walkLift - 0.7),
+          at(a, z, walkLift - 1.22),
+          0.046,
+          galvanised,
+        );
+      }
+      const mid = 0.5 * (a + next);
+      kit.beam(
+        at(mid - 1.37, 9, soffitAt(9) - 0.52),
+        at(mid + 1.37, 9, soffitAt(9) - 0.52),
+        0.125,
+        lamp,
+      );
+      for (const x of [mid - 1.22, mid + 1.22])
+        kit.beam(
+          at(x, 9, soffitAt(9) - 0.52),
+          at(x, 9, soffitAt(9) + 0.24),
+          0.035,
+          dark,
+        );
+    }
     for (const d of [lowerFront + 0.4, 9, walkFront, deckFront + 0.3])
       kit.beam(at(a, d, -0.4), at(a, d, soffitAt(d)), 0.6, concrete);
     kit.beam(
@@ -482,6 +533,47 @@ function backFacade(kit: Kit, shape: MainShape) {
   }
 }
 
+function landing(kit: Kit, shape: MainShape, a: number, h: number) {
+  const at = (x: number, d: number, y: number) =>
+    local(shape.frame, a + x, backLine + d, h + y);
+  kit.beam(at(0, 0, -0.15), at(0, 5, -0.15), 1.63, concrete, 0.31);
+  for (const x of [-0.771, 0.771]) {
+    for (const y of [0.51, 1.06])
+      kit.beam(at(x, 0, y), at(x, 5, y), 0.051, galvanised);
+    for (const d of [0.38, 1.84, 3.35, 4.91])
+      kit.beam(at(x, d, -0.1), at(x, d, 1.07), 0.055, galvanised);
+  }
+  kit.block(
+    at(0, 0.158, 1.21),
+    [0.949, 1.21, 0.092],
+    axesOf(shape.frame),
+    dark,
+  );
+  kit.block(at(0, 0.27, 2.52), [1.13, 0.063, 0.136], axesOf(shape.frame), lamp);
+}
+function stairPosts(
+  kit: Kit,
+  at: (x: number, d: number, h: number) => Vec,
+  out: number,
+) {
+  for (const x of [-3.4, 3.4]) {
+    for (const d of [out + 0.2, out + 3.4])
+      kit.beam(at(x, d, -0.68), at(x, d, boxFloor + 1.22), 0.34, concrete);
+    kit.beam(
+      at(x, out + 0.2, boxFloor + 1.04),
+      at(x, out + 3.4, boxFloor + 1.04),
+      0.24,
+      concrete,
+    );
+    for (const h of [lowerLift, walkLift, boxFloor])
+      kit.beam(
+        at(x, out + 0.2, h - 0.1),
+        at(x, out + 3.4, h - 0.1),
+        0.18,
+        concrete,
+      );
+  }
+}
 function stairs(kit: Kit, shape: MainShape, a: number) {
   const { frame } = shape;
   const at = (da: number, d: number, h: number) => local(frame, a + da, d, h);
@@ -494,6 +586,7 @@ function stairs(kit: Kit, shape: MainShape, a: number) {
     boxFloor,
   ];
   const out = backLine + 4.6;
+  stairPosts(kit, at, out);
   for (let f = 1; f < levels.length; f++) {
     const h0 = levels[f - 1] ?? 0;
     const h1 = levels[f] ?? 0;
@@ -509,7 +602,7 @@ function stairs(kit: Kit, shape: MainShape, a: number) {
       0.3,
     );
     const steps = Math.round((h1 - h0) / 0.18);
-    for (let s = 0; s < steps; s += 2) {
+    for (let s = 0; s < steps; s++) {
       const t = (s + 0.5) / steps;
       kit.beam(
         at(a0 + (a1 - a0) * t - 0.15, lane, h0 + (h1 - h0) * t),
@@ -520,6 +613,11 @@ function stairs(kit: Kit, shape: MainShape, a: number) {
       );
     }
     const rail = lane + (f % 2 === 0 ? 0.75 : -0.75);
+    for (let k = 0; k <= 6; k++) {
+      const x = a0 + ((a1 - a0) * k) / 6,
+        y = h0 + ((h1 - h0) * k) / 6;
+      kit.beam(at(x, rail, y - 0.22), at(x, rail, y + 0.93), 0.048, galvanised);
+    }
     kit.beam(at(a0, rail, h0 + 0.9), at(a1, rail, h1 + 0.9), 0.05, galvanised);
     kit.beam(
       at(a1, out + 0.2, h1 - 0.15),
@@ -528,12 +626,7 @@ function stairs(kit: Kit, shape: MainShape, a: number) {
       concrete,
       0.3,
     );
-    kit.beam(
-      at(a1, out + 3.4, -0.4),
-      at(a1, out + 3.4, h1 - 0.15),
-      0.35,
-      concrete,
-    );
+    if (f % 2 === 1) landing(kit, shape, a + a1, h1);
   }
 }
 
@@ -715,6 +808,14 @@ function floodlight(kit: Kit, shape: MainShape, a: number, d: number) {
     axesOf(frame, 0.35),
     dark,
   );
+  for (const x of [-0.204, 0, 0.204]) {
+    kit.block(
+      local(frame, a + x, d - 0.394, h - 0.194),
+      [0.093, 0.135, 0.042],
+      axesOf(frame, 0.35),
+      { colour: [0.93, 0.96, 1], glow: 5.3 },
+    );
+  }
   kit.facing(
     [
       local(frame, a - 0.28, d - 0.32, h - 0.49),
@@ -751,6 +852,20 @@ function fittings(kit: Kit, shape: MainShape) {
     const front = frontEdge(shape, a);
     floodlight(kit, shape, a, front + 1.3);
     floodlight(kit, shape, a, 10.5);
+    const next = shape.bays[i + 1];
+    if (next !== undefined) {
+      const curve = (t: number) =>
+        roofAt(
+          shape,
+          a + (next - a) * t,
+          frontEdge(shape, a + (next - a) * t) + 0.24,
+          -0.48 - Math.sin(t * Math.PI) * 0.27,
+        );
+      kit.path([0, 0.25, 0.5, 0.75, 1].map(curve), 0.051, dark);
+      kit.beam(curve(0), roofAt(shape, a, front + 0.24), 0.061, galvanised);
+      const mid = (a + next) / 2;
+      floodlight(kit, shape, mid, frontEdge(shape, mid) + 1.34);
+    }
     if (i % 2 === 1 && i < shape.bays.length - 1) {
       const mid = a - 3.75;
       speaker(kit, shape, mid, frontEdge(shape, mid) + 2.6);

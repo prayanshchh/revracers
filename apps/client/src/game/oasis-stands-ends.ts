@@ -347,7 +347,7 @@ export function mainEnds(kit: Kit, shape: MainShape) {
 
 function upperFacade(kit: Kit, shape: MainShape) {
   const { frame, bays } = shape;
-  const wall: Plane = (u, h, t) => local(frame, u, backLine + t, h);
+  const wall: Plane = (u, h, t) => local(frame, u, backLine + t + 0.092, h);
   const axes: Vec[] = [
     [frame.along[0], 0, frame.along[1]],
     [0, 1, 0],
@@ -373,6 +373,26 @@ function upperFacade(kit: Kit, shape: MainShape) {
       const c = a + (next - a) * k;
       opening(kit, wall, c, 1.15, walkLift + 0.9);
       opening(kit, wall, c, 1.15, arcadeTop + 1.6);
+      for (const y of [walkLift + 0.9, arcadeTop + 1.6]) {
+        kit.beam(
+          wall(c - 1.24, y, 0.106),
+          wall(c + 1.24, y, 0.106),
+          0.16,
+          ivoryPaint,
+        );
+        kit.beam(
+          wall(c, y, 0.056),
+          wall(c, y + 3.11, 0.056),
+          0.065,
+          ivoryPaint,
+        );
+        kit.beam(
+          wall(c - 1.15, y + 1.81, 0.057),
+          wall(c + 1.15, y + 1.81, 0.057),
+          0.068,
+          ivoryPaint,
+        );
+      }
     }
   });
 }
