@@ -63,6 +63,8 @@ const sagEase = 0.002;
 const bulge = 0.55;
 const bulgeSpread = 2.6;
 const bulgePeak = 1.6;
+const loadBulge = 0.6;
+const tuck = 1.2;
 const rollUnder = 28;
 const shearReach = 3;
 const flatDepth = 0.007;
@@ -110,7 +112,7 @@ export interface TyreLook {
   shred: number;
   sag: number;
   deflated: number;
-  flex: THREE.Vector3;
+  flex: THREE.Vector4;
   slope: number;
   tilt: number;
   down: THREE.Vector2;
@@ -135,7 +137,7 @@ export function tyreLook(wheel = 0): TyreLook {
     shred: 0,
     sag: 0,
     deflated: 0,
-    flex: new THREE.Vector3(),
+    flex: new THREE.Vector4(0, 0, 0, treadRadius),
     slope: 0,
     tilt: 0,
     down: new THREE.Vector2(-1, 0),
@@ -311,7 +313,7 @@ const fillPart: Record<
     to.set(look.scrub, look.graining, look.inside, look.phase);
   },
   flex: (to, look) => {
-    to.set(look.flex.x, look.flex.y, look.flex.z, 0);
+    to.copy(look.flex);
   },
 };
 
@@ -461,8 +463,16 @@ function buildMaterial(
   const unit = radial.div(radius.max(1e-4));
   const toward = unit.dot(down);
   const pushed = flex.x.add(axial.mul(shape.x)).max(0);
-  const below = toward.mul(treadRadius).sub(treadRadius);
-  const reach = below.add(pushed).max(0);
+  const flattened = pushed
+    .add(
+      pushed
+        .mul(pushed)
+        .add(pushed.mul(4 * sagEase))
+        .sqrt(),
+    )
+    .mul(0.5);
+  const below = toward.mul(flex.w).sub(flex.w);
+  const reach = below.add(flattened).max(0);
   const squeeze = reach.mul(reach).div(reach.add(sagEase));
   const near = below.add(pushed.mul(bulgeSpread)).max(0).div(bulgeSpread);
   const vertexTear = smoothstep(
@@ -489,8 +499,21 @@ function buildMaterial(
     .pow(1.5)
     .mul(toward.add(1).mul(0.5).pow(shearReach));
   const bulged = side
-    .mul(near.mul(bulge).mul(rolled))
+    .mul(
+      near
+        .mul(
+          mix(float(loadBulge), float(bulge), smoothstep(0.015, 0.04, pushed)),
+        )
+        .mul(rolled),
+    )
     .mul(profile)
+    .sub(
+      side
+        .mul(squeeze)
+        .mul(tuck)
+        .mul(smoothstep(0.5, 0.95, across))
+        .mul(smoothstep(0.75, 1, wallShare)),
+    )
     .add(flex.y.mul(carried));
   const sheared = ahead.mul(flex.z.mul(carried));
   const scale = radius.sub(sunk).div(radius.max(1e-4));

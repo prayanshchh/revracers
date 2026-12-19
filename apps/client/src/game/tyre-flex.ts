@@ -65,7 +65,7 @@ export class TyreFlex {
 
   apply(look: TyreLook, radius: number): void {
     const flatten = look.deflated + this.deflection;
-    look.flex.set(flatten, this.lean, this.shear);
+    look.flex.set(flatten, this.lean, this.shear, radius);
     look.slope = this.slope;
     const lowered = Number.isFinite(this.reach) ? this.reach - radius : 0;
     look.sag = flatten + Math.max(0, lowered);
