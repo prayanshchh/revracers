@@ -6,6 +6,8 @@ import {
   plan,
   type Point,
 } from "./oasis-pit-plan.ts";
+import { sheet } from "./oasis-structure.ts";
+import type { Paint } from "./street-pit.ts";
 import { Builder } from "./training-layout.ts";
 
 const pad = plan.paddock;
@@ -17,68 +19,63 @@ function hashed(value: number): number {
 }
 
 function frond(
-  block: Block,
+  leaves: Block,
   base: Point,
   angle: number,
   droop: number,
   size: number,
   paint: "frond" | "frondDry",
 ) {
-  const segments = 5;
+  const strips = 5;
   const du = Math.cos(angle);
   const dw = Math.sin(angle);
-  const across = [-dw, du];
-  let prev = base;
-  for (let k = 1; k <= segments; k++) {
-    const t = k / segments;
+  const first = leaves.mesh.count;
+  for (let k = 0; k <= strips; k++) {
+    const t = k / strips;
     const reach = size * t;
-    const next: Point = [
-      base[0] + du * reach,
-      base[1] + dw * reach,
-      base[2] + size * 0.45 * t - droop * t * t * size,
+    const bend = 0.51 - 2 * droop * t;
+    const length = Math.hypot(bend, 1);
+    const nx = (-du * bend) / length;
+    const nz = (-dw * bend) / length;
+    const normal = [
+      leaves.along[0] * nx + leaves.inward[0] * nz,
+      1 / length,
+      leaves.along[1] * nx + leaves.inward[1] * nz,
     ];
-    const half0 = 0.3 * Math.sin(Math.PI * ((k - 1) / segments) * 0.85 + 0.2);
-    const half1 = 0.3 * Math.sin(Math.PI * t * 0.85 + 0.2);
-    const fold = 0.06;
-    const a: Point = [
-      prev[0] + (across[0] ?? 0) * half0,
-      prev[1] + (across[1] ?? 0) * half0,
-      prev[2] - fold,
-    ];
-    const b: Point = [
-      prev[0] - (across[0] ?? 0) * half0,
-      prev[1] - (across[1] ?? 0) * half0,
-      prev[2] - fold,
-    ];
-    const c: Point = [
-      next[0] - (across[0] ?? 0) * half1,
-      next[1] - (across[1] ?? 0) * half1,
-      next[2] - fold,
-    ];
-    const d: Point = [
-      next[0] + (across[0] ?? 0) * half1,
-      next[1] + (across[1] ?? 0) * half1,
-      next[2] - fold,
-    ];
-    block.quad([a, prev, next, d], paint);
-    block.quad([prev, b, c, next], paint);
-    prev = next;
+    for (const v of [0, 0.5, 1]) {
+      const across = (v - 0.5) * size * 0.32;
+      const h =
+        base[2] + size * (0.51 * t - droop * t * t) - Math.abs(across) * 0.27;
+      leaves.mesh.vertex(
+        leaves.at(
+          base[0] + du * reach - dw * across,
+          base[1] + dw * reach + du * across,
+          h,
+        ),
+        normal,
+        [
+          [t, v],
+          [paint === "frondDry" ? 1 : 0, (Math.sin(angle * 12.1) + 1) * 0.5],
+        ],
+      );
+    }
   }
+  leaves.mesh.grid(strips + 1, 3, first, true);
 }
 
-function palm(block: Block, u: number, w: number, seed: number) {
+function palm(block: Block, leaves: Block, u: number, w: number, seed: number) {
   const height = 6.5 + hashed(seed) * 2.2;
   block.drum([u, w], [0, height], [0.32, 0.24], "trunk");
   for (let h = 0.5; h < height - 0.3; h += 0.32)
     block.drum([u, w], [h, h + 0.16], [0.3, 0.27], "trunk");
   block.drum([u, w], [height - 0.4, height + 0.5], [0.42, 0.2], "trunk");
   const top: Point = [u, w, height + 0.2];
-  for (let k = 0; k < 20; k++) {
+  for (let k = 0; k < 25; k++) {
     const tier = k % 3;
-    const angle = (k / 20) * Math.PI * 2 + hashed(seed + k) * 0.25;
+    const angle = (k / 25) * Math.PI * 2 + hashed(seed + k) * 0.25;
     const dry = tier === 2 && hashed(seed + k * 3) < 0.5;
     frond(
-      block,
+      leaves,
       top,
       angle,
       dry ? 1.3 : 0.35 + tier * 0.35 + hashed(seed + k * 7) * 0.3,
@@ -166,16 +163,26 @@ export function paddockLamps(pit: PitPlan): LampSpot[] {
 }
 
 function hedge(block: Block, [u0, u1]: [number, number], w: number) {
-  const step = 1.1;
-  for (let u = u0; u + step <= u1 + 0.01; u += step) {
-    const lift = 0.75 + hashed(u * 3.1 + w) * 0.2;
-    block.box([u, u + step], [w - 0.6, w + 0.6], [0.2, lift], "hedge");
-    block.box(
-      [u + 0.12, u + step - 0.12],
-      [w - 0.45, w + 0.45],
-      [lift, lift + 0.18],
-      "hedge",
-    );
+  const rows = Math.ceil((u1 - u0) / 0.64);
+  const facets = 8;
+  for (let r = 0; r < rows; r++) {
+    const point = (j: number, k: number): Point => {
+      const u = u0 + ((u1 - u0) * j) / rows;
+      const taper = Math.min(1, j * 0.6, (rows - j) * 0.6) * 0.95 + 0.05;
+      const rough = 0.92 + hashed(u * 6.7 + w * 2.1 + k * 3.2) * 0.19;
+      const angle = (Math.PI * k) / facets;
+      return [
+        u,
+        w + Math.cos(angle) * 0.69 * taper * rough,
+        0.18 + Math.sin(angle) ** 0.68 * 0.91 * taper * rough,
+      ];
+    };
+    for (let k = 0; k < facets; k++)
+      block.quad(
+        [point(r, k), point(r + 1, k), point(r + 1, k + 1), point(r, k + 1)],
+        "hedge",
+        kinds.leaves,
+      );
   }
 }
 
@@ -193,31 +200,22 @@ function tentPeak(
     [u + half, w + half],
     [u - half, w + half],
   ];
-  for (let k = 0; k < 4; k++) {
-    const [au, aw] = corners[k] ?? [0, 0];
-    const [bu, bw] = corners[(k + 1) % 4] ?? [0, 0];
-    const mu = (au + bu) / 2;
-    const mw = (aw + bw) / 2;
-    const sag = 0.55;
-    block.quad(
-      [
-        [au, aw, base],
-        [mu + (u - mu) * 0.12, mw + (w - mw) * 0.12, base + sag],
-        [u, w, base + rise],
-        [u, w, base + rise],
-      ],
-      "white",
+  const point = (s: number, t: number): Point => {
+    const edge = Math.min(3, Math.floor(4 * s));
+    const f = 4 * s - edge;
+    const [au, aw] = corners[edge] ?? [u, w];
+    const [bu, bw] = corners[(edge + 1) % 4] ?? [u, w];
+    const sag = Math.sin(Math.PI * f);
+    const inset = 1 - Math.min(0.96, t) - 0.09 * sag * (1 - t);
+    return block.at(
+      u + (au + (bu - au) * f - u) * inset,
+      w + (aw + (bw - aw) * f - w) * inset,
+      base + 0.37 * sag * (1 - t) + rise * t ** 2.25,
     );
-    block.quad(
-      [
-        [mu + (u - mu) * 0.12, mw + (w - mw) * 0.12, base + sag],
-        [bu, bw, base],
-        [u, w, base + rise],
-        [u, w, base + rise],
-      ],
-      "white",
-    );
-  }
+  };
+  const outer: Paint = { colour: [0.85, 0.84, 0.8], glow: 0.15 };
+  const inner: Paint = { colour: [0.73, 0.68, 0.55], glow: 0.24 };
+  sheet(block.mesh, point, 16, 4, outer, inner);
   block.beam(
     [u, w, base + rise - 0.4],
     [u, w, base + rise + 1.6],
@@ -348,7 +346,7 @@ function hospitality(block: Block) {
       );
 }
 
-function avenue(block: Block, [first, last]: [number, number]) {
+function avenue(block: Block, leaves: Block, [first, last]: [number, number]) {
   const [palmX, palmY] = pad.palms as [number, number];
   const [, palmA] = block.local(palmX, 40);
   const [, palmB] = block.local(palmY, 40);
@@ -362,8 +360,8 @@ function avenue(block: Block, [first, last]: [number, number]) {
   block.box([first, last], [palmA - 1.4, palmB + 1.4], [0.18, 0.2], "lawn");
   let seed = 1;
   for (let u = first + 4; u < last - 4; u += pad.palmEvery) {
-    palm(block, u, palmA, seed++);
-    palm(block, u + pad.palmEvery / 2, palmB, seed++);
+    palm(block, leaves, u, palmA, seed++);
+    palm(block, leaves, u + pad.palmEvery / 2, palmB, seed++);
     hedge(block, [u + 1.6, u + pad.palmEvery - 1.6], palmA);
     hedge(block, [u + 1.6, u + pad.palmEvery - 1.6], palmB);
   }
@@ -373,6 +371,7 @@ export function paddockParts(
   pit: PitPlan,
   mesh: Block["mesh"],
   ground: Block["mesh"],
+  fronds: Block["mesh"],
 ) {
   const block = pit.block(mesh);
   const floor = pit.block(ground);
@@ -380,13 +379,22 @@ export function paddockParts(
   const [, roadIn] = block.local(pad.road[0] as number, 40);
   floor.box(
     [first, last],
-    [back + 0.6, pad.reach],
+    [back - plan.facade.arcade - 0.02, pad.reach],
     [-0.05, 0.02],
     "pavers",
     kinds.pavers,
   );
-  floor.box([first, last], [roadIn - 7, roadIn], [-0.05, 0.035], "steel");
-  avenue(block, [first, last]);
+  floor.box([first, last], [roadIn - 7, roadIn], [-0.05, 0.035], "paddockRoad");
+  for (const edge of [roadIn - 7, roadIn])
+    floor.box([first, last], [edge - 0.1, edge + 0.1], [0.025, 0.062], "steel");
+  for (let u = first + 9; u < last - 3; u += 13.5)
+    floor.box(
+      [u - 0.32, u + 0.32],
+      [roadIn - 0.67, roadIn - 0.2],
+      [0.028, 0.044],
+      "plaque",
+    );
+  avenue(block, pit.block(fronds), [first, last]);
   lamps(block, [first, last]);
   pad.teams.forEach((team, index) => {
     const [x, z] = team.at as [number, number];

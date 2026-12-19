@@ -20,19 +20,23 @@ import { Builder, type Part } from "./training-layout.ts";
 export function oasisPitParts(site: OasisSite): Part[] {
   const pit = pitPlan(site);
   const body = new Builder(3);
-  const fabric = new Builder(3);
+  const fabric = new Builder(1);
   const ground = new Builder(3);
   const garage = new Builder(3);
   const interior = new Builder(3);
-  buildingParts(pit, body, fabric);
-  garageParts(pit, body, { garage, interior });
-  paddockParts(pit, body, ground);
+  const signage = new Builder(1);
+  const fronds = new Builder(2);
+  buildingParts(pit, body, fabric, signage);
+  garageParts(pit, body, { garage, interior, signage });
+  paddockParts(pit, body, ground, fronds);
   site.spots.push(...pitLamps(pit), ...paddockLamps(pit));
   return [
     ...pitLaneParts(site.list, site.track, site.edges),
     body.part("pit building", "track oasis pit paint"),
     fabric.part("pit membranes", "track oasis pit membrane"),
+    signage.part("pit signage", "track oasis pit print"),
     ground.part("paddock paving", "track oasis pit paint"),
+    fronds.part("pit palms", "track oasis pit leaves"),
     garage.part("garage front", "track garage front"),
     interior.part("garage interior", "track garage interior"),
     ...pitKit(site.list, site.length, garageSide(pit), site.track.pitLane, {

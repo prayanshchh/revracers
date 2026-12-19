@@ -76,15 +76,15 @@ export function pitRigs(
     arm(kit, far, front, tip, bay);
     kit.slab(
       [near, far],
-      [tip, tip + 0.2],
-      [rig.height, rig.height + 0.2],
+      [tip - 0.04, tip + 0.2],
+      [rig.height, rig.height + 0.36],
       teamFinish(bay, 0.35),
     );
     kit.slab(
-      [near, far],
-      [tip + 0.02, tip + 0.18],
-      [rig.height - 0.06, rig.height],
-      "lamp",
+      [near + 0.16, far - 0.16],
+      [tip + 0.05, tip + 0.13],
+      [rig.height - 0.03, rig.height],
+      "signWhite",
     );
     for (const ds of [-1.8, 1.8])
       for (const dl of [-0.9, 0.9])
