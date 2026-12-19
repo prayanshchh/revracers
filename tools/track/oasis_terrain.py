@@ -152,8 +152,11 @@ class Plan:
         plan = root / "venue.json"
         venue = json.loads(plan.read_text()) if plan.exists() else {}
         self.follow = self.stands(root, venue, lap)
-        self.level = [(ringed(pond), None) for pond in venue.get("ponds") or []]
+        ponds = [ringed(pond) for pond in venue.get("ponds") or []]
+        yards = [ringed(yard["ring"]) for yard in (venue.get("support") or {}).get("yards") or []]
+        self.level = [(pond, None) for pond in ponds]
         self.paved = [ringed(shape["ring"]) for key in ("lots", "lawns") for shape in venue.get(key) or []]
+        self.paved += ponds + yards
         paddock = venue.get("paddock")
         if paddock:
             front = paddock["front"] - PADDOCK_FRONT
@@ -281,6 +284,7 @@ class Terrain:
         shelf = binary_dilation(beyond <= REACH_PAST, np.ones((3, 3), bool))
         held = shelf.copy()
         verge = binary_dilation(beyond <= VERGE, np.ones((3, 3), bool), iterations=2)
+        road = binary_dilation(beyond <= VERGE, np.ones((3, 3), bool))
         for ring in plan.follow:
             found = covered(ring, PAD_MARGIN, xs, zs)
             if found:
@@ -294,7 +298,7 @@ class Terrain:
             if not found:
                 continue
             block, inside = found
-            free = inside & ~shelf[block]
+            free = inside & ~road[block]
             if not free.any():
                 continue
             flat = np.percentile(ground[block][free], PAD_SHARE) if chosen is None else chosen
