@@ -641,6 +641,10 @@ MESQUITE = 7
 DESERT_TREE = (2.2, 6.0)
 DESERT_PALM = (5.0, 9.5)
 DESERT_DUPLICATE = 4.0
+PLANTED_REACH = 60.0
+PLANTED_PALMS = 0.8
+AVENUE_HEIGHT = (6.5, 9.5)
+AVENUE_DUPLICATE = 3.0
 WALL_CLEAR = 5.0
 PIT_CLEAR = 40.0
 BUILDING_CLEAR = 3.0
@@ -675,9 +679,16 @@ def flora_shapes(osm):
     return rows, gardens, woods, unary_union(blocked), unary_union(built), trees
 
 
-def desert_trees(venue):
+def planted(frame, points):
+    hull = Polygon(frame.centre).convex_hull.buffer(PLANTED_REACH)
+    inside = contains_xy(hull, points[:, 0], points[:, 1])
+    roll = np.modf(np.abs(np.sin(points[:, 0] * 12.9898 + points[:, 1] * 78.233)) * 43758.5453)[0]
+    return inside & (roll < PLANTED_PALMS)
+
+
+def desert_trees(venue, frame):
     values = np.array(venue.get("shrubs", []), float).reshape(-1, 4)
-    palm = values[:, 3] > 0.5
+    palm = (values[:, 3] > 0.5) | planted(frame, values[:, :2])
     height = np.where(palm, np.clip(0.8 * values[:, 2] + 3.5, *DESERT_PALM), np.clip(0.55 * values[:, 2] + 1.3, *DESERT_TREE))
     kind = np.where(palm, PALM, MESQUITE)
     return values[:, :2], height, kind
@@ -687,12 +698,18 @@ def flora(osm, frame, venue, keep_out, rng):
     rows, gardens, woods, blocked, built, trees = flora_shapes(osm)
     near_built = cKDTree(np.vstack([np.array(g.exterior.coords) for g in getattr(built, "geoms", [built])]))
     groves = near_built.query(trees)[0] > GROVE_PALM_REACH if len(trees) else np.zeros(0, bool)
-    desert, desert_height, desert_kind = desert_trees(venue)
+    desert, desert_height, desert_kind = desert_trees(venue, frame)
+    avenue = np.array(venue.get("avenues", []), float).reshape(-1, 2)
+    lined = along(rows, rng)
+    known = np.vstack([lined, trees, desert])
+    if len(avenue) and len(known):
+        avenue = avenue[cKDTree(known).query(avenue)[0] > AVENUE_DUPLICATE]
     grove = trees[groves]
     if len(desert) and len(grove):
         grove = grove[cKDTree(desert).query(grove)[0] > DESERT_DUPLICATE]
     groups = [
-        (np.vstack([along(rows, rng), trees[~groves]]), PALM, PALM_HEIGHT, PALM_HEIGHT, True),
+        (np.vstack([lined, trees[~groves]]), PALM, PALM_HEIGHT, PALM_HEIGHT, True),
+        (avenue, PALM, AVENUE_HEIGHT, AVENUE_HEIGHT, True),
         (grove, MESQUITE, GROVE_HEIGHT, GROVE_HEIGHT, True),
         (np.vstack([scattered(w, WOOD_AREA, rng) for w in woods] or [np.zeros((0, 2))]), SHRUB, GROVE_HEIGHT,
          GROVE_HEIGHT, False),
@@ -754,6 +771,11 @@ def lab_shrubs(lab):
     return [round(float(v), SHRUB_ROUND) for v in values.reshape(-1)]
 
 
+def lab_avenues(lab):
+    values = np.load(lab / "avenues.npy")
+    return [round(float(v), SHRUB_ROUND) for v in values.reshape(-1)]
+
+
 def lab_relief(lab):
     meta = json.loads((lab / "dem.json").read_text())
     dem = np.load(lab / "dem.npy")
@@ -780,6 +802,7 @@ def main():
     venue, frame, keep_out = venue_plan(osm, track)
     venue["shrubs"] = lab_shrubs(lab) if lab else previous.get("shrubs", [])
     venue["relief"] = lab_relief(lab) if lab else previous.get("relief")
+    venue["avenues"] = lab_avenues(lab) if lab else previous.get("avenues", [])
     (root / "venue.json").write_text(json.dumps(venue, indent=1) + "\n")
     trees, counts = flora(osm, frame, venue, keep_out, np.random.default_rng(SEED + 1))
     assert trees.shape[1] == STRIDE
