@@ -55,6 +55,11 @@ export function oasisBarrierMaterials(look: OasisLook): AreaMaterials {
         roughness: 0.45,
         metalness: 0.35,
       }),
+      "track oasis pit wall skin": made("track oasis pit wall skin", {
+        color: new THREE.Color(0.84, 0.85, 0.86),
+        roughness: 0.3,
+        metalness: 0.55,
+      }),
       "track oasis gantry steel": made("track oasis gantry steel", {
         color: new THREE.Color(0.8, 0.81, 0.82),
         roughness: 0.5,
@@ -68,6 +73,7 @@ export function oasisBarrierMaterials(look: OasisLook): AreaMaterials {
             "track oasis armco steel": spill,
             "track oasis fence steel": spill,
             "track oasis gantry steel": spill,
+            "track oasis pit wall skin": spill,
           }
         : {}),
     },

@@ -8,6 +8,7 @@ import {
   spanRows,
   wallAt,
 } from "./street-layout.ts";
+import { firstTeamBay, teamOfBay } from "./street-pit.ts";
 import {
   box,
   Builder,
@@ -57,6 +58,15 @@ const fenceFoot = 1.05;
 const fenceTile = 0.24;
 const fencePostEvery = 4.6;
 const fenceCables = [1.55, 2.3, 3.05];
+const arcFoot = 2.5;
+const arcRadius = 1.6;
+const arcSweep = 1.25;
+const arcSteps = 6;
+const pitWallThick = 0.6;
+const pitWallHigh = 1.1;
+const pitWallSeams = [0.36, 0.68];
+const gateWide = 1.4;
+const gateTall = 2.05;
 const bridgeClear = 5.9;
 const bridgeBanner = 2.1;
 const bridgeDepth = 0.9;
@@ -231,51 +241,83 @@ function boards(builder: Builder, site: OasisSite, run: Run): void {
   flush();
 }
 
+function fenceProfile(run: Run): [number, number][] {
+  if (!run.backed)
+    return [
+      [0, fenceFoot],
+      [0, fenceKnee],
+      [-fenceLean, fenceTop],
+    ];
+  const out: [number, number][] = [[0, fenceFoot]];
+  for (let k = 0; k <= arcSteps; k++) {
+    const t = (k / arcSteps) * arcSweep;
+    out.push([
+      arcRadius * (Math.cos(t) - 1),
+      arcFoot + arcRadius * Math.sin(t),
+    ]);
+  }
+  return out;
+}
+
+function profileAt(profile: [number, number][], height: number): number {
+  let lean = 0;
+  profile.forEach(([a1, h1], k) => {
+    const [a0, h0] = profile[k - 1] ?? [a1, h1];
+    if (height > h0 && h1 > h0)
+      lean = a0 + (a1 - a0) * Math.min(1, (height - h0) / (h1 - h0));
+  });
+  return lean;
+}
+
 function fenceSheet(builder: Builder, rows: Station[], run: Run): void {
   const { sign } = run;
+  const profile = fenceProfile(run);
   const first = builder.count;
-  const slant = Math.hypot(fenceLean, fenceTop - fenceKnee);
   for (const station of rows) {
     const wall = run.lateral(station) + fenceBack;
     const normal = outward(station, -sign);
-    const points: [number, number, number][] = [
-      [wall, fenceFoot, fenceFoot],
-      [wall, fenceKnee, fenceKnee],
-      [wall - fenceLean, fenceTop, fenceKnee + slant],
-    ];
-    for (const [distance, height, along] of points)
-      builder.vertex(place(station, sign * distance, height), normal, [
+    let along = fenceFoot;
+    profile.forEach(([lean, height], k) => {
+      const [lastLean, lastHeight] = profile[k - 1] ?? [lean, height];
+      along += Math.hypot(lean - lastLean, height - lastHeight);
+      builder.vertex(place(station, sign * (wall + lean), height), normal, [
         [station.s / fenceTile, along / fenceTile],
       ]);
+    });
   }
-  builder.grid(rows.length, 3, first, sign < 0);
+  builder.grid(rows.length, profile.length, first, sign < 0);
 }
 
 function fencePost(builder: Builder, station: Station, run: Run): number[] {
   const { sign } = run;
+  const profile = fenceProfile(run);
   const wall = run.lateral(station) + fenceBack + 0.05;
-  const knee = place(station, sign * wall, fenceKnee);
-  const tip = place(station, sign * (wall - fenceLean), fenceTop);
-  beam(builder, place(station, sign * wall, 0), knee, 0.1);
-  beam(builder, knee, tip, 0.085);
+  let previous = place(station, sign * wall, 0);
+  for (const [lean, height] of profile.slice(1)) {
+    const next = place(station, sign * (wall + lean), height);
+    beam(builder, previous, next, height > fenceKnee ? 0.085 : 0.1);
+    previous = next;
+  }
   const axes = [[station.lx, 0, station.lz], up, [-station.lz, 0, station.lx]];
   box(builder, place(station, sign * wall, 0.03), [0.16, 0.03, 0.16], axes);
   for (const height of fenceCables)
     box(
       builder,
-      place(station, sign * (wall - 0.06), height),
+      place(station, sign * (wall + profileAt(profile, height) - 0.06), height),
       [0.03, 0.05, 0.06],
       axes,
     );
-  return tip;
+  return previous;
 }
 
 function fenceCable(builder: Builder, rows: Station[], run: Run): void {
   const { sign } = run;
+  const profile = fenceProfile(run);
   for (const height of fenceCables) {
+    const lean = profileAt(profile, height);
     const first = builder.count;
     for (const station of rows) {
-      const wall = run.lateral(station) + fenceBack - 0.08;
+      const wall = run.lateral(station) + fenceBack + lean - 0.08;
       for (const h of [height - 0.014, height + 0.014])
         builder.vertex(
           place(station, sign * wall, h),
@@ -646,6 +688,98 @@ function panels(builder: Builder, site: OasisSite): void {
   }
 }
 
+function pitFace(
+  builder: Builder,
+  rows: Station[],
+  run: Run,
+  faces: [number, number, number, number][],
+): void {
+  const { sign } = run;
+  for (const [near, far, low, high] of faces) {
+    const first = builder.count;
+    const flat = low === high;
+    for (const station of rows) {
+      const wall = run.lateral(station) + pitWallThick;
+      const normal = flat
+        ? [0, Math.sign(near - far) || 1, 0]
+        : outward(station, sign);
+      for (const [lateral, height] of [
+        [wall + near, low],
+        [wall + far, high],
+      ] as const)
+        builder.vertex(place(station, sign * lateral, height), normal, [
+          [station.s / 2, height],
+        ]);
+    }
+    builder.grid(
+      rows.length,
+      2,
+      first,
+      flat ? near > far === sign < 0 : sign > 0,
+    );
+  }
+}
+
+function pitWallSkin(builder: Builder, rows: Station[], run: Run): void {
+  const lip = 0.05;
+  const seam = 0.015;
+  pitFace(builder, rows, run, [
+    [0, 0, 0, pitWallHigh - 0.12],
+    [lip, lip, pitWallHigh - 0.12, pitWallHigh],
+    [0, lip, pitWallHigh - 0.12, pitWallHigh - 0.12],
+    [lip, 0, pitWallHigh, pitWallHigh],
+    ...pitWallSeams.map((h): [number, number, number, number] => [
+      seam,
+      seam,
+      h,
+      h + 0.03,
+    ]),
+  ]);
+}
+
+function gateFrame(builder: Builder, station: Station, run: Run): void {
+  const { sign } = run;
+  const along = [-station.lz, 0, station.lx];
+  const wall = run.lateral(station) + fenceBack + 0.09;
+  const at = (a: number, h: number) =>
+    place(station, sign * wall, h).map(
+      (v, i) => v + (along[i] ?? 0) * a * (gateWide / 2),
+    );
+  const top = fenceFoot + gateTall;
+  for (const a of [-1, 1]) beam(builder, at(a, fenceFoot), at(a, top), 0.06);
+  beam(builder, at(-1, top), at(1, top), 0.05);
+  beam(builder, at(-1, fenceFoot + 0.04), at(1, fenceFoot + 0.04), 0.05);
+  beam(
+    builder,
+    at(-1, fenceFoot + gateTall / 2),
+    at(1, fenceFoot + gateTall / 2),
+    0.035,
+  );
+  beam(builder, at(-1, fenceFoot), at(1, top), 0.03);
+  box(
+    builder,
+    at(0.86, fenceFoot + 1.05),
+    [0.05, 0.09, 0.05],
+    [[station.lx, 0, station.lz], up, along],
+  );
+}
+
+function pitWallGates(builder: Builder, site: OasisSite, run: Run): void {
+  const lane = site.track.pitLane;
+  const span = wrap(lane.garageEnd - lane.garageStart, site.length);
+  for (let bay = firstTeamBay; (bay + 2) * lane.baySpacing < span; bay += 2)
+    if (teamOfBay(bay) && teamOfBay(bay + 2))
+      gateFrame(
+        builder,
+        stationAt(
+          site.list,
+          site.length,
+          lane.garageStart + (bay + 2) * lane.baySpacing,
+        ),
+        run,
+      );
+}
+
 export function oasisBarrierParts(site: OasisSite): Part[] {
   const rails = new Builder(1);
   const posts = new Builder(1);
@@ -655,11 +789,15 @@ export function oasisBarrierParts(site: OasisSite): Part[] {
   const steel = new Builder(1);
   const signs = new Builder(1);
   const glow = new Builder(1);
+  const skin = new Builder(1);
   for (const run of site.runs) {
     const rows = runStations(site, run);
     if (!run.backed) {
       armco(rails, rows, run);
       railPosts(posts, site, run);
+    } else {
+      pitWallSkin(skin, rows, run);
+      pitWallGates(frame, site, run);
     }
     boards(printed, site, run);
     fenceSheet(mesh, rows, run);
@@ -681,6 +819,7 @@ export function oasisBarrierParts(site: OasisSite): Part[] {
       site.track,
       site.runs.filter((run) => run.backed),
     ),
+    skin.part("oasis pit wall skin", "track oasis pit wall skin"),
     mesh.part("oasis debris fence", "track mesh fence"),
     frame.part("oasis fence steel", "track oasis fence steel"),
     steel.part("oasis gantry steel", "track oasis gantry steel"),
