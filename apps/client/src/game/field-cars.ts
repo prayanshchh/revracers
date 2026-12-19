@@ -9,7 +9,13 @@ import {
   setLamps,
 } from "./lamps.ts";
 import { detailFor, detailLevels } from "./detail-level.ts";
-import { carField, carStride, carWheel, tyreField } from "./frame-layout.ts";
+import {
+  carField,
+  carStride,
+  carWheel,
+  tyreField,
+  tyreLoad,
+} from "./frame-layout.ts";
 import {
   armMaterial,
   contactShadow,
@@ -46,6 +52,7 @@ import { simplifiedBody, Simplifier } from "./simplify.ts";
 import type { Simplify } from "./simplify-jobs.ts";
 import type { TyreMount } from "./tyre-stones.ts";
 import { compounds } from "./tyres.ts";
+import { TyreFlex } from "./tyre-flex.ts";
 import {
   deflatedSag,
   setTreadFinish,
@@ -93,6 +100,7 @@ interface FieldCar {
   wheels: WheelNode[];
   look: TyreLook;
   looks: TyreLook[];
+  flexes: TyreFlex[];
   slumps: WheelSlump[];
   radius: number;
   casters: THREE.Mesh[];
@@ -273,9 +281,14 @@ export class FieldCars {
   private lampTime = 0;
   private viewHeight = referenceHeight;
   private readonly bounds = new THREE.Sphere(new THREE.Vector3(), carReach);
+  private tyreDust: ArrayLike<number> = [];
 
   private constructor(private readonly wheels: FieldWheels | null) {
     if (wheels) this.root.add(...wheels.meshes);
+  }
+
+  useTyreDust(film: ArrayLike<number>): void {
+    this.tyreDust = film;
   }
 
   static async load(teams: string[], env: CarEnvironment): Promise<FieldCars> {
@@ -334,6 +347,7 @@ export class FieldCars {
       wheels,
       look,
       looks,
+      flexes: looks.map(() => new TyreFlex()),
       slumps: looks.map(() => wheelSlump(0, true, true)),
       radius:
         template.wheels.reduce((sum, shape) => sum + shape.radius, 0) /
@@ -400,6 +414,7 @@ export class FieldCars {
     );
     car.look.blur = blur;
     for (const look of car.looks) look.blur = blur;
+    this.flexTyres(car, data, at);
     car.wheels.forEach((wheel, i) => {
       const w = (k: number) =>
         data[at + carWheel.from + i * carWheel.stride + k] ?? 0;
@@ -416,6 +431,24 @@ export class FieldCars {
         )
         .multiply(scratch.makeRotationZ(w(5) + slump.toe));
       wheel.pivot.matrix.multiply(scratch.makeRotationX(w(3) + slump.camber));
+    });
+  }
+
+  private flexTyres(car: FieldCar, data: Float64Array, at: number): void {
+    const clock = performance.now() / 1000;
+    const first = (at / carStride) * wheelCount;
+    car.looks.forEach((look, i) => {
+      const piece = car.wheelPieces[i];
+      const flex = car.flexes[i];
+      if (!piece || !flex) return;
+      look.dust = this.tyreDust[first + i] ?? 0;
+      flex.step(
+        data,
+        at + carField.tyreLoads + i * tyreLoad.stride,
+        clock,
+        piece.width,
+      );
+      flex.apply(look, piece.radius);
     });
   }
 
@@ -441,7 +474,7 @@ export class FieldCars {
     car.looks.forEach((look, i) => {
       const at = partCount + i * tyreState;
       setTreadFinish(look, state, at);
-      look.sag = deflatedSag(state[at + tyreField.leak] ?? 0);
+      look.deflated = deflatedSag(state[at + tyreField.leak] ?? 0);
       look.shred = Math.min(1, Math.max(0, state[at + tyreField.shred] ?? 0));
       look.flat = Math.min(1, Math.max(0, state[at + tyreField.flat] ?? 0));
     });

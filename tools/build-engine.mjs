@@ -91,6 +91,7 @@ const sources = [
   path.join(glue, "car-state.cpp"),
   path.join(glue, "netcar.cpp"),
   path.join(glue, "wake.cpp"),
+  path.join(glue, "dust.cpp"),
   path.join(root, "engine/third_party/OpenSceneGraph/src/osg/Matrixd.cpp"),
   path.join(root, "engine/third_party/OpenSceneGraph/src/osg/Quat.cpp"),
 ];
@@ -449,6 +450,7 @@ const exported = [
   "_sdTrackBarrier",
   "_sdCarsTyres",
   "_sdCarsGravel",
+  "_sdCarsDust",
   "_sdCarPlace",
   "_sdWakeInfo",
   "_sdViewResize",

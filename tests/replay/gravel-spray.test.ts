@@ -50,12 +50,8 @@ test("desert gravel throws dust on contact, which settles after the car returns 
     motion: { vx: 37, vy: 0, vz: 0, fx: 1, fy: 0 },
     wheels: [{ x: 0, y: 0, z: 0, surface: 0, slip: 1 }],
   };
-  const cloud = spray.root.children.find(
-    (child) =>
-      child instanceof THREE.InstancedMesh &&
-      child.material instanceof THREE.SpriteNodeMaterial,
-  );
-  if (!cloud) throw new Error("missing dust cloud");
+  const cloud = spray.cloud.mesh;
+  expect(spray.root.children).toContain(cloud);
   spray.update(0, [source]);
   spray.update(0.1, [source]);
   expect(cloud.visible).toBe(false);

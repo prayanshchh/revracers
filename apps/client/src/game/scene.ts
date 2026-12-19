@@ -142,7 +142,9 @@ import {
   grassSurface,
   type WheelContact,
 } from "./gravel-spray.ts";
-import { tyreWetness } from "./tyre-paint.ts";
+import { type DustLook, KerbDust, plainDust } from "./kerb-dust.ts";
+import { Marbles } from "./marbles.ts";
+import { setTyreDustTint, tyreWetness } from "./tyre-paint.ts";
 import { frustumContains, WorldCuller } from "./world-culler.ts";
 import type { TyreInfo } from "./tyres.ts";
 
@@ -220,6 +222,17 @@ function crowdAt(
 ): [number, number, number] {
   const night = light.night >= 1 ? circuit.night?.crowd : undefined;
   return night ?? fullCrowd;
+}
+
+function shareTyreDust(
+  film: Float32Array,
+  dust: DustLook,
+  car: GltfCar,
+  field: FieldCars | null,
+): void {
+  setTyreDustTint(dust.tint);
+  car.useTyreDust(film);
+  field?.useTyreDust(film);
 }
 
 function coverOf(clouds: string): number {
@@ -767,6 +780,7 @@ const defaultTextureLimit = 8192;
 const aiWheelRadius = 0.36;
 const gravelFields = 2;
 const gravelStride = 4 * gravelFields;
+const dustCars = 22;
 
 function offTrack(gravel: Float64Array, car: number): boolean {
   for (let i = 0; i < 4; i++)
@@ -880,7 +894,10 @@ export class Scene {
     new THREE.Vector3(),
     crewReach,
   );
-  readonly marks = new SkidMarks();
+  readonly marks = new SkidMarks(dustCars * 4);
+  private readonly marbles = new Marbles();
+  private readonly kerbDust: KerbDust;
+  private readonly radii = [0, 0, 0, 0];
   readonly gate = new PitGate();
   readonly atmosphere: AtmosphereState = {
     sunDirection: new THREE.Vector3(),
@@ -931,6 +948,7 @@ export class Scene {
     private readonly lapScale: number,
     private readonly field: FieldCars | null,
     private readonly gravel: GravelSpray,
+    dust: DustLook,
     private lights: StartLights,
     light: SessionLight,
     floodlights: Floodlights | null,
@@ -955,6 +973,15 @@ export class Scene {
     );
     this.tyreStones = new TyreStones(car.tyreMounts());
     this.tyreStones.meshes.forEach(warmLater);
+    this.kerbDust = new KerbDust(
+      dust,
+      gravel.cloud,
+      this.marks,
+      this.marbles,
+      gravel,
+      dustCars,
+    );
+    shareTyreDust(this.kerbDust.film, dust, car, field);
     crew?.attachCar(car.tyreMounts(), car.wingParts(), car.damage);
     const night = light.night >= 1;
     const lit = sessionLighting(skyBox, night, look);
@@ -985,6 +1012,7 @@ export class Scene {
     this.greyHaze.copy(skyBox.overcastHorizon).multiplyScalar(overcastHaze);
     this.scene.add(
       this.marks.mesh,
+      warmLater(this.marbles.mesh),
       ...presentRoots(this.crew),
       ...(fieldCrews?.roots ?? []),
       warmLater(this.gate.mesh),
@@ -1134,6 +1162,7 @@ export class Scene {
       new GravelSpray(
         circuit.ground === "desert" || circuit.ground === "oasis",
       ),
+      circuit.dust ?? plainDust,
       lights,
       light,
       floodlights,
@@ -1302,6 +1331,7 @@ export class Scene {
   }
 
   useGround(ground: Ground, walls: Walls): void {
+    this.marbles.setGround(ground);
     this.debris.setGround(ground);
     this.debris.setWalls(walls);
   }
@@ -1324,6 +1354,7 @@ export class Scene {
   cutDebris(time: number): void {
     this.debris.cut(time);
     this.gravel.clear();
+    this.kerbDust.clear();
     this.tyreStones.clear();
     this.damageLog.cut(time);
     this.shockPeak = 0;
@@ -1342,6 +1373,28 @@ export class Scene {
   private showLogged(time: number): void {
     for (let i = 0; i < this.damageLog.carCount; i++)
       this.applyCar(i, this.damageLog.partsAt(i, time) ?? this.noDamage);
+  }
+
+  get tyreDust(): Float32Array {
+    return this.kerbDust.film;
+  }
+
+  updateDust(
+    frame: Float64Array,
+    wheels: readonly { radius: number }[],
+    dust: Float64Array,
+  ): void {
+    for (let i = 0; i < 4; i++) this.radii[i] = wheels[i]?.radius ?? 0.33;
+    this.kerbDust.update(
+      frame[frameIndex.time] ?? 0,
+      frame,
+      this.radii,
+      this.cars,
+      dust,
+      this.eye.x,
+      this.eye.y,
+      aiWheelRadius,
+    );
   }
 
   updateGravel(
@@ -1389,7 +1442,7 @@ export class Scene {
           ),
         );
       }
-    this.gravel.update(frame[frameIndex.time] ?? 0, sources);
+    this.gravel.update(frame[frameIndex.time] ?? 0, sources, this.eye);
     const stones = [0, 1, 2, 3].map((i) => gravel[i * gravelFields + 1] ?? 0);
     this.tyreStones.update(
       stones,

@@ -2310,11 +2310,11 @@ async function main(): Promise<void> {
     const info = engine.hudInfo();
     scene.setDash(info);
     scene.updateTyres(frame, tyres);
+    scene.updateDust(frame, audio.wheels, engine.carsDust());
     scene.updateGravel(frame, audio.wheels, engine.carsGravel(gravelCars));
     scene.updatePit(control, frame, freshTyre());
     engine.obstacles(scene.crewPosts(control.drive === null));
     const surfaces = audio.wheels.map((wheel) => wheel.surface);
-    scene.marks.update(frame, engine.wheelGrip(), surfaces);
     sound.update(audio);
     const status = engine.carStatus();
     hud.update(frame, info, tyres, energy, status, now, steward, weather);
