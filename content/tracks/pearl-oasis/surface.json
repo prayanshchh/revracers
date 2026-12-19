@@ -2,11 +2,11 @@
   "pads": [
     {
       "text": "REVRACERS",
-      "x": -3.3,
-      "z": 673.2,
+      "x": -4.2,
+      "z": 673.6,
       "facing": [0.91, -0.42],
       "length": 25,
-      "depth": 7.5
+      "depth": 6.8
     },
     {
       "text": "REVRACERS",

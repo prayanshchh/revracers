@@ -66,6 +66,7 @@ export interface NightLook {
   dome: number;
   layer: number;
   glare?: number;
+  crowd?: Rgb;
 }
 
 export interface SkyLook {

@@ -125,6 +125,7 @@ import { useFloodAmbient } from "./sky-ambient.ts";
 import {
   Crowd,
   crowdLamps,
+  crowdTint,
   nearestCars,
   placedCrowd,
   plainSprites,
@@ -192,6 +193,7 @@ const nightGlare = 2.8;
 const nightAir = 0.285;
 const nightGlowMirror = 1.9;
 const roadSheen = 1.17;
+const fullCrowd: [number, number, number] = [1, 1, 1];
 const cloudCover: Record<string, number> = {
   "no cloud": 0,
   "few clouds": 0.3,
@@ -211,6 +213,14 @@ const shockFrom = 0.3;
 const shockFull = 1.2;
 const shockHold = 2.2;
 const shockFade = 1.6;
+
+function crowdAt(
+  circuit: Circuit,
+  light: SessionLight,
+): [number, number, number] {
+  const night = light.night >= 1 ? circuit.night?.crowd : undefined;
+  return night ?? fullCrowd;
+}
 
 function coverOf(clouds: string): number {
   const known = cloudCover[clouds];
@@ -1089,6 +1099,7 @@ export class Scene {
     cullScatter(culler, people, parked, skyline);
     cityGlow.value = light.lamps;
     crowdLamps.value = light.lamps;
+    crowdTint.value.setRGB(...crowdAt(circuit, light));
     const floodlights =
       venue && light.lamps > 0
         ? circuitLights(circuit, gridData, road, frame, start)
