@@ -1,5 +1,8 @@
 import plan from "../../../../content/tracks/pearl-oasis/stands.json";
+import { arcade, mainEnds } from "./oasis-stands-ends.ts";
+import { fanDressing, stewards } from "./oasis-stands-fans.ts";
 import { Kit } from "./oasis-stands-kit.ts";
+import { screen, type ScreenSpec } from "./oasis-stands-screens.ts";
 import {
   type LightSpec,
   lightShape,
@@ -33,11 +36,16 @@ export function oasisStandParts(site: OasisSite): Part[] {
   const kit = new Kit(new Builder(3));
   const chairs = new Kit(new Builder(3));
   mainStand(kit, main);
+  mainEnds(kit, main);
+  arcade(kit, main);
   seats(chairs, main.rows);
+  for (const spec of plan.screens as ScreenSpec[])
+    screen(kit, spec, site.ground);
   for (const shape of light) {
     lightStand(kit, shape);
     seats(chairs, shape.rows, seatPalette);
   }
+  fanDressing(chairs, main, light);
   return [
     kit.mesh.part("grandstands", "track oasis stands"),
     chairs.mesh.part("grandstand seats", "track oasis stands"),
@@ -47,7 +55,12 @@ export function oasisStandParts(site: OasisSite): Part[] {
 export function oasisSeats(ground: Ground = height): number[] {
   const { main, light } = shapes(ground);
   const spots: number[] = [];
-  seatSpots(main.rows, spots);
-  for (const shape of light) seatSpots(shape.rows, spots);
+  seatSpots(main.rows, spots, 0.2);
+  for (const shape of light) seatSpots(shape.rows, spots, 0.9);
   return spots;
+}
+
+export function oasisStewards(ground: Ground = height): number[] {
+  const { main, light } = shapes(ground);
+  return stewards(main, light);
 }

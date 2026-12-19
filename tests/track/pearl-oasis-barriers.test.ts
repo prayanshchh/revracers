@@ -15,19 +15,19 @@ const plan = read("barriers.json") as {
   pitWall: string;
   startBanner: string;
   boards: { design: string }[];
-  cushions: { design: string }[];
+  tyres: { design: string }[];
   bridges: { banner: string }[];
 };
 const atlas = read("textures/boards/boards.json") as { rows: string[] };
 const { frameAt, lateralOf } = centrelineFrame(track);
 
 describe("pearl oasis barriers", () => {
-  test("every board, cushion and banner the plan names is drawn in the circuit's own atlas", () => {
+  test("every board, tyre wall and banner the plan names is drawn in the circuit's own atlas", () => {
     const named = [
       plan.pitWall,
       plan.startBanner,
       ...plan.boards.map((board) => board.design),
-      ...plan.cushions.map((cushion) => cushion.design),
+      ...plan.tyres.map((tyre) => tyre.design),
       ...plan.bridges.map((bridge) => bridge.banner),
     ].filter((name) => name !== "none");
     expect(named.length).toBeGreaterThan(30);

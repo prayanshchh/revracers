@@ -1,4 +1,5 @@
 import {
+  type Coat,
   hash,
   type Kit,
   local,
@@ -76,6 +77,19 @@ const aisleEvery = 2;
 const aisleHalf = 0.6;
 const seatPitch = 0.5;
 
+export const levels = {
+  lowerFront,
+  lowerLift,
+  walkFront,
+  walkLift,
+  upperFront,
+  boxFloor,
+  deckFront,
+  deckTop,
+  backLine,
+  rowDepth,
+};
+
 export function frameOf(
   front: [number, number][],
   backCorner: [number, number] | null,
@@ -151,21 +165,53 @@ export function mainShape(
   return { frame, length, masts, bays, rows };
 }
 
+export function strip(
+  kit: Kit,
+  { frame, length }: { frame: Site2; length: number },
+  [d0, d1]: [number, number],
+  [h0, h1]: [number, number],
+  coat: Coat,
+) {
+  spans(length, (a0, a1) => {
+    kit.block(
+      local(frame, (a0 + a1) / 2, (d0 + d1) / 2, (h0 + h1) / 2),
+      [(a1 - a0) / 2, (h1 - h0) / 2, (d1 - d0) / 2],
+      [
+        [frame.along[0], 0, frame.along[1]],
+        [0, 1, 0],
+        [frame.back[0], 0, frame.back[1]],
+      ],
+      coat,
+    );
+  });
+}
+
 export function spans(length: number, each: (a0: number, a1: number) => void) {
   const count = Math.ceil(length / 30);
   for (let i = 0; i < count; i++)
     each((i * length) / count, ((i + 1) * length) / count);
 }
 
-export function seatSpots(rows: SeatRow[], spots: number[]) {
-  for (const row of rows) {
+function crowdFill(row: SeatRow, a: number, rank: number, emptyTop: number) {
+  const edge = Math.min(a - row.from, row.to - a) / (row.to - row.from);
+  const ends = 0.5 + 0.5 * Math.min(1, edge / 0.2) ** 0.8;
+  const top = rank > 0.65 ? 1 - ((rank - 0.65) / 0.35) * emptyTop : 1;
+  const block =
+    0.78 + 0.22 * hash(Math.floor(a / 6.5) * 17.3 + row.seed * 0.71);
+  return row.full * ends * top * block;
+}
+
+export function seatSpots(rows: SeatRow[], spots: number[], emptyTop = 0) {
+  rows.forEach((row, i) => {
+    const rank = rows.length > 1 ? i / (rows.length - 1) : 0;
     let n = 0;
     for (let a = row.from + seatPitch / 2; a < row.to; a += seatPitch, n++) {
       if (row.gaps.some(([lo, hi]) => a > lo - 0.25 && a < hi + 0.25)) continue;
-      if (hash(row.seed * 7919 + n * 0.37) > row.full) continue;
+      if (hash(row.seed * 7919 + n * 0.37) > crowdFill(row, a, rank, emptyTop))
+        continue;
       spots.push(...local(row.frame, a, row.d + 0.45, row.h));
     }
-  }
+  });
 }
 
 const seatCoat = (k: number) => {
@@ -217,18 +263,7 @@ function terraces(kit: Kit, shape: MainShape) {
     h1: number,
     coat = concrete,
   ) => {
-    spans(length, (a0, a1) => {
-      kit.block(
-        at((a0 + a1) / 2, (d0 + d1) / 2, (h0 + h1) / 2),
-        [(a1 - a0) / 2, (h1 - h0) / 2, (d1 - d0) / 2],
-        [
-          [frame.along[0], 0, frame.along[1]],
-          [0, 1, 0],
-          [frame.back[0], 0, frame.back[1]],
-        ],
-        coat,
-      );
-    });
+    strip(kit, shape, [d0, d1], [h0, h1], coat);
   };
   run(0, 0.45, 0, lowerLift + 0.1);
   run(-0.05, 0.5, lowerLift + 0.1, lowerLift + 0.25, slab);
@@ -440,32 +475,6 @@ function backFacade(kit: Kit, shape: MainShape) {
       ],
       sandstone,
     );
-    const m = (a + next) / 2;
-    kit.face(
-      [
-        at(m - 2.2, d + 0.02, walkLift + 1.0),
-        at(m + 2.2, d + 0.02, walkLift + 1.0),
-        at(m + 2.2, d + 0.02, boxFloor - 0.8),
-        at(m - 2.2, d + 0.02, boxFloor - 0.8),
-      ],
-      glass,
-    );
-    if (i % 2 === 0) {
-      const arch: Vec[] = [];
-      for (let k = 0; k <= 8; k++) {
-        const t = k / 8;
-        const side = t < 0.5 ? -1 : 1;
-        const u = t < 0.5 ? t * 2 : (1 - t) * 2;
-        arch.push(
-          at(
-            m + side * 2.6 * Math.cos((u * Math.PI) / 2.6),
-            d + 0.04,
-            lowerLift + 0.4 + 0.5 + 3.4 * Math.sin((u * Math.PI) / 2),
-          ),
-        );
-      }
-      kit.path(arch, 0.22, ivoryPaint);
-    }
   });
   for (let k = 0; k + 1 < masts.length; k++) {
     const m = ((masts[k] ?? 0) + (masts[k + 1] ?? 0)) / 2;
@@ -484,7 +493,7 @@ function stairs(kit: Kit, shape: MainShape, a: number) {
     (walkLift + boxFloor) / 2,
     boxFloor,
   ];
-  const out = backLine + 0.4;
+  const out = backLine + 4.6;
   for (let f = 1; f < levels.length; f++) {
     const h0 = levels[f - 1] ?? 0;
     const h1 = levels[f] ?? 0;
@@ -528,21 +537,6 @@ function stairs(kit: Kit, shape: MainShape, a: number) {
   }
 }
 
-function ends(kit: Kit, shape: MainShape) {
-  const { frame, length } = shape;
-  for (const a of [0, length]) {
-    const at = (d: number, h: number) => local(frame, a, d, h);
-    const steps: [number, number, number][] = [[0, lowerFront, lowerLift]];
-    shape.rows.forEach((row) => steps.push([row.d, row.d + rowDepth, row.h]));
-    steps.push([walkFront, upperFront, walkLift]);
-    steps.push([deckFront, backLine, deckTop]);
-    for (const [d0, d1, h] of steps) {
-      kit.face([at(d0, 0), at(d0, h), at(d1, h), at(d1, 0)], concrete);
-      kit.face([at(d1, 0), at(d1, h), at(d0, h), at(d0, 0)], concrete);
-    }
-  }
-}
-
 function roofHeight(shape: MainShape, a: number, d: number): number {
   let cone = 0;
   let edge = 0;
@@ -567,22 +561,96 @@ function frontEdge(shape: MainShape, a: number): number {
   return -3.4 + 2.6 * scallop(shape, a) ** 1.5;
 }
 
+const oculusRadius = 1.7;
+const collar = 1.9;
+const oculusLine = 22;
+
+function oculi(shape: MainShape): number[] {
+  const out: number[] = [];
+  for (let k = 0; k + 1 < shape.masts.length; k++)
+    out.push(((shape.masts[k] ?? 0) + (shape.masts[k + 1] ?? 0)) / 2);
+  return out;
+}
+
+function roofAt(shape: MainShape, a: number, d: number, lift = 0): Vec {
+  const front = frontEdge(shape, a);
+  const v = (d - front) / (roofBack - front);
+  const sag = 0.5 * scallop(shape, a) * (1 - v) ** 3;
+  return local(shape.frame, a, d, roofHeight(shape, a, d) - sag + lift);
+}
+
+function oculus(kit: Kit, shape: MainShape, a: number) {
+  const ring = (r: number, lift: number, k: number) => {
+    const t = (k / 24) * Math.PI * 2;
+    return roofAt(
+      shape,
+      a + Math.cos(t) * r,
+      oculusLine + Math.sin(t) * r,
+      lift,
+    );
+  };
+  const outer = oculusRadius + collar;
+  const rim: Vec[] = [];
+  for (let k = 0; k < 24; k++) {
+    kit.facing(
+      [
+        ring(oculusRadius, 0.07, k),
+        ring(oculusRadius, 0.07, k + 1),
+        ring(outer, 0.07, k + 1),
+        ring(outer, 0.07, k),
+      ],
+      membrane,
+      true,
+    );
+    kit.facing(
+      [
+        ring(oculusRadius, -0.07, k),
+        ring(oculusRadius, -0.07, k + 1),
+        ring(outer, -0.07, k + 1),
+        ring(outer, -0.07, k),
+      ],
+      underside,
+      false,
+    );
+    kit.face(
+      [
+        ring(oculusRadius, 0.07, k),
+        ring(oculusRadius, 0.07, k + 1),
+        ring(oculusRadius, -0.07, k + 1),
+        ring(oculusRadius, -0.07, k),
+      ],
+      white,
+    );
+    rim.push(ring(oculusRadius, -0.12, k));
+  }
+  rim.push(ring(oculusRadius, -0.12, 24));
+  kit.path(rim, 0.16, white);
+}
+
 function roof(kit: Kit, shape: MainShape) {
   const { frame, length } = shape;
   const surface = (u: number, v: number): Vec => {
     const a = u * length;
     const front = frontEdge(shape, a);
-    const d = front + (roofBack - front) * v;
-    const sag = 0.5 * scallop(shape, a) * (1 - v) ** 3;
-    return local(frame, a, d, roofHeight(shape, a, d) - sag);
+    return roofAt(shape, a, front + (roofBack - front) * v);
   };
+  const holes = oculi(shape);
   kit.surface(
     (u, v) => surface(1 - u, v),
     Math.round(length / 1.1),
     26,
     membrane,
     underside,
+    (u, v) => {
+      const a = (1 - u) * length;
+      const front = frontEdge(shape, a);
+      const d = front + (roofBack - front) * v;
+      return holes.every(
+        (m) => Math.hypot(a - m, d - oculusLine) > oculusRadius + 0.95,
+      );
+    },
   );
+  for (const m of holes) oculus(kit, shape, m);
   const edge: Vec[] = [];
   for (let k = 0; k <= Math.round(length / 1.1); k++)
     edge.push(surface(k / Math.round(length / 1.1), 0));
@@ -590,50 +658,6 @@ function roof(kit: Kit, shape: MainShape) {
   const back: Vec[] = [];
   for (let k = 0; k <= 60; k++) back.push(surface(k / 60, 1));
   kit.path(back, 0.3, white);
-  for (const a of shape.bays) {
-    const top: Vec[] = [];
-    const bottom: Vec[] = [];
-    const front = frontEdge(shape, a);
-    const steps = 14;
-    for (let k = 0; k <= steps; k++) {
-      const t = k / steps;
-      const d = front + 0.2 + (backLine - front - 0.2) * t;
-      const h =
-        roofHeight(shape, a, d) - 0.5 * scallop(shape, a) * (1 - t) ** 3 - 0.25;
-      top.push(local(frame, a, d, h));
-      const deep = 0.4 + 0.9 * Math.sin(Math.PI * Math.min(1, t * 1.15)) ** 0.7;
-      bottom.push(local(frame, a, d, Math.max(deckTop, h - deep)));
-    }
-    kit.truss(top, bottom, 0.2, 0.08, white);
-    kit.beam(
-      local(frame, a, backLine - 0.3, deckTop),
-      top[steps] ?? local(frame, a, backLine, deckTop),
-      0.3,
-      white,
-    );
-    const tip = top[0];
-    if (tip) {
-      kit.block(
-        local(frame, a, front + 1.2, tip[1] - frame.origin[1] - 0.55),
-        [0.18, 0.12, 0.5],
-        [
-          [frame.along[0], 0, frame.along[1]],
-          [0, 1, 0],
-          [frame.back[0], 0, frame.back[1]],
-        ],
-        dark,
-      );
-      kit.face(
-        [
-          local(frame, a - 0.17, front + 0.74, tip[1] - frame.origin[1] - 0.68),
-          local(frame, a + 0.17, front + 0.74, tip[1] - frame.origin[1] - 0.68),
-          local(frame, a + 0.17, front + 1.66, tip[1] - frame.origin[1] - 0.68),
-          local(frame, a - 0.17, front + 1.66, tip[1] - frame.origin[1] - 0.68),
-        ].reverse(),
-        lamp,
-      );
-    }
-  }
   for (const d of [6, 15]) {
     const purlin: Vec[] = [];
     for (let k = 0; k <= 120; k++) {
@@ -642,21 +666,97 @@ function roof(kit: Kit, shape: MainShape) {
     }
     kit.path(purlin, 0.16, white);
   }
-  for (let a = 11.2; a < length; a += 22.4) {
-    const d = 1.6;
-    const h = roofHeight(shape, a, d) - 0.9;
-    kit.beam(local(frame, a, d, h + 0.9), local(frame, a, d, h), 0.05, dark);
-    kit.block(
-      local(frame, a, d, h - 0.5),
-      [0.35, 0.5, 0.35],
-      [
-        [frame.along[0], 0, frame.along[1]],
-        [0, 1, 0],
-        [frame.back[0], 0, frame.back[1]],
-      ],
+  for (const a of shape.bays) rib(kit, shape, a);
+  fittings(kit, shape);
+}
+
+function rib(kit: Kit, shape: MainShape, a: number) {
+  const { frame } = shape;
+  const top: Vec[] = [];
+  const bottom: Vec[] = [];
+  const front = frontEdge(shape, a);
+  const steps = 14;
+  for (let k = 0; k <= steps; k++) {
+    const t = k / steps;
+    const d = front + 0.2 + (backLine - front - 0.2) * t;
+    const h =
+      roofHeight(shape, a, d) - 0.5 * scallop(shape, a) * (1 - t) ** 3 - 0.25;
+    top.push(local(frame, a, d, h));
+    const deep = 0.4 + 0.9 * Math.sin(Math.PI * Math.min(1, t * 1.15)) ** 0.7;
+    bottom.push(local(frame, a, d, Math.max(deckTop, h - deep)));
+  }
+  kit.truss(top, bottom, 0.2, 0.08, white);
+  kit.beam(
+    local(frame, a, backLine - 0.3, deckTop),
+    top[steps] ?? local(frame, a, backLine, deckTop),
+    0.3,
+    white,
+  );
+}
+
+function axesOf(frame: Site2, tilt = 0): Vec[] {
+  const c = Math.cos(tilt);
+  const s = Math.sin(tilt);
+  return [
+    [frame.along[0], 0, frame.along[1]],
+    [frame.back[0] * s, c, frame.back[1] * s],
+    [frame.back[0] * c, -s, frame.back[1] * c],
+  ];
+}
+
+function floodlight(kit: Kit, shape: MainShape, a: number, d: number) {
+  const { frame } = shape;
+  const hang = roofAt(shape, a, d, -1.0);
+  const h = hang[1] - frame.origin[1];
+  kit.beam(roofAt(shape, a, d, -0.3), hang, 0.06, dark);
+  kit.block(
+    local(frame, a, d, h - 0.25),
+    [0.32, 0.22, 0.4],
+    axesOf(frame, 0.35),
+    dark,
+  );
+  kit.facing(
+    [
+      local(frame, a - 0.28, d - 0.32, h - 0.49),
+      local(frame, a + 0.28, d - 0.32, h - 0.49),
+      local(frame, a + 0.28, d + 0.32, h - 0.49),
+      local(frame, a - 0.28, d + 0.32, h - 0.49),
+    ],
+    lamp,
+    false,
+  );
+}
+
+function speaker(kit: Kit, shape: MainShape, a: number, d: number) {
+  const { frame } = shape;
+  const top = roofAt(shape, a, d, -0.8)[1] - frame.origin[1];
+  for (const side of [-0.35, 0.35])
+    kit.beam(
+      roofAt(shape, a + side, d, -0.2),
+      local(frame, a + side, d, top),
+      0.03,
       dark,
     );
-  }
+  for (let k = 0; k < 4; k++)
+    kit.block(
+      local(frame, a, d - 0.08 * k * k, top - 0.3 - k * 0.56),
+      [0.55, 0.26, 0.4],
+      axesOf(frame, 0.12 + k * 0.12),
+      dark,
+    );
+}
+
+function fittings(kit: Kit, shape: MainShape) {
+  shape.bays.forEach((a, i) => {
+    const front = frontEdge(shape, a);
+    floodlight(kit, shape, a, front + 1.3);
+    floodlight(kit, shape, a, 10.5);
+    if (i % 2 === 1 && i < shape.bays.length - 1) {
+      const mid = a - 3.75;
+      speaker(kit, shape, mid, frontEdge(shape, mid) + 2.6);
+      speaker(kit, shape, mid, 13.5);
+    }
+  });
 }
 
 function arch(kit: Kit, shape: MainShape, m: number, side: number) {
@@ -795,7 +895,6 @@ export function mainStand(kit: Kit, shape: MainShape) {
   hospitality(kit, shape);
   undercroft(kit, shape);
   backFacade(kit, shape);
-  ends(kit, shape);
   roof(kit, shape);
   for (const m of shape.masts) {
     arch(kit, shape, m, -1);

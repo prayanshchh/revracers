@@ -1,4 +1,5 @@
 {
+  "mosaic": { "box": [240, -110, 640, 130] },
   "pads": [
     {
       "text": "REVRACERS",

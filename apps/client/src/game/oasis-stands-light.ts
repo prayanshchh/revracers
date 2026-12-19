@@ -5,6 +5,7 @@ import {
   type Site2,
   type Vec,
 } from "./oasis-stands-kit.ts";
+import { flight } from "./oasis-stands-ends.ts";
 import { frameOf, type SeatRow, spans } from "./oasis-stands-main.ts";
 import {
   blue,
@@ -13,6 +14,8 @@ import {
   lamp,
   membrane,
   navy,
+  scrim,
+  seam,
   underside,
   white,
 } from "./oasis-stands-paint.ts";
@@ -224,15 +227,7 @@ function roof(kit: Kit, shape: LightShape) {
   const dOf = (v: number) => roofFront + (roofBack - roofFront) * v;
   frames.forEach((a, i) => {
     const next = frames[i + 1];
-    if (next !== undefined)
-      kit.surface(
-        (u, v) =>
-          local(frame, next - (next - a) * u, dOf(v), roofAt(shape, 1 - u, v)),
-        8,
-        8,
-        membrane,
-        underside,
-      );
+    if (next !== undefined) bay(kit, shape, a, next);
     const top: Vec[] = [];
     const bottom: Vec[] = [];
     for (let k = 0; k <= 8; k++) {
@@ -292,6 +287,127 @@ function roof(kit: Kit, shape: LightShape) {
     low.push(local(frame, a, roofFront + 0.6, roofAt(shape, 0, 0) - 1.1));
   }
   kit.truss(front, low, 0.16, 0.06, white);
+}
+
+function bay(kit: Kit, shape: LightShape, a: number, next: number) {
+  const { frame, roofFront, roofBack } = shape;
+  const span = roofBack - roofFront;
+  const point = (u: number, v: number, lift = 0): Vec => {
+    const bite = Math.sin(Math.PI * u) * 0.9;
+    const d = roofFront + bite + (span - 2 * bite) * v;
+    return local(
+      frame,
+      a + (next - a) * u,
+      d,
+      roofAt(shape, u, (d - roofFront) / span) + lift,
+    );
+  };
+  kit.surface((u, v) => point(1 - u, v), 10, 10, membrane, underside);
+  for (const v of [0, 1]) {
+    const edge: Vec[] = [];
+    for (let k = 0; k <= 10; k++) edge.push(point(k / 10, v, 0.02));
+    kit.path(edge, 0.05, galvanised);
+  }
+  for (const u of [0.2, 0.35, 0.5, 0.65, 0.8]) {
+    const line: Vec[] = [];
+    for (let k = 0; k <= 8; k++) line.push(point(u, k / 8, 0.025));
+    kit.path(line, u === 0.5 ? 0.09 : 0.04, u === 0.5 ? white : seam);
+  }
+}
+
+function gutter(kit: Kit, shape: LightShape) {
+  const { frame, frames, roofBack, length } = shape;
+  const low = roofAt(shape, 0, 1) - 0.25;
+  spans(length, (a0, a1) => {
+    kit.beam(
+      local(frame, a0, roofBack + 0.15, low),
+      local(frame, a1, roofBack + 0.15, low),
+      0.28,
+      galvanised,
+      0.22,
+    );
+  });
+  frames.forEach((a, i) => {
+    if (i % 2 === 1) return;
+    kit.beam(
+      local(frame, a + 0.35, roofBack + 0.3, low),
+      local(frame, a + 0.35, roofBack + 0.3, -0.2),
+      0.12,
+      galvanised,
+    );
+  });
+}
+
+function backScreens(kit: Kit, shape: LightShape) {
+  const { frame, frames, depth, top } = shape;
+  const d = depth - 0.3;
+  frames.forEach((a, i) => {
+    const next = frames[i + 1];
+    if (next === undefined) return;
+    kit.face(
+      [
+        local(frame, a + 0.15, d, 0.6),
+        local(frame, next - 0.15, d, 0.6),
+        local(frame, next - 0.15, d, top - 0.3),
+        local(frame, a + 0.15, d, top - 0.3),
+      ],
+      scrim,
+    );
+    kit.face(
+      [
+        local(frame, a + 0.15, d, top - 0.3),
+        local(frame, next - 0.15, d, top - 0.3),
+        local(frame, next - 0.15, d, 0.6),
+        local(frame, a + 0.15, d, 0.6),
+      ],
+      scrim,
+    );
+    for (const h of [0.6, top * 0.5, top - 0.3])
+      kit.beam(
+        local(frame, a, d + 0.1, h),
+        local(frame, next, d + 0.1, h),
+        0.06,
+        galvanised,
+      );
+  });
+  const stairsAt =
+    shape.length > 120
+      ? [shape.length / 3, (2 * shape.length) / 3]
+      : [shape.length / 2];
+  for (const a of stairsAt) {
+    const mid = top / 2;
+    flight(
+      kit,
+      local(frame, a - 5, depth + 1.1, 0),
+      local(frame, a + 5, depth + 1.1, mid),
+      1.4,
+      galvanised,
+    );
+    flight(
+      kit,
+      local(frame, a + 5, depth + 2.7, mid),
+      local(frame, a - 5, depth + 2.7, top),
+      1.4,
+      galvanised,
+    );
+    for (const [da, dd] of [
+      [5.8, 1.9],
+      [-5.8, 1.9],
+    ] as const) {
+      kit.block(
+        local(frame, a + da, depth + dd, da > 0 ? mid - 0.1 : top - 0.1),
+        [0.9, 0.1, 1.7],
+        axes(frame),
+        galvanised,
+      );
+      kit.beam(
+        local(frame, a + da, depth + dd + 1.5, -0.3),
+        local(frame, a + da, depth + dd + 1.5, da > 0 ? mid : top),
+        0.14,
+        galvanised,
+      );
+    }
+  }
 }
 
 function aFrame(kit: Kit, shape: LightShape, a: number) {
@@ -381,6 +497,8 @@ export function lightStand(kit: Kit, shape: LightShape) {
   scaffold(kit, shape);
   roof(kit, shape);
   stairs(kit, shape);
+  gutter(kit, shape);
+  backScreens(kit, shape);
 }
 
 export { seatPalette };

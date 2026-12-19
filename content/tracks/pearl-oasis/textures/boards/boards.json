@@ -15,10 +15,11 @@
     "banner green",
     "banner navy",
     "banner purple",
+    "banner energy",
     "screen"
   ],
   "row": 272,
   "gutter": 8,
   "panel": [2048, 256],
-  "height": 4352
+  "height": 4624
 }
