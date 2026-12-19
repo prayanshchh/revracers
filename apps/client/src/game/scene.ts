@@ -11,7 +11,7 @@ import {
 import { liteCarFiles } from "./teams.ts";
 import { buildTrainingGround } from "./training-ground.ts";
 import { buildDesertCircuit } from "./desert-ground.ts";
-import { buildOasisCircuit } from "./oasis-ground.ts";
+import { buildOasisCircuit, oasisVenue } from "./oasis-ground.ts";
 import { oasisMasts } from "./oasis-lights.ts";
 import type { DesertVenue } from "./desert-layout.ts";
 import {
@@ -446,6 +446,12 @@ export async function fetchJson<T>(url: string): Promise<T> {
   }
 }
 
+function venueOf(circuit: Circuit): Promise<DesertVenue> | null {
+  if (!circuit.plan) return null;
+  if (circuit.ground === "oasis") return oasisVenue(circuit.plan, fetchJson);
+  return circuit.ground === "desert" ? fetchJson(circuit.plan) : null;
+}
+
 interface SharedLoads {
   sky: Promise<SkyBox>;
   env: Promise<CarEnvironment>;
@@ -489,11 +495,7 @@ function sharedLoads(
       circuit.ground === "street" && circuit.city
         ? fetchJson<CityData>(circuit.city)
         : null,
-    plan:
-      (circuit.ground === "desert" || circuit.ground === "oasis") &&
-      circuit.plan
-        ? fetchJson<DesertVenue>(circuit.plan)
-        : null,
+    plan: venueOf(circuit),
   };
 }
 

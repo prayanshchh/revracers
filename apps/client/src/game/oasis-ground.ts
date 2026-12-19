@@ -1,4 +1,5 @@
 import * as THREE from "three/webgpu";
+import terrainUrl from "../../../../content/tracks/pearl-oasis/terrain.json?url";
 import { finishCircuit } from "./circuit-materials.ts";
 import { clubScreens, duneTrim } from "./desert-club.ts";
 import { downlightMaterial, venueSources } from "./desert-ground.ts";
@@ -17,6 +18,7 @@ import type {
   OasisVenue,
 } from "./oasis-site.ts";
 import { oasisStandMaterials } from "./oasis-stands-materials.ts";
+import { type TerrainData, useTerrain } from "./oasis-terrain.ts";
 import {
   oasisSurfaceFiles,
   oasisSurfaceMaterials,
@@ -42,7 +44,20 @@ export function oasisFiles(): string[] {
     ...surfaceFiles,
     ...oasisSurfaceFiles,
     ...oasisBarrierFiles,
+    terrainUrl,
   ];
+}
+
+export async function oasisVenue(
+  url: string,
+  load: <T>(url: string) => Promise<T>,
+): Promise<OasisVenue> {
+  const [venue, terrain] = await Promise.all([
+    load<OasisVenue>(url),
+    load<TerrainData>(terrainUrl),
+  ]);
+  useTerrain(terrain);
+  return venue;
 }
 
 function merged<T>(tables: (Record<string, T> | undefined)[]) {
