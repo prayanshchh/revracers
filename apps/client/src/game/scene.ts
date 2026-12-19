@@ -571,6 +571,7 @@ function plantTrees(
         : circuit.trees,
       anisotropy,
       kinds,
+      circuit.floraDress,
     );
   if (!loads.city) return null;
   const rows = Promise.all([loads.city, framesOf(loads)]).then(
