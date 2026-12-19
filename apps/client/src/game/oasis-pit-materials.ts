@@ -124,7 +124,8 @@ function paint() {
     .add(room.mul(glow).mul(glass).mul(floorLine.mul(0.35).add(0.24)))
     .add(look.towerNight.mul(glow).mul(tower).mul(2.65))
     .mul(cityGlow)
-    .add(reflect.mul(glass).mul(0.4));
+    .add(reflect.mul(glass).mul(0.4))
+    .add(stoneColour.mul(stone).mul(float(1).sub(cityGlow)).mul(0.13));
   return material;
 }
 
@@ -140,13 +141,14 @@ function membrane() {
   );
   material.roughnessNode = float(0.9);
   const light = smoothstep(0.73, 0.07, uv().y);
+  const mastWash = smoothstep(0.76, 0.98, uv().y).mul(0.16);
   const transmission = mix(
     vec3(0.31, 0.22, 0.125),
     vec3(0.97, 0.72, 0.45),
     under,
   );
   material.emissiveNode = transmission
-    .mul(light.mul(0.64).add(0.13))
+    .mul(light.mul(0.64).add(0.13).add(mastWash))
     .mul(float(1).sub(seam.mul(0.2)))
     .mul(cityGlow)
     .add(cloth.mul(0.075).mul(float(1).sub(cityGlow)));
@@ -254,7 +256,7 @@ function pitPrintedArt() {
   ink.fillStyle = "#147892";
   ink.fillRect(0, 768, 1024, 45);
   text("PEARL OASIS CIRCUIT", 512, 792, 936, "800 31px sans-serif", "#ebf7fa");
-  text("RACE CONTROL", 512, 902, 844, "800 67px sans-serif", "#e5e9e4");
+  text("LIVE TIMING", 512, 902, 844, "800 67px sans-serif", "#e5e9e4");
   ink.fillStyle = "#b88830";
   ink.fillRect(58, 978, 908, 7);
 
@@ -264,7 +266,7 @@ function pitPrintedArt() {
   const print = texture(atlas);
   const material = new SkyLitMaterial();
   material.colorNode = print.rgb.mul(0.89);
-  material.emissiveNode = print.rgb.mul(cityGlow).mul(0.52);
+  material.emissiveNode = print.rgb.mul(mix(0.23, 0.62, cityGlow));
   material.roughnessNode = float(0.69);
   return material;
 }

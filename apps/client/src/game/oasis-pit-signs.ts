@@ -43,6 +43,15 @@ export function fasciaPrint(sign: Block, { u0, u1 }: Span) {
     );
 }
 
+export function podiumPrint(
+  signs: Block,
+  span: [number, number],
+  height: [number, number],
+  face: number,
+) {
+  print(signs, span, height, face, "event");
+}
+
 export function coreSigns(
   block: Block,
   signs: Block,

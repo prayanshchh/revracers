@@ -1,4 +1,5 @@
 import { type Block, kinds, type PitPlan, plan } from "./oasis-pit-plan.ts";
+import { podiumPrint } from "./oasis-pit-signs.ts";
 
 const pod = plan.podium;
 const { storeys: level, facade } = plan;
@@ -70,7 +71,7 @@ function balustrade(
     );
 }
 
-export function podium(pit: PitPlan, block: Block) {
+export function podium(pit: PitPlan, block: Block, signs: Block) {
   const u = finishU(pit, block);
   const span: [number, number] = [u - pod.along / 2, u + pod.along / 2];
   const out = -pod.reach;
@@ -104,6 +105,7 @@ export function podium(pit: PitPlan, block: Block) {
     [floor + 1.6, floor + 3.9],
     "screen",
   );
+  podiumPrint(signs, [u - 4.42, u + 4.42], [floor + 1.65, floor + 3.85], 0.35);
   block.box(
     [span[0] - 0.5, span[1] + 0.5],
     [out - 0.6, 0.7],
@@ -116,6 +118,23 @@ export function podium(pit: PitPlan, block: Block) {
     [floor + pod.canopy - 0.5, floor + pod.canopy + 0.35],
     "capRed",
   );
+  for (const offset of [-5.1, -1.7, 1.7, 5.1]) {
+    const x = u + offset;
+    const soffit = floor + pod.canopy;
+    block.box(
+      [x - 0.48, x + 0.48],
+      [out + 0.84, out + 1.18],
+      [soffit - 0.15, soffit],
+      "steel",
+      kinds.metal,
+    );
+    block.box(
+      [x - 0.41, x + 0.41],
+      [out + 0.88, out + 1.14],
+      [soffit - 0.16, soffit - 0.14],
+      "lamp",
+    );
+  }
   for (const end of span)
     block.beam(
       [end, out + 0.2, floor],

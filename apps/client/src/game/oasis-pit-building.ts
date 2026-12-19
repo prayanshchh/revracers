@@ -553,6 +553,23 @@ function accessStairs(block: Block, u: number) {
     "rail",
     kinds.metal,
   );
+  for (const rail of [w + 0.04, w + 2.94]) {
+    const landing = level.slab / 2;
+    block.beam(
+      [far + 1.39, rail, landing],
+      [far + 1.39, rail, landing + 0.98],
+      0.055,
+      "rail",
+      kinds.metal,
+    );
+    block.beam(
+      [far, rail, landing + 0.98],
+      [far + 1.44, rail, landing + 0.98],
+      0.055,
+      "rail",
+      kinds.metal,
+    );
+  }
 }
 
 function coreBody(block: Block, core: Core, ground: number, index: number) {
@@ -936,7 +953,7 @@ export function buildingParts(
 ) {
   const block = pit.block(mesh);
   const signs = pit.block(signage);
-  podium(pit, block);
+  podium(pit, block, signs);
   const spans = moduleSpans(pit);
   spans.forEach((span, k) => {
     balcony(block, span);

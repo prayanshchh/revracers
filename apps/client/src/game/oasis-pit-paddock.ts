@@ -379,7 +379,7 @@ export function paddockParts(
   const [, roadIn] = block.local(pad.road[0] as number, 40);
   floor.box(
     [first, last],
-    [back + 0.6, pad.reach],
+    [back - plan.facade.arcade - 0.02, pad.reach],
     [-0.05, 0.02],
     "pavers",
     kinds.pavers,
