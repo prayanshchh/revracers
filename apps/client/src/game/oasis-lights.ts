@@ -5,7 +5,7 @@ import { lampGains } from "./desert-lamps.ts";
 import type { MastStyle, Pole, TrackPoint } from "./floodlights.ts";
 import type { OasisSite } from "./oasis-site.ts";
 import { height } from "./oasis-terrain.ts";
-import type { Part } from "./training-layout.ts";
+import type { Part, Station } from "./training-layout.ts";
 
 interface Mast {
   x: number;
@@ -39,9 +39,6 @@ const pitHigh = 8.5;
 const paddockSpacing = 36;
 const paddockLateral = -60;
 const paddockHigh = 11;
-const standSpacing = 24;
-const standLateral = 34;
-const standHigh = 21;
 
 function nearestOn(points: TrackPoint[], x: number, z: number): TrackPoint {
   let best = points[0] as TrackPoint;
@@ -207,6 +204,21 @@ export const oasisMasts: MastStyle = {
   lamp: [0.9, 0.95, 1],
 };
 
+type Gain = keyof typeof lampGains;
+
+function stationNear(site: OasisSite, x: number, z: number): Station {
+  let best = site.list[0] as Station;
+  let gap = Infinity;
+  for (const station of site.list) {
+    const d = (station.x - x) ** 2 + (station.z - z) ** 2;
+    if (d < gap) {
+      gap = d;
+      best = station;
+    }
+  }
+  return best;
+}
+
 function spotRow(
   site: OasisSite,
   from: number,
@@ -233,6 +245,43 @@ function spotRow(
   }
 }
 
+function placedRows(site: OasisSite): void {
+  for (const row of plan.rows) {
+    const [ax = 0, az = 0] = row.from;
+    const [bx = 0, bz = 0] = row.to;
+    const [dx = 0, dz = 0] = row.aim;
+    const steps = Math.round(Math.hypot(bx - ax, bz - az) / row.spacing);
+    for (let k = 0; k <= steps; k++) {
+      const x = ax + ((bx - ax) * k) / steps;
+      const z = az + ((bz - az) * k) / steps;
+      const ground = stationNear(site, x, z).y;
+      site.spots.push({
+        head: [x, ground + row.high, z],
+        aim: [x + dx, ground, z + dz],
+        gain: lampGains[row.gain as Gain],
+        reach: row.reach,
+      });
+    }
+  }
+}
+
+function gardens(site: OasisSite): void {
+  for (const garden of plan.gardens) {
+    const ground = height(garden.x, garden.z);
+    for (let k = 0; k < garden.count; k++) {
+      const turn = (k / garden.count) * Math.PI * 2;
+      const x = garden.x + Math.cos(turn) * garden.r;
+      const z = garden.z + Math.sin(turn) * garden.r;
+      site.spots.push({
+        head: [x, ground + garden.high, z],
+        aim: [x + (garden.x - x) * 0.3, ground, z + (garden.z - z) * 0.3],
+        gain: lampGains[garden.gain as Gain],
+        reach: garden.reach,
+      });
+    }
+  }
+}
+
 export const oasisLightParts: (site: OasisSite) => Part[] = (site) => {
   const pit = site.track.pitLane;
   spotRow(
@@ -255,15 +304,7 @@ export const oasisLightParts: (site: OasisSite) => Part[] = (site) => {
     lampGains.lot,
     40,
   );
-  spotRow(
-    site,
-    5330,
-    290,
-    standSpacing,
-    standLateral,
-    standHigh,
-    lampGains.shade,
-    30,
-  );
+  placedRows(site);
+  gardens(site);
   return [];
 };
