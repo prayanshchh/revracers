@@ -220,7 +220,7 @@ function sandMaterial(): THREE.MeshStandardMaterial {
   });
 }
 
-export function apronMap(url: string): THREE.Texture {
+function apronMap(url: string): THREE.Texture {
   const map = releaseOnceUploaded(new THREE.TextureLoader().load(url));
   map.flipY = false;
   map.colorSpace = THREE.NoColorSpace;
