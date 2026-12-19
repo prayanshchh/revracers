@@ -40,6 +40,7 @@ import {
   type TrainingTrack,
 } from "./training-layout.ts";
 import { standSeats } from "./grandstand.ts";
+import { oasisSeats } from "./oasis-stands.ts";
 import { clearedTrees, type Frames, venuePeople } from "./venue-dressing.ts";
 import { unbuilt } from "./landmark-footprints.ts";
 import { dressed } from "./street-venue.ts";
@@ -124,6 +125,7 @@ import { useFloodAmbient } from "./sky-ambient.ts";
 import {
   Crowd,
   crowdLamps,
+  crowdTint,
   nearestCars,
   placedCrowd,
   plainSprites,
@@ -191,6 +193,7 @@ const nightGlare = 2.8;
 const nightAir = 0.285;
 const nightGlowMirror = 1.9;
 const roadSheen = 1.17;
+const fullCrowd: [number, number, number] = [1, 1, 1];
 const cloudCover: Record<string, number> = {
   "no cloud": 0,
   "few clouds": 0.3,
@@ -210,6 +213,14 @@ const shockFrom = 0.3;
 const shockFull = 1.2;
 const shockHold = 2.2;
 const shockFade = 1.6;
+
+function crowdAt(
+  circuit: Circuit,
+  light: SessionLight,
+): [number, number, number] {
+  const night = light.night >= 1 ? circuit.night?.crowd : undefined;
+  return night ?? fullCrowd;
+}
 
 function coverOf(clouds: string): number {
   const known = cloudCover[clouds];
@@ -570,6 +581,7 @@ function plantTrees(
         : circuit.trees,
       anisotropy,
       kinds,
+      circuit.floraDress,
     );
   if (!loads.city) return null;
   const rows = Promise.all([loads.city, framesOf(loads)]).then(
@@ -597,7 +609,7 @@ async function streetCrowd(
 async function desertCrowd(
   loads: SharedLoads,
   planLoad: Promise<DesertVenue>,
-  galleries: boolean,
+  oasis: boolean,
 ): Promise<Float32Array> {
   const [plan, data, line] = await Promise.all([
     planLoad,
@@ -606,9 +618,11 @@ async function desertCrowd(
   ]);
   const track = data as unknown as TrainingTrack;
   const list = stations(track, line);
-  const seats = standSeats(list, track.length, plan.stands.map(dressed));
+  const seats = oasis
+    ? oasisSeats()
+    : standSeats(list, track.length, plan.stands.map(dressed));
   return placedCrowd(
-    clubGuests(list, track.length, galleries ? plan.paddock : null),
+    clubGuests(list, track.length, oasis ? null : plan.paddock),
     seats,
     [],
     plainSprites,
@@ -626,7 +640,7 @@ async function venueExtras(
   if (!circuit.venue) return { people: null, crews: [] };
   const [people, crews] = await Promise.all([
     loads.plan
-      ? Crowd.load(desertCrowd(loads, loads.plan, circuit.ground !== "oasis"))
+      ? Crowd.load(desertCrowd(loads, loads.plan, circuit.ground === "oasis"))
       : loads.city
         ? Crowd.load(streetCrowd(loads, loads.city))
         : circuit.ground === "glb"
@@ -1086,6 +1100,7 @@ export class Scene {
     cullScatter(culler, people, parked, skyline);
     cityGlow.value = light.lamps;
     crowdLamps.value = light.lamps;
+    crowdTint.value.setRGB(...crowdAt(circuit, light));
     const floodlights =
       venue && light.lamps > 0
         ? circuitLights(circuit, gridData, road, frame, start)

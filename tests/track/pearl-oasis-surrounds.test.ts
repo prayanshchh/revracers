@@ -12,6 +12,8 @@ const track = read("track.json") as StreetTrack;
 const venue = read("venue.json") as {
   buildings: { ring: number[] }[];
   raceways: { line: number[]; width: number }[];
+  lawns: { ring: number[] }[];
+  support: { yards: { ring: number[] }[]; boxes: number[][] };
 };
 const { frameAt, lateralOf } = centrelineFrame(track);
 
@@ -57,6 +59,22 @@ describe("pearl oasis surroundings", () => {
           beyondWall(x, z),
           `raceway at ${String(x)}, ${String(z)}`,
         ).toBeGreaterThan(2);
+  });
+
+  test("support yards, their props and lawns stay behind the walls", () => {
+    expect(venue.support.yards.length).toBeGreaterThan(3);
+    const points = [
+      ...venue.support.yards.flatMap((yard) => pairs(yard.ring)),
+      ...venue.lawns.flatMap((lawn) => pairs(lawn.ring)),
+      ...venue.support.boxes.map(
+        ([x = 0, z = 0]) => [x, z] as [number, number],
+      ),
+    ];
+    for (const [x, z] of points)
+      expect(
+        beyondWall(x, z),
+        `support at ${String(x)}, ${String(z)}`,
+      ).toBeGreaterThan(2);
   });
 
   test("no tree grows inside a building", () => {

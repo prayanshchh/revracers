@@ -48,8 +48,6 @@ const boards = [
   "distance",
   "dune tag",
   "dune prix",
-  "oasis tag",
-  "oasis prix",
 ];
 const rowPixels = 268;
 const gapPixels = 6;

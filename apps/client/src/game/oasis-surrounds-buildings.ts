@@ -18,6 +18,8 @@ const facadeCode = {
   glass: 3,
   lamp: 4,
   fabric: 5,
+  solar: 7,
+  arched: 8,
 };
 
 const sands: Colour[] = [
@@ -67,22 +69,32 @@ const vaultShoulder = 0.42;
 const ribEvery = 6;
 const carportPost = 0.14;
 const carportBay = 5.5;
+const solarFrom = 60;
+const solarTilt = 0.12;
+const solarTone: Colour = [0.05, 0.08, 0.17];
 const tentRidge = 2.4;
 const wallPiece = 40;
 const bowlSteps = 16;
 const bowlReach = 0.78;
 const bowlWall: Colour = [0.6, 0.5, 0.37];
-const bowlSeat: Colour = [0.7, 0.66, 0.6];
-const bowlAisle: Colour = [0.64, 0.6, 0.55];
+const bowlSeat: Colour = [0.78, 0.74, 0.65];
+const bowlAisle: Colour = [0.72, 0.68, 0.6];
 const bowlFloor: Colour = [0.2, 0.2, 0.21];
 const plantReach = 150;
+const archedFrom = 600;
+const aisleEvery = 4;
+const aisleWide = 2;
+const crossAisle = 8;
+const aisleTone: Colour = [0.22, 0.21, 0.2];
+const stageHouse: [number, number, number] = [18, 13, 20];
+const stageRoof: Colour = [0.82, 0.81, 0.78];
 
-function seeded(index: number): number {
+export function seeded(index: number): number {
   const x = Math.sin(index * 127.1 + 311.7) * 43758.5453;
   return x - Math.floor(x);
 }
 
-function pick<T>(list: T[], roll: number): T {
+export function pick<T>(list: T[], roll: number): T {
   const item = list[Math.floor(roll * list.length) % list.length];
   if (item === undefined) throw new Error("empty palette");
   return item;
@@ -96,7 +108,7 @@ function paint(colour: Colour, code: number, top = 0): number[][] {
   ];
 }
 
-function ringOf(flat: number[]): Vector2[] {
+export function ringOf(flat: number[]): Vector2[] {
   const out: Vector2[] = [];
   for (let i = 0; i + 1 < flat.length; i += 2)
     out.push(new Vector2(flat[i] ?? 0, flat[i + 1] ?? 0));
@@ -440,10 +452,44 @@ function bowl(
     const inner = shrink(((k + 1) / bowlSteps) * bowlReach);
     const high = top - (building.height - 1) * (k / bowlSteps);
     const low = top - (building.height - 1) * ((k + 1) / bowlSteps);
-    site.terrace(outer, inner, high, k % 2 ? bowlSeat : bowlAisle);
-    site.wall(inner, low, high, bowlSeat, facadeCode.plain);
+    site.terrace(outer, inner, high, k === crossAisle ? aisleTone : bowlSeat);
+    site.wall(inner, low, high, bowlAisle, facadeCode.plain);
+    aisles(site, outer, inner, high);
   }
   site.roof(shrink(bowlReach), base + 1, bowlFloor);
+  const toward = focus.clone().sub(stage).normalize();
+  const house = stage
+    .clone()
+    .add(toward.clone().multiplyScalar(stageHouse[0] / 2));
+  site.block(
+    [house.x, base + stageHouse[1] / 2, house.y],
+    [stageHouse[0], stageHouse[1] + 0.8, stageHouse[2]],
+    toward,
+    bowlWall,
+    facadeCode.stucco,
+  );
+  site.block(
+    [house.x, base + stageHouse[1] + 0.5, house.y],
+    [stageHouse[0] + 2, 0.6, stageHouse[2] + 2],
+    toward,
+    stageRoof,
+    facadeCode.fabric,
+  );
+}
+
+function aisles(site: Site, outer: Vector2[], inner: Vector2[], high: number) {
+  for (let i = 0; i < outer.length; i += aisleEvery) {
+    const a = outer[i];
+    const b = inner[i];
+    if (!a || !b || a.distanceTo(b) < 0.2) continue;
+    const mid = a.clone().add(b).multiplyScalar(0.5);
+    site.block(
+      [mid.x, high + 0.03, mid.y],
+      [a.distanceTo(b), 0.08, aisleWide],
+      b.clone().sub(a).normalize(),
+      aisleTone,
+    );
+  }
 }
 
 function stuccoBlock(
@@ -456,7 +502,14 @@ function stuccoBlock(
   const size = Math.abs(ShapeUtils.area(ring));
   const colour = pick(sands, seeded(seed));
   const top = base + building.height;
-  site.wall(ring, base - sink, top, colour, facadeCode.stucco);
+  const arched = size > archedFrom;
+  site.wall(
+    ring,
+    base - sink,
+    top,
+    colour,
+    arched ? facadeCode.arched : facadeCode.stucco,
+  );
   const service = building.style === "kiosk" && seeded(seed + 3) < 0.5;
   const trim: Colour = service
     ? roofRed
@@ -474,7 +527,7 @@ function stuccoBlock(
       0.05,
     );
   });
-  if (size > 150 && seeded(seed + 7) < crenellatedShare)
+  if (arched || (size > 150 && seeded(seed + 7) < crenellatedShare))
     crenellate(site, ring, top + copingRise, trim);
   const roof = top - parapetDrop;
   site.roof(ring, roof, roofTone);
@@ -603,6 +656,37 @@ function hangar(
   }
 }
 
+function solarDeck(site: Site, frame: Oriented, roof: number) {
+  const { centre, along, across, length, width } = frame;
+  const rise = width * solarTilt;
+  const normal = [across.x * -solarTilt, 1, across.y * -solarTilt];
+  const pieces = Math.ceil(length / wallPiece);
+  for (let k = 0; k < pieces; k++) {
+    const u0 = -length / 2 + (length * k) / pieces;
+    const u1 = -length / 2 + (length * (k + 1)) / pieces;
+    const first = site.walls.count;
+    for (const [u, c] of [
+      [u0, -width / 2],
+      [u0, width / 2],
+      [u1, width / 2],
+      [u1, -width / 2],
+    ] as const) {
+      const p = centre
+        .clone()
+        .add(along.clone().multiplyScalar(u))
+        .add(across.clone().multiplyScalar(c));
+      const out = paint(solarTone, facadeCode.solar, 99);
+      out[0] = [u, c];
+      site.walls.vertex(
+        [p.x, roof + (rise * (c + width / 2)) / width, p.y],
+        normal,
+        out,
+      );
+    }
+    site.walls.quad(first, first + 1, first + 2, first + 3);
+  }
+}
+
 function carport(
   site: Site,
   building: OasisBuilding,
@@ -618,6 +702,7 @@ function carport(
     shadeTone,
     facadeCode.fabric,
   );
+  if (length > solarFrom) solarDeck(site, oriented(ring), roof + 0.08);
   for (let u = -length / 2 + 0.4; u <= length / 2; u += carportBay)
     for (const c of [-width / 2 + 0.4, width / 2 - 0.4]) {
       const p = centre

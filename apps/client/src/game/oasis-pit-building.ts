@@ -1,24 +1,19 @@
-import { sheet } from "./oasis-structure.ts";
+import { fabricSheet } from "./oasis-pit-fabric.ts";
+import { coreSigns } from "./oasis-pit-signs.ts";
+import { podium } from "./oasis-pit-podium.ts";
 import {
   type Block,
   type Core,
   kinds,
-  type PaintName,
   type PitPlan,
   plan,
   type Point,
   type Span,
 } from "./oasis-pit-plan.ts";
-import type { Paint } from "./street-pit.ts";
 
 const { storeys: level, facade } = plan;
 const back = plan.depth;
-const rim = back + 1.2;
-
-function paintOf(name: PaintName, glow?: number): Paint {
-  const [r = 0, g = 0, b = 0, own = 0] = plan.paints[name];
-  return { colour: [r, g, b], glow: glow ?? own };
-}
+const rim = back + 2.8;
 
 export function moduleSpans(pit: PitPlan): Span[] {
   const spans: Span[] = [];
@@ -58,13 +53,14 @@ function balcony(block: Block, { u0, u1 }: Span) {
     [level.fascia - 0.12, level.slab + 0.04],
     "white",
   );
-  block.box(
-    [u0, u1],
-    [edge + 0.06, edge + 0.08],
-    [level.slab + 0.1, level.slab + 1.02],
-    "glass",
-    kinds.glass,
-  );
+  for (const h of [0.24, 0.57, 0.82])
+    block.box(
+      [u0, u1],
+      [edge + 0.04, edge + 0.08],
+      [level.slab + h, level.slab + h + 0.037],
+      "rail",
+      kinds.metal,
+    );
   block.box(
     [u0, u1],
     [edge + 0.02, edge + 0.12],
@@ -91,7 +87,7 @@ function glazing(block: Block, { u0, u1 }: Span, seed: number) {
   for (let k = 0; k < count; k++) {
     const a = u0 + k * step;
     const b = a + step;
-    const lit = (seed * 7 + k * 3) % 5 < 3;
+    const lit = (seed * 7 + Math.floor(k / 3) * 3) % 7 < 3;
     block.quad(
       [
         [a, w + 0.05, low + 0.05],
@@ -109,14 +105,23 @@ function glazing(block: Block, { u0, u1 }: Span, seed: number) {
       "mullion",
       kinds.metal,
     );
-    if (k % 6 === 2)
+    if (k % 6 === 2) {
+      const meeting = (a + b) / 2;
       block.box(
-        [a + 0.1, b - 0.1],
-        [w - 0.04, w + 0.04],
-        [low, low + 2.3],
+        [meeting - 0.045, meeting + 0.045],
+        [w - 0.09, w + 0.04],
+        [low, low + 2.35],
         "mullion",
         kinds.metal,
       );
+      block.box(
+        [meeting - 0.3, meeting + 0.3],
+        [w - 0.19, w - 0.08],
+        [low + 1.0, low + 1.05],
+        "mullion",
+        kinds.metal,
+      );
+    }
   }
   for (const h of [low + 0.12, low + 2.35, high - 0.08])
     block.box(
@@ -139,6 +144,12 @@ function glazing(block: Block, { u0, u1 }: Span, seed: number) {
     [high + 0.05, level.eave - 0.05],
     "white",
   );
+  block.box(
+    [u0, u1],
+    [-facade.balcony - 0.27, w - 0.1],
+    [high - 0.11, high],
+    "soffit",
+  );
 }
 
 function arch(t: number, spring: number, rise: number) {
@@ -160,7 +171,7 @@ function clerestory(block: Block, { u0, u1 }: Span) {
         [b, w, arch(t1, level.eave, level.apex - level.eave) - 0.25],
         [a, w, arch(t0, level.eave, level.apex - level.eave) - 0.25],
       ],
-      "glass",
+      "clerestoryGlass",
       kinds.glass,
     );
   }
@@ -177,59 +188,74 @@ function clerestory(block: Block, { u0, u1 }: Span) {
   }
 }
 
-function edgeTube(block: Block, { u0, u1 }: Span) {
+function roofHem({ u0, u1 }: Span, t: number, rear = false): Point {
+  const curve = Math.sin(Math.PI * t);
+  const u = u0 + (u1 - u0) * t;
+  return rear
+    ? [u, rim - 0.6 * (1 - curve), level.rear + 1.5 * curve]
+    : [
+        u,
+        -facade.overhang + 1.28 * (1 - curve),
+        arch(t, level.eave, level.apex - level.eave),
+      ];
+}
+
+function edgeTube(block: Block, span: Span) {
+  const { u0, u1 } = span;
   const steps = 10;
-  const w = -facade.overhang;
   for (let k = 0; k < steps; k++) {
     const t0 = k / steps;
     const t1 = (k + 1) / steps;
-    block.beam(
-      [u0 + (u1 - u0) * t0, w, arch(t0, level.eave, level.apex - level.eave)],
-      [u0 + (u1 - u0) * t1, w, arch(t1, level.eave, level.apex - level.eave)],
-      0.24,
-      "white",
-    );
+    block.beam(roofHem(span, t0), roofHem(span, t1), 0.24, "white");
   }
-  for (const t of [0.25, 0.5, 0.75]) {
-    const u = u0 + (u1 - u0) * t;
+  for (const t of [0.13, 0.31, 0.5, 0.69, 0.87]) {
+    const [u, w, h] = roofHem(span, t);
     block.beam(
-      [u, w, arch(t, level.eave, level.apex - level.eave)],
-      [u, facade.setback, level.eave + 0.2],
+      [u, w, h - 0.1],
+      [u + (u1 + u0 - 2 * u) * 0.17, facade.setback, h - 0.2],
       0.09,
       "white",
     );
   }
 }
 
-function membraneBay(pit: PitPlan, mesh: Block["mesh"], { u0, u1 }: Span) {
+function rearRoofEdge(block: Block, span: Span) {
+  let last = roofHem(span, 0, true);
+  for (let k = 1; k <= 10; k++) {
+    const point = roofHem(span, k / 10, true);
+    block.beam(last, point, 0.15, "white");
+    if (k % 3 === 0)
+      block.beam(
+        [point[0], point[1], point[2] - 0.09],
+        [point[0], back - 1.0, level.rear - 0.28],
+        0.09,
+        "white",
+      );
+    last = point;
+  }
+}
+
+function membraneBay(pit: PitPlan, mesh: Block["mesh"], span: Span) {
+  const { u0, u1 } = span;
   const block = pit.block(mesh);
-  const front = -facade.overhang;
+  const [, front] = roofHem(span, 0);
+  const [, rear] = roofHem(span, 0, true);
   const peakU = (u0 + u1) / 2;
   const peakW = facade.peakDepth;
-  const side = (w: number) => {
-    const t = (w - front) / (rim - front);
+  const side = (t: number) => {
     return (
       level.eave +
       (level.rear - level.eave) * t +
-      (level.valley - level.eave) * Math.sin(Math.PI * t) * 0.85
+      (level.valley - level.eave) * Math.sin(Math.PI * t) * 0.55
     );
   };
   const edge = (c: number): Point => {
     const k = Math.min(3, Math.floor(c));
     const t = c - k;
-    if (k === 0)
-      return [
-        u0 + (u1 - u0) * t,
-        front,
-        arch(t, level.eave, level.apex - level.eave),
-      ];
-    if (k === 1) {
-      const w = front + (rim - front) * t;
-      return [u1, w, side(w)];
-    }
-    if (k === 2) return [u1 - (u1 - u0) * t, rim, arch(t, level.rear, 1.5)];
-    const w = rim - (rim - front) * t;
-    return [u0, w, side(w)];
+    if (k === 0) return roofHem(span, t);
+    if (k === 1) return [u1, front + (rear - front) * t, side(t)];
+    if (k === 2) return roofHem(span, 1 - t, true);
+    return [u0, rear - (rear - front) * t, side(1 - t)];
   };
   const ring = 0.55;
   const point = (c: number, r: number): Point => {
@@ -239,14 +265,14 @@ function membraneBay(pit: PitPlan, mesh: Block["mesh"], { u0, u1 }: Span) {
     const size = Math.hypot(du, dw) || 1;
     const tu = peakU + (du / size) * ring;
     const tw = peakW + (dw / size) * ring;
-    const lift = r ** 2.1;
+    const lift = r ** 2.45 - 0.12 * r * (1 - r);
     return block.at(
       bu + (tu - bu) * r,
       bw + (tw - bw) * r,
       bh + (level.peak - bh) * lift,
     );
   };
-  sheet(mesh, point, 40, 9, paintOf("white", 0.55), paintOf("white", 0.85));
+  fabricSheet(mesh, point);
 }
 
 function masts(block: Block, { u0, u1 }: Span) {
@@ -307,46 +333,6 @@ function roofDeck(block: Block, { u0, u1 }: Span) {
     "cream",
     kinds.stone,
   );
-}
-
-function signFrame(block: Block, core: Core) {
-  const middle = (core.u0 + core.u1) / 2;
-  const half = 8.2;
-  const base = level.core;
-  const top = level.sign;
-  const w = 0.6;
-  for (let u = middle - half; u <= middle + half + 0.01; u += (2 * half) / 10)
-    block.box(
-      [u - 0.07, u + 0.07],
-      [w - 0.07, w + 0.07],
-      [base, top],
-      "rail",
-      kinds.metal,
-    );
-  for (let h = base + 0.4; h <= top; h += (top - base - 0.4) / 6)
-    block.box(
-      [middle - half, middle + half],
-      [w - 0.06, w + 0.06],
-      [h - 0.06, h + 0.06],
-      "rail",
-      kinds.metal,
-    );
-  for (let k = 0; k < 10; k += 3)
-    block.beam(
-      [middle - half + (2 * half * k) / 10, w, base + 0.4],
-      [middle - half + (2 * half * (k + 1)) / 10, w, top - 0.2],
-      0.08,
-      "rail",
-      kinds.metal,
-    );
-  for (const side of [-1, 1])
-    block.beam(
-      [middle + side * half * 0.7, w + 0.2, top - 0.5],
-      [middle + side * half * 0.7, w + 6, base],
-      0.16,
-      "steel",
-      kinds.metal,
-    );
 }
 
 function windTower(block: Block, core: Core) {
@@ -488,6 +474,101 @@ function windTower(block: Block, core: Core) {
   );
 }
 
+function accessStairs(block: Block, u: number) {
+  const w = back + 0.82;
+  const steps = 17;
+  const rise = level.slab / (2 * steps);
+  const going = 0.31;
+  const far = u + steps * going;
+  for (let k = 0; k < steps; k++) {
+    const a = u + k * going;
+    const b = far - k * going;
+    const step = (k + 1) * rise;
+    block.box(
+      [a, a + going],
+      [w, w + 1.45],
+      [step - 0.18, step],
+      "sandstoneShade",
+      kinds.stone,
+    );
+    block.box(
+      [b - going, b],
+      [w + 1.54, w + 2.99],
+      [level.slab / 2 + step - 0.18, level.slab / 2 + step],
+      "sandstoneShade",
+      kinds.stone,
+    );
+  }
+  block.box(
+    [far, far + 1.45],
+    [w, w + 2.99],
+    [level.slab / 2 - 0.22, level.slab / 2],
+    "cream",
+    kinds.stone,
+  );
+  block.box(
+    [u - 1.25, u],
+    [w + 0.15, w + 2.99],
+    [level.slab - 0.25, level.slab],
+    "cream",
+    kinds.stone,
+  );
+  for (const [line, a, b] of [
+    [w + 0.04, 0.18, level.slab / 2],
+    [w + 2.94, level.slab, level.slab / 2 + 0.18],
+  ] as const) {
+    block.beam(
+      [u, line, a - 0.1],
+      [far, line, b - 0.1],
+      0.12,
+      "steel",
+      kinds.metal,
+    );
+    block.beam(
+      [u, line, a + 0.98],
+      [far, line, b + 0.98],
+      0.055,
+      "rail",
+      kinds.metal,
+    );
+    for (let i = 0; i <= 5; i++) {
+      const t = i / 5;
+      const h = a + (b - a) * t;
+      block.beam(
+        [u + (far - u) * t, line, h],
+        [u + (far - u) * t, line, h + 0.98],
+        0.04,
+        "rail",
+        kinds.metal,
+      );
+    }
+  }
+  block.beam(
+    [far + 1.44, w, level.slab / 2 + 0.98],
+    [far + 1.44, w + 2.99, level.slab / 2 + 0.98],
+    0.06,
+    "rail",
+    kinds.metal,
+  );
+  for (const rail of [w + 0.04, w + 2.94]) {
+    const landing = level.slab / 2;
+    block.beam(
+      [far + 1.39, rail, landing],
+      [far + 1.39, rail, landing + 0.98],
+      0.055,
+      "rail",
+      kinds.metal,
+    );
+    block.beam(
+      [far, rail, landing + 0.98],
+      [far + 1.44, rail, landing + 0.98],
+      0.055,
+      "rail",
+      kinds.metal,
+    );
+  }
+}
+
 function coreBody(block: Block, core: Core, ground: number, index: number) {
   const { u0, u1 } = core;
   const top = core.end ? level.core + 1.8 : level.core;
@@ -588,6 +669,7 @@ function coreBody(block: Block, core: Core, ground: number, index: number) {
       "signWhite",
     );
   }
+  if (index % 2 === 0) accessStairs(block, u1 + 0.15);
   for (let k = 0; k < 3; k++)
     block.box(
       [
@@ -728,6 +810,52 @@ function groundSpans(core: Core, pit: PitPlan): Span[] {
   return spans;
 }
 
+function profiledLintel(block: Block, a: number, b: number, top: number) {
+  const front = back + 0.42;
+  const inner = back - 0.45;
+  const spring = top - 1.44;
+  const shape = (t: number) =>
+    spring +
+    Math.sin(Math.PI * t) ** 0.52 * 0.95 +
+    Math.sin(3 * Math.PI * t) ** 2 * 0.13;
+  for (let k = 0; k < 10; k++) {
+    const u = a + ((b - a) * k) / 10;
+    const v = a + ((b - a) * (k + 1)) / 10;
+    const hu = shape(k / 10);
+    const hv = shape((k + 1) / 10);
+    block.quad(
+      [
+        [u, front, hu],
+        [v, front, hv],
+        [v, front, top],
+        [u, front, top],
+      ],
+      "sandstone",
+      kinds.stone,
+    );
+    block.quad(
+      [
+        [u, inner, hu],
+        [v, inner, hv],
+        [v, front, hv],
+        [u, front, hu],
+      ],
+      "sandstoneShade",
+      kinds.stone,
+    );
+  }
+}
+
+function arcadeLight(block: Block, u: number, w: number, h: number) {
+  block.box([u - 0.28, u + 0.28], [w - 0.18, w + 0.18], [h - 0.11, h], "steel");
+  block.box(
+    [u - 0.22, u + 0.22],
+    [w - 0.13, w + 0.13],
+    [h - 0.13, h - 0.11],
+    "lamp",
+  );
+}
+
 function rearFacade(block: Block, { u0, u1 }: Span) {
   const wall = back - facade.arcade;
   block.box(
@@ -764,33 +892,8 @@ function rearFacade(block: Block, { u0, u1 }: Span) {
       const a = u0 + k * step + 0.55;
       const b = u0 + (k + 1) * step - 0.55;
       const middle = (a + b) / 2;
-      for (const [reach, drop] of [
-        [0.45, 1.5],
-        [0.95, 1.0],
-        [1.45, 0.62],
-      ] as const) {
-        block.box(
-          [a, a + reach],
-          [back - 0.4, back + 0.4],
-          [h1 - 0.45 - drop, h1 - 0.45],
-          "sandstone",
-          kinds.stone,
-        );
-        block.box(
-          [b - reach, b],
-          [back - 0.4, back + 0.4],
-          [h1 - 0.45 - drop, h1 - 0.45],
-          "sandstone",
-          kinds.stone,
-        );
-      }
-      block.box(
-        [middle - 0.25, middle + 0.25],
-        [back - 0.4, back + 0.4],
-        [h1 - 0.85, h1 - 0.45],
-        "sandstone",
-        kinds.stone,
-      );
+      profiledLintel(block, a, b, h1 - 0.45);
+      arcadeLight(block, middle, back - 1.45, h1 - 0.45);
       const window: [number, number] = [middle - 1.1, middle + 1.1];
       const glassTop = h1 - 1.6;
       const glassLow = h0 === 0 ? 0.05 : h0 + 0.9;
@@ -809,7 +912,8 @@ function rearFacade(block: Block, { u0, u1 }: Span) {
         kinds.stone,
       );
       if (h0 > 0) {
-        for (const h of [h0 + 0.35, h0 + 0.7, h0 + 1.05])
+        for (const lift of [0.24, 0.43, 0.62, 0.81, 1.06]) {
+          const h = h0 + lift;
           block.box(
             [a, b],
             [back + 0.32, back + 0.38],
@@ -817,6 +921,7 @@ function rearFacade(block: Block, { u0, u1 }: Span) {
             "rail",
             kinds.metal,
           );
+        }
         for (let u = a + 0.9; u < b; u += 1.8)
           block.box(
             [u - 0.03, u + 0.03],
@@ -841,8 +946,11 @@ export function buildingParts(
   pit: PitPlan,
   mesh: Block["mesh"],
   fabric: Block["mesh"],
+  signage: Block["mesh"],
 ) {
   const block = pit.block(mesh);
+  const signs = pit.block(signage);
+  podium(pit, block, signs);
   const spans = moduleSpans(pit);
   spans.forEach((span, k) => {
     balcony(block, span);
@@ -858,6 +966,7 @@ export function buildingParts(
   for (const bay of tentBays(pit)) {
     clerestory(block, bay);
     edgeTube(block, bay);
+    rearRoofEdge(block, bay);
     membraneBay(pit, fabric, bay);
     masts(block, bay);
     roofDeck(block, bay);
@@ -867,7 +976,10 @@ export function buildingParts(
     const last = index === pit.cores.length - 1;
     if (first || last) {
       endBlock(block, core, last);
-      if (last) pylon(block, core);
+      if (last) {
+        coreSigns(block, signs, core, index);
+        pylon(block, core);
+      }
       return;
     }
     for (const span of groundSpans(core, pit))
@@ -879,7 +991,7 @@ export function buildingParts(
         kinds.stone,
       );
     coreBody(block, core, level.fascia, index);
-    signFrame(block, core);
+    coreSigns(block, signs, core, index);
     windTower(block, core);
   });
 }

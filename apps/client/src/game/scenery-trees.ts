@@ -56,6 +56,7 @@ const shadowCutoff = 0.5;
 const swayRate = 1.1;
 const swayReach = 0.012;
 const tintSpread = 0.24;
+const plainDress: [number, number, number, number] = [1, 1, 1, 1];
 const turnedFloor = 0.45;
 const sunGain = 19;
 const skyGain = 10;
@@ -100,7 +101,10 @@ interface Instances {
   look: THREE.InstancedBufferAttribute;
   frame: THREE.InstancedBufferAttribute;
   width: THREE.InstancedBufferAttribute;
+  dress: THREE.InstancedBufferAttribute;
 }
+
+export type Dress = Partial<Record<Species, [number, number, number, number]>>;
 
 interface Lean {
   sine: THREE.Node<"float">;
@@ -304,6 +308,9 @@ function foliage(
   );
   material.positionNode = quad.position;
   const seen = framed(quad);
+  const dress = varying(
+    vec4(instancedBufferAttribute(instances.dress) as ReturnType<typeof vec4>),
+  );
   const tint = varying(
     mix(
       vec3(1).sub(vec3(tintSpread, tintSpread * 0.4, tintSpread)),
@@ -319,7 +326,8 @@ function foliage(
             mix(float(turnedFloor), float(1), quad.look.z),
           ),
         ),
-      ),
+      )
+      .mul(dress.xyz),
   );
   const shares = sunShares(quad.direction).map((share) => varying(share));
   const [front = float(0), right = float(0), left = float(0)] = shares;
@@ -330,11 +338,11 @@ function foliage(
   material.colorNode = Fn(() => {
     const picture = seen.near(albedo).toVar();
     const edge = fwidth(picture.a).max(1e-3);
-    const alpha = crisp(picture.a, edge).toVar();
+    const alpha = crisp(picture.a.mul(dress.w), edge).toVar();
     const baked = seen.near(light).rgb.toVar();
     If(seen.share.greaterThan(shareFloor), () => {
       const other = seen.far(albedo);
-      alpha.assign(mix(alpha, crisp(other.a, edge), seen.share));
+      alpha.assign(mix(alpha, crisp(other.a.mul(dress.w), edge), seen.share));
       picture.assign(mix(picture, other, seen.share));
       baked.assign(mix(baked, seen.far(light).rgb, seen.share));
     });
@@ -442,6 +450,7 @@ function instanced(
   material: (instances: Instances) => THREE.Material,
   spreadInTint: boolean,
   kinds: Species[],
+  dresses: Dress,
 ): THREE.InstancedMesh {
   const instances: Instances = {
     place: new THREE.InstancedBufferAttribute(
@@ -459,6 +468,10 @@ function instanced(
     width: new THREE.InstancedBufferAttribute(
       new Float32Array(indices.length),
       1,
+    ),
+    dress: new THREE.InstancedBufferAttribute(
+      new Float32Array(indices.length * 4),
+      4,
     ),
   };
   const mesh = new THREE.InstancedMesh(
@@ -489,6 +502,7 @@ function instanced(
     );
     instances.frame.setXYZW(i, low, high, lowDrop, highDrop);
     instances.width.setX(i, width);
+    instances.dress.setXYZW(i, ...(dresses[name] ?? plainDress));
     const span = height * Math.max(low, high) * 2 * width;
     matrix.makeScale(span, span, span);
     matrix.setPosition(x, up - span * 0.25, -north);
@@ -509,6 +523,7 @@ export class Trees {
     source: string | Promise<Float32Array>,
     anisotropy: number,
     kinds: Species[],
+    dresses: Dress = {},
   ): Promise<Trees> {
     const loader = new THREE.ImageBitmapLoader();
     loader.setOptions({ premultiplyAlpha: "none" });
@@ -543,6 +558,7 @@ export class Trees {
         (instances) => foliage(albedo, light, instances),
         false,
         kinds,
+        dresses,
       );
       seen.renderOrder = alphaTestedOrder;
       seen.receiveShadow = false;
@@ -557,6 +573,7 @@ export class Trees {
         (instances) => shade(albedo, instances),
         true,
         kinds,
+        dresses,
       );
       cast.castShadow = true;
       cast.receiveShadow = false;

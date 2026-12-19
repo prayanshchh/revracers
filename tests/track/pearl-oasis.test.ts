@@ -255,7 +255,7 @@ describe("pearl oasis circuit", () => {
       ),
     ).toEqual([]);
     const pit = parts.filter((part) =>
-      /^(pit lane|pit cushions red|pit cushions white|pit bollards)$/.test(
+      /^(pit lane|pit cushions red|pit cushions white|pit bollards|pit wall stands|pit rigs|pit gantries)$/.test(
         part.name,
       ),
     );

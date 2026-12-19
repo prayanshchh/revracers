@@ -8,7 +8,12 @@ const underDrop = 0.15;
 const underSpread = 1;
 const longestEdge = 8;
 const keySpan = 67108864;
-const surfaces = new Set(["lot surface", "service roads", "lawns"]);
+const surfaces = new Set([
+  "lot surface",
+  "service roads",
+  "lawns",
+  "lamp pools",
+]);
 const props = new Set([
   "lot cars white",
   "lot cars silver",
@@ -18,6 +23,7 @@ const props = new Set([
   "lot lamps",
   "road lamp posts",
   "road lamps",
+  "lamp bulbs",
   "distant towns",
   "distant stacks",
   "distant flares",

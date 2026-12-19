@@ -25,7 +25,8 @@ PAD_MARGIN = 12.0
 PAD_SHARE = 30
 STAND_ROW = 0.9
 STAND_BACK = 10.0
-PADDOCK_LEAD = 80.0
+PADDOCK_BEFORE = 260.0
+PADDOCK_AFTER = 80.0
 PADDOCK_FRONT = 6.0
 PADDOCK_BACK = 80.0
 ROAD_STEP = 2.0
@@ -121,6 +122,13 @@ class Lap:
         outer = self.xz[rows] + self.left[rows] * (side * far(wall))[:, None]
         return np.vstack([inner, outer[::-1]]), self.level[rows]
 
+    def behind(self, a, b, depth):
+        middle = (a + b) / 2
+        away = middle - self.xz[np.argmin(np.linalg.norm(self.xz - middle, axis=1))]
+        across = np.array([b[1] - a[1], a[0] - b[0]]) / np.linalg.norm(b - a)
+        back = across * depth * np.sign(across @ away)
+        return np.array([a, b, b + back, a + back])
+
 
 def ringed(flat):
     return np.array(flat, float).reshape(-1, 2)
@@ -143,20 +151,16 @@ class Plan:
     def __init__(self, root, lap):
         plan = root / "venue.json"
         venue = json.loads(plan.read_text()) if plan.exists() else {}
-        self.level = []
-        self.follow = []
-        for stand in venue.get("stands") or []:
-            deep = stand["gap"] + stand["rows"] * STAND_ROW + STAND_BACK
-            ring, _ = lap.band(stand["from"], stand["to"], stand["side"], lambda wall: wall, lambda wall: wall + deep)
-            self.follow.append(ring)
-        paddock = venue.get("paddock")
+        self.follow = self.stands(root, venue, lap)
+        self.level = [(ringed(pond), None) for pond in venue.get("ponds") or []]
         self.paved = [ringed(shape["ring"]) for key in ("lots", "lawns") for shape in venue.get(key) or []]
+        paddock = venue.get("paddock")
         if paddock:
             front = paddock["front"] - PADDOCK_FRONT
             back = paddock["front"] + paddock["depth"] + PADDOCK_BACK
             ring, level = lap.band(
-                paddock["from"] - PADDOCK_LEAD,
-                paddock["end"] + PADDOCK_LEAD,
+                paddock["from"] - PADDOCK_BEFORE,
+                paddock["end"] + PADDOCK_AFTER,
                 -1,
                 lambda wall: np.full(len(wall), front),
                 lambda wall: np.full(len(wall), back),
@@ -171,6 +175,31 @@ class Plan:
             for key in ("roads", "raceways")
             for road in venue.get(key) or []
         ]
+
+    def stands(self, root, venue, lap):
+        built = root / "stands.json"
+        if not built.exists():
+            return [
+                lap.band(
+                    stand["from"],
+                    stand["to"],
+                    stand["side"],
+                    lambda wall: wall,
+                    lambda wall, deep=stand["gap"] + stand["rows"] * STAND_ROW + STAND_BACK: wall + deep,
+                )[0]
+                for stand in venue.get("stands") or []
+            ]
+        plan = json.loads(built.read_text())
+        rings = []
+        main = plan.get("main")
+        if main:
+            a, b = np.array(main["front"], float)
+            rings.append(lap.behind(a, b, main["depth"]))
+        for stand in plan.get("light") or []:
+            a, b = np.array(stand["front"], float)
+            back = np.array(stand["back"], float) - a
+            rings.append(np.array([a, b, b + back, a + back]))
+        return rings
 
 
 def covered(ring, margin, xs, zs):

@@ -76,6 +76,13 @@ interface MastShape {
   pole: () => THREE.BufferGeometry;
   rack: () => THREE.BufferGeometry;
   lamps: () => THREE.BufferGeometry;
+  dress?: MastDress[];
+}
+
+interface MastDress {
+  geometry: () => THREE.BufferGeometry;
+  material: (glow: THREE.Node<"float">) => THREE.Material;
+  place: (pole: Pole, look: THREE.Matrix4) => THREE.Matrix4 | null;
 }
 
 export const parkMasts: MastStyle = {
@@ -560,6 +567,23 @@ function lampRack(style: MastStyle) {
   return mergeGeometries(parts);
 }
 
+function shapeOf(style: MastStyle) {
+  const { shape } = style;
+  if (!shape)
+    return {
+      pole: mastGeometry(),
+      head: lampRack(style),
+      lamps: lampGeometry(style),
+      dress: [],
+    };
+  return {
+    pole: shape.pole(),
+    head: shape.rack(),
+    lamps: shape.lamps(),
+    dress: shape.dress ?? [],
+  };
+}
+
 export class Floodlights {
   readonly root = new THREE.Group();
   placed: THREE.Object3D | null = null;
@@ -595,6 +619,27 @@ export class Floodlights {
     this.root.add(...this.meshes(poles));
   }
 
+  private dressMesh(
+    item: MastDress,
+    poles: Pole[],
+    looks: THREE.Matrix4[],
+  ): THREE.InstancedMesh {
+    const placed = poles.flatMap((pole, i) => {
+      const look = looks[i];
+      const at = look ? item.place(pole, look) : null;
+      return at ? [at] : [];
+    });
+    const mesh = new THREE.InstancedMesh(
+      item.geometry(),
+      item.material(this.glow),
+      placed.length,
+    );
+    placed.forEach((at, i) => {
+      mesh.setMatrixAt(i, at);
+    });
+    return mesh;
+  }
+
   private meshes(poles: Pole[]): THREE.Mesh[] {
     const { style } = this;
     const metal = new THREE.MeshStandardNodeMaterial({
@@ -619,17 +664,13 @@ export class Floodlights {
         smoothstep(0.14, 0.03, fwidth(uv()).length()),
       ),
     );
-    const pole = style.shape?.pole() ?? mastGeometry();
-    const head = style.shape?.rack() ?? lampRack(style);
+    const { pole, head, lamps, dress } = shapeOf(style);
     const poleMesh = new THREE.InstancedMesh(pole, metal, poles.length);
     const headMesh = new THREE.InstancedMesh(head, metal, poles.length);
-    const lampMesh = new THREE.InstancedMesh(
-      style.shape?.lamps() ?? lampGeometry(style),
-      lamp,
-      poles.length,
-    );
+    const lampMesh = new THREE.InstancedMesh(lamps, lamp, poles.length);
     const matrix = new THREE.Matrix4();
     const look = new THREE.Matrix4();
+    const looks: THREE.Matrix4[] = [];
     const up = new THREE.Vector3(0, 1, 0);
     const level = new THREE.Vector3();
     poles.forEach((p, i) => {
@@ -639,13 +680,15 @@ export class Floodlights {
       look.lookAt(level, p.head, up).setPosition(p.head);
       headMesh.setMatrixAt(i, look);
       lampMesh.setMatrixAt(i, look);
+      looks.push(look.clone());
     });
-    for (const mesh of [poleMesh, headMesh, lampMesh]) {
+    const dressed = dress.map((item) => this.dressMesh(item, poles, looks));
+    for (const mesh of [poleMesh, headMesh, lampMesh, ...dressed]) {
       mesh.computeBoundingSphere();
       mesh.frustumCulled = false;
       mesh.castShadow = false;
       mesh.receiveShadow = false;
     }
-    return [poleMesh, headMesh, lampMesh];
+    return [poleMesh, headMesh, lampMesh, ...dressed];
   }
 }

@@ -41,7 +41,7 @@ import trainingDome from "../../../../content/tracks/training-ground/sky/noon-do
 import trainingEnv from "../../../../content/tracks/training-ground/sky/noon-env.webp?url";
 import trainingSky from "../../../../content/tracks/training-ground/sky/noon.json?url";
 import type { Season } from "./scenery-look.ts";
-import type { Species } from "./scenery-trees.ts";
+import type { Dress, Species } from "./scenery-trees.ts";
 import type { CompactSky } from "./skybox.ts";
 import type { Lessons } from "./tutorial.ts";
 
@@ -66,6 +66,7 @@ export interface NightLook {
   dome: number;
   layer: number;
   glare?: number;
+  crowd?: Rgb;
 }
 
 export interface SkyLook {
@@ -114,6 +115,7 @@ export interface Circuit {
   skyline?: string;
   parked?: string;
   flora?: Species[];
+  floraDress?: Dress;
   mapHeading?: number;
   season: Season;
 }
@@ -265,6 +267,10 @@ const circuits: Circuit[] = [
     venue: true,
     trees: oasisTrees,
     flora: ["palm", "shrub", "mesquite"],
+    floraDress: {
+      mesquite: [1.38, 1.22, 1.55, 0.56],
+      palm: [0.94, 0.88, 0.86, 1],
+    },
     mapHeading: -88,
     season: "autumn",
   },
