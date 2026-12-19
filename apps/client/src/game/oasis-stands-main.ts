@@ -1,4 +1,5 @@
 import {
+  type Coat,
   hash,
   type Kit,
   local,
@@ -76,6 +77,19 @@ const aisleEvery = 2;
 const aisleHalf = 0.6;
 const seatPitch = 0.5;
 
+export const levels = {
+  lowerFront,
+  lowerLift,
+  walkFront,
+  walkLift,
+  upperFront,
+  boxFloor,
+  deckFront,
+  deckTop,
+  backLine,
+  rowDepth,
+};
+
 export function frameOf(
   front: [number, number][],
   backCorner: [number, number] | null,
@@ -151,6 +165,27 @@ export function mainShape(
   return { frame, length, masts, bays, rows };
 }
 
+export function strip(
+  kit: Kit,
+  { frame, length }: { frame: Site2; length: number },
+  [d0, d1]: [number, number],
+  [h0, h1]: [number, number],
+  coat: Coat,
+) {
+  spans(length, (a0, a1) => {
+    kit.block(
+      local(frame, (a0 + a1) / 2, (d0 + d1) / 2, (h0 + h1) / 2),
+      [(a1 - a0) / 2, (h1 - h0) / 2, (d1 - d0) / 2],
+      [
+        [frame.along[0], 0, frame.along[1]],
+        [0, 1, 0],
+        [frame.back[0], 0, frame.back[1]],
+      ],
+      coat,
+    );
+  });
+}
+
 export function spans(length: number, each: (a0: number, a1: number) => void) {
   const count = Math.ceil(length / 30);
   for (let i = 0; i < count; i++)
@@ -217,18 +252,7 @@ function terraces(kit: Kit, shape: MainShape) {
     h1: number,
     coat = concrete,
   ) => {
-    spans(length, (a0, a1) => {
-      kit.block(
-        at((a0 + a1) / 2, (d0 + d1) / 2, (h0 + h1) / 2),
-        [(a1 - a0) / 2, (h1 - h0) / 2, (d1 - d0) / 2],
-        [
-          [frame.along[0], 0, frame.along[1]],
-          [0, 1, 0],
-          [frame.back[0], 0, frame.back[1]],
-        ],
-        coat,
-      );
-    });
+    strip(kit, shape, [d0, d1], [h0, h1], coat);
   };
   run(0, 0.45, 0, lowerLift + 0.1);
   run(-0.05, 0.5, lowerLift + 0.1, lowerLift + 0.25, slab);
@@ -440,32 +464,6 @@ function backFacade(kit: Kit, shape: MainShape) {
       ],
       sandstone,
     );
-    const m = (a + next) / 2;
-    kit.face(
-      [
-        at(m - 2.2, d + 0.02, walkLift + 1.0),
-        at(m + 2.2, d + 0.02, walkLift + 1.0),
-        at(m + 2.2, d + 0.02, boxFloor - 0.8),
-        at(m - 2.2, d + 0.02, boxFloor - 0.8),
-      ],
-      glass,
-    );
-    if (i % 2 === 0) {
-      const arch: Vec[] = [];
-      for (let k = 0; k <= 8; k++) {
-        const t = k / 8;
-        const side = t < 0.5 ? -1 : 1;
-        const u = t < 0.5 ? t * 2 : (1 - t) * 2;
-        arch.push(
-          at(
-            m + side * 2.6 * Math.cos((u * Math.PI) / 2.6),
-            d + 0.04,
-            lowerLift + 0.4 + 0.5 + 3.4 * Math.sin((u * Math.PI) / 2),
-          ),
-        );
-      }
-      kit.path(arch, 0.22, ivoryPaint);
-    }
   });
   for (let k = 0; k + 1 < masts.length; k++) {
     const m = ((masts[k] ?? 0) + (masts[k + 1] ?? 0)) / 2;
@@ -484,7 +482,7 @@ function stairs(kit: Kit, shape: MainShape, a: number) {
     (walkLift + boxFloor) / 2,
     boxFloor,
   ];
-  const out = backLine + 0.4;
+  const out = backLine + 4.6;
   for (let f = 1; f < levels.length; f++) {
     const h0 = levels[f - 1] ?? 0;
     const h1 = levels[f] ?? 0;
@@ -525,21 +523,6 @@ function stairs(kit: Kit, shape: MainShape, a: number) {
       0.35,
       concrete,
     );
-  }
-}
-
-function ends(kit: Kit, shape: MainShape) {
-  const { frame, length } = shape;
-  for (const a of [0, length]) {
-    const at = (d: number, h: number) => local(frame, a, d, h);
-    const steps: [number, number, number][] = [[0, lowerFront, lowerLift]];
-    shape.rows.forEach((row) => steps.push([row.d, row.d + rowDepth, row.h]));
-    steps.push([walkFront, upperFront, walkLift]);
-    steps.push([deckFront, backLine, deckTop]);
-    for (const [d0, d1, h] of steps) {
-      kit.face([at(d0, 0), at(d0, h), at(d1, h), at(d1, 0)], concrete);
-      kit.face([at(d1, 0), at(d1, h), at(d0, h), at(d0, 0)], concrete);
-    }
   }
 }
 
@@ -795,7 +778,6 @@ export function mainStand(kit: Kit, shape: MainShape) {
   hospitality(kit, shape);
   undercroft(kit, shape);
   backFacade(kit, shape);
-  ends(kit, shape);
   roof(kit, shape);
   for (const m of shape.masts) {
     arch(kit, shape, m, -1);

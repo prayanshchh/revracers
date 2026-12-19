@@ -1,4 +1,5 @@
 import plan from "../../../../content/tracks/pearl-oasis/stands.json";
+import { arcade, mainEnds } from "./oasis-stands-ends.ts";
 import { Kit } from "./oasis-stands-kit.ts";
 import {
   type LightSpec,
@@ -33,6 +34,8 @@ export function oasisStandParts(site: OasisSite): Part[] {
   const kit = new Kit(new Builder(3));
   const chairs = new Kit(new Builder(3));
   mainStand(kit, main);
+  mainEnds(kit, main);
+  arcade(kit, main);
   seats(chairs, main.rows);
   for (const shape of light) {
     lightStand(kit, shape);

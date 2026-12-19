@@ -1,7 +1,8 @@
 import type { Coat } from "./oasis-stands-kit.ts";
 
 export const concrete: Coat = { colour: [0.6, 0.58, 0.54], glow: 0.16 };
-export const sandstone: Coat = { colour: [0.72, 0.6, 0.45], glow: 0.2 };
+export const sandstone: Coat = { colour: [0.8, 0.6, 0.39], glow: 0.2 };
+export const signBlue: Coat = { colour: [0.06, 0.2, 0.45], glow: 0.5 };
 export const slab: Coat = { colour: [0.27, 0.28, 0.29], glow: 0.08 };
 export const white: Coat = { colour: [0.9, 0.89, 0.86], glow: 0.3 };
 export const ivoryPaint: Coat = { colour: [0.86, 0.83, 0.76], glow: 0.3 };
