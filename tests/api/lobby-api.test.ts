@@ -175,6 +175,14 @@ describe("lobby links over the API", () => {
     });
     expect(bad.status).toBe(400);
     expect(await bad.json()).toMatchObject({ field: "track" });
+    expect(
+      (
+        await call("POST", "/api/rooms", await player(), {
+          ...settings,
+          track: "pearl-oasis",
+        })
+      ).status,
+    ).toBe(201);
     expect(await open(host)).toMatch(/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/);
   });
 

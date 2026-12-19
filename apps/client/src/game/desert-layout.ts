@@ -73,7 +73,11 @@ export interface DesertVenue extends Venue {
 
 const flat = (): number | null => null;
 
-function props(list: Station[], length: number, venue: DesertVenue): Part[] {
+export function props(
+  list: Station[],
+  length: number,
+  venue: DesertVenue,
+): Part[] {
   const markers = markerParts(
     list,
     length,
@@ -137,7 +141,11 @@ function vergeStrip(
   builder.grid(rows.length, vergeColumns, first);
 }
 
-function verge(list: Station[], track: StreetTrack, edges: LaneEdges): Part {
+export function verge(
+  list: Station[],
+  track: StreetTrack,
+  edges: LaneEdges,
+): Part {
   const builder = new Builder(2);
   const rows = closedRows(list, track.length);
   const pit = pitSign(track);
@@ -167,7 +175,7 @@ function verge(list: Station[], track: StreetTrack, edges: LaneEdges): Part {
   return builder.part("verge", "track desert sand");
 }
 
-function paddockFloor(
+export function paddockFloor(
   list: Station[],
   track: StreetTrack,
   paddock: NonNullable<DesertVenue["paddock"]>,
@@ -192,7 +200,7 @@ function paddockFloor(
   return builder.part("paddock floor", "track stand concrete");
 }
 
-function pitLights(
+export function pitLights(
   list: Station[],
   track: StreetTrack,
   paddock: NonNullable<DesertVenue["paddock"]>,
@@ -211,7 +219,7 @@ function pitLights(
   }
 }
 
-function terrain(list: Station[]): Part {
+export function terrain(list: Station[]): Part {
   const builder = new Builder(2);
   const xs = list.map((s) => s.x);
   const zs = list.map((s) => s.z);
@@ -233,7 +241,11 @@ function terrain(list: Station[]): Part {
   return builder.part("terrain", "track desert sand");
 }
 
-function overheads(list: Station[], length: number, specs: GantrySpec[]) {
+export function overheads(
+  list: Station[],
+  length: number,
+  specs: GantrySpec[],
+) {
   const built = gantryParts(list, length, specs);
   return [
     built.steel.part("overhead steel", "track gantry steel"),
@@ -242,7 +254,7 @@ function overheads(list: Station[], length: number, specs: GantrySpec[]) {
   ];
 }
 
-function surroundings(
+export function surroundings(
   list: Station[],
   length: number,
   venue: DesertVenue,

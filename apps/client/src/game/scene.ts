@@ -11,6 +11,8 @@ import {
 import { liteCarFiles } from "./teams.ts";
 import { buildTrainingGround } from "./training-ground.ts";
 import { buildDesertCircuit } from "./desert-ground.ts";
+import { buildOasisCircuit } from "./oasis-ground.ts";
+import { oasisMasts } from "./oasis-lights.ts";
 import type { DesertVenue } from "./desert-layout.ts";
 import {
   buildStreetCircuit,
@@ -325,6 +327,8 @@ function circuitLights(
     return buildStreetLights(data, polesOf(road), frame, start);
   if (circuit.ground === "desert")
     return buildFloodlights(data, frame, start, desertMasts, venueLamps(road));
+  if (circuit.ground === "oasis")
+    return buildFloodlights(data, frame, start, oasisMasts, venueLamps(road));
   return buildFloodlights(data, frame, start, parkMasts);
 }
 
@@ -475,7 +479,8 @@ function sharedLoads(
         ? fetchJson<CityData>(circuit.city)
         : null,
     plan:
-      circuit.ground === "desert" && circuit.plan
+      (circuit.ground === "desert" || circuit.ground === "oasis") &&
+      circuit.plan
         ? fetchJson<DesertVenue>(circuit.plan)
         : null,
   };
@@ -497,7 +502,7 @@ function groundOf(
   if (loads.plan) {
     return Promise.all([loads.track, loads.line, loads.plan]).then(
       ([data, line, plan]) =>
-        buildDesertCircuit(
+        (circuit.ground === "oasis" ? buildOasisCircuit : buildDesertCircuit)(
           data as unknown as StreetTrack,
           line as LinePath,
           plan,
@@ -663,7 +668,9 @@ function standingCars(
   frame: Promise<PitFrame>,
   loads: SharedLoads,
 ): Promise<GridCars> {
-  return circuit.ground === "street" || circuit.ground === "desert"
+  return circuit.ground === "street" ||
+    circuit.ground === "desert" ||
+    circuit.ground === "oasis"
     ? garagedCars(engine, road, frame, loads)
     : parkedGrid(engine, team, loads);
 }
@@ -1106,7 +1113,9 @@ export class Scene {
       fieldCrewsFor(crews, field),
       data.length / engine.trackLength(),
       field,
-      new GravelSpray(circuit.ground === "desert"),
+      new GravelSpray(
+        circuit.ground === "desert" || circuit.ground === "oasis",
+      ),
       lights,
       light,
       floodlights,

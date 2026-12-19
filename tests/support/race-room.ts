@@ -36,7 +36,12 @@ export interface BotModule extends ReplayModule {
   _sdFieldPlayerBox(): number;
 }
 
-export const circuits = ["hill-country", "neon-boulevard", "dune-bay"];
+export const circuits = [
+  "hill-country",
+  "neon-boulevard",
+  "dune-bay",
+  "pearl-oasis",
+];
 
 export function raceSettings(track: string): RaceSettings {
   return {

@@ -1,3 +1,4 @@
+import { garageArt } from "./garage-art.ts";
 import { finishCircuit } from "./circuit-materials.ts";
 import * as THREE from "three/webgpu";
 import {
@@ -347,6 +348,7 @@ export function materialPicker(
   byName: Record<string, THREE.MeshStandardMaterial>,
   decorate: Decorate,
   look: {
+    track: StreetTrack;
     anisotropy: number;
     baked: BakedGround;
     sky: SkyRadiance | null;
@@ -354,12 +356,13 @@ export function materialPicker(
   },
 ): (name: string) => THREE.Material {
   const materials = new Map<string, THREE.Material>();
+  const { boards, back } = garageArt(look.track);
   const special: Record<string, THREE.Material> = {
     "track pole lamps": lampMaterial(),
     "track stand lights": lightStripMaterial(),
     "track paddock lights": lightStripMaterial(),
-    "track garage front": garageMaterial(),
-    "track garage interior": garageInteriorMaterial(),
+    "track garage front": garageMaterial(boards),
+    "track garage interior": garageInteriorMaterial(back),
     "track pit kit": pitKitMaterial(),
     "track pit signs": pitSignMaterial(),
     "track paddock hall": hallMaterial(),
@@ -489,6 +492,7 @@ export async function buildStreetCircuit(
         stripAsphalt(made, maps.pavement);
     },
     {
+      track,
       anisotropy,
       baked: { ...bakedGround(maps), street: true },
       sky,

@@ -16,6 +16,7 @@ import {
   numberTile,
   seats,
 } from "./garage-tiles.ts";
+import type { TrainingTrack } from "./training-layout.ts";
 import { teamOf } from "./teams.ts";
 import { teams } from "./weekend.ts";
 
@@ -100,11 +101,33 @@ function liveries(): Livery[] {
   return field;
 }
 
+type Chart = [number, number][];
+
+export function circuitChart(
+  track: TrainingTrack,
+  width: number,
+  height: number,
+): Chart {
+  const xs = track.centerline.map((p) => p.x);
+  const zs = track.centerline.map((p) => p.z);
+  const left = Math.min(...xs);
+  const top = Math.min(...zs);
+  const across = Math.max(...xs) - left;
+  const down = Math.max(...zs) - top;
+  const scale = Math.min(width / across, height / down);
+  const dx = (width - across * scale) / 2;
+  const dy = (height - down * scale) / 2;
+  return track.centerline.map(({ x, z }) => [
+    dx + (x - left) * scale,
+    dy + (z - top) * scale,
+  ]);
+}
+
 function wallScreen(
   context: Context,
   x: number,
   y: number,
-  chart: boolean,
+  chart: Chart | null,
   field: Livery[],
 ): void {
   context.fillStyle = "#0b0d11";
@@ -112,25 +135,17 @@ function wallScreen(
   context.fillStyle = "#0f1826";
   context.fillRect(x + 5, y + 5, 160, 90);
   if (chart) {
-    const points = [
-      [22, 70],
-      [40, 34],
-      [74, 26],
-      [96, 44],
-      [132, 30],
-      [146, 62],
-      [104, 78],
-      [60, 66],
-      [22, 70],
-    ];
     context.strokeStyle = "#43c6e8";
     context.lineWidth = 3;
     context.beginPath();
-    for (const [px = 0, py = 0] of points) context.lineTo(x + px, y + py);
+    context.lineJoin = "round";
+    for (const [px, py] of chart) context.lineTo(x + 14 + px, y + 12 + py);
+    context.closePath();
     context.stroke();
     context.fillStyle = "#f2c418";
     context.beginPath();
-    context.arc(x + 96, y + 44, 4, 0, Math.PI * 2);
+    const [startX, startY] = chart[0] ?? [0, 0];
+    context.arc(x + 14 + startX, y + 12 + startY, 4, 0, Math.PI * 2);
     context.fill();
     return;
   }
@@ -168,6 +183,7 @@ function backPanel(
   context: Context,
   livery: Livery | null,
   field: Livery[],
+  chart: Chart,
 ): void {
   const [width, height] = backTile;
   const deep = livery?.colour ?? "#1b2230";
@@ -208,8 +224,8 @@ function backPanel(
   const full = livery.fullName.toUpperCase();
   fit(context, full, 22, 600, width * 0.4);
   centred(context, full, width / 2, 302, "#5c6370");
-  wallScreen(context, 115, 150, false, field);
-  wallScreen(context, width - 285, 150, true, field);
+  wallScreen(context, 115, 150, null, field);
+  wallScreen(context, width - 285, 150, chart, field);
 }
 
 function boardPanel(
@@ -319,7 +335,7 @@ function inTile(
   context.restore();
 }
 
-function paintBacks(context: Context, field: Livery[]): void {
+function paintBacks(context: Context, field: Livery[], chart: Chart): void {
   const [w, h] = backTile;
   const [columns, rows] = backGrid;
   for (let index = 0; index < columns * rows; index++) {
@@ -331,7 +347,7 @@ function paintBacks(context: Context, field: Livery[]): void {
       w,
       h,
       () => {
-        backPanel(context, livery, field);
+        backPanel(context, livery, field, chart);
       },
     );
   }
@@ -393,15 +409,17 @@ export interface GarageArt {
   boards: THREE.CanvasTexture;
 }
 
-let painted: GarageArt | null = null;
+const painted = new WeakMap<TrainingTrack, GarageArt>();
 
-export function garageArt(): GarageArt {
-  if (painted) return painted;
+export function garageArt(track: TrainingTrack): GarageArt {
+  const saved = painted.get(track);
+  if (saved) return saved;
+  const chart = circuitChart(track, 142, 76).filter((_, i) => i % 4 === 0);
   const back = surface(backWidth, backHeight);
   const boards = surface(boardsWidth, boardsHeight);
   const field = liveries();
   const paint = () => {
-    paintBacks(back, field);
+    paintBacks(back, field, chart);
     paintBoards(boards, field);
   };
   paint();
@@ -415,6 +433,6 @@ export function garageArt(): GarageArt {
         art.boards.needsUpdate = true;
       },
     );
-  painted = art;
+  painted.set(track, art);
   return art;
 }

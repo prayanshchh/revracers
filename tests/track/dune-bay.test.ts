@@ -20,6 +20,7 @@ import {
   type Pole,
   sampleFlood,
 } from "../../apps/client/src/game/floodlights.ts";
+import { centrelineFrame } from "../support/centreline.ts";
 import { floating } from "../support/floating.ts";
 import { repoRoot, run } from "../support/repo.ts";
 
@@ -29,30 +30,8 @@ const read = (name: string): unknown =>
 const track = read("track.json") as StreetTrack;
 const venue = read("venue.json") as DesertVenue;
 const points = track.centerline;
-const step = track.length / points.length;
 
-function frameAt(s: number) {
-  const n = points.length;
-  const i = Math.floor(
-    (((s % track.length) + track.length) % track.length) / step,
-  );
-  const a = points[i % n];
-  const b = points[(i + 1) % n];
-  if (!a || !b) throw new Error("no centreline point");
-  const length = Math.hypot(b.x - a.x, b.z - a.z);
-  return { point: a, lx: (b.z - a.z) / length, lz: -(b.x - a.x) / length };
-}
-
-function lateralOf(x: number, z: number): { s: number; lateral: number } {
-  let best = { s: 0, lateral: 0, gap: Infinity };
-  points.forEach((p, i) => {
-    const gap = Math.hypot(x - p.x, z - p.z);
-    if (gap >= best.gap) return;
-    const { lx, lz } = frameAt(i * step);
-    best = { s: i * step, lateral: (x - p.x) * lx + (z - p.z) * lz, gap };
-  });
-  return best;
-}
+const { step, frameAt, lateralOf } = centrelineFrame(track);
 
 describe("dune bay circuit", () => {
   const scratch = mkdtempSync(path.join(tmpdir(), "dune-bay-"));

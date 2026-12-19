@@ -135,6 +135,7 @@ describe("race event conditions", () => {
       "hill-country": "afternoon",
       "neon-boulevard": "night",
       "dune-bay": "night",
+      "pearl-oasis": "night",
     });
   });
 

@@ -1142,7 +1142,6 @@ async function runBuildUp(context: BuildUpContext): Promise<void> {
       drawWorld: draw,
       frame: Float64Array.from(opening),
       track: (d, l) => engine.trackPoint(((d % length) + length) % length, l),
-      trackLength: length,
       kind,
       grid: lineup.grid,
       spots: lineup.spots,

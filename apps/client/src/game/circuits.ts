@@ -23,6 +23,15 @@ import duneVenue from "../../../../content/tracks/dune-bay/venue.json?url";
 import duneTrees from "../../../../content/tracks/dune-bay/trees.bin?url";
 import duneXml from "../../../../content/tracks/dune-bay/dune-bay.xml?url";
 import duneAi from "../../wasm/dune-bay-ai.txt?url";
+import oasisFrame from "../../../../content/tracks/pearl-oasis/sd-frame.json?url";
+import oasisMap from "../../../../content/tracks/pearl-oasis/circuit-map.json?url";
+import oasisLine from "../../../../content/tracks/pearl-oasis/racing-line.json?url";
+import oasisTrack from "../../../../content/tracks/pearl-oasis/track.json?url";
+import oasisVenue from "../../../../content/tracks/pearl-oasis/venue.json?url";
+import oasisTrees from "../../../../content/tracks/pearl-oasis/trees.bin?url";
+import oasisXml from "../../../../content/tracks/pearl-oasis/pearl-oasis.xml?url";
+import oasisAi from "../../wasm/pearl-oasis-ai.txt?url";
+import { oasisNight } from "./oasis-night.ts";
 import trainingFrame from "../../../../content/tracks/training-ground/sd-frame.json?url";
 import trainingXml from "../../wasm/training-ground.track?url";
 import trainingMap from "../../../../content/tracks/training-ground/circuit-map.json?url";
@@ -42,7 +51,7 @@ export interface EngineFile {
   compression?: "gzip";
 }
 
-type CircuitGround = "glb" | "training" | "street" | "desert";
+type CircuitGround = "glb" | "training" | "street" | "desert" | "oasis";
 
 type Rgb = [number, number, number];
 
@@ -234,6 +243,29 @@ const circuits: Circuit[] = [
     trees: duneTrees,
     flora: ["palm", "shrub"],
     mapHeading: 180,
+    season: "autumn",
+  },
+  {
+    id: "pearl-oasis",
+    ground: "oasis",
+    city: null,
+    plan: oasisVenue,
+    engineFiles: [
+      { path: "tracks/circuit/pearl-oasis/pearl-oasis.xml", url: oasisXml },
+      { path: "tracks/circuit/pearl-oasis/ai.dat", url: oasisAi },
+    ],
+    frame: oasisFrame,
+    map: oasisMap,
+    racingLine: oasisLine,
+    track: oasisTrack,
+    lessons: { brake: 1, boost: 15, camera: 2 },
+    sky: null,
+    night: oasisNight,
+    day: null,
+    venue: true,
+    trees: oasisTrees,
+    flora: ["palm", "shrub"],
+    mapHeading: -88,
     season: "autumn",
   },
   {

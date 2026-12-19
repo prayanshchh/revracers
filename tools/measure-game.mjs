@@ -14,7 +14,13 @@ import { brotliCompressSync, constants } from "node:zlib";
 import { preview } from "vite";
 import { pastSchool, seedPlayer } from "../tests/support/player.ts";
 
-const tracks = ["school", "hill-country", "neon-boulevard", "dune-bay"];
+const tracks = [
+  "school",
+  "hill-country",
+  "neon-boulevard",
+  "dune-bay",
+  "pearl-oasis",
+];
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {

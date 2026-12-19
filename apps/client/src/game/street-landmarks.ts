@@ -508,7 +508,7 @@ function wheelPaint(
   return material;
 }
 
-function wheelMesh(spot: WheelSpot): THREE.Object3D {
+export function wheelMesh(spot: WheelSpot): THREE.Object3D {
   const radius = spot.diameter / 2;
   const centre = new THREE.Vector3(
     spot.x,

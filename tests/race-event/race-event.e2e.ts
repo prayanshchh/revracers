@@ -118,6 +118,11 @@ test.describe("race event screens", () => {
     await expect(active).toHaveAttribute("data-track", "dune-bay");
     expect(await centreOffset(page)).toBeLessThan(30);
     await page.keyboard.press("ArrowRight");
+    await expect(active).toHaveAttribute("data-track", "pearl-oasis");
+    expect(await centreOffset(page)).toBeLessThan(30);
+    await page.keyboard.press("ArrowRight");
+    await expect(active).toHaveAttribute("data-track", "pearl-oasis");
+    await page.keyboard.press("ArrowLeft");
     await expect(active).toHaveAttribute("data-track", "dune-bay");
     await page.keyboard.press("ArrowLeft");
     await expect(active).toHaveAttribute("data-track", "neon-boulevard");

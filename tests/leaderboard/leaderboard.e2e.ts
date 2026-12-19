@@ -22,6 +22,7 @@ test("the leaderboard ranks every driver at each circuit and marks your own lap"
   const headers = await seedPlayer(context);
   await bestLap(context.request, headers, "hill-country", "corvus", 61_222);
   await bestLap(context.request, headers, "neon-boulevard", "corvus", 71_333);
+  await bestLap(context.request, headers, "pearl-oasis", "corvus", 93_444);
 
   await page.goto("/?intro=off");
   await page.mouse.move(1, 1);
@@ -47,6 +48,11 @@ test("the leaderboard ranks every driver at each circuit and marks your own lap"
   await expect(title).toHaveText("Dune Bay Circuit");
   await expect(page.locator(".records-body")).not.toContainText("Loading");
   await expect(mine).toHaveCount(0);
+
+  await page.keyboard.press("e");
+  await expect(title).toHaveText("Pearl Oasis Circuit");
+  await expect(mine).toContainText("1:33.444");
+  await expect(page.locator(".board-table")).not.toContainText("Quillon");
 
   await page.keyboard.press("Escape");
   await expect(page.locator(".front-hub")).toBeVisible();

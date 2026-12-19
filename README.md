@@ -39,7 +39,7 @@ RevRacers is an independent project and is not endorsed by the Speed Dreams team
 - **Flashback and replays.** Rewind a mistake, watch an instant replay, and get a reel of your overtakes when you win.
 - **Your phone as a wheel.** Press <kbd>P</kbd>, scan the QR code and tilt to steer. No app, no install; it connects over WebRTC on your local network with about one frame of delay.
 - **Driver profiles.** No sign-in: each browser keeps its own driver. Team choice, personal bests, sector times and lap history.
-- **Eleven fictional teams** with their own cars, liveries and drivers, on three full-scale circuits built from OpenStreetMap and elevation data: Hill Country, Neon Boulevard and Dune Bay.
+- **Eleven fictional teams** with their own cars, liveries and drivers, on four full-scale circuits built from OpenStreetMap and elevation data: Hill Country, Neon Boulevard, Dune Bay and Pearl Oasis.
 
 ## Gallery
 

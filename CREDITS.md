@@ -74,7 +74,7 @@ is recorded in the car's `UPSTREAM` file under
 
 ## Track data
 
-The circuit is generated from open data by the tools in `tools/`. Each track
+The circuits use open data processed by the tools in `tools/`. Each track
 folder under `content/tracks` has a `SOURCES.md` with the full pipeline.
 
 - **Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright)
@@ -84,6 +84,8 @@ folder under `content/tracks` has a `SOURCES.md` with the full pipeline.
   track XML, circuit map and racing-line data) are made available under the
   [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The rendered
   scenery is a Produced Work and keeps the attribution above.
+- [Pearl Oasis](content/tracks/pearl-oasis/SOURCES.md) uses a flat surface with estimated
+  widths and run-offs, original painted designs and a stylised skyline.
 - Elevation: U.S. Geological Survey 3D Elevation Program, public domain.
 - Aerial imagery: USGS National Agriculture Imagery Program and The National
   Map, public domain.

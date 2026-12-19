@@ -15,10 +15,10 @@ TAGS = frozenset((
 ))
 
 
-def slim(element):
+def slim(element, tags=TAGS):
     keep = {k: element[k] for k in ("type", "id", "tags", "lat", "lon", "geometry") if k in element}
     if "tags" in keep:
-        keep["tags"] = {k: v for k, v in keep["tags"].items() if k in TAGS}
+        keep["tags"] = {k: v for k, v in keep["tags"].items() if k in tags}
     if "geometry" in keep:
         keep["geometry"] = [[round(p["lat"], 7), round(p["lon"], 7)] for p in keep["geometry"]]
     return keep

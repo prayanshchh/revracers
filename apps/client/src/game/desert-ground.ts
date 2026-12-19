@@ -69,7 +69,7 @@ const kerbPaint: KerbPaint = {
   white: [0.51, 0.51, 0.5],
 };
 
-function downlightMaterial(): THREE.MeshBasicNodeMaterial {
+export function downlightMaterial(): THREE.MeshBasicNodeMaterial {
   const material = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide });
   const lamp = step(fract(uv().x.div(downlightEvery)), downlightShare);
   material.colorNode = vec3(1, 0.96, 0.9).mul(
@@ -78,7 +78,7 @@ function downlightMaterial(): THREE.MeshBasicNodeMaterial {
   return material;
 }
 
-function facadeMaterial(): THREE.MeshStandardNodeMaterial {
+export function facadeMaterial(): THREE.MeshStandardNodeMaterial {
   const material = new SkyLitMaterial({ side: THREE.DoubleSide });
   material.name = "venue render";
   const u = uv().x;
@@ -124,7 +124,7 @@ function facadeMaterial(): THREE.MeshStandardNodeMaterial {
   return material;
 }
 
-function skylineMaterial() {
+export function skylineMaterial() {
   const material = new SkyLitMaterial();
   const colour = vec3(uv(1).x, uv(1).y, uv(2).x);
   const h = positionLocal.y.div(4.4);
@@ -148,7 +148,7 @@ function skylineMaterial() {
   return material;
 }
 
-function lotMaterial(): THREE.MeshStandardNodeMaterial {
+export function lotMaterial(): THREE.MeshStandardNodeMaterial {
   const material = new SkyLitMaterial({ side: THREE.DoubleSide });
   material.name = "venue lot asphalt";
   const along = uv().x;
@@ -170,7 +170,9 @@ function lotMaterial(): THREE.MeshStandardNodeMaterial {
   return material;
 }
 
-function roadMaterial(soil: THREE.Texture): THREE.MeshStandardNodeMaterial {
+export function roadMaterial(
+  soil: THREE.Texture,
+): THREE.MeshStandardNodeMaterial {
   const material = new SkyLitMaterial({ side: THREE.DoubleSide });
   const along = uv().x;
   const across = uv().y;
@@ -199,7 +201,9 @@ function roadMaterial(soil: THREE.Texture): THREE.MeshStandardNodeMaterial {
   return material;
 }
 
-function lawnMaterial(grass: THREE.Texture): THREE.MeshStandardNodeMaterial {
+export function lawnMaterial(
+  grass: THREE.Texture,
+): THREE.MeshStandardNodeMaterial {
   const material = new SkyLitMaterial({ side: THREE.DoubleSide });
   const blades = texture(grass, uv()).rgb;
   const patch = mx_noise_float(positionWorld.mul(0.08)).mul(0.18).add(1);
@@ -216,7 +220,7 @@ function sandMaterial(): THREE.MeshStandardMaterial {
   });
 }
 
-function apronMap(url: string): THREE.Texture {
+export function apronMap(url: string): THREE.Texture {
   const map = releaseOnceUploaded(new THREE.TextureLoader().load(url));
   map.flipY = false;
   map.colorSpace = THREE.NoColorSpace;
@@ -226,17 +230,8 @@ function apronMap(url: string): THREE.Texture {
   return map;
 }
 
-export async function buildDesertCircuit(
-  track: StreetTrack,
-  line: LinePath | null,
-  venue: DesertVenue,
-  anisotropy: number,
-  skyLoad: Promise<SkyRadiance | null>,
-): Promise<THREE.Object3D> {
-  const maps = await loadMaps(anisotropy);
-  const byName: Record<string, THREE.MeshStandardMaterial> = {
-    ...sources(maps),
-    ...streetSources(maps, anisotropy),
+export function venueSources(): Record<string, THREE.MeshStandardMaterial> {
+  return {
     "track desert sand": sandMaterial(),
     "track prop crane": new THREE.MeshStandardMaterial({
       name: "track prop crane",
@@ -284,6 +279,21 @@ export async function buildDesertCircuit(
       metalness: 0.2,
     }),
   };
+}
+
+export async function buildDesertCircuit(
+  track: StreetTrack,
+  line: LinePath | null,
+  venue: DesertVenue,
+  anisotropy: number,
+  skyLoad: Promise<SkyRadiance | null>,
+): Promise<THREE.Object3D> {
+  const maps = await loadMaps(anisotropy);
+  const byName: Record<string, THREE.MeshStandardMaterial> = {
+    ...sources(maps),
+    ...streetSources(maps, anisotropy),
+    ...venueSources(),
+  };
   const kerb = byName["track road kerb"];
   if (kerb) kerb.userData["kerb"] = kerbPaint;
   const { soil, gravel } = desertMaps(anisotropy, maps.streaks);
@@ -316,6 +326,7 @@ export async function buildDesertCircuit(
       } else decorations[source.name]?.(made, source);
     },
     {
+      track,
       anisotropy,
       baked: { ...bakedGround(maps), street: true },
       sky,

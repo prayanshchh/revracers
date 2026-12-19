@@ -34,6 +34,15 @@ export const tracks = [
     hour: 20,
     difficulty: "Medium",
   },
+  {
+    id: "pearl-oasis",
+    label: "Pearl Oasis Circuit",
+    detail: "Sakhir · 5.41 km · Night",
+    category: "circuit",
+    length: 5412,
+    hour: 20,
+    difficulty: "Medium",
+  },
 ] as const;
 
 export const tutorialTrack = {

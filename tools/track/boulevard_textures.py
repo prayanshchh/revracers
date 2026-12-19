@@ -23,6 +23,8 @@ EVENT_ROWS = (
 LATE_ROWS = (
     ("#DUNEBAYGP", "#0a0a0c", "#ffffff", "montserrat", 800),
     ("DUNE BAY GRAND PRIX", "#6a1638", "#f3e9d2", "oswald", 700),
+    ("#PEARLOASISGP", "#12192b", "#ffffff", "montserrat", 800),
+    ("PEARL OASIS GRAND PRIX", "#bd1027", "#fff7eb", "oswald", 700),
 )
 BACKDROPS = {
     "NORTHWIND": "#141f5c",

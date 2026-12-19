@@ -352,7 +352,7 @@ stage(
   path.join(root, "engine/data/local/drivers/human/cars"),
   path.join(data, "/sd/data/aisetup"),
 );
-for (const id of ["hill-country", "neon-boulevard", "dune-bay"])
+for (const id of ["hill-country", "neon-boulevard", "dune-bay", "pearl-oasis"])
   writeTrackData(root, id, path.join(out, `${id}-ai.txt`));
 
 const exported = [

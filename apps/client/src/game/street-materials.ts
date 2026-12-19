@@ -14,7 +14,6 @@ import {
 } from "three/tsl";
 import { floorHeight } from "./trackside-plan.ts";
 import { cityGlow } from "./street-city.ts";
-import { garageArt } from "./garage-art.ts";
 
 const garageDepth = 12;
 const mullion = 1.6;
@@ -68,8 +67,9 @@ function shutter(metres: THREE.Node<"vec2">): THREE.Node<"vec3"> {
   );
 }
 
-export function garageMaterial(): THREE.MeshStandardNodeMaterial {
-  const { boards } = garageArt();
+export function garageMaterial(
+  boards: THREE.CanvasTexture,
+): THREE.MeshStandardNodeMaterial {
   const material = new THREE.MeshStandardNodeMaterial({
     side: THREE.DoubleSide,
   });
@@ -209,8 +209,9 @@ export function pitKitMaterial(): THREE.MeshStandardNodeMaterial {
   return material;
 }
 
-export function garageInteriorMaterial(): THREE.MeshStandardNodeMaterial {
-  const { back } = garageArt();
+export function garageInteriorMaterial(
+  back: THREE.CanvasTexture,
+): THREE.MeshStandardNodeMaterial {
   const material = new THREE.MeshStandardNodeMaterial();
   const u = uv().x;
   const v = uv().y;
