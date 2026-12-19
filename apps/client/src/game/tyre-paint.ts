@@ -97,6 +97,9 @@ const grooveDepth = 0.6;
 const wetRoughness = 0.45;
 const wetCoat = 0.3;
 const wetCoatRoughness = 0.5;
+const dustAlbedo = 0.2;
+const dustCover = 0.55;
+const dustRoughness = 0.9;
 
 export interface TyreLook {
   compound: THREE.Color;
@@ -118,9 +121,17 @@ export interface TyreLook {
   down: THREE.Vector2;
   dirt: number;
   gravel: number;
+  dust: number;
 }
 
 export const tyreWetness = uniform(0).setGroup(renderGroup);
+const tyreDustTint = uniform(new THREE.Color(0.5, 0.47, 0.42)).setGroup(
+  renderGroup,
+);
+
+export function setTyreDustTint([r, g, b]: readonly [number, number, number]) {
+  tyreDustTint.value.setRGB(r, g, b);
+}
 
 export function tyreLook(wheel = 0): TyreLook {
   return {
@@ -143,6 +154,7 @@ export function tyreLook(wheel = 0): TyreLook {
     down: new THREE.Vector2(-1, 0),
     dirt: 0,
     gravel: 0,
+    dust: 0,
   };
 }
 
@@ -277,7 +289,8 @@ function detailed(look: TyreLook): boolean {
     look.wear > 0.3 ||
     look.flat > 0 ||
     look.shred > 0 ||
-    look.dirt > 0
+    look.dirt > 0 ||
+    look.dust > 0
   );
 }
 
@@ -304,7 +317,7 @@ const fillPart: Record<
     to.set(look.wear, look.flat, look.flatTurn, worn ? look.shred : 0);
   },
   coat: (to, look) => {
-    to.set(look.dirt, look.gravel, look.tread, 0);
+    to.set(look.dirt, look.gravel, look.tread, look.dust);
   },
   shape: (to, look) => {
     to.set(look.tilt, look.down.x, look.down.y, look.blur);
@@ -787,7 +800,16 @@ function buildMaterial(
     mix(soil, vec3(gritSpeck.r, gritSpeck.g, gritSpeck.b), speck),
     dirty,
   );
-  material.colorNode = soiled;
+  const filmed = coat.w
+    .mul(mix(smoothstep(0.32, 0.345, radius).mul(0.6), float(1), onTread))
+    .mul(smoothstep(0.15, 0.85, pattern.a.mul(0.6).add(worn.g.mul(0.4))))
+    .mul(float(1).sub(groove.mul(0.5)))
+    .mul(float(1).sub(tyreWetness));
+  material.colorNode = mix(
+    soiled,
+    tyreDustTint.mul(dustAlbedo),
+    filmed.mul(dustCover),
+  );
   const isPainted = paint.r.max(paint.g);
   const rough = mix(
     float(wallRoughness).add(scuff.mul(0.12)).sub(wall.b.sub(0.5).mul(0.42)),
@@ -823,7 +845,11 @@ function buildMaterial(
     float(0.96),
     dirty,
   );
-  material.roughnessNode = mix(dry, dry.min(wetRoughness), tyreWetness);
+  material.roughnessNode = mix(
+    mix(dry, float(dustRoughness), filmed.mul(0.8)),
+    dry.min(wetRoughness),
+    tyreWetness,
+  );
   material.metalnessNode = float(0);
   material.specularIntensityNode = float(1)
     .sub(torn.mul(float(0.55).add(smoothstep(0.1, 0.5, cracks).mul(0.4))))
@@ -833,7 +859,8 @@ function buildMaterial(
   const sheen = polished
     .mul(onTread)
     .mul(float(1).sub(dirty))
-    .mul(float(1).sub(flatMask));
+    .mul(float(1).sub(flatMask))
+    .mul(float(1).sub(filmed));
   material.clearcoatNode = mix(
     sheen.mul(0.19),
     float(wetCoat),

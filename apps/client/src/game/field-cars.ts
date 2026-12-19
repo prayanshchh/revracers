@@ -281,9 +281,14 @@ export class FieldCars {
   private lampTime = 0;
   private viewHeight = referenceHeight;
   private readonly bounds = new THREE.Sphere(new THREE.Vector3(), carReach);
+  private tyreDust: ArrayLike<number> = [];
 
   private constructor(private readonly wheels: FieldWheels | null) {
     if (wheels) this.root.add(...wheels.meshes);
+  }
+
+  useTyreDust(film: ArrayLike<number>): void {
+    this.tyreDust = film;
   }
 
   static async load(teams: string[], env: CarEnvironment): Promise<FieldCars> {
@@ -417,6 +422,7 @@ export class FieldCars {
       const look = car.looks[i];
       const flex = car.flexes[i];
       if (look && flex) {
+        look.dust = this.tyreDust[(at / carStride) * wheelCount + i] ?? 0;
         flex.step(
           data,
           at + carField.tyreLoads + i * tyreLoad.stride,

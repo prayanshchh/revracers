@@ -144,7 +144,7 @@ import {
 } from "./gravel-spray.ts";
 import { type DustLook, KerbDust, plainDust } from "./kerb-dust.ts";
 import { Marbles } from "./marbles.ts";
-import { tyreWetness } from "./tyre-paint.ts";
+import { setTyreDustTint, tyreWetness } from "./tyre-paint.ts";
 import { frustumContains, WorldCuller } from "./world-culler.ts";
 import type { TyreInfo } from "./tyres.ts";
 
@@ -222,6 +222,17 @@ function crowdAt(
 ): [number, number, number] {
   const night = light.night >= 1 ? circuit.night?.crowd : undefined;
   return night ?? fullCrowd;
+}
+
+function shareTyreDust(
+  film: Float32Array,
+  dust: DustLook,
+  car: GltfCar,
+  field: FieldCars | null,
+): void {
+  setTyreDustTint(dust.tint);
+  car.useTyreDust(film);
+  field?.useTyreDust(film);
 }
 
 function coverOf(clouds: string): number {
@@ -968,6 +979,7 @@ export class Scene {
       gravel,
       dustCars,
     );
+    shareTyreDust(this.kerbDust.film, dust, car, field);
     crew?.attachCar(car.tyreMounts(), car.wingParts(), car.damage);
     const night = light.night >= 1;
     const lit = sessionLighting(skyBox, night, look);

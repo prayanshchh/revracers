@@ -314,6 +314,7 @@ export class GltfCar {
   private compoundShown = -1;
   private readonly radii: number[] = [];
   private readonly widths: number[] = [];
+  private tyreDust: ArrayLike<number> = [];
   private materials: CarMaterials | null = null;
   private carScene: THREE.Object3D | null = null;
   private readonly axes = new THREE.Group();
@@ -881,9 +882,14 @@ export class GltfCar {
     this.arms?.pose(turned);
   }
 
+  useTyreDust(film: ArrayLike<number>): void {
+    this.tyreDust = film;
+  }
+
   private flexTyres(frame: Float64Array): void {
     const time = frame[frameIndex.time] ?? 0;
     this.wheels.forEach((wheel, i) => {
+      wheel.look.dust = this.tyreDust[i] ?? 0;
       wheel.flex.step(
         frame,
         frameIndex.tyreLoads + i * tyreLoad.stride,
