@@ -188,22 +188,28 @@ function clerestory(block: Block, { u0, u1 }: Span) {
   }
 }
 
-function edgeTube(block: Block, { u0, u1 }: Span) {
+function roofHem({ u0, u1 }: Span, t: number, rear = false): Point {
+  const curve = Math.sin(Math.PI * t);
+  const u = u0 + (u1 - u0) * t;
+  return rear
+    ? [u, rim - 0.6 * (1 - curve), level.rear + 1.5 * curve]
+    : [
+        u,
+        -facade.overhang + 1.28 * (1 - curve),
+        arch(t, level.eave, level.apex - level.eave),
+      ];
+}
+
+function edgeTube(block: Block, span: Span) {
+  const { u0, u1 } = span;
   const steps = 10;
-  const w = -facade.overhang;
   for (let k = 0; k < steps; k++) {
     const t0 = k / steps;
     const t1 = (k + 1) / steps;
-    block.beam(
-      [u0 + (u1 - u0) * t0, w, arch(t0, level.eave, level.apex - level.eave)],
-      [u0 + (u1 - u0) * t1, w, arch(t1, level.eave, level.apex - level.eave)],
-      0.24,
-      "white",
-    );
+    block.beam(roofHem(span, t0), roofHem(span, t1), 0.24, "white");
   }
   for (const t of [0.13, 0.31, 0.5, 0.69, 0.87]) {
-    const u = u0 + (u1 - u0) * t;
-    const h = arch(t, level.eave, level.apex - level.eave);
+    const [u, w, h] = roofHem(span, t);
     block.beam(
       [u, w, h - 0.1],
       [u + (u1 + u0 - 2 * u) * 0.17, facade.setback, h - 0.2],
@@ -213,11 +219,10 @@ function edgeTube(block: Block, { u0, u1 }: Span) {
   }
 }
 
-function rearRoofEdge(block: Block, { u0, u1 }: Span) {
-  let last: Point = [u0, rim, level.rear];
+function rearRoofEdge(block: Block, span: Span) {
+  let last = roofHem(span, 0, true);
   for (let k = 1; k <= 10; k++) {
-    const t = k / 10;
-    const point: Point = [u0 + (u1 - u0) * t, rim, arch(t, level.rear, 1.5)];
+    const point = roofHem(span, k / 10, true);
     block.beam(last, point, 0.15, "white");
     if (k % 3 === 0)
       block.beam(
@@ -230,13 +235,14 @@ function rearRoofEdge(block: Block, { u0, u1 }: Span) {
   }
 }
 
-function membraneBay(pit: PitPlan, mesh: Block["mesh"], { u0, u1 }: Span) {
+function membraneBay(pit: PitPlan, mesh: Block["mesh"], span: Span) {
+  const { u0, u1 } = span;
   const block = pit.block(mesh);
-  const front = -facade.overhang;
+  const [, front] = roofHem(span, 0);
+  const [, rear] = roofHem(span, 0, true);
   const peakU = (u0 + u1) / 2;
   const peakW = facade.peakDepth;
-  const side = (w: number) => {
-    const t = (w - front) / (rim - front);
+  const side = (t: number) => {
     return (
       level.eave +
       (level.rear - level.eave) * t +
@@ -246,19 +252,10 @@ function membraneBay(pit: PitPlan, mesh: Block["mesh"], { u0, u1 }: Span) {
   const edge = (c: number): Point => {
     const k = Math.min(3, Math.floor(c));
     const t = c - k;
-    if (k === 0)
-      return [
-        u0 + (u1 - u0) * t,
-        front,
-        arch(t, level.eave, level.apex - level.eave),
-      ];
-    if (k === 1) {
-      const w = front + (rim - front) * t;
-      return [u1, w, side(w)];
-    }
-    if (k === 2) return [u1 - (u1 - u0) * t, rim, arch(t, level.rear, 1.5)];
-    const w = rim - (rim - front) * t;
-    return [u0, w, side(w)];
+    if (k === 0) return roofHem(span, t);
+    if (k === 1) return [u1, front + (rear - front) * t, side(t)];
+    if (k === 2) return roofHem(span, 1 - t, true);
+    return [u0, rear - (rear - front) * t, side(1 - t)];
   };
   const ring = 0.55;
   const point = (c: number, r: number): Point => {
