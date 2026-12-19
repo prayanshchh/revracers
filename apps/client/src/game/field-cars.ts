@@ -9,7 +9,13 @@ import {
   setLamps,
 } from "./lamps.ts";
 import { detailFor, detailLevels } from "./detail-level.ts";
-import { carField, carStride, carWheel, tyreField } from "./frame-layout.ts";
+import {
+  carField,
+  carStride,
+  carWheel,
+  tyreField,
+  tyreLoad,
+} from "./frame-layout.ts";
 import {
   armMaterial,
   contactShadow,
@@ -46,6 +52,7 @@ import { simplifiedBody, Simplifier } from "./simplify.ts";
 import type { Simplify } from "./simplify-jobs.ts";
 import type { TyreMount } from "./tyre-stones.ts";
 import { compounds } from "./tyres.ts";
+import { TyreFlex } from "./tyre-flex.ts";
 import {
   deflatedSag,
   setTreadFinish,
@@ -93,6 +100,7 @@ interface FieldCar {
   wheels: WheelNode[];
   look: TyreLook;
   looks: TyreLook[];
+  flexes: TyreFlex[];
   slumps: WheelSlump[];
   radius: number;
   casters: THREE.Mesh[];
@@ -334,6 +342,7 @@ export class FieldCars {
       wheels,
       look,
       looks,
+      flexes: looks.map(() => new TyreFlex()),
       slumps: looks.map(() => wheelSlump(0, true, true)),
       radius:
         template.wheels.reduce((sum, shape) => sum + shape.radius, 0) /
@@ -400,11 +409,22 @@ export class FieldCars {
     );
     car.look.blur = blur;
     for (const look of car.looks) look.blur = blur;
+    const clock = performance.now() / 1000;
     car.wheels.forEach((wheel, i) => {
       const w = (k: number) =>
         data[at + carWheel.from + i * carWheel.stride + k] ?? 0;
       const slump = car.slumps[i] ?? noSlump;
       const look = car.looks[i];
+      const flex = car.flexes[i];
+      if (look && flex) {
+        flex.step(
+          data,
+          at + carField.tyreLoads + i * tyreLoad.stride,
+          clock,
+          car.wheelPieces[i]?.width ?? 0,
+        );
+        flex.apply(look, car.radius);
+      }
       const sag = look?.sag ?? 0;
       look?.down.set(-Math.cos(w(4)), Math.sin(w(4)));
       wheel.spin.matrix.makeRotationY(w(4));
@@ -441,7 +461,7 @@ export class FieldCars {
     car.looks.forEach((look, i) => {
       const at = partCount + i * tyreState;
       setTreadFinish(look, state, at);
-      look.sag = deflatedSag(state[at + tyreField.leak] ?? 0);
+      look.deflated = deflatedSag(state[at + tyreField.leak] ?? 0);
       look.shred = Math.min(1, Math.max(0, state[at + tyreField.shred] ?? 0));
       look.flat = Math.min(1, Math.max(0, state[at + tyreField.flat] ?? 0));
     });

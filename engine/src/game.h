@@ -116,6 +116,7 @@ bool sdGravelSealedAt(tTrackSeg *near, double x, double y);
 void sdTyresReset(tCarElt *car);
 void sdTyresStep(tCarElt *car, double dt);
 void sdTyresService(int index, int compound);
+void sdTyreLoads(int index, double *out);
 void sdTyresSetTrackGrip(double grip);
 double sdTyresGrip(int index);
 double sdTyresWeakestAxle(int index);
@@ -169,7 +170,9 @@ void sdWakeReset(tTrack *track, int cars);
 void sdWakeStep(tSituation *s, double dt);
 double sdWakeDownforce(int index);
 
-const int SD_CAR_STRIDE = 51;
+const int SD_TYRE_LOAD_FIELDS = 5;
+const int SD_CAR_TYRE_LOADS = 51;
+const int SD_CAR_STRIDE = SD_CAR_TYRE_LOADS + 4 * SD_TYRE_LOAD_FIELDS;
 
 enum SdFrameIndex
 {
@@ -195,7 +198,8 @@ enum SdFrameIndex
     SD_BRAKE_TEMP = SD_CAMERA + 24,
     SD_REAR_FLAP = SD_BRAKE_TEMP + 4,
     SD_ENERGY_SIGNAL,
-    SD_FRAME_SIZE
+    SD_TYRE_LOADS,
+    SD_FRAME_SIZE = SD_TYRE_LOADS + 4 * SD_TYRE_LOAD_FIELDS
 };
 
 #endif

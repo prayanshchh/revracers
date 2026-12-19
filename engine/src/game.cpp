@@ -661,6 +661,7 @@ static void fillFrame()
         frame[SD_BRAKE_TEMP + i] = car->_brakeTemp(i);
     frame[SD_REAR_FLAP] = sdEnergyStraightOpen(car->index);
     frame[SD_ENERGY_SIGNAL] = sdEnergySignal(car->index);
+    sdTyreLoads(car->index, &frame[SD_TYRE_LOADS]);
 }
 
 static bool initGf()
@@ -858,6 +859,7 @@ EMSCRIPTEN_KEEPALIVE void sdCars(double *out)
         c[48] = car->_distFromStartLine;
         c[49] = sdEnergyStraightOpen(car->index);
         c[50] = sdEnergySignal(car->index);
+        sdTyreLoads(car->index, &c[SD_CAR_TYRE_LOADS]);
     }
 }
 
