@@ -42,6 +42,12 @@ function bulb(mesh: Builder, spot: LampSpot) {
   );
 }
 
+export function avenueLights(lamps: LampSpot[]): Part {
+  const pools = new Builder(2);
+  for (const lamp of lamps) pool(pools, lamp, 7.9, 1.8);
+  return pools.part("paddock light pools", "track oasis lamp pool");
+}
+
 export function oasisLampPools(lots: LampSpot[], roads: LampSpot[]): Part[] {
   const pools = new Builder(2);
   const bulbs = new Builder(2);

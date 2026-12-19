@@ -41,7 +41,7 @@ function kindIs(value: number) {
   return step(value - 0.5, kind).mul(step(kind, value + 0.5));
 }
 
-function paint(pavement: THREE.Texture) {
+function paint(pavement: THREE.Texture, grass: THREE.Texture) {
   const material = new SkyLitMaterial();
   const colour = vec3(uv(1).x, uv(1).y, uv(2).x);
   const glow = uv(2).y;
@@ -119,7 +119,31 @@ function paint(pavement: THREE.Texture) {
   const base = mix(mix(colour, stoneColour, stone), paved, pavers);
   const foliage = kindIs(6);
   const leafTone = float(0.75).add(grain.mul(5)).add(band.mul(0.35));
-  const matt = mix(base, colour.mul(leafTone), foliage);
+  const blades = texture(grass, positionLocal.xz.mul(0.42)).rgb;
+  const bark = kindIs(7);
+  const lawn = kindIs(8);
+  const lozenges = vertical
+    .mul(6.2)
+    .add(sin(run.mul(29)).mul(0.24))
+    .fract();
+  const scars = smoothstep(0.69, 0.98, lozenges).mul(
+    smoothstep(0.28, 0.02, fwidth(vertical)),
+  );
+  const leaves = mix(
+    base,
+    colour.mul(leafTone).mul(blades.g.mul(1.41).add(0.55)),
+    foliage,
+  );
+  const trunk = mix(
+    leaves,
+    colour.mul(float(0.93).sub(scars.mul(0.53)).add(grain.mul(2.5))),
+    bark,
+  );
+  const matt = mix(
+    trunk,
+    colour.mul(blades.g.mul(1.58).add(0.48)).mul(band.mul(0.26).add(0.82)),
+    lawn,
+  );
   const viewOffset = ray.x.add(ray.y.mul(0.21)).mul(0.6);
   const window = run.add(viewOffset).div(1.68);
   const roomIndex = fract(
@@ -136,7 +160,12 @@ function paint(pavement: THREE.Texture) {
   material.colorNode = mix(matt, glazing, glass);
   const grooves = jointShade.mul(stone).add(joint.mul(pavers).mul(0.42));
   material.normalNode = screenBump(
-    grain.mul(stone.add(pavers)).mul(0.1).sub(grooves.mul(0.095)),
+    grain
+      .mul(stone.add(pavers))
+      .mul(0.1)
+      .sub(grooves.mul(0.095))
+      .sub(scars.mul(bark).mul(0.12))
+      .add(blades.g.mul(lawn.add(foliage)).mul(0.095)),
     1,
   );
   material.roughnessNode = mix(float(0.82), float(0.19), glass).sub(
@@ -468,7 +497,7 @@ export function garageWear(
 export function oasisPitMaterials({ maps }: OasisLook): AreaMaterials {
   return {
     special: {
-      "track oasis pit paint": paint(maps.pavement),
+      "track oasis pit paint": paint(maps.pavement, maps.grass),
       "track oasis pit membrane": membrane(maps.pavement),
       "track oasis pit leaves": palmLeaves(),
       "track oasis pit print": pitPrintedArt(),

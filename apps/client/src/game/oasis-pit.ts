@@ -1,8 +1,10 @@
 import { pitLaneParts } from "./desert-pitlane.ts";
 import { buildingParts } from "./oasis-pit-building.ts";
 import { garageParts, garageSide, pitLamps } from "./oasis-pit-garages.ts";
+import { avenueLights } from "./oasis-surrounds-lamps.ts";
 import { pitGates, speedBoardArt } from "./oasis-pit-gates.ts";
 import { pitBoxes, pitCarpet } from "./oasis-pit-lane.ts";
+import { visitors } from "./oasis-pit-reception.ts";
 import { pitRigs } from "./oasis-pit-rigs.ts";
 import { pitWallStands } from "./oasis-pit-wall.ts";
 import { paddockLamps, paddockParts } from "./oasis-pit-paddock.ts";
@@ -40,9 +42,11 @@ export function oasisPitParts(site: OasisSite): Part[] {
     site.track.pitLane.boxLateral,
     rigLabels,
   );
-  site.spots.push(...pitLamps(pit), ...paddockLamps(pit));
+  const avenue = paddockLamps(pit);
+  site.spots.push(...pitLamps(pit), ...avenue);
   return [
     ...pitLaneParts(site.list, site.track, site.edges),
+    avenueLights(avenue),
     body.part("pit building", "track oasis pit paint"),
     fabric.part("pit membranes", "track oasis pit membrane"),
     signage.part("pit signage", "track oasis pit print"),
@@ -69,9 +73,10 @@ export function oasisPitCrew(site: OasisSite): {
   crew: CrewSpot[];
   cars: GarageCar[];
 } {
-  const side = garageSide(pitPlan(site));
+  const pit = pitPlan(site);
+  const side = garageSide(pit);
   return {
-    crew: crewSpots(site.list, site.length, side),
+    crew: [...crewSpots(site.list, site.length, side), ...visitors(pit)],
     cars: garageCars(side, site.length),
   };
 }
