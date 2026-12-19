@@ -9,6 +9,7 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
 from oasis import fitted_lap
+from oasis_terrain import Terrain
 from circuit_map import flat, tag_height
 from dunebay_flora import SPECIES, STRIDE, along, pack, scattered
 from dunebay_map import ROAD_WIDTHS as DUNE_ROADS
@@ -836,6 +837,7 @@ def main():
     (root / "venue.json").write_text(json.dumps(venue, indent=1) + "\n")
     trees, counts = flora(osm, frame, venue, keep_out, np.random.default_rng(SEED + 1))
     assert trees.shape[1] == STRIDE
+    trees[:, 2] += Terrain(root)(trees[:, 0], -trees[:, 1])
     (root / "trees.bin").write_bytes(trees.tobytes())
     print({k: len(v) for k, v in {**output, **venue}.items() if isinstance(v, list)})
     print(f"flora {len(trees)} {counts}")

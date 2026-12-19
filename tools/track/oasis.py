@@ -73,6 +73,13 @@ STAND_WALL = ((5082.0, 30.0), (5130.0, 11.4), (5412.0 + 400.0, 11.4), (5412.0 + 
 NEIGHBOUR_STEP = 1.0
 NEIGHBOUR_SMOOTHING = 9
 NEIGHBOUR_MARGIN = 1.0
+BANK_FROM = 0.8
+BANK_EASE = 0.6
+BANK_ROOM = 12.0
+BANK_RUN = 2.0
+BANK_HIGHEST = 8.0
+BANK_APART = 24
+BANK_PASSES = 3
 MAST_GAP = 1.2
 MAST_LINK = 70.0
 MAST_SLOPE = 2.5
@@ -167,7 +174,8 @@ def surveyed(root):
     centre = box(box((left + right) / 2, CENTRE_SMOOTHING), CENTRE_SMOOTHING)
     width = np.maximum(left - right, NARROWEST)
     mark = np.arange(count) * LAP_LENGTH / count
-    path, values, bias = real_centre(base, centre, {"width": width, "mark": mark}, {"mark": LAP_LENGTH})
+    level = spread(np.array(survey["elevation"]), count)
+    path, values, bias = real_centre(base, centre, {"width": width, "mark": mark, "level": level}, {"mark": LAP_LENGTH})
     first = int(np.argmin(np.abs(values["mark"] - TIMING_LINE)))
     path = np.roll(path, -first, 0)
     values = {k: np.roll(v, -first) for k, v in values.items()}
@@ -253,10 +261,40 @@ def apart(path, wall, sign, step):
         gap, _ = tree.query(path[rows] + sign * normal * reach)
         crowded = gap < reach - NEIGHBOUR_MARGIN
         limit = np.where(crowded, np.minimum(limit, reach - NEIGHBOUR_STEP), limit)
+    return np.interp(np.arange(len(path)), rows, settled(limit), period=len(path))
+
+
+def settled(limit):
     limit = minimum_filter1d(limited(limit, WALL_SLOPE), NEIGHBOUR_SMOOTHING, mode="wrap")
     padded = np.concatenate([limit[-NEIGHBOUR_SMOOTHING:], limit, limit[:NEIGHBOUR_SMOOTHING]])
-    limit = np.convolve(padded, np.ones(NEIGHBOUR_SMOOTHING) / NEIGHBOUR_SMOOTHING, "same")[NEIGHBOUR_SMOOTHING:-NEIGHBOUR_SMOOTHING]
-    return np.interp(np.arange(len(path)), rows, limit, period=len(path))
+    return np.convolve(padded, np.ones(NEIGHBOUR_SMOOTHING) / NEIGHBOUR_SMOOTHING, "same")[NEIGHBOUR_SMOOTHING:-NEIGHBOUR_SMOOTHING]
+
+
+def banked(path, left, right, level, step):
+    every = int(round(1.0 / step))
+    rows = np.arange(0, len(path), every)
+    count = len(rows)
+    normal = left_normals(path)[rows]
+    heights = level[rows]
+    walls = [left[rows].copy(), right[rows].copy()]
+    owner = np.tile(np.arange(count), 2)
+    for _ in range(BANK_PASSES):
+        points = np.vstack([path[rows] + normal * walls[0][:, None], path[rows] - normal * walls[1][:, None]])
+        tree = cKDTree(points)
+        near = tree.sparse_distance_matrix(tree, BANK_ROOM + BANK_RUN * BANK_HIGHEST, output_type="coo_matrix")
+        along = np.abs(owner[near.row] - owner[near.col])
+        rise = np.abs(heights[owner[near.row]] - heights[owner[near.col]])
+        room = eased((rise - BANK_FROM) / BANK_EASE) * (BANK_ROOM + BANK_RUN * rise)
+        short = np.where(np.minimum(along, count - along) > BANK_APART, room - near.data, 0.0)
+        pull = np.zeros(2 * count)
+        np.maximum.at(pull, near.row, short)
+        walls = [walls[0] - pull[:count] / 2, walls[1] - pull[count:] / 2]
+    index = np.arange(len(path))
+    out = []
+    for wall, found in zip((left, right), walls):
+        pulled = -settled(found - wall[rows])
+        out.append(wall - np.interp(index, rows, np.maximum(pulled, 0.0), period=len(path)))
+    return out
 
 
 def mast_limits(root, xy, values):
@@ -437,9 +475,11 @@ def build(root):
     half = width / 2
     left, right = barrier_walls(osm, path, kappa, half, step)
     floor = half + KERB_WIDTH + 1.0
-    left = np.maximum(apart(path, left, 1, step), floor)
-    right = np.maximum(apart(path, right, -1, step), floor)
-    s, xy, values = resample(path, {"width": width, "left": left, "right": right, "kappa": kappa}, length)
+    left, right = banked(path, apart(path, left, 1, step), apart(path, right, -1, step), fine["level"], step)
+    left, right = np.maximum(left, floor), np.maximum(right, floor)
+    s, xy, values = resample(
+        path, {"width": width, "left": left, "right": right, "kappa": kappa, "level": fine["level"]}, length
+    )
     values["left"] = stand_wall(s, values["left"], at, length)
     values["lane"] = lane_profile(s, values["width"] / 2, at, length)
     entry, exit_ = at(PIT_ENTRY), at(PIT_EXIT)
@@ -453,6 +493,10 @@ def build(root):
         "boxLateral": BOX_LATERAL, "fastLane": FAST_LANE,
     }
     pit = right_pit_lane(s, xy, values, length, entry, exit_, layout)
+    lane_rows = np.flatnonzero(on_arc(s, entry, exit_, length))
+    lane_rows = lane_rows[np.argsort((s[lane_rows] - entry) % length)]
+    for point, row in zip(pit["centerline"], lane_rows):
+        point["y"] = round(float(values["level"][row]), 3)
     turns = numbered(kappa, step, at)
     surfaces = kerb_spans(survey, at, length)
     sealed, turf = runoff(root, s, xy, values, surfaces, length, pit, at)
@@ -474,7 +518,9 @@ def build(root):
         "sideSurface": "asphalt-lines",
         "maxRadius": MAX_RADIUS,
         "local": {"station": "OBBI", "precipitation": 70, "timeOfDay": 20.0, "latitude": 26.0325, "longitude": 50.5106, "altitude": 7},
-        "centerline": centerline_rows(xy, values),
+        "centerline": [
+            {**row, "y": round(float(level), 3)} for row, level in zip(centerline_rows(xy, values), values["level"])
+        ],
         "surfaces": surfaces,
         "gravel": [],
         "sealed": sealed,
@@ -495,6 +541,7 @@ def build(root):
         "minRadius": round(float(1 / np.max(np.abs(box(kappa, 2.0)))), 1),
         "turns": [(t["number"], t["distance"], t["side"]) for t in turns],
         "width": [round(float(width.min()), 2), round(float(width.max()), 2)],
+        "level": [round(float(values["level"].min()), 2), round(float(values["level"].max()), 2)],
         "walls": [round(float(v), 1) for v in (left.min(), np.median(left), left.max(), right.min(), np.median(right), right.max())],
         "pit": [pit["entry"], pit["wallStart"], pit["garageStart"], pit["garageEnd"], pit["wallEnd"], pit["exit"]],
         "lights": lights,

@@ -12,6 +12,7 @@ type Point = [number, number];
 
 interface Centre {
   x: number;
+  y: number;
   z: number;
 }
 
@@ -31,6 +32,7 @@ interface Frame {
 const sampleStep = 5;
 const searchReach = 40;
 const tolerance = 0.35;
+const heightTolerance = 0.1;
 const circuits = ["hill-country", "neon-boulevard", "dune-bay", "pearl-oasis"];
 
 function read(file: string): unknown {
@@ -55,6 +57,12 @@ function physicsPoint(m: SpeedDreams, distance: number, lateral = 0): Point {
   m._sdTrackLocal2Global(distance, lateral, pointer);
   const [x = 0, y = 0] = new Float32Array(m.HEAPF32.buffer, pointer, 2);
   return [x, y];
+}
+
+function physicsHeight(m: SpeedDreams, distance: number): number {
+  const pointer = m._malloc(12);
+  m._sdTrackLocal2Global(distance, 0, pointer);
+  return new Float32Array(m.HEAPF32.buffer, pointer, 3)[2] ?? 0;
 }
 
 function drawnLine(centre: Centre[], frame: Frame, start: Point): Point[] {
@@ -107,6 +115,24 @@ describe.runIf(existsSync(wasm))("physics track follows the drawn road", () => {
         worst = Math.max(worst, offRoad(line, centre, hint));
       }
       expect(worst).toBeLessThan(tolerance);
+    },
+    120000,
+  );
+
+  test.each(circuits)(
+    "%s physics road climbs and falls with the drawn road all lap",
+    async (id) => {
+      const m = await startCircuit(undefined, id);
+      const track = read(`content/tracks/${id}/track.json`) as {
+        length: number;
+        centerline: Centre[];
+      };
+      const step = track.length / track.centerline.length;
+      const base = physicsHeight(m, 0) - (track.centerline[0]?.y ?? 0);
+      const apart = track.centerline.map((point, row) =>
+        Math.abs(physicsHeight(m, row * step) - point.y - base),
+      );
+      expect(Math.max(...apart)).toBeLessThan(heightTolerance);
     },
     120000,
   );
