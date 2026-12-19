@@ -1,3 +1,4 @@
+import type { LampSpot } from "./desert-lamps.ts";
 import { lotParts } from "./desert-lots.ts";
 import { pavingParts } from "./desert-paving.ts";
 import { oasisHorizon, type Relief } from "./oasis-horizon.ts";
@@ -12,7 +13,8 @@ interface OasisSurrounds {
 }
 
 export function oasisSurroundParts(site: OasisSite): Part[] {
-  const { list, venue, spots, ground } = site;
+  const { list, venue, ground } = site;
+  const unlit: LampSpot[] = [];
   const extra = venue as OasisSurrounds;
   const xs = list.map((p) => p.x);
   const zs = list.map((p) => p.z);
@@ -24,8 +26,8 @@ export function oasisSurroundParts(site: OasisSite): Part[] {
   return [
     ...oasisBuildings(venue.buildings, ground),
     oasisRaceways(extra.raceways ?? [], ground),
-    ...lotParts(venue.lots ?? [], base, spots),
-    ...pavingParts(venue.roads ?? [], venue.lawns ?? [], base, spots, null),
+    ...lotParts(venue.lots ?? [], base, unlit),
+    ...pavingParts(venue.roads ?? [], venue.lawns ?? [], base, unlit, null),
     ...oasisHorizon(extra.relief, centre),
   ];
 }

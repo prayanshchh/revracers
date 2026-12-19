@@ -20,7 +20,6 @@ import type { AreaMaterials, OasisLook } from "./oasis-site.ts";
 import { SkyLitMaterial } from "./sky-ambient.ts";
 import { cityGlow } from "./street-city.ts";
 
-const serviceWindow: [number, number, number] = [0.32, 0.25, 0.17];
 const storey = 3.9;
 const bay = 3.4;
 const ribPitch = 0.9;
@@ -149,11 +148,6 @@ export function oasisSurroundMaterials(look: OasisLook): AreaMaterials {
       "track lot asphalt": lotMaterial(),
       "track service road": roadMaterial(look.soil),
       "track desert lawn": lawnMaterial(look.maps.grass),
-    },
-    decorate: {
-      "track service glass": (made) => {
-        made.emissiveNode = vec3(...serviceWindow).mul(cityGlow);
-      },
     },
   };
 }
