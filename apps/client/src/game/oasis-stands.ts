@@ -1,16 +1,53 @@
-import { standCanopies } from "./oasis-canopies.ts";
+import plan from "../../../../content/tracks/pearl-oasis/stands.json";
+import { Kit } from "./oasis-stands-kit.ts";
+import {
+  type LightSpec,
+  lightShape,
+  lightStand,
+  seatPalette,
+} from "./oasis-stands-light.ts";
+import {
+  type MainSpec,
+  mainShape,
+  mainStand,
+  seats,
+  seatSpots,
+} from "./oasis-stands-main.ts";
 import type { OasisSite } from "./oasis-site.ts";
-import { venueParts } from "./street-venue.ts";
+import { height } from "./oasis-terrain.ts";
 import { Builder, type Part } from "./training-layout.ts";
 
+type Ground = (x: number, z: number) => number;
+
+function shapes(ground: Ground) {
+  return {
+    main: mainShape(plan.main as MainSpec, ground),
+    light: (plan.light as LightSpec[]).map((spec, i) =>
+      lightShape(spec, i, ground),
+    ),
+  };
+}
+
 export function oasisStandParts(site: OasisSite): Part[] {
-  const { list, track, venue, at, length } = site;
-  const roof = new Builder(3);
-  for (const stand of venue.stands)
-    if (stand.roof ?? stand.rows >= 16) standCanopies(roof, at, length, stand);
-  const stands = venue.stands.map((stand) => ({ ...stand, roof: false }));
+  const { main, light } = shapes(site.ground);
+  const kit = new Kit(new Builder(3));
+  const chairs = new Kit(new Builder(3));
+  mainStand(kit, main);
+  seats(chairs, main.rows);
+  for (const shape of light) {
+    lightStand(kit, shape);
+    seats(chairs, shape.rows, seatPalette);
+  }
   return [
-    ...venueParts(list, track, { stands, paddock: null }, track.pitLane),
-    roof.part("stand canopies", "track dune trim"),
+    kit.mesh.part("grandstands", "track oasis stands"),
+    chairs.mesh.part("grandstand seats", "track oasis stands"),
   ];
+}
+
+export function oasisSeats(ground: Ground = height): number[] {
+  const { main, light } = shapes(ground);
+  const spots: number[] = [];
+  seatSpots(main.rows, spots);
+  for (const shape of light) seatSpots(shape.rows, spots);
+  return spots;
 }
