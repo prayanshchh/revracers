@@ -11,4 +11,5 @@ export const oasisNight: NightLook = {
   dome: 0.5,
   layer: 22,
   glare: 2.4,
+  crowd: [0.55, 0.48, 0.38],
 };

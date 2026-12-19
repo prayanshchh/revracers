@@ -65,6 +65,9 @@ export const plainSprites = standingFrom - cowboyCells;
 const bounceFill = 0.5;
 const lampFill = 0.22;
 export const crowdLamps = uniform(0).setGroup(renderGroup);
+export const crowdTint = uniform(new THREE.Color(1, 1, 1)).setGroup(
+  renderGroup,
+);
 const bounceFacing = 0.75;
 const fanColours: [string, number][] = [
   ["#f2f2f0", 20],
@@ -274,7 +277,7 @@ function material(albedo: THREE.Texture, mask: THREE.Texture) {
     float(seatShade),
     smoothstep(0.55, 0.8, varying(down)).mul(sits),
   );
-  const shaded = painted.mul(lap);
+  const shaded = painted.mul(lap).mul(crowdTint);
   result.colorNode = vec4(shaded, colour.a);
   result.alphaTestNode = mix(
     float(alphaCutoff),
