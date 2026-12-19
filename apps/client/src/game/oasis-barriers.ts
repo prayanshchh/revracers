@@ -90,6 +90,7 @@ const tyreSides = 8;
 const tyreRows = [0.33, 0.93];
 const blockLength = 2;
 const hutBack = 2.6;
+const gateGap = 3;
 const hutHalf = [1.1, 1.2, 1.1];
 const lightWide = 1.1;
 const lightTall = 0.7;
@@ -234,8 +235,21 @@ function boards(builder: Builder, site: OasisSite, run: Run): void {
   const side: Side = run.sign > 0 ? "left" : "right";
   const spans = sideSpans(site, side);
   const rows = runStations(site, run);
-  const designOf = (station: Station) =>
-    run.backed ? plan.pitWall : designAt(spans, station.s, site.length);
+  const gates = postsOf(site, run).map((s) => wrap(s + gateGap, site.length));
+  const designOf = (station: Station) => {
+    if (run.backed) return plan.pitWall;
+    if (
+      gates.some(
+        (s) =>
+          Math.abs(
+            wrap(station.s - s + site.length / 2, site.length) -
+              site.length / 2,
+          ) < gateWide,
+      )
+    )
+      return "none";
+    return designAt(spans, station.s, site.length);
+  };
   let group: Station[] = [];
   let design = "none";
   const flush = () => {
@@ -904,33 +918,31 @@ function panelFace(
   );
 }
 
+function postsOf(site: OasisSite, run: Run): number[] {
+  if (run.backed) return [];
+  const rows = runStations(site, run);
+  const from = rows[0]?.s ?? 0;
+  const span = (rows[rows.length - 1]?.s ?? 0) - from;
+  const offset = run.sign > 0 ? 0 : plan.panels.every / 2;
+  const out: number[] = [];
+  for (let along = offset + 40; along < span - 20; along += plan.panels.every)
+    out.push(from + along);
+  return out;
+}
+
 function panels(
   builder: Builder,
   printed: Builder,
   frame: Builder,
   site: OasisSite,
 ): void {
-  for (const run of site.runs) {
-    if (run.backed) continue;
-    const rows = runStations(site, run);
-    const from = rows[0]?.s ?? 0;
-    const span = (rows[rows.length - 1]?.s ?? 0) - from;
-    const offset = run.sign > 0 ? 0 : plan.panels.every / 2;
-    for (
-      let along = offset + 40;
-      along < span - 20;
-      along += plan.panels.every
-    ) {
-      const station = stationAt(site.list, site.length, from + along);
+  for (const run of site.runs)
+    for (const s of postsOf(site, run)) {
+      const station = stationAt(site.list, site.length, s);
       panelFace(builder, station, run.sign, run.lateral(station));
       marshalHut(printed, site, station, run);
-      gateFrame(
-        frame,
-        stationAt(site.list, site.length, from + along + 3),
-        run,
-      );
+      gateFrame(frame, stationAt(site.list, site.length, s + gateGap), run);
     }
-  }
 }
 
 function pitFace(
