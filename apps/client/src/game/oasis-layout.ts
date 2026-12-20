@@ -4,6 +4,7 @@ import { oasisLightParts } from "./oasis-lights.ts";
 import { oasisPitCrew, oasisPitParts } from "./oasis-pit.ts";
 import { oasisSite, type OasisTrack, type OasisVenue } from "./oasis-site.ts";
 import { oasisStandParts } from "./oasis-stands.ts";
+import { fanZones } from "./oasis-fanzones.ts";
 import { oasisSurfaceParts } from "./oasis-surface.ts";
 import { oasisSurroundParts } from "./oasis-surrounds.ts";
 import { drape } from "./oasis-terrain.ts";
@@ -28,6 +29,7 @@ export function oasisParts(
     ...oasisBarrierParts(site),
     ...oasisLightParts(site),
     ...oasisStandParts(site),
+    ...fanZones(site),
     ...oasisTowerParts(site),
     ...oasisSurroundParts(site),
   ];

@@ -32,7 +32,7 @@ const reach = 120;
 const fold = 5412;
 const rowStep = 0.5;
 const chalk: Rgb = [0.52, 0.42, 0.29];
-const ochre: Rgb = [0.4, 0.31, 0.2];
+const ochre: Rgb = [0.32, 0.207, 0.116];
 const crust: Rgb = [0.58, 0.49, 0.36];
 const runoffAsphalt: Rgb = [0.115, 0.125, 0.105];
 const cream: Rgb = [0.71, 0.61, 0.33];
@@ -153,12 +153,21 @@ function desert(soil: THREE.Texture) {
     .mul(smoothstep(0.3, 0.65, patch.g))
     .mul(-0.42)
     .add(1);
+  const basin = patch.r
+    .mul(0.62)
+    .add(mid.a.mul(0.18))
+    .add(sheet.g.mul(0.51))
+    .add(dunes.mul(0.38));
+  const channel = smoothstep(0.045, 0.004, basin.sub(0.695).abs()).mul(0.14);
+  const outcrop = smoothstep(0.51, 0.89, basin).mul(0.48);
+  const sunbaked = mix(base, vec3(0.314, 0.251, 0.179), outcrop);
   return {
-    colour: base
+    colour: sunbaked
+      .mul(channel.oneMinus())
       .mul(pigment)
       .mul(ripple)
       .mul(scree)
-      .mul(zone.mul(0.22).add(dunes.mul(0.134)).add(0.98)),
+      .mul(zone.mul(0.43).add(dunes.mul(0.265)).add(0.99)),
     relief: pebbles.mul(0.07).add(mid.r.sub(0.5).mul(0.02)),
     roughness: float(0.9).sub(smoothstep(0.55, 0.85, patch.a).mul(0.08)),
   };

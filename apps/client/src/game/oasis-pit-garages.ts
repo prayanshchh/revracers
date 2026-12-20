@@ -6,6 +6,7 @@ import {
   boardRect,
   seats,
 } from "./garage-tiles.ts";
+import { lightHaze } from "./oasis-stands-kit.ts";
 import { moduleSpans } from "./oasis-pit-building.ts";
 import {
   type Block,
@@ -14,6 +15,7 @@ import {
   plan,
   type Span,
 } from "./oasis-pit-plan.ts";
+import { workshop } from "./oasis-pit-workshop.ts";
 import { fasciaPrint } from "./oasis-pit-signs.ts";
 import { type PitSide, teamColour } from "./street-pit.ts";
 import { frontFace, frontKinds, garageBay } from "./street-venue.ts";
@@ -140,7 +142,7 @@ function shutter(block: Block, { u0, u1 }: Span) {
   );
 }
 
-function fascia(block: Block, span: Span) {
+function fascia(block: Block, span: Span, haze: Builder) {
   const { u0, u1 } = span;
   block.box(
     [u0, u1],
@@ -162,6 +164,7 @@ function fascia(block: Block, span: Span) {
     "white",
   );
   for (let u = u0 + facade.lamp / 2; u < u1; u += facade.lamp) {
+    lightHaze(haze, block.at(u, -1.02, level.fascia - 0.527), 2.36, 0.44, 0.62);
     block.beam(
       [u, -0.28, level.fascia - 0.55],
       [u, -1.0, level.fascia - 0.3],
@@ -366,7 +369,12 @@ function merged(spans: Span[]): Span[] {
 export function garageParts(
   pit: PitPlan,
   mesh: Builder,
-  parts: { garage: Builder; interior: Builder; signage: Builder },
+  parts: {
+    garage: Builder;
+    interior: Builder;
+    signage: Builder;
+    haze: Builder;
+  },
 ) {
   const block = pit.block(mesh);
   const all = openings(pit);
@@ -378,7 +386,7 @@ export function garageParts(
   for (const u of edges) column(block, u);
   const signs = pit.block(parts.signage);
   for (const span of merged([...moduleSpans(pit), ...all])) {
-    fascia(block, span);
+    fascia(block, span, parts.haze);
     fasciaPrint(signs, span);
   }
   for (const o of all) {
@@ -387,7 +395,10 @@ export function garageParts(
       continue;
     }
     if (!seatOfBay(o.bay)) shutter(block, o);
-    else bayFittings(block, o);
+    else {
+      bayFittings(block, o);
+      workshop(block, signs, (o.u0 + o.u1) / 2, o.bay);
+    }
     teamDoor(pit, o.bay, parts);
   }
 }

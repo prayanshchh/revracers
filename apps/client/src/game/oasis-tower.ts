@@ -11,6 +11,10 @@ import {
   underside,
   white,
 } from "./oasis-stands-paint.ts";
+import { palm } from "./oasis-pit-paddock.ts";
+import { Block } from "./oasis-pit-plan.ts";
+import { border } from "./oasis-pit-gardens.ts";
+import { pennant } from "./oasis-stands-fans.ts";
 import type { OasisSite } from "./oasis-site.ts";
 import { Builder, type Part } from "./training-layout.ts";
 
@@ -42,15 +46,15 @@ const shade: Coat = { colour: [0.36, 0.38, 0.4], glow: 0.04 };
 const ledBand: Coat = {
   colour: [0.58, 0.6, 0.61],
   glow: 0,
-  gloss: 0.6,
-  light: 2.21,
+  gloss: 0.61,
+  light: 1.68,
 };
-const ledCrown: Coat = { ...membrane, glow: 0.08, gloss: 0.6, light: 1.58 };
+const ledCrown: Coat = { ...membrane, glow: 0.08, gloss: 0.76, light: 1.72 };
 const ledCrownInside: Coat = {
   ...underside,
   glow: 0.1,
-  gloss: 0.6,
-  light: 2.07,
+  gloss: 0.735,
+  light: 1.97,
 };
 const lawn: Coat = { colour: [0.12, 0.26, 0.07], glow: 0.02 };
 const asphalt: Coat = { colour: [0.13, 0.13, 0.13], glow: 0.03 };
@@ -110,10 +114,10 @@ class Lathe {
 function floorBand(lathe: Lathe, y: number) {
   lathe.ring(
     [
-      [bandRadius + 0.019, y + 0.26],
+      [bandRadius + 0.019, y + 0.091],
       [bandRadius + 0.019, y + 0.367],
     ],
-    ledBand,
+    { ...ledBand, gloss: 0.684, light: 1.27 },
   );
   lathe.ring(
     [
@@ -122,7 +126,7 @@ function floorBand(lathe: Lathe, y: number) {
       [bandRadius - 0.1, y - 0.42],
       [bandRadius, y - 0.18],
     ],
-    ledBand,
+    { ...ledBand, light: 0.33 },
   );
   lathe.ring(
     [
@@ -155,7 +159,7 @@ function glazing(lathe: Lathe, y0: number, y1: number, level: number) {
         lathe.at(a1, glassRadius, y1),
         lathe.at(a1, glassRadius, y0),
       ],
-      { ...towerGlass, light: lit < 0.5 ? 0.02 : lit < 0.85 ? 0.08 : 0.22 },
+      { ...towerGlass, light: lit < 0.5 ? 0.016 : lit < 0.85 ? 0.119 : 0.361 },
     );
     lathe.kit.beam(
       lathe.at(a0, glassRadius + 0.04, y0),
@@ -476,8 +480,40 @@ function tents(lathe: Lathe, kit: Kit) {
   }
 }
 
+function avenue(lathe: Lathe, site: OasisSite) {
+  const greens = new Builder(2),
+    stone = new Builder(3);
+  for (let i = 0; i < 22; i++) {
+    const angle = (i * turn) / 22 + 0.209;
+    const [x, , z] = lathe.at(angle, 42.18, 0);
+    const base: Vec = [
+      x,
+      Math.max(site.ground(x, z), lathe.centre[1] + 0.115),
+      z,
+    ];
+    const frame = (mesh: Builder) =>
+      new Block(
+        mesh,
+        base,
+        [-Math.sin(angle), Math.cos(angle)],
+        [Math.cos(angle), Math.sin(angle)],
+      );
+    const plant = frame(stone),
+      leaf = frame(greens);
+    palm(plant, leaf, 0, 0, 187 + i);
+    if (i % 3 !== 1) border(plant, leaf, [1.5, 5.62], 0.11);
+    if (i % 2 === 0) pennant(lathe.kit, plant.at(-2.8, 0, 0), i, 9.78);
+    lathe.kit.glow(plant.at(0.54, -0.56, 0.59), 2, 0.53, 0.24);
+  }
+  return [
+    stone.part("oasis garden court", "track oasis pit paint"),
+    greens.part("oasis arrival palms", "track oasis pit leaves"),
+  ];
+}
+
 export function oasisTowerParts(site: OasisSite): Part[] {
-  const kit = new Kit(new Builder(3));
+  const haze = new Builder(3);
+  const kit = new Kit(new Builder(3), haze);
   const [x = 0, z = 0] = plan.tower.centre;
   const lathe = new Lathe(kit, [x, site.ground(x, z), z]);
   base(lathe, kit);
@@ -485,10 +521,18 @@ export function oasisTowerParts(site: OasisSite): Part[] {
   for (let level = 0; level < floors; level++) {
     const y = lobby + level * storey;
     floorBand(lathe, y);
+    for (let arc = 0; arc < 32; arc++) {
+      const a = (arc * turn) / 32;
+      kit.glow(lathe.at(a, bandRadius + 0.13, y + 0.19), 3.35, 0.125, 1.43);
+    }
     glazing(lathe, y + 0.68, y + storey - 0.55, level);
   }
   floorBand(lathe, roofLevel);
   crown(lathe, kit);
   tents(lathe, kit);
-  return [kit.mesh.part("tower", "track oasis stands")];
+  return [
+    kit.mesh.part("tower", "track oasis stands"),
+    ...avenue(lathe, site),
+    haze.part("oasis tower lighting", "track oasis light haze"),
+  ];
 }

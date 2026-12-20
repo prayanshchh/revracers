@@ -118,6 +118,59 @@ function nearest(list: Station[], at: number[]): Station {
   return best;
 }
 
+const campaigns = [
+  "device red",
+  "flag navy",
+  "watch green",
+  "courier yellow",
+  "energy blue",
+  "crypto navy",
+  "cruise navy",
+  "hashtag navy",
+];
+
+const pitPanels = [
+  plan.pitWall,
+  "cruise navy",
+  "energy blue",
+  "watch green",
+  "white name",
+  "crypto navy",
+  "energy blue",
+  "hashtag navy",
+  "cruise navy",
+  plan.pitWall,
+  "watch green",
+];
+
+function rotation(span: Span, side: Side, start: number, next: string): Span[] {
+  if (span.design === "none" || span.design === "painted blocks") return [span];
+  const count = Math.max(
+    1,
+    Math.round((span.to - span.from) / (side === "left" ? 58 : 47)),
+  );
+  const spanSize = (span.to - span.from) / count;
+  let last = span.design;
+  return Array.from({ length: count }, (_, i) => {
+    const index =
+      (start * 5 + i * 3 + (side === "left" ? 0 : 4)) % campaigns.length;
+    if (i) {
+      let pick = index;
+      while (
+        campaigns[pick] === last ||
+        (i === count - 1 && campaigns[pick] === next)
+      )
+        pick = (pick + 1) % campaigns.length;
+      last = campaigns[pick] ?? span.design;
+    }
+    return {
+      from: span.from + i * spanSize,
+      to: span.from + (i + 1) * spanSize,
+      design: last,
+    };
+  });
+}
+
 function sideSpans(site: OasisSite, side: Side): Span[] {
   const anchors = plan.boards
     .filter((anchor) => anchor.side === side)
@@ -126,10 +179,15 @@ function sideSpans(site: OasisSite, side: Side): Span[] {
       design: anchor.design,
     }))
     .sort((a, b) => a.s - b.s);
-  return anchors.map((anchor, k) => {
+  return anchors.flatMap((anchor, k) => {
     const next = anchors[(k + 1) % anchors.length] ?? anchor;
     const to = next.s > anchor.s ? next.s : next.s + site.length;
-    return { from: anchor.s, to, design: anchor.design };
+    return rotation(
+      { from: anchor.s, to, design: anchor.design },
+      side,
+      k,
+      next.design,
+    );
   });
 }
 
@@ -219,10 +277,13 @@ function boardStrip(
   const { sign } = run;
   const row = rowOf(design);
   const first = builder.count;
+  const reach = Math.max(0.01, end - start);
+  const tiles = Math.max(1, Math.round(reach / boardLength));
   for (const station of rows) {
     const wall = run.lateral(station) - standoff;
     const normal = outward(station, -sign);
-    const u = (sign > 0 ? station.s - start : end - station.s) / boardLength;
+    const u =
+      ((sign > 0 ? station.s - start : end - station.s) * tiles) / reach;
     for (const height of [boardLow, boardHigh])
       builder.vertex(place(station, sign * wall, height), normal, [
         [u, atlasV(row, (height - boardLow) / (boardHigh - boardLow))],
@@ -257,11 +318,15 @@ function boards(
   run: Run,
 ): void {
   const side: Side = run.sign > 0 ? "left" : "right";
-  const spans = sideSpans(site, side);
+  const spans = run.backed ? [] : sideSpans(site, side);
   const rows = runStations(site, run);
+  const panelRun = wrap(run.to - run.from, site.length) / pitPanels.length;
   const gates = postsOf(site, run).map((s) => wrap(s + gateGap, site.length));
   const designOf = (station: Station) => {
-    if (run.backed) return plan.pitWall;
+    if (run.backed) {
+      const index = Math.floor((station.s - run.from) / panelRun);
+      return pitPanels[Math.min(index, pitPanels.length - 1)] ?? plan.pitWall;
+    }
     if (
       gates.some(
         (s) =>

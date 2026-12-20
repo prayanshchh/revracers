@@ -1,5 +1,6 @@
 import { fabricSheet } from "./oasis-pit-fabric.ts";
-import { coreSigns } from "./oasis-pit-signs.ts";
+import { courtyard } from "./oasis-pit-loggia.ts";
+import { coreSigns, graphicFace } from "./oasis-pit-signs.ts";
 import { podium } from "./oasis-pit-podium.ts";
 import {
   type Block,
@@ -764,9 +765,79 @@ function coreBody(block: Block, core: Core, ground: number, index: number) {
     );
 }
 
-function pylon(block: Block, core: Core) {
+function results(b: Block, signs: Block, x: number, z: number) {
+  for (const dx of [-1.314, 1.314])
+    b.box(
+      [x + dx - 0.067, x + dx + 0.067],
+      [z - 0.98, z + 0.98],
+      [1.15, 18],
+      "steel",
+      kinds.metal,
+    );
+  for (let i = 0; i < 6; i++) {
+    const h = 1.41 + i * 2.7;
+    for (const [offset, dir] of [
+      [-0.928, -1],
+      [0.928, 1],
+    ] as const) {
+      const w = z + offset;
+      b.box(
+        [x - 1.185, x + 1.185],
+        [w - 0.034, w + 0.034],
+        [h, h + 2.61],
+        "screen",
+      );
+      for (let j = 0; j < 3; j++) {
+        const a = h + 0.1 + j * 0.82;
+        const from = x - 1.133 * dir,
+          to = x + 1.133 * dir;
+        graphicFace(
+          signs.mesh,
+          [
+            b.at(from, w + 0.05 * dir, a),
+            b.at(to, w + 0.05 * dir, a),
+            b.at(to, w + 0.05 * dir, a + 0.743),
+            b.at(from, w + 0.05 * dir, a + 0.743),
+          ],
+          j === 2 ? "event" : "timing",
+        );
+      }
+    }
+    b.box(
+      [x - 1.39, x + 1.39],
+      [z - 0.984, z + 0.984],
+      [h - 0.09, h],
+      "steel",
+      kinds.metal,
+    );
+    for (let k = 0; k < 4; k++) {
+      const h0 = h + 0.23 + k * 0.606;
+      b.box(
+        [x - 1.329, x - 1.288],
+        [z - 0.724, z + 0.71],
+        [h0, h0 + 0.334],
+        "pylonScreen",
+      );
+      b.box(
+        [x - 1.345, x - 1.323],
+        [z - 0.691, z - 0.42],
+        [h0 + 0.017, h0 + 0.28],
+        k === 0 ? "exitGreen" : "boxLine",
+      );
+      b.box(
+        [x - 1.342, x - 1.327],
+        [z - 0.23, z + 0.35 + 0.22 * Math.sin(i + k)],
+        [h0 + 0.11, h0 + 0.185],
+        "lamp",
+      );
+    }
+  }
+}
+
+function pylon(block: Block, core: Core, signs: Block) {
   const u = core.u1 + plan.ends.north.beyond + 8;
   const w = 2.5;
+  results(block, signs, u, w);
   block.box(
     [u - 1.3, u + 1.3],
     [w - 0.9, w + 0.9],
@@ -973,6 +1044,7 @@ function rearFacade(block: Block, { u0, u1 }: Span) {
       const a = u0 + k * step + 0.55;
       const b = u0 + (k + 1) * step - 0.55;
       const middle = (a + b) / 2;
+      if (!h0) courtyard(block, middle, step, back + 0.34, wall, k);
       profiledLintel(block, a, b, h1 - 0.45);
       arcadeLight(block, middle, back - 1.45, h1 - 0.45);
       const window: [number, number] = [middle - 1.1, middle + 1.1];
@@ -1059,7 +1131,7 @@ export function buildingParts(
       endBlock(block, core, last);
       if (last) {
         coreSigns(block, signs, core, index);
-        pylon(block, core);
+        pylon(block, core, signs);
       }
       return;
     }

@@ -17,6 +17,7 @@ import {
   seatSpots,
 } from "./oasis-stands-main.ts";
 import type { OasisSite } from "./oasis-site.ts";
+import { bleachers } from "./oasis-fanzones.ts";
 import { height } from "./oasis-terrain.ts";
 import { Builder, type Part } from "./training-layout.ts";
 
@@ -25,7 +26,7 @@ type Ground = (x: number, z: number) => number;
 function shapes(ground: Ground) {
   return {
     main: mainShape(plan.main as MainSpec, ground),
-    light: (plan.light as LightSpec[]).map((spec, i) =>
+    light: [...(plan.light as LightSpec[]), ...bleachers].map((spec, i) =>
       lightShape(spec, i, ground),
     ),
   };
@@ -33,7 +34,8 @@ function shapes(ground: Ground) {
 
 export function oasisStandParts(site: OasisSite): Part[] {
   const { main, light } = shapes(site.ground);
-  const kit = new Kit(new Builder(3));
+  const bulbs = new Builder(3);
+  const kit = new Kit(new Builder(3), bulbs);
   const chairs = new Kit(new Builder(3));
   const displays = new Builder(1);
   mainStand(kit, main);
@@ -46,8 +48,11 @@ export function oasisStandParts(site: OasisSite): Part[] {
     lightStand(kit, shape);
     seats(chairs, shape.rows, seatPalette);
   }
-  fanDressing(chairs, main, light);
+  const print = new Builder(1);
+  fanDressing(chairs, main, light, print);
   return [
+    print.part("oasis stand banners", "track oasis pit print"),
+    bulbs.part("oasis stand lighting", "track oasis light haze"),
     displays.part("grandstand displays", "track oasis venue display"),
     kit.mesh.part("grandstands", "track oasis stands"),
     chairs.mesh.part("grandstand seats", "track oasis stands"),

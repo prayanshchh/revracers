@@ -235,7 +235,7 @@ function lampShape(cluster: Cluster = upper): THREE.BufferGeometry {
 }
 
 const lampTint: [number, number, number] = [0.66, 0.78, 1];
-const haloRadius = 4.9;
+const haloRadius = 7.17;
 const haloOffset = new THREE.Matrix4().makeTranslation(0, 1.5, 0.9);
 const beaconOffset = new THREE.Matrix4().makeTranslation(
   0,
@@ -292,8 +292,8 @@ function haloMaterial(glow: THREE.Node<"float">): THREE.Material {
   const aim = normalView.dot(positionViewDirection);
   const strength = smoothstep(-0.12, 0.68, aim);
   const r2 = disc.dot(disc);
-  const core = exp(r2.mul(-23)).mul(0.58);
-  const veil = exp(r2.mul(-5.8)).mul(0.19);
+  const core = exp(r2.mul(-41)).mul(0.87);
+  const veil = exp(r2.mul(-6.64)).mul(0.216);
   material.colorNode = vec3(...haloTint).mul(
     glow.mul(strength).mul(core.add(veil)),
   );
@@ -307,7 +307,7 @@ function beaconMaterial(glow: THREE.Node<"float">): THREE.Material {
 }
 
 const lowerPeak = 30;
-const haloTint: [number, number, number] = [0.39, 0.51, 1];
+const haloTint: [number, number, number] = [0.54, 0.64, 1];
 const beaconPeak = 10;
 
 export const oasisMasts: MastStyle = {

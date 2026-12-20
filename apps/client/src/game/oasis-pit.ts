@@ -1,6 +1,7 @@
 import { pitLaneParts } from "./desert-pitlane.ts";
 import { buildingParts } from "./oasis-pit-building.ts";
 import { garageParts, garageSide, pitLamps } from "./oasis-pit-garages.ts";
+import { lightHaze } from "./oasis-stands-kit.ts";
 import { avenueLights } from "./oasis-surrounds-lamps.ts";
 import { pitGates, speedBoardArt } from "./oasis-pit-gates.ts";
 import { pitBoxes, pitCarpet } from "./oasis-pit-lane.ts";
@@ -30,7 +31,8 @@ export function oasisPitParts(site: OasisSite): Part[] {
   const fronds = new Builder(2);
   const rigLabels = new Builder(3);
   buildingParts(pit, body, fabric, signage);
-  garageParts(pit, body, { garage, interior, signage });
+  const haze = new Builder(3);
+  garageParts(pit, body, { garage, interior, signage, haze });
   paddockParts(pit, body, ground, fronds, signage);
   pitCarpet(site, pit.sign, signage);
   const gates = pitGates(site.list, site.track, site.edges, signage);
@@ -42,11 +44,17 @@ export function oasisPitParts(site: OasisSite): Part[] {
     site.track.pitLane.boxLateral,
     rigLabels,
   );
+  const wallStands = pitWallStands(site.list, site.length, side, signage);
   const avenue = paddockLamps(pit);
+  for (const {
+    head: [x = 0, y = 0, z = 0],
+  } of avenue)
+    lightHaze(haze, [x, y, z], 2.18, 0.65, 0.08);
   site.spots.push(...pitLamps(pit), ...avenue);
   return [
     ...pitLaneParts(site.list, site.track, site.edges),
     avenueLights(avenue),
+    haze.part("oasis pit lighting", "track oasis light haze"),
     body.part("pit building", "track oasis pit paint"),
     fabric.part("pit membranes", "track oasis pit membrane"),
     signage.part("pit signage", "track oasis pit print"),
@@ -59,7 +67,7 @@ export function oasisPitParts(site: OasisSite): Part[] {
       stands: true,
       booms: true,
     }).map(speedBoardArt),
-    pitWallStands(site.list, site.length, side),
+    wallStands,
     gates,
     rigs,
     pitBoxes(site.list, site.length, side, [

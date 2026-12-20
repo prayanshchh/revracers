@@ -32,7 +32,7 @@ const marbleReach = 3.15;
 const sandTone = vec3(0.5, 0.41, 0.28);
 const marbleTone = vec3(0.03, 0.03, 0.028);
 const lineWidth = 1.72;
-const lineDarkening = 0.31;
+const lineDarkening = 0.41;
 const tarTone = vec3(0.045, 0.045, 0.043);
 
 function corner(station: Station): number {
@@ -161,6 +161,13 @@ function rollingWear(pavement: THREE.Texture) {
   const line = uv(1).x;
   const drift = texture(pavement, metres.mul(vec2(0.17, 0.021))).g.sub(0.5);
   const travel = metres.y.mul(0.012);
+  const scouring = texture(pavement, metres.mul(vec2(0.46, 0.048))).g.sub(0.52);
+  const chip = texture(pavement, positionWorld.xy.mul(vec2(1.73, 1.48))).g.sub(
+    0.51,
+  );
+  const glaze = smoothstep(2.31, 0.51, line.abs())
+    .mul(scouring.add(0.45))
+    .mul(0.17);
   const tread = line.add(drift.mul(0.33)).abs().sub(0.85);
   const drag = texture(pavement, vec2(tread.mul(0.85), travel)).r;
   const locks = smoothstep(0.225, 0.09, tread.abs())
@@ -189,10 +196,21 @@ function rollingWear(pavement: THREE.Texture) {
       .mul(0.46)
       .add(rubbed)
       .add(bead.mul(0.42))
-      .add(repair.mul(0.26))
+      .add(repair.mul(0.33))
+      .add(glaze)
       .min(0.78),
-    fade: asphalt.sub(0.5).mul(0.44).add(film.mul(0.24)).add(1),
-    gloss: locks.mul(0.15).add(repair.mul(0.085)).add(bead.mul(0.14)),
+    fade: asphalt
+      .sub(0.5)
+      .mul(0.52)
+      .add(film.mul(0.23))
+      .add(scouring.mul(0.36))
+      .add(chip.mul(0.71))
+      .add(0.988),
+    gloss: locks
+      .mul(0.19)
+      .add(glaze.mul(0.6))
+      .add(repair.mul(0.085))
+      .add(bead.mul(0.14)),
   };
 }
 

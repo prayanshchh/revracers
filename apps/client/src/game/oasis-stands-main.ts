@@ -321,6 +321,13 @@ function aisles(kit: Kit, shape: MainShape) {
     const a = (lo + hi) / 2;
     for (const row of shape.rows) {
       const rise = row.d < walkFront ? lowerRise : upperRise;
+      for (const sign of [-1, 1])
+        kit.beam(
+          local(frame, a + sign * 0.32, row.d + 0.384, row.h + rise * 0.4),
+          local(frame, a + sign * 0.55, row.d + 0.384, row.h + rise * 0.4),
+          0.047,
+          lamp,
+        );
       kit.block(
         local(frame, a, row.d + 0.6, row.h + rise / 4),
         [aisleHalf, rise / 4, 0.2],
@@ -801,6 +808,7 @@ function floodlight(kit: Kit, shape: MainShape, a: number, d: number) {
   const { frame } = shape;
   const hang = roofAt(shape, a, d, -1.0);
   const h = hang[1] - frame.origin[1];
+  kit.glow(local(frame, a, d - 0.48, h - 0.36), 4.4, 1.19, 0.64);
   for (const side of [-0.29, 0.29]) {
     const anchor = roofAt(shape, a + side, d);
     const pin = local(frame, a + side, d, h - 0.21);
@@ -867,7 +875,20 @@ function fittings(kit: Kit, shape: MainShape) {
           frontEdge(shape, a + (next - a) * t) + 0.24,
           -0.48 - Math.sin(t * Math.PI) * 0.27,
         );
-      kit.path([0, 0.25, 0.5, 0.75, 1].map(curve), 0.051, dark);
+      kit.path([0, 0.25, 0.5, 0.75, 1].map(curve), 0.095, {
+        colour: [0.91, 0.867, 0.725],
+        glow: 1.76,
+      });
+      for (const [depth, y] of [
+        [walkFront - 0.126, walkLift + 0.86],
+        [deckFront - 0.16, boxTop + 0.03],
+      ] as const)
+        kit.beam(
+          local(shape.frame, a, depth, y),
+          local(shape.frame, next, depth, y),
+          0.09,
+          lamp,
+        );
       kit.beam(curve(0), roofAt(shape, a, front + 0.24), 0.061, galvanised);
       const mid = (a + next) / 2;
       floodlight(kit, shape, mid, frontEdge(shape, mid) + 1.34);
@@ -934,6 +955,13 @@ function windTower(kit: Kit, shape: MainShape, m: number) {
     [-mastHalf, mastHalf],
   ];
   for (const [x, z] of corners) {
+    kit.beam(
+      at(x * 1.067, z * 1.067, cageFloor),
+      at(x * 1.067, z * 1.067, mastTop + 0.09),
+      0.126,
+      lamp,
+    );
+    kit.glow(at(x, z, mastTop), 2.8, 0.59, 0.16);
     kit.beam(at(x, z, deckTop), at(x, z, mastTop), 0.5, white);
     kit.beam(at(x, z, mastTop), at(x, z, mastTop + 1.1), 0.32, white);
     kit.block(

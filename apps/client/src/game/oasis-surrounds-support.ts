@@ -57,9 +57,9 @@ const pondLift = 0.022;
 const pondRim = 1.8;
 const rimTone: Colour = [0.56, 0.52, 0.44];
 const pondTone: Colour = [0.04, 0.075, 0.06];
-const paintLift = 0.02;
-const crossLift = 0.024;
-const piece = 40;
+const paintLift = 0.072;
+const crossLift = 0.092;
+const piece = 5;
 const sink = 0.3;
 const wallHigh = 2.4;
 const wallThick = 0.3;
@@ -197,6 +197,9 @@ class Boxes {
     const high = seed % 7 === 0 ? 4.4 : 2.9;
     this.put(p, along, base - sink, [l, high + sink, w], tone);
     this.put(p, along, base + high, [l + 0.3, 0.18, w + 0.3], roofGrey);
+    const plant = offset(p, along, l * 0.22, 0);
+    this.put(plant, along, base + high + 0.18, [1.9, 0.37, 1.4], steel);
+    this.put(plant, along, base + high + 0.55, [1.53, 0.07, 1.11], glassDark);
     for (const side of [-1, 1])
       for (let u = -l / 2 + 2; u < l / 2 - 1; u += 3.2)
         this.put(
