@@ -42,14 +42,14 @@ const credits: Credit[] = [
   },
   {
     name: "Copernicus DEM GLO-30",
-    role: "Terrain height around Pearl Oasis",
+    role: "Terrain height around the Bahrain Circuit",
     licence:
       "© DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved",
     url: "https://dataspace.copernicus.eu/explore-data/data-collections/copernicus-contributing-missions/collections-description/COP-DEM",
   },
   {
     name: "Esri, Maxar, Earthstar Geographics and the GIS User Community",
-    role: "Aerial imagery measured for Dune Bay and Pearl Oasis track edges and run-offs",
+    role: "Aerial imagery measured for the Qatar and Bahrain track edges and run-offs",
     licence: "Measurements only, imagery not shipped",
     url: "https://www.esri.com/",
   },

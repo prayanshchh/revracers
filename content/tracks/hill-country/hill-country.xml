@@ -15,7 +15,7 @@
 <section name="Straight Mode Zones"><section name="1"><attnum name="start" unit="m" val="5437.9"/><attnum name="end" unit="m" val="596"/></section><section name="2"><attnum name="start" unit="m" val="2687.9"/><attnum name="end" unit="m" val="3693.9"/></section></section>
 <section name="Sectors"><section name="1"><attnum name="distance from start" unit="m" val="1653"/></section><section name="2"><attnum name="distance from start" unit="m" val="3918"/></section></section>
 <section name="Header">
-<attstr name="name" val="Hill Country Circuit"/>
+<attstr name="name" val="Austin Circuit"/>
 <attstr name="category" val="circuit"/>
 <attnum name="version" val="4"/>
 <attstr name="author" val="generated from content/tracks/hill-country/track.json"/>

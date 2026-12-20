@@ -84,7 +84,7 @@ folder under `content/tracks` has a `SOURCES.md` with the full pipeline.
   track XML, circuit map and racing-line data) are made available under the
   [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/). The rendered
   scenery is a Produced Work and keeps the attribution above.
-- [Pearl Oasis](content/tracks/pearl-oasis/SOURCES.md) uses track edges and
+- [Bahrain Circuit](content/tracks/pearl-oasis/SOURCES.md) uses track edges and
   run-offs measured from aerial imagery (Source: Esri, Maxar, Earthstar
   Geographics, and the GIS User Community; only the measurements are in the
   repo), original painted designs and a stylised skyline. Its land comes from
@@ -94,7 +94,7 @@ folder under `content/tracks` has a `SOURCES.md` with the full pipeline.
 - Elevation: U.S. Geological Survey 3D Elevation Program, public domain.
 - Aerial imagery: USGS National Agriculture Imagery Program and The National
   Map, public domain.
-- Dune Bay track edges and run-off spans: measured from aerial imagery
+- Qatar Circuit track edges and run-off spans: measured from aerial imagery
   (Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community).
   Only the measured lines and masks are in the repo, not the imagery.
 - Surface textures and skies: [Poly Haven](https://polyhaven.com/), CC0 1.0.

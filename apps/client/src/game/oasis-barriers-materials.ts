@@ -53,7 +53,7 @@ function panelPrint() {
     ctx.fillStyle = i > 15 ? "#ffcb33" : "#f8f8f6";
     ctx.font = i < 16 ? "900 160px sans-serif" : "bold 83px monospace";
     ctx.fillText(
-      ["300", "PEARL", "OASIS"][i - 15] ?? String(i + 1).padStart(2, "0"),
+      ["300", "SAKHIR", "BAHRAIN"][i - 15] ?? String(i + 1).padStart(2, "0"),
       i < 15 ? 335 : 256,
       y + 102,
       436,

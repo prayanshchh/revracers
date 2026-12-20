@@ -15,7 +15,7 @@
 <section name="Straight Mode Zones"><section name="1"><attnum name="start" unit="m" val="5251"/><attnum name="end" unit="m" val="689.5"/></section></section>
 <section name="Sectors"><section name="1"><attnum name="distance from start" unit="m" val="1809.397"/></section><section name="2"><attnum name="distance from start" unit="m" val="3618.793"/></section></section>
 <section name="Header">
-<attstr name="name" val="Dune Bay Circuit"/>
+<attstr name="name" val="Qatar Circuit"/>
 <attstr name="category" val="circuit"/>
 <attnum name="version" val="4"/>
 <attstr name="author" val="generated from content/tracks/dune-bay/track.json"/>

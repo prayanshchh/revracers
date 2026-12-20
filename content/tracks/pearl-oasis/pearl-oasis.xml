@@ -12,7 +12,7 @@
 <section name="Straight Mode Zones"><section name="1"><attnum name="start" unit="m" val="1101.5"/><attnum name="end" unit="m" val="1428.1"/></section><section name="2"><attnum name="start" unit="m" val="3023.9"/><attnum name="end" unit="m" val="3359"/></section><section name="3"><attnum name="start" unit="m" val="4329.2"/><attnum name="end" unit="m" val="4839.1"/></section><section name="4"><attnum name="start" unit="m" val="5169.2"/><attnum name="end" unit="m" val="640.1"/></section></section>
 <section name="Sectors"><section name="1"><attnum name="distance from start" unit="m" val="1795.8"/></section><section name="2"><attnum name="distance from start" unit="m" val="3999.7"/></section></section>
 <section name="Header">
-<attstr name="name" val="Pearl Oasis Circuit"/>
+<attstr name="name" val="Bahrain Circuit"/>
 <attstr name="category" val="circuit"/>
 <attnum name="version" val="4"/>
 <attstr name="author" val="generated from content/tracks/pearl-oasis/track.json"/>

@@ -506,7 +506,7 @@ def build(root):
     at = {turn["number"]: turn["distance"] for turn in turns}
     track = {
         "id": root.name,
-        "name": "Neon Boulevard Circuit",
+        "name": "Las Vegas Circuit",
         "length": round(length, 3),
         "width": DEFAULT_WIDTH,
         "runoff": BORDER,

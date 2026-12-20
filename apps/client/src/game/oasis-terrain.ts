@@ -407,7 +407,7 @@ export function useTerrain(data: TerrainData): void {
 }
 
 function loaded(): Field {
-  if (!field) throw new Error("Pearl Oasis terrain is not loaded");
+  if (!field) throw new Error("Bahrain terrain is not loaded");
   return field;
 }
 

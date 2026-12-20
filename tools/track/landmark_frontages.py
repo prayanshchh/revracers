@@ -122,7 +122,7 @@ def paddock(parts, site):
         face.panes(22.6, z, z + 2.77, 1.84, 0.34, GRAPHITE)
         face.bar(0, 0.78, z + 2.94, 24.8, 1.8, 0.3, IVORY)
     face.bar(0, 0.2, 14.44, 24.2, 0.69, 1.77, GRAPHITE)
-    face.lettering(site.write, "HILL COUNTRY   /   PADDOCK CLUB", 0, 0.58, 13.92, 1.02)
+    face.lettering(site.write, "AUSTIN   /   PADDOCK CLUB", 0, 0.58, 13.92, 1.02)
     face.bar(0, 0.51, 15.27, 24.2, 0.13, 0.19, RUBY)
     for i in range(52):
         s = start + 7 * i
@@ -170,7 +170,7 @@ def grandstand(parts, site):
             balcony.bar(x, -0.31, 18.74, 0.12, 0.72, 1.39, ALLOY)
         balcony.bar(0, -0.06, 19.47, width, 0.5, 0.13, IVORY)
         if k % 3 == 1:
-            balcony.lettering(site.write, "HILL COUNTRY", 0, 0.26, 17.17, 0.64)
+            balcony.lettering(site.write, "AUSTIN", 0, 0.26, 17.17, 0.64)
         for j in (-1, 1):
             foot = line.at(middle + j * width * 0.5, -47.4, 19.65)
             ridge = line.at(middle + j * width * 0.5, -29.5, 23.08)
@@ -188,7 +188,7 @@ def grandstand(parts, site):
         face.bar(0, 0.08, 9.92, 12.7, 0.22, 19.8, IVORY)
         face.bar(0, 0.22, 13.65, 10.3, 0.25, 6.9, GRAPHITE)
         face.bar(0, 0.32, 10.18, 10.3, 0.12, 0.28, RUBY)
-        face.lettering(site.write, "HILL COUNTRY", 0, 0.4, 13.81, 1.24)
+        face.lettering(site.write, "AUSTIN", 0, 0.4, 13.81, 1.24)
         face.lettering(site.write, "CIRCUIT", 0, 0.4, 11.69, 1.18, RUBY, "montserrat")
         for j in (-1, 1):
             face.bar(j * 5.9, 0.18, 10, 0.24, 0.26, 20, ALLOY)

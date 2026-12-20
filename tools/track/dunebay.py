@@ -337,7 +337,7 @@ def build(root):
     turns = numbered(kappa, step)
     track = {
         "id": root.name,
-        "name": "Dune Bay Circuit",
+        "name": "Qatar Circuit",
         "length": round(length, 3),
         "width": WIDTH,
         "runoff": surface["runoff"],

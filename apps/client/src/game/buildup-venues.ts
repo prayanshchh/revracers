@@ -41,7 +41,7 @@ const hillZones: [number, number, number] = [880, 0, -230];
 const hillTurns: [number, number, number] = [800, 30, -60];
 
 const hillCountry: BuildUpVenue = {
-  event: "Hill Country Grand Prix 2026",
+  event: "Austin Race Weekend 2026",
   place: "Austin - USA",
   city: "Austin",
   turns: 20,
@@ -108,7 +108,7 @@ const boulevardWeather: Shot = {
 };
 
 const neonBoulevard: BuildUpVenue = {
-  event: "Neon Boulevard Grand Prix 2026",
+  event: "Las Vegas Race Weekend 2026",
   place: "Las Vegas - USA",
   city: "Las Vegas",
   turns: 17,
@@ -162,7 +162,7 @@ const duneCentre: [number, number, number] = [404, 0, -160];
 const duneTurns: [number, number, number] = [404, 20, -160];
 
 const duneBay: BuildUpVenue = {
-  event: "Dune Bay Grand Prix 2026",
+  event: "Qatar Race Weekend 2026",
   place: "Lusail - Qatar",
   city: "Lusail",
   turns: 16,
@@ -220,7 +220,7 @@ const duneBay: BuildUpVenue = {
 
 const oasisCentre: [number, number, number] = [370, 8, 112];
 const pearlOasis: BuildUpVenue = {
-  event: "Pearl Oasis Grand Prix 2026",
+  event: "Bahrain Race Weekend 2026",
   place: "Sakhir - Bahrain",
   city: "Sakhir",
   turns: 15,

@@ -140,7 +140,7 @@ def painted_blocks(fonts):
 
 def hashtag_navy(fonts):
     def one(image, left, width):
-        word(image, "#PEARLOASISGP", font(fonts, "montserrat", 240, 800), "#ffffff", (left + width / 2, 128), 104, 0.92, 2, 0.12, room=940)
+        word(image, "#BAHRAIN26", font(fonts, "montserrat", 240, 800), "#ffffff", (left + width / 2, 128), 104, 0.92, 2, 0.12, room=940)
     return tiled("#11183a", one, 2)
 
 
@@ -221,7 +221,7 @@ def screen(fonts):
     grid = ((x % 4) < 3) & ((y % 4) < 3)
     image = np.where(grid[..., None], tone, image)
     panel = Image.fromarray(np.uint8(np.clip(image, 0, 1) * 255), "RGB")
-    word(panel, "PEARL OASIS GRAND PRIX", font(fonts, "montserrat", 240, 800), "#ffffff", (1024, 128), 80, 1.0, 8)
+    word(panel, "BAHRAIN RACE WEEKEND", font(fonts, "montserrat", 240, 800), "#ffffff", (1024, 128), 80, 1.0, 8)
     return panel
 
 

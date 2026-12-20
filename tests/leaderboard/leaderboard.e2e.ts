@@ -31,7 +31,7 @@ test("the leaderboard ranks every driver at each circuit and marks your own lap"
 
   const title = page.locator(".board-tabs .tab.active");
   const mine = page.locator(".board-table tr.you");
-  await expect(title).toHaveText("Hill Country Circuit");
+  await expect(title).toHaveText("Austin Circuit");
   await expect(mine).toHaveCount(1);
   await expect(mine).toContainText("1:01.222");
   await expect(mine).toContainText("+0.111");
@@ -40,17 +40,17 @@ test("the leaderboard ranks every driver at each circuit and marks your own lap"
   await expect(page.locator(".records-stats")).toContainText("1:01.222");
 
   await page.keyboard.press("e");
-  await expect(title).toHaveText("Neon Boulevard Circuit");
+  await expect(title).toHaveText("Las Vegas Circuit");
   await expect(mine).toContainText("1:11.333");
   await expect(page.locator(".board-table")).not.toContainText("Quillon");
 
   await page.keyboard.press("e");
-  await expect(title).toHaveText("Dune Bay Circuit");
+  await expect(title).toHaveText("Qatar Circuit");
   await expect(page.locator(".records-body")).not.toContainText("Loading");
   await expect(mine).toHaveCount(0);
 
   await page.keyboard.press("e");
-  await expect(title).toHaveText("Pearl Oasis Circuit");
+  await expect(title).toHaveText("Bahrain Circuit");
   await expect(mine).toContainText("1:33.444");
   await expect(page.locator(".board-table")).not.toContainText("Quillon");
 

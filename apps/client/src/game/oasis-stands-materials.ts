@@ -133,8 +133,8 @@ function raceBoard(look: OasisLook) {
   pen.fillText("REVRACERS", 62, 98);
   pen.fillStyle = "#53d4cb";
   pen.font = "800 70px sans-serif";
-  pen.fillText("PEARL", 60, 275);
-  pen.fillText("OASIS", 60, 348);
+  pen.fillText("BAHRAIN", 60, 275);
+  pen.fillText("CIRCUIT", 60, 348);
   pen.fillStyle = "#ecf2f5";
   pen.font = "bold 35px monospace";
   pen.fillText("5.412 KM    15 TURNS", 64, 450);

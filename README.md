@@ -9,11 +9,11 @@
 
 [Speed Dreams](https://www.speed-dreams.net/) physics compiled to WebAssembly · three.js WebGPU graphics · 22-car AI field · weather · strategy · race control
 
-![Side by side through Turn 2 at night on Neon Boulevard](docs/readme/hero.jpg)
+![Side by side through Turn 2 at night in Las Vegas](docs/readme/hero.jpg)
 
 ### Watch the trailer
 
-[![RevRacers trailer: wheel-to-wheel at Hill Country](docs/readme/trailer.jpg)](https://revracers.com/intro/trailer.mp4)
+[![RevRacers trailer: wheel-to-wheel at Austin](docs/readme/trailer.jpg)](https://revracers.com/intro/trailer.mp4)
 
 **[Play now at revracers.com](https://revracers.com)**
 
@@ -39,26 +39,26 @@ RevRacers is an independent project and is not endorsed by the Speed Dreams team
 - **Flashback and replays.** Rewind a mistake, watch an instant replay, and get a reel of your overtakes when you win.
 - **Your phone as a wheel.** Press <kbd>P</kbd>, scan the QR code and tilt to steer. No app, no install; it connects over WebRTC on your local network with about one frame of delay.
 - **Driver profiles.** No sign-in: each browser keeps its own driver. Team choice, personal bests, sector times and lap history.
-- **Eleven fictional teams** with their own cars, liveries and drivers, on four full-scale circuits built from OpenStreetMap and elevation data: Hill Country, Neon Boulevard, Dune Bay and Pearl Oasis.
+- **Eleven fictional teams** with their own cars, liveries and drivers, on four full-scale circuits built from OpenStreetMap and elevation data: Austin, Las Vegas, Qatar and Bahrain.
 
 ## Gallery
 
 <table>
   <tr>
-    <td><img src="docs/readme/racing.jpg" alt="Racing at night on Neon Boulevard with the race HUD"></td>
-    <td><img src="docs/readme/onboard.jpg" alt="Onboard under the floodlights at Dune Bay"></td>
+    <td><img src="docs/readme/racing.jpg" alt="Racing at night in Las Vegas with the race HUD"></td>
+    <td><img src="docs/readme/onboard.jpg" alt="Onboard under the floodlights in Qatar"></td>
   </tr>
   <tr>
-    <td><img src="docs/readme/overtake.jpg" alt="Wheel to wheel at 235 km/h through the fast left-hander on Neon Boulevard"></td>
-    <td><img src="docs/readme/start.jpg" alt="Lights out, the field streams down the main straight at Neon Boulevard"></td>
+    <td><img src="docs/readme/overtake.jpg" alt="Wheel to wheel at 235 km/h through the fast left-hander in Las Vegas"></td>
+    <td><img src="docs/readme/start.jpg" alt="Lights out, the field streams down the main straight in Las Vegas"></td>
   </tr>
   <tr>
-    <td><img src="docs/readme/rain.jpg" alt="Heavy rain and spray as the field climbs to Turn 1 at Hill Country"></td>
-    <td><img src="docs/readme/pitstop.jpg" alt="A full pit crew changes tyres at Hill Country"></td>
+    <td><img src="docs/readme/rain.jpg" alt="Heavy rain and spray as the field climbs to Turn 1 in Austin"></td>
+    <td><img src="docs/readme/pitstop.jpg" alt="A full pit crew changes tyres in Austin"></td>
   </tr>
   <tr>
-    <td><img src="docs/readme/dune.jpg" alt="The first lap into Turn 1 at Dune Bay"></td>
-    <td><img src="docs/readme/circuits.jpg" alt="Choosing between Hill Country, Neon Boulevard and Dune Bay"></td>
+    <td><img src="docs/readme/dune.jpg" alt="The first lap into Turn 1 in Qatar"></td>
+    <td><img src="docs/readme/circuits.jpg" alt="Choosing between Austin, Las Vegas and Qatar"></td>
   </tr>
 </table>
 

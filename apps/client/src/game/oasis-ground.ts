@@ -108,7 +108,7 @@ export async function buildOasisCircuit(
       special: merged<THREE.Material>([
         {
           "track stand lights": downlightMaterial(),
-          "track dune screens": clubScreens(track, "PEARL OASIS"),
+          "track dune screens": clubScreens(track, "BAHRAIN"),
           "track dune trim": duneTrim(),
         },
         ...areas.map((area) => area.special),

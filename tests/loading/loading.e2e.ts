@@ -213,7 +213,7 @@ test.describe("loading progress", () => {
       const samples = await page.evaluate(() => window.loadSamples);
 
       const circuit = samples.filter((sample) =>
-        sample.label.startsWith("Loading Hill Country"),
+        sample.label.startsWith("Loading Austin"),
       );
       const values = circuit.map((sample) => sample.value);
       expect(values).toEqual(values.toSorted((a, b) => a - b));

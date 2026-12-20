@@ -646,7 +646,7 @@ def main():
     ground_height = Ground(Terrain(root / "source" / "dem.png", osm, GROUND_SMOOTHING), points, n, width, camber, centre, extents)
     track = {
         "id": "hill-country",
-        "name": "Hill Country Circuit",
+        "name": "Austin Circuit",
         "length": round(length, 3),
         "width": NOMINAL_WIDTH,
         "runoff": RUNOFF_WIDTH,

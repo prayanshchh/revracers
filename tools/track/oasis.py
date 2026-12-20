@@ -511,7 +511,7 @@ def build(root):
     ]
     track = {
         "id": root.name,
-        "name": "Pearl Oasis Circuit",
+        "name": "Bahrain Circuit",
         "length": round(length, 3),
         "width": WIDTH,
         "runoff": RUNOFF,

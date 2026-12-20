@@ -124,7 +124,7 @@ function board(
   ctx.restore();
 }
 
-export function clubScreens(track: StreetTrack, name = "DUNE BAY") {
+export function clubScreens(track: StreetTrack, name = "QATAR") {
   const canvas = document.createElement("canvas");
   canvas.width = 1024;
   canvas.height = 768;

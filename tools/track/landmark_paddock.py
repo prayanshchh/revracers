@@ -282,7 +282,7 @@ def zip_tower(parts, line, ground, write):
         front.bar(0, 4.28, 3.35, 8.74, 0.18, 0.74, RED)
         front.bar(0, 4.32, 2.99, 8.78, 0.21, 0.08, WHITE)
         front.bar(0, 4.02, 0.23, 8.1, 0.14, 0.4, WHITE)
-        front.lettering(write, "HILL COUNTRY", 0, 4.39, 3.11, 0.49)
+        front.lettering(write, "AUSTIN", 0, 4.39, 3.11, 0.49)
         for x in (-3.76, 3.76):
             steel.beam(front.at(x, 3.76, 0.0), front.at(x * .54, 2.1, -3.3), 0.23, FRAME)
             front.bar(x, 3.75, 1.85, 0.12, 0.12, 3.54, FRAME)
@@ -582,7 +582,7 @@ def trackside_suites(parts, line, ground, write, spec, label):
     face.bar(0, front + 0.26, 0.88, length, 0.25, 0.39, srgb("#b5142c"))
     words = max(1, round(length / SUITES_WORD_EVERY))
     for x in np.linspace(-half, half, words + 2)[1:-1]:
-        face.lettering(write, "HILL COUNTRY    /    CLUB", x, front + 0.9, roof - 0.56, 0.42)
+        face.lettering(write, "AUSTIN    /    CLUB", x, front + 0.9, roof - 0.56, 0.42)
     for a in np.linspace(-half, half, words + 2)[1:-1]:
         write(paint, "REVRACERS", "barlow", 0.5, at(a, front + 0.04, spandrel + 0.15) - right * 1.8, right, UP, n, srgb("#c8102e"))
     parts.footprint(label, [at(a, b, 0.0)[:2] for a, b in ring[:-1]])

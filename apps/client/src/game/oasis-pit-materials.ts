@@ -415,7 +415,7 @@ function clockGraphics(ink: CanvasRenderingContext2D, text: PrintWords) {
   mark(-2.5, 0, 34, 7);
   ink.fillStyle = "#15252b";
   ink.fillRect(36, 1710, 952, 64);
-  text("PEARL OASIS", 257, 1742, 370, "800 37px sans-serif", "#f0ece1");
+  text("BAHRAIN", 257, 1742, 370, "800 37px sans-serif", "#f0ece1");
   text("PIT LANE", 759, 1742, 350, "800 37px sans-serif", "#83dfa3");
 }
 
@@ -542,7 +542,7 @@ function pitPrintedArt() {
   ink.lineTo(1024, 768);
   ink.lineTo(668, 768);
   ink.fill();
-  text("PEARL OASIS", 405, 615, 614, "800 85px sans-serif", "#f5eddd");
+  text("BAHRAIN", 405, 615, 614, "800 85px sans-serif", "#f5eddd");
   text("G R A N D  P R I X", 405, 685, 480, "700 32px sans-serif", "#7ce0e5");
   ink.strokeStyle = "#82d6da";
   ink.lineWidth = 8;
@@ -554,7 +554,7 @@ function pitPrintedArt() {
   ink.fillRect(0, 768, 1024, 256);
   ink.fillStyle = "#147892";
   ink.fillRect(0, 768, 1024, 45);
-  text("PEARL OASIS CIRCUIT", 512, 792, 936, "800 31px sans-serif", "#ebf7fa");
+  text("BAHRAIN CIRCUIT", 512, 792, 936, "800 31px sans-serif", "#ebf7fa");
   dataScreens(ink, text);
 
   laneGraphics(ink, text);

@@ -1,4 +1,4 @@
-# Neon Boulevard Circuit
+# Las Vegas Circuit
 
 The layout starts with [OpenStreetMap relation 16696508](https://www.openstreetmap.org/relation/16696508).
 The street network, building outlines, water and attraction locations in

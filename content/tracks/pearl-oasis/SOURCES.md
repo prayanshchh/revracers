@@ -1,4 +1,4 @@
-# Pearl Oasis Circuit
+# Bahrain Circuit
 
 A floodlit desert circuit near Sakhir, Bahrain, generated from open data by the
 tools in `tools/track`. The lap, the walls, the pit lane and the buildings

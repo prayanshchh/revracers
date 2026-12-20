@@ -12,7 +12,7 @@
 <section name="Straight Mode Zones"><section name="1"><attnum name="start" unit="m" val="760"/><attnum name="end" unit="m" val="1560"/></section><section name="2"><attnum name="start" unit="m" val="3330"/><attnum name="end" unit="m" val="5120"/></section></section>
 <section name="Sectors"><section name="1"><attnum name="distance from start" unit="m" val="1699.3"/></section><section name="2"><attnum name="distance from start" unit="m" val="3382.8"/></section></section>
 <section name="Header">
-<attstr name="name" val="Neon Boulevard Circuit"/>
+<attstr name="name" val="Las Vegas Circuit"/>
 <attstr name="category" val="circuit"/>
 <attnum name="version" val="4"/>
 <attstr name="author" val="generated from content/tracks/neon-boulevard/track.json"/>
