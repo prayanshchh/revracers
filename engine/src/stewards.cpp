@@ -43,6 +43,7 @@ const double startDecisionDelay = 14.0;
 const double tyreEdgeTolerance = 0.03;
 const double offConfirm = 0.04;
 const double onConfirm = 0.3;
+const double pitExitReach = 300.0;
 const double settleTime = 3.0;
 const double lostControlSlip = 0.35;
 const double spinSlip = 0.5;
@@ -249,6 +250,8 @@ struct Car
     int lastBin = -1;
     int lastBinLap = -1000;
     Visit visit;
+    bool pitExit = false;
+    double pitExitFrom = 0;
     bool blue = false;
     int blueBy = -1;
     double blueDistance = 0;
@@ -483,25 +486,36 @@ bool inLaneAt(tCarElt *car)
     return sdAiInPitLaneAt(car->_distFromStartLine, car->_trkPos.toMiddle);
 }
 
-bool wheelsOff(int i)
+int wheelBeyond(int i, int w)
 {
     tCarElt *car = ReInfo->s->cars[i];
     tCar *sim = &SimCarTable[i];
+    tTrkLocPos pos;
+    RtTrackGlobal2Local(car->_trkPos.seg, sim->wheel[w].pos.x, sim->wheel[w].pos.y, &pos, TR_LPOS_MAIN);
+    double along = pos.seg->lgfromstart + (pos.seg->type == TR_STR ? pos.toStart : pos.toStart * pos.seg->radius);
+    double left = 0, right = 0;
+    if (!sdAiTrackEdges(along, &left, &right))
+        return -1;
+    double half = car->_tireWidth(w) / 2;
+    double lateral = pos.toMiddle;
+    bool beyondLeft = lateral - half > left + tyreEdgeTolerance;
+    bool beyondRight = lateral + half < right - tyreEdgeTolerance;
+    return beyondLeft || beyondRight ? 1 : 0;
+}
+
+bool wheelsOff(int i)
+{
     for (int w = 0; w < 4; w++)
-    {
-        tTrkLocPos pos;
-        RtTrackGlobal2Local(car->_trkPos.seg, sim->wheel[w].pos.x, sim->wheel[w].pos.y, &pos, TR_LPOS_MAIN);
-        double along = pos.seg->lgfromstart + (pos.seg->type == TR_STR ? pos.toStart : pos.toStart * pos.seg->radius);
-        double left = 0, right = 0;
-        if (!sdAiTrackEdges(along, &left, &right))
+        if (wheelBeyond(i, w) != 1)
             return false;
-        double half = car->_tireWidth(w) / 2;
-        double lateral = pos.toMiddle;
-        bool beyondLeft = lateral - half > left + tyreEdgeTolerance;
-        bool beyondRight = lateral + half < right - tyreEdgeTolerance;
-        if (!beyondLeft && !beyondRight)
+    return true;
+}
+
+bool wheelsOn(int i)
+{
+    for (int w = 0; w < 4; w++)
+        if (wheelBeyond(i, w) == 1)
             return false;
-    }
     return true;
 }
 
@@ -1199,11 +1213,27 @@ void settle(tSituation *s, int i)
         decide(i, O_TRACK_LIMITS, P_TIME5, 0, -1, ex.distance, trackLimitDecisionDelay, 0);
 }
 
+void followPitExit(int i, tCarElt *car, bool lane)
+{
+    Car &c = cars[i];
+    if (lane)
+    {
+        c.pitExit = true;
+        c.pitExitFrom = car->_distFromStartLine;
+        return;
+    }
+    double past = wrap(car->_distFromStartLine - c.pitExitFrom);
+    if (c.pitExit && (wheelsOn(i) || (past > pitExitReach && past < length / 2)))
+        c.pitExit = false;
+}
+
 void trackLimits(tSituation *s, int i, double dt)
 {
     Car &c = cars[i];
     tCarElt *car = s->cars[i];
-    bool eligible = now > 0 && racing(i) && !inLaneAt(car) && !c.visit.inLane;
+    bool lane = inLaneAt(car) || c.visit.inLane;
+    followPitExit(i, car, lane);
+    bool eligible = now > 0 && racing(i) && !lane && !c.pitExit;
     bool off = eligible && wheelsOff(i);
     if (c.ex.active)
         c.ex.maxSlip = std::max(c.ex.maxSlip, fabs(latest(c).slip));
