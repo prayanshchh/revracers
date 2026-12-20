@@ -48,8 +48,10 @@ export function oasisStandParts(site: OasisSite): Part[] {
     lightStand(kit, shape);
     seats(chairs, shape.rows, seatPalette);
   }
-  fanDressing(chairs, main, light);
+  const print = new Builder(1);
+  fanDressing(chairs, main, light, print);
   return [
+    print.part("oasis stand banners", "track oasis pit print"),
     bulbs.part("oasis stand lighting", "track oasis light haze"),
     displays.part("grandstand displays", "track oasis venue display"),
     kit.mesh.part("grandstands", "track oasis stands"),

@@ -145,7 +145,13 @@ function bench(block: Block, u: number, w: number) {
   }
 }
 
-function palm(block: Block, leaves: Block, u: number, w: number, seed: number) {
+export function palm(
+  block: Block,
+  leaves: Block,
+  u: number,
+  w: number,
+  seed: number,
+) {
   const height = 6.5 + hashed(seed) * 2.2;
   block.drum([u, w], [0, height], [0.32, 0.24], "trunk", kinds.bark);
   for (let h = 0.5; h < height - 0.3; h += 0.32)

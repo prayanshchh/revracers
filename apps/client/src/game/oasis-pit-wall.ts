@@ -1,6 +1,7 @@
 import { Kit, lane, teamFinish, teamStops } from "./oasis-pit-kit.ts";
 import type { PitSide } from "./street-pit.ts";
-import type { Part, Station } from "./training-layout.ts";
+import { graphicFace } from "./oasis-pit-signs.ts";
+import type { Builder, Part, Station } from "./training-layout.ts";
 
 const { stand } = lane;
 
@@ -155,10 +156,72 @@ function roof(
   );
 }
 
+function cladding(kit: Kit, signs: Builder, s: number, l: number, bay: number) {
+  const print = (
+    from: number,
+    to: number,
+    h: number,
+    top: number,
+    w: number,
+    art: "event" | "timing",
+  ) => {
+    graphicFace(
+      signs,
+      [
+        kit.point([from, w, h]),
+        kit.point([to, w, h]),
+        kit.point([to, w, top]),
+        kit.point([from, w, top]),
+      ],
+      art,
+    );
+  };
+  for (const dir of [-1, 1]) {
+    const u = s + dir * 2.403;
+    kit.slab(
+      [u - 0.91, u + 0.91],
+      [l + 0.043, l + 0.094],
+      [0.119, 0.754],
+      "pylon",
+    );
+    print(u - 0.85, u + 0.85, 0.173, 0.702, l + 0.101, "timing");
+    kit.slab(
+      [s + dir * 3.572 - 0.062, s + dir * 3.572 + 0.062],
+      [l + 0.06, l + 0.21],
+      [0.12, 3.18],
+      "white",
+    );
+    for (let j = 0; j < 3; j++)
+      kit.beam(
+        [u + 0.18 * j, l, stand.roof + 0.21],
+        [u + 0.18 * j, l, stand.roof + 1.46 + j * 0.21],
+        0.029,
+        "steel",
+      );
+  }
+  print(s - 1.4, s + 1.4, 0.114, 0.781, l + 0.027, "event");
+  const z = l + stand.overhang;
+  kit.slab(
+    [s - 1.54, s + 1.54],
+    [z - 0.024, z + 0.079],
+    [stand.roof - 0.327, stand.roof + 0.444],
+    teamFinish(bay, 0.19),
+  );
+  print(
+    s - 1.44,
+    s + 1.44,
+    stand.roof - 0.256,
+    stand.roof + 0.38,
+    z + 0.088,
+    "event",
+  );
+}
+
 export function pitWallStands(
   list: Station[],
   length: number,
   side: PitSide,
+  signs: Builder,
 ): Part {
   const kit = new Kit(list, length, side.sign ?? 1);
   const l0 = side.wall + stand.back;
@@ -179,6 +242,7 @@ export function pitWallStands(
     pitRail(kit, centre, l1, bay);
     frame(kit, s, [l0, l1]);
     roof(kit, s, [l0, l1], bay);
+    cladding(kit, signs, centre, l1, bay);
   }
   return kit.out.part("pit wall stands", "track oasis pit paint");
 }

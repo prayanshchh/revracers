@@ -11,6 +11,10 @@ import {
   underside,
   white,
 } from "./oasis-stands-paint.ts";
+import { palm } from "./oasis-pit-paddock.ts";
+import { Block } from "./oasis-pit-plan.ts";
+import { border } from "./oasis-pit-gardens.ts";
+import { pennant } from "./oasis-stands-fans.ts";
 import type { OasisSite } from "./oasis-site.ts";
 import { Builder, type Part } from "./training-layout.ts";
 
@@ -476,6 +480,37 @@ function tents(lathe: Lathe, kit: Kit) {
   }
 }
 
+function avenue(lathe: Lathe, site: OasisSite) {
+  const greens = new Builder(2),
+    stone = new Builder(3);
+  for (let i = 0; i < 22; i++) {
+    const angle = (i * turn) / 22 + 0.209;
+    const [x, , z] = lathe.at(angle, 42.18, 0);
+    const base: Vec = [
+      x,
+      Math.max(site.ground(x, z), lathe.centre[1] + 0.115),
+      z,
+    ];
+    const frame = (mesh: Builder) =>
+      new Block(
+        mesh,
+        base,
+        [-Math.sin(angle), Math.cos(angle)],
+        [Math.cos(angle), Math.sin(angle)],
+      );
+    const plant = frame(stone),
+      leaf = frame(greens);
+    palm(plant, leaf, 0, 0, 187 + i);
+    if (i % 3 !== 1) border(plant, leaf, [1.5, 5.62], 0.11);
+    if (i % 2 === 0) pennant(lathe.kit, plant.at(-2.8, 0, 0), i, 9.78);
+    lathe.kit.glow(plant.at(0.54, -0.56, 0.59), 2, 0.53, 0.24);
+  }
+  return [
+    stone.part("oasis garden court", "track oasis pit paint"),
+    greens.part("oasis arrival palms", "track oasis pit leaves"),
+  ];
+}
+
 export function oasisTowerParts(site: OasisSite): Part[] {
   const haze = new Builder(3);
   const kit = new Kit(new Builder(3), haze);
@@ -497,6 +532,7 @@ export function oasisTowerParts(site: OasisSite): Part[] {
   tents(lathe, kit);
   return [
     kit.mesh.part("tower", "track oasis stands"),
+    ...avenue(lathe, site),
     haze.part("oasis tower lighting", "track oasis light haze"),
   ];
 }

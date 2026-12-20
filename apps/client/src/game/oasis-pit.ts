@@ -44,6 +44,7 @@ export function oasisPitParts(site: OasisSite): Part[] {
     site.track.pitLane.boxLateral,
     rigLabels,
   );
+  const wallStands = pitWallStands(site.list, site.length, side, signage);
   const avenue = paddockLamps(pit);
   for (const {
     head: [x = 0, y = 0, z = 0],
@@ -66,7 +67,7 @@ export function oasisPitParts(site: OasisSite): Part[] {
       stands: true,
       booms: true,
     }).map(speedBoardArt),
-    pitWallStands(site.list, site.length, side),
+    wallStands,
     gates,
     rigs,
     pitBoxes(site.list, site.length, side, [
