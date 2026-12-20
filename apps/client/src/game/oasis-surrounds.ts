@@ -1,4 +1,5 @@
 import type { LampSpot } from "./desert-lamps.ts";
+import { hospitality } from "./oasis-festival.ts";
 import { services } from "./oasis-services.ts";
 import { lotParts } from "./desert-lots.ts";
 import { pavingParts } from "./desert-paving.ts";
@@ -34,11 +35,16 @@ export function oasisSurroundParts(site: OasisSite): Part[] {
     (Math.min(...zs) + Math.max(...zs)) / 2,
   ];
   const base = list[0]?.y ?? 0;
-  const lots = lotParts(venue.lots ?? [], base, lotLamps);
+  const grounds = venue.lots ?? [];
+  const lots = [
+    ...lotParts(grounds.slice(0, 2), base, lotLamps),
+    ...lotParts(grounds.slice(2).reverse(), base, lotLamps),
+  ];
   return [
     ...oasisBuildings(venue.buildings, ground),
     oasisRaceways(extra.raceways ?? [], ground),
     ...oasisSupport(extra.support, ground),
+    hospitality(site, extra.support),
     ...oasisPonds(extra.ponds ?? [], ground),
     oasisGroundDetail(list, ground),
     ...lots,
