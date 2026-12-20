@@ -130,6 +130,13 @@ function deck(kit: Kit, shape: LightShape) {
   run(0, firstRow, shape.lift - 0.62, shape.lift - 0.5);
   for (const row of rows) {
     run(row.d, row.d + rowDepth, row.h - 0.1, row.h);
+    for (const [start, end] of row.gaps)
+      kit.beam(
+        local(frame, start + 0.13, row.d - 0.037, row.h - 0.08),
+        local(frame, end - 0.13, row.d - 0.037, row.h - 0.08),
+        0.046,
+        lamp,
+      );
     run(row.d - 0.02, row.d + 0.03, row.h - shape.rise, row.h, dark);
   }
   run(-0.03, 0.05, shape.lift - 0.5, shape.lift + 0.6, white);
@@ -267,6 +274,7 @@ function roof(kit: Kit, shape: LightShape) {
     if (shape.spec.style === "aframe") aFrame(kit, shape, a);
     else gable(kit, shape, a);
     const lampH = roofAt(shape, 0, 0.1) - 0.7;
+    kit.glow(local(frame, a, dOf(0.1), lampH - 0.12), 3.6, 0.91, 0.67);
     kit.face(
       [
         local(frame, a - 0.5, dOf(0.1) - 0.2, lampH),
@@ -474,8 +482,8 @@ function stairs(kit: Kit, shape: LightShape) {
     kit.beam(
       local(frame, a0, 0.2, 1),
       local(frame, a1, 0.2, h + 1),
-      0.05,
-      galvanised,
+      0.072,
+      lamp,
     );
     kit.beam(
       local(frame, a0, 1.6, 1),

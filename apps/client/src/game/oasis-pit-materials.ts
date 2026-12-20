@@ -195,7 +195,13 @@ function paint(pavement: THREE.Texture, grass: THREE.Texture) {
         .mul(glass)
         .mul(glow)
         .mul(roomIndex.add(0.25))
-        .mul(lamps.mul(3.2).add(floorLine).add(0.2)),
+        .mul(lamps.mul(5.6).add(floorLine.mul(1.41)).add(0.38)),
+    )
+    .add(
+      vec3(0.22, 0.135, 0.078)
+        .mul(stone)
+        .mul(smoothstep(0.88, 0.16, fract(vertical.mul(0.211))))
+        .mul(grain.add(0.68)),
     )
     .add(look.towerNight.mul(glow).mul(tower).mul(2.65))
     .mul(cityGlow)
@@ -228,7 +234,7 @@ function membrane(pavement: THREE.Texture) {
     under,
   );
   material.emissiveNode = transmission
-    .mul(light.mul(0.64).add(0.13).add(mastWash))
+    .mul(light.mul(1.24).add(0.31).add(mastWash.mul(1.73)))
     .mul(float(1).sub(seam.mul(0.2)))
     .mul(cityGlow)
     .add(cloth.mul(0.075).mul(float(1).sub(cityGlow)));

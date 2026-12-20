@@ -34,7 +34,8 @@ function shapes(ground: Ground) {
 
 export function oasisStandParts(site: OasisSite): Part[] {
   const { main, light } = shapes(site.ground);
-  const kit = new Kit(new Builder(3));
+  const bulbs = new Builder(3);
+  const kit = new Kit(new Builder(3), bulbs);
   const chairs = new Kit(new Builder(3));
   const displays = new Builder(1);
   mainStand(kit, main);
@@ -49,6 +50,7 @@ export function oasisStandParts(site: OasisSite): Part[] {
   }
   fanDressing(chairs, main, light);
   return [
+    bulbs.part("oasis stand lighting", "track oasis light haze"),
     displays.part("grandstand displays", "track oasis venue display"),
     kit.mesh.part("grandstands", "track oasis stands"),
     chairs.mesh.part("grandstand seats", "track oasis stands"),

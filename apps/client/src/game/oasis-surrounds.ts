@@ -51,7 +51,7 @@ export function oasisSurroundParts(site: OasisSite): Part[] {
     ...lots,
     services(site, extra.ponds ?? [], lots),
     ...pavingParts(venue.roads ?? [], venue.lawns ?? [], base, roadLamps, null),
-    ...oasisLampPools(lotLamps, roadLamps),
+    ...oasisLampPools(lotLamps, roadLamps, ground),
     neighbourhoods(site),
     ...oasisHorizon(extra.relief, centre),
   ];

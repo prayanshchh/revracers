@@ -224,7 +224,12 @@ function facadeMaterial(
     pane,
   ).mul(float(1).sub(solar.mul(0.65)));
   material.emissiveNode = warm
-    .mul(lit.mul(0.85))
+    .mul(lit.mul(1.17))
+    .add(
+      base
+        .mul(wall.mul(0.199).add(clad.mul(0.35)).add(is(2).mul(0.113)))
+        .mul(smoothstep(0.058, 0.7, level).mul(0.58).add(0.44)),
+    )
     .add(base.mul(is(4).mul(6)))
     .mul(cityGlow)
     .add(base.mul(is(6).mul(9)));
@@ -271,6 +276,10 @@ function yardMaterial(grain: THREE.Texture): THREE.MeshStandardNodeMaterial {
   material.colorNode = base.mul(shade);
   material.normalNode = screenBump(fine.g.mul(0.038).add(seam.mul(0.16)), 1);
   material.roughnessNode = mix(float(0.92), float(0.7), is(3));
+  material.emissiveNode = base
+    .mul(slab.add(is(3)))
+    .mul(cityGlow)
+    .mul(0.071);
   return material;
 }
 

@@ -6,6 +6,7 @@ import {
   galvanised,
   glass,
   ivoryPaint,
+  lamp,
   sandstone,
   signBlue,
   slab,
@@ -123,7 +124,8 @@ export function flight(
       kit.beam(at(t, s, 0), at(t, s, 1.0), 0.05, galvanised);
       rail.push(at(t, s, 1.0));
     }
-    kit.path(rail, 0.05, galvanised);
+    kit.path(rail, 0.065, lamp);
+    kit.glow(at(0.92, s, 1.035), 1.97, 0.48, 0.13);
   }
 }
 

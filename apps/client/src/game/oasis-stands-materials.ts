@@ -78,6 +78,7 @@ function standPaint({ maps: { pavement } }: OasisLook) {
   );
   material.colorNode = colour
     .mul(shade.add(1))
+    .mul(fabric.mul(sin(run.mul(0.869)).mul(0.28).add(0.79)).add(1))
     .mul(float(1).sub(display.mul(0.85)))
     .mul(mix(float(1), float(0.72), cityGlow))
     .add(reflected.mul(float(1).sub(cityGlow.mul(0.85))));
@@ -95,10 +96,18 @@ function standPaint({ maps: { pavement } }: OasisLook) {
       vec3(1, 0.74, 0.46)
         .mul(uv().y)
         .mul(glass)
-        .mul(light.add(ceiling.mul(1.31)))
+        .mul(light.mul(1.28).add(ceiling.mul(2.09)))
         .mul(float(1).sub(tooth.mul(0.6))),
     )
-    .add(vec3(0.12, 0.071, 1.38).mul(uv().y).mul(tint));
+    .add(
+      mix(
+        vec3(0.008, 0.066, 2.8),
+        vec3(0.009, 0.421, 2.64),
+        smoothstep(0.62, 0.77, kind),
+      )
+        .mul(uv().y)
+        .mul(tint),
+    );
   material.emissiveNode = night
     .mul(cityGlow)
     .add(colour.mul(kind.mul(fabric).mul(1.5)).mul(float(1).sub(cityGlow)))

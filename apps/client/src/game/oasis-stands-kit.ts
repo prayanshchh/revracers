@@ -31,8 +31,41 @@ const lerp = (a: Vec, b: Vec, t: number): Vec => [
   a[2] + (b[2] - a[2]) * t,
 ];
 
+export function lightHaze(
+  points: Builder,
+  at: Vec,
+  size: number,
+  power: number,
+  temperature: number,
+) {
+  const first = points.count;
+  for (const [u, v] of [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ] as const)
+    points.vertex(
+      at,
+      [0, 1, 0],
+      [
+        [u, v],
+        [size, power],
+        [temperature, 0],
+      ],
+    );
+  points.quad(first, first + 1, first + 2, first + 3);
+}
+
 export class Kit {
-  constructor(readonly mesh: Builder) {}
+  constructor(
+    readonly mesh: Builder,
+    readonly haze?: Builder,
+  ) {}
+
+  glow(point: Vec, radius: number, strength: number, temperature: number) {
+    if (this.haze) lightHaze(this.haze, point, radius, strength, temperature);
+  }
 
   block(centre: Vec, half: Vec, axes: Vec[], coat: Coat) {
     box(this.mesh, centre, half, axes, finish(coat));
