@@ -1,5 +1,9 @@
 import { existsSync } from "node:fs";
 import { describe, expect, test } from "vitest";
+import {
+  carField,
+  carStride,
+} from "../../apps/client/src/game/frame-layout.ts";
 import { stage } from "../../apps/client/src/game/stewards.ts";
 import {
   planWeekend,
@@ -31,9 +35,6 @@ type Field = Weekend &
 const cars = 8;
 const humans = [0, 3];
 const stepsPerSecond = 500;
-const carStride = 51;
-const steerField = 41;
-const brakeField = 42;
 const stopPoints: Record<number, number> = { 0: 4300, 3: 3500 };
 const mates: Record<number, number> = { 0: 1, 3: 4 };
 const humanTrack = 0;
@@ -96,8 +97,8 @@ function commands(m: Field) {
   m._sdCars(pointer);
   const v = new Float64Array(m.HEAPF64.buffer, pointer, cars * carStride);
   const out = Array.from({ length: cars }, (_, i) => ({
-    steer: v[i * carStride + steerField] ?? 0,
-    brake: v[i * carStride + brakeField] ?? 0,
+    steer: v[i * carStride + carField.steer] ?? 0,
+    brake: v[i * carStride + carField.brake] ?? 0,
   }));
   m._free(pointer);
   return out;

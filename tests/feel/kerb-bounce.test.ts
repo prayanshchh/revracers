@@ -17,6 +17,7 @@ function drive(
   until: number,
   start: number,
   seconds = 2,
+  ribbed?: boolean,
 ): Shake[] {
   const rumble = new Rumble();
   const speed = kmh / 3.6;
@@ -26,7 +27,7 @@ function drive(
     const wheels = [0, 1, 2, 3].map((i) => {
       const delay = i >= 2 ? lag : 0;
       const on = left.includes(i) && t >= from + delay && t < until + delay;
-      return { surface: on ? 1 : 0 };
+      return { surface: on ? 1 : 0, ribbed };
     });
     shakes.push(rumble.update(wheels, speed, frame, start + t));
   }
@@ -68,6 +69,29 @@ describe("kerb bounce", () => {
   test("bounces the cockpit view about as hard as the reference footage on a kerb strike", () => {
     const strikes = [17, 40, 93, 211, 377].map((start) =>
       bouncePixels(drive(200, 0.4, 1, start), 0.4),
+    );
+    expect(median(strikes)).toBeGreaterThan(6);
+    expect(median(strikes)).toBeLessThan(11);
+  });
+
+  test("a flat kerb rides smoother than a ribbed one, though climbing it still jolts the car", () => {
+    const starts = [17, 40, 93, 211, 377];
+    const ride = (ribbed: boolean) =>
+      median(
+        starts.map((start) => {
+          const shakes = drive(200, 0.4, 2, start, 2.2, ribbed).slice(
+            Math.round(1.1 / frame),
+            Math.round(1.9 / frame),
+          );
+          const view = shakes.map(
+            (s) => (s.pitch + s.buzzPitch) * cockpitPixelsPerRadian,
+          );
+          return Math.max(...view) - Math.min(...view);
+        }),
+      );
+    expect(ride(false)).toBeLessThan(ride(true) * 0.6);
+    const strikes = starts.map((start) =>
+      bouncePixels(drive(200, 0.4, 1, start, 2, false), 0.4),
     );
     expect(median(strikes)).toBeGreaterThan(6);
     expect(median(strikes)).toBeLessThan(11);

@@ -3,6 +3,8 @@
 #include <vector>
 #include <emscripten/emscripten.h>
 
+#include <robottools.h>
+
 #include "sim.h"
 #include "game.h"
 #include "car-damage.h"
@@ -450,6 +452,34 @@ void sdTyresService(int index, int compound)
 {
     CarTyres &state = field[index];
     fit(state, compound >= 0 ? compound : state.fitted, 0, 0);
+}
+
+static double roadHeight(tTrackSeg *seg, double x, double y)
+{
+    tTrkLocPos at;
+    RtTrackGlobal2Local(seg, (tdble)x, (tdble)y, &at, TR_LPOS_SEGMENT);
+    return RtTrackHeightL(&at);
+}
+
+void sdTyreLoads(int index, double *out)
+{
+    const tCar &car = SimCarTable[index];
+    for (int i = 0; i < 4; i++)
+    {
+        const tWheel &wheel = car.wheel[i];
+        double toe = wheel.relPos.az;
+        double heading = car.DynGCg.pos.az + toe;
+        double half = 0.5 * car.carElt->_tireWidth(i);
+        double leftX = -sin(heading) * half;
+        double leftY = cos(heading) * half;
+        double *w = &out[i * SD_TYRE_LOAD_FIELDS];
+        w[0] = wheel.forces.z;
+        w[1] = wheel.forces.y * cos(toe) - wheel.forces.x * sin(toe);
+        w[2] = wheel.forces.x * cos(toe) + wheel.forces.y * sin(toe);
+        w[3] = roadHeight(car.trkPos.seg, wheel.pos.x + leftX, wheel.pos.y + leftY) -
+               roadHeight(car.trkPos.seg, wheel.pos.x - leftX, wheel.pos.y - leftY);
+        w[4] = wheel.rideHeight - wheel.susp.x / wheel.susp.spring.bellcrank + wheel.radius;
+    }
 }
 
 void sdTyresSetTrackGrip(double grip)

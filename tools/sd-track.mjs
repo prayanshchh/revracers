@@ -17,7 +17,20 @@ const kerbHeight = 0.02;
 const kerbRoughness = 0.008;
 const kerbWavelength = 1.13;
 const kerbMaxWidening = 0.6;
+const kerbMinWidth = 0.3;
 const kerbRamp = 16;
+const kerbGrip = { name: "", friction: 1.1, rolling: 0.02 };
+const widenedKerbGrip = { name: "wide-", friction: 1.2, rolling: 0.01 };
+const ribPitch = 2.5 / 11;
+const ribRoughness = 0.002;
+const ribbedTurn = 0.12;
+const flatKerbCircuits = new Set(["pearl-oasis", "neon-boulevard"]);
+const plainFeel = {
+  name: "",
+  roughness: kerbRoughness,
+  wavelength: kerbWavelength,
+};
+const ribFeel = { name: "rib-", roughness: ribRoughness, wavelength: ribPitch };
 const grassRoughness = 0.006;
 const grassWavelength = 3;
 const gravelFriction = 0.45;
@@ -60,14 +73,15 @@ const n = points.length;
 const at = (i) => points[((i % n) + n) % n];
 const spacing = track.length / n;
 
-function kerbAt(side, distance) {
-  return track.surfaces.some(
-    (s) =>
-      s.kind === "kerb" &&
-      s.side === side &&
-      (s.from <= s.to
-        ? distance >= s.from && distance <= s.to
-        : distance >= s.from || distance <= s.to),
+function covers(s, distance) {
+  return s.from <= s.to
+    ? distance >= s.from && distance <= s.to
+    : distance >= s.from || distance <= s.to;
+}
+
+function kerbAt(side, distance, spans = track.surfaces) {
+  return spans.some(
+    (s) => s.kind === "kerb" && s.side === side && covers(s, distance),
   );
 }
 
@@ -176,18 +190,43 @@ for (let i = 0; i < n; i++) {
   points[i].ty = ty / length;
 }
 
+function spanTurn(span) {
+  const first = Math.ceil(span.from / spacing);
+  const reach =
+    (((span.to - span.from) % track.length) + track.length) % track.length;
+  const last = first + Math.floor(reach / spacing);
+  let turn = 0;
+  for (let k = first + 1; k < last; k++) {
+    const [p, a, b] = [at(k - 1), at(k), at(k + 1)];
+    const ax = a.gx - p.gx;
+    const az = a.gz - p.gz;
+    const bx = b.gx - a.gx;
+    const bz = b.gz - a.gz;
+    turn += Math.atan2(ax * bz - az * bx, ax * bx + az * bz);
+  }
+  return turn;
+}
+
+const ribbedSpans = flatKerbCircuits.has(track.id)
+  ? []
+  : track.surfaces.filter(
+      (s) =>
+        s.kind === "kerb" &&
+        (s.side === "left" ? 1 : -1) * spanTurn(s) > ribbedTurn,
+    );
+
 points.forEach((p, i) => {
   p.zl = p.z + p.camber * half;
   p.zr = p.z - p.camber * half;
   p.kerbLeft = kerbAt("left", i * spacing);
   p.kerbRight = kerbAt("right", i * spacing);
+  p.ribLeft = kerbAt("left", i * spacing, ribbedSpans);
+  p.ribRight = kerbAt("right", i * spacing, ribbedSpans);
 });
 
-function kerbLevels(key, widthOf) {
+function kerbLevels(key) {
   const reach = Math.round(kerbRamp / spacing);
-  const levels = points.map((p) =>
-    p[key] && widthOf(p) < kerbMaxWidening ? Infinity : 0,
-  );
+  const levels = points.map((p) => (p[key] ? Infinity : 0));
   for (let pass = 0; pass < 2; pass++) {
     for (let k = 0; k < 2 * n; k++) {
       const i = pass === 0 ? k % n : (2 * n - 1 - k) % n;
@@ -197,9 +236,8 @@ function kerbLevels(key, widthOf) {
   }
   return levels.map((level) => Math.min(level / reach, 1));
 }
-const widening = (p) => p.width / 2 - half;
-const levelLeft = kerbLevels("kerbLeft", widening);
-const levelRight = kerbLevels("kerbRight", widening);
+const levelLeft = kerbLevels("kerbLeft");
+const levelRight = kerbLevels("kerbRight");
 points.forEach((p, i) => {
   p.kerbLeft = levelLeft[i];
   p.kerbRight = levelRight[i];
@@ -279,6 +317,8 @@ for (let i = 0; i < n; i++) {
       wallRightEnd: lerp(p0.wallRight, p1.wallRight, e),
       kerbLeft: Math.min(p0.kerbLeft, p1.kerbLeft),
       kerbRight: Math.min(p0.kerbRight, p1.kerbRight),
+      ribLeft: p0.ribLeft && p1.ribLeft,
+      ribRight: p0.ribRight && p1.ribRight,
       shift: lerp(p0.shift, p1.shift, (s + e) / 2),
       pitZone: p0.pitZone === p1.pitZone ? p0.pitZone : "mouth",
       pitThickness: lerp(p0.pitThickness, p1.pitThickness, (s + e) / 2),
@@ -320,15 +360,19 @@ const num = (name, value, unit) =>
   `<attnum name="${name}"${unit ? ` unit="${unit}"` : ""} val="${f(value)}"/>`;
 const str = (name, value) => `<attstr name="${name}" val="${value}"/>`;
 
-function kerbSurface(letter) {
-  return `<section name="track-kerb-${letter}">${[
+function kerbName(grip, feel, letter) {
+  return `track-kerb-${grip.name}${feel.name}${letter}`;
+}
+
+function kerbSurface(letter, grip, feel) {
+  return `<section name="${kerbName(grip, feel, letter)}">${[
     str("texture name", `tr-curb-${letter}.png`),
     str("texture type", "continuous"),
     num("texture size", 2, "m"),
-    num("friction", 1.1),
-    num("rolling resistance", 0.02),
-    num("roughness", kerbRoughness),
-    num("roughness wavelength", kerbWavelength),
+    num("friction", grip.friction),
+    num("rolling resistance", grip.rolling),
+    num("roughness", feel.roughness),
+    num("roughness wavelength", feel.wavelength),
   ].join("")}</section>`;
 }
 
@@ -409,6 +453,7 @@ function sideOf(s, isLeft) {
   const edge = isLeft
     ? {
         kerb: s.kerbLeft,
+        ribbed: s.ribLeft,
         wallStart: s.wallLeftStart,
         wallEnd: s.wallLeftEnd,
         letter: "l",
@@ -417,6 +462,7 @@ function sideOf(s, isLeft) {
       }
     : {
         kerb: s.kerbRight,
+        ribbed: s.ribRight,
         wallStart: s.wallRightStart,
         wallEnd: s.wallRightEnd,
         letter: "r",
@@ -428,6 +474,39 @@ function sideOf(s, isLeft) {
     pitZone: pitSide ? s.pitZone : null,
     pitThickness: s.pitThickness,
   };
+}
+
+const plainStyle = [
+  num("height", 0, "m"),
+  str("surface", "asphalt-lines"),
+  str("style", "plan"),
+];
+
+function borderReach(kerb, widened) {
+  const kerbWidth = track.surfaces[0].width;
+  if (!kerb) return track.runoff;
+  return widened ? Math.max(track.runoff, kerbWidth) : kerbWidth;
+}
+
+function kerbStyle(edge, widened, width) {
+  const grip = widened ? widenedKerbGrip : kerbGrip;
+  const feel = edge.ribbed ? ribFeel : plainFeel;
+  const band = widened
+    ? [
+        num("kerb start", edge.extra, "m"),
+        num(
+          "kerb width",
+          Math.min(track.surfaces[0].width, width - edge.extra),
+          "m",
+        ),
+      ]
+    : [];
+  return [
+    num("height", kerbHeight * edge.kerb, "m"),
+    str("surface", kerbName(grip, feel, edge.letter)),
+    str("style", "curb"),
+    ...band,
+  ];
 }
 
 function borderOf(edge) {
@@ -442,22 +521,12 @@ function borderOf(edge) {
       ].join(""),
     };
   const { extra } = edge;
-  const kerb = edge.kerb > 0;
-  const width = Math.min(
-    Math.max(extra, 0) + (kerb ? track.surfaces[0].width : track.runoff),
-    Math.min(edge.wallStart, edge.wallEnd) - edge.reach - half - minSideWidth,
-  );
-  const style = kerb
-    ? [
-        num("height", kerbHeight * edge.kerb, "m"),
-        str("surface", `track-kerb-${edge.letter}`),
-        str("style", "curb"),
-      ]
-    : [
-        num("height", 0, "m"),
-        str("surface", "asphalt-lines"),
-        str("style", "plan"),
-      ];
+  const widened = extra >= kerbMaxWidening;
+  const room =
+    Math.min(edge.wallStart, edge.wallEnd) - edge.reach - half - minSideWidth;
+  const kerb = edge.kerb > 0 && (!widened || room - extra >= kerbMinWidth);
+  const width = Math.min(Math.max(extra, 0) + borderReach(kerb, widened), room);
+  const style = kerb ? kerbStyle(edge, widened, width) : plainStyle;
   return { width, xml: [num("width", width, "m"), ...style].join("") };
 }
 
@@ -472,6 +541,20 @@ function side(name, s, isLeft) {
     `<section name="${name} Side">${num("start width", sideWidth(edge.wallStart), "m")}${num("end width", sideWidth(edge.wallEnd), "m")}${str("surface", surface)}</section>`,
     `<section name="${name} Barrier">${num("width", 0.5, "m")}${num("height", 1, "m")}${str("surface", "barrier")}${str("style", "wall")}</section>`,
   ].join("");
+}
+
+function kerbSurfaces() {
+  const used = (grip, feel) =>
+    ["l", "r"].some((letter) =>
+      body.includes(`val="${kerbName(grip, feel, letter)}"`),
+    );
+  return [kerbGrip, widenedKerbGrip]
+    .flatMap((grip) => [plainFeel, ribFeel].map((feel) => [grip, feel]))
+    .filter(([grip, feel], k) => k === 0 || used(grip, feel))
+    .flatMap(([grip, feel]) =>
+      ["l", "r"].map((letter) => kerbSurface(letter, grip, feel)),
+    )
+    .join("\n");
 }
 
 const body = segments
@@ -517,7 +600,7 @@ const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <params name="${track.id}" type="param" mode="mw">
 <section name="Surfaces">
 &default-surfaces;
-${["l", "r"].map(kerbSurface).join("\n")}
+${kerbSurfaces()}
 ${grassSurface()}${gravelSurface()}
 </section>${gravelSections()}${straightModeSection()}${sectorsSection()}
 <section name="Header">

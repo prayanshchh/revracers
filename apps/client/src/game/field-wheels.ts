@@ -28,6 +28,13 @@ import {
 } from "./tyre-paint.ts";
 
 export const wheelCount = 4;
+
+function groundOf(place: THREE.Matrix4, look: TyreLook): void {
+  const [, , lean, , , , upY, , , , upZ] = place.elements;
+  const across = Math.hypot(upY, upZ);
+  look.down.set(-upY, -upZ).normalize();
+  look.tilt = look.slope - lean / Math.max(across, 1e-6);
+}
 const exactWeld = 1e-6;
 const maxAnisotropy = 16;
 const wheelAttribute = "wheel";
@@ -254,8 +261,7 @@ export class FieldWheels {
     this.spinning.add(car, shadowed);
     wheels.forEach((wheel, i) => {
       const look = looks[i];
-      if (look)
-        this.put(car * wheelCount + i, wheel, look)?.multiply(gltfToSdCar);
+      if (look) this.put(car * wheelCount + i, wheel, look, true);
     });
   }
 
@@ -267,26 +273,29 @@ export class FieldWheels {
     shadowed: boolean,
   ): void {
     this.fixed[level]?.add(car, shadowed);
-    this.put(car * wheelCount, body, look);
+    this.put(car * wheelCount, body, look, false);
   }
 
   private put(
     slot: number,
     object: THREE.Object3D | null,
     look: TyreLook,
-  ): THREE.Matrix4 | undefined {
+    spinning: boolean,
+  ): void {
     const place = this.places[slot];
-    if (!object) return place?.copy(nowhere);
-    this.looks.set(slot, look, Boolean(this.condition.image));
-    place?.copy(object.matrixWorld);
-    const { x, y, z } = this.origin;
-    const at = place?.elements;
-    if (at) {
-      at[12] -= x;
-      at[13] -= y;
-      at[14] -= z;
+    if (!place) return;
+    if (!object) {
+      place.copy(nowhere);
+      return;
     }
-    return place;
+    place.copy(object.matrixWorld);
+    if (spinning) groundOf(place.multiply(gltfToSdCar), look);
+    this.looks.set(slot, look, Boolean(this.condition.image));
+    const { x, y, z } = this.origin;
+    const at = place.elements;
+    at[12] -= x;
+    at[13] -= y;
+    at[14] -= z;
   }
 
   commit(): void {

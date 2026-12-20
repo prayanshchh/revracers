@@ -11,7 +11,7 @@ import { racingLine, roadAge, roadDustMaterial } from "./oasis-surface-road.ts";
 import { floodSheen } from "./pavement.ts";
 import { cityGlow } from "./street-city.ts";
 import { wetRunoff } from "./road.ts";
-import type { KerbPaint } from "./track-surface.ts";
+import type { KerbPaint } from "./kerb-paint.ts";
 
 export const oasisSurfaceFiles = oasisGroundFiles;
 
@@ -19,6 +19,12 @@ const roadTone: [number, number, number] = [0.54, 0.56, 0.54];
 const kerbPaint: KerbPaint = {
   red: [0.47, 0.016, 0.042],
   white: [0.71, 0.7, 0.63],
+  edge: [0.71, 0.7, 0.63],
+  edgeWidth: 0.05,
+  border: 0.15,
+  block: 2.1,
+  sand: [0.035, 0.034, 0.032],
+  worn: 0.55,
 };
 
 function gridYellow() {

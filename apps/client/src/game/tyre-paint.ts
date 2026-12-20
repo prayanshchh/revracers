@@ -59,8 +59,14 @@ const reflection = 0.5;
 const rimRadius = 0.2286;
 const treadRadius = 0.354;
 const maxSag = 0.085;
-const sagEase = 0.006;
+const sagEase = 0.002;
 const bulge = 0.55;
+const bulgeSpread = 2.6;
+const bulgePeak = 1.6;
+const loadBulge = 0.6;
+const tuck = 1.2;
+const rollUnder = 28;
+const shearReach = 3;
 const flatDepth = 0.007;
 const flatShort = 0.045;
 const flatLong = 0.115;
@@ -91,6 +97,9 @@ const grooveDepth = 0.6;
 const wetRoughness = 0.45;
 const wetCoat = 0.3;
 const wetCoatRoughness = 0.5;
+const dustAlbedo = 0.2;
+const dustCover = 0.55;
+const dustRoughness = 0.9;
 
 export interface TyreLook {
   compound: THREE.Color;
@@ -105,12 +114,24 @@ export interface TyreLook {
   flatTurn: number;
   shred: number;
   sag: number;
+  deflated: number;
+  flex: THREE.Vector4;
+  slope: number;
+  tilt: number;
   down: THREE.Vector2;
   dirt: number;
   gravel: number;
+  dust: number;
 }
 
 export const tyreWetness = uniform(0).setGroup(renderGroup);
+const tyreDustTint = uniform(new THREE.Color(0.5, 0.47, 0.42)).setGroup(
+  renderGroup,
+);
+
+export function setTyreDustTint([r, g, b]: readonly [number, number, number]) {
+  tyreDustTint.value.setRGB(r, g, b);
+}
 
 export function tyreLook(wheel = 0): TyreLook {
   return {
@@ -126,9 +147,14 @@ export function tyreLook(wheel = 0): TyreLook {
     flatTurn: 0,
     shred: 0,
     sag: 0,
+    deflated: 0,
+    flex: new THREE.Vector4(0, 0, 0, treadRadius),
+    slope: 0,
+    tilt: 0,
     down: new THREE.Vector2(-1, 0),
     dirt: 0,
     gravel: 0,
+    dust: 0,
   };
 }
 
@@ -263,11 +289,19 @@ function detailed(look: TyreLook): boolean {
     look.wear > 0.3 ||
     look.flat > 0 ||
     look.shred > 0 ||
-    look.dirt > 0
+    look.dirt > 0 ||
+    look.dust > 0
   );
 }
 
-const partNames = ["compound", "surface", "coat", "shape", "finish"] as const;
+const partNames = [
+  "compound",
+  "surface",
+  "coat",
+  "shape",
+  "finish",
+  "flex",
+] as const;
 type LookPart = (typeof partNames)[number];
 export type LookNodes = Record<LookPart, Vec4Node>;
 
@@ -283,13 +317,16 @@ const fillPart: Record<
     to.set(look.wear, look.flat, look.flatTurn, worn ? look.shred : 0);
   },
   coat: (to, look) => {
-    to.set(look.dirt, look.gravel, look.tread, 0);
+    to.set(look.dirt, look.gravel, look.tread, look.dust);
   },
   shape: (to, look) => {
-    to.set(look.sag, look.down.x, look.down.y, look.blur);
+    to.set(look.tilt, look.down.x, look.down.y, look.blur);
   },
   finish: (to, look) => {
     to.set(look.scrub, look.graining, look.inside, look.phase);
+  },
+  flex: (to, look) => {
+    to.copy(look.flex);
   },
 };
 
@@ -403,7 +440,7 @@ type Place = (position: THREE.Node<"vec3">) => THREE.Node<"vec3">;
 
 function buildMaterial(
   { map, condition }: TyreMaps,
-  { compound, surface, coat, shape, finish }: LookNodes,
+  { compound, surface, coat, shape, finish, flex }: LookNodes,
   place: Place = (position) => position,
 ): THREE.MeshPhysicalNodeMaterial {
   const material = new THREE.MeshPhysicalNodeMaterial({ name: "tyre" });
@@ -435,13 +472,22 @@ function buildMaterial(
   const wallHeight = radius.sub(rimRadius).max(0);
   const wallShare = wallHeight.div(treadRadius - rimRadius).min(1);
   const down = vec2(shape.y, shape.z);
-  const reach = radial
-    .dot(down)
-    .div(radius.max(1e-4))
-    .mul(treadRadius)
-    .sub(float(treadRadius).sub(shape.x))
-    .max(0);
+  const ahead = vec2(shape.z, shape.y.negate());
+  const unit = radial.div(radius.max(1e-4));
+  const toward = unit.dot(down);
+  const pushed = flex.x.add(axial.mul(shape.x)).max(0);
+  const flattened = pushed
+    .add(
+      pushed
+        .mul(pushed)
+        .add(pushed.mul(4 * sagEase))
+        .sqrt(),
+    )
+    .mul(0.5);
+  const below = toward.mul(flex.w).sub(flex.w);
+  const reach = below.add(flattened).max(0);
   const squeeze = reach.mul(reach).div(reach.add(sagEase));
+  const near = below.add(pushed.mul(bulgeSpread)).max(0).div(bulgeSpread);
   const vertexTear = smoothstep(
     tearFrom.sub(0.1),
     tearFrom.add(0.1),
@@ -459,15 +505,36 @@ function buildMaterial(
   const sunk = squeeze
     .mul(wallShare)
     .add(spot.add(vertexTear.mul(tornDepth)).mul(wallShare.mul(wallShare)));
-  const bulged = sign(axial).mul(
-    squeeze.mul(bulge).mul(sin(wallShare.mul(Math.PI))),
-  );
+  const side = sign(axial);
+  const profile = sin(wallShare.pow(bulgePeak).mul(Math.PI));
+  const rolled = float(1).sub(side.mul(flex.y).mul(rollUnder)).max(0.2);
+  const carried = wallShare
+    .pow(1.5)
+    .mul(toward.add(1).mul(0.5).pow(shearReach));
+  const bulged = side
+    .mul(
+      near
+        .mul(
+          mix(float(loadBulge), float(bulge), smoothstep(0.015, 0.04, pushed)),
+        )
+        .mul(rolled),
+    )
+    .mul(profile)
+    .sub(
+      side
+        .mul(squeeze)
+        .mul(tuck)
+        .mul(smoothstep(0.5, 0.95, across))
+        .mul(smoothstep(0.75, 1, wallShare)),
+    )
+    .add(flex.y.mul(carried));
+  const sheared = ahead.mul(flex.z.mul(carried));
   const scale = radius.sub(sunk).div(radius.max(1e-4));
   material.positionNode = place(
     vec3(
       positionGeometry.x.add(bulged),
-      positionGeometry.y.add(local.y.mul(scale.sub(1))),
-      positionGeometry.z.add(local.z.mul(scale.sub(1))),
+      positionGeometry.y.add(local.y.mul(scale.sub(1))).add(sheared.x),
+      positionGeometry.z.add(local.z.mul(scale.sub(1))).add(sheared.y),
     ),
   );
 
@@ -733,13 +800,22 @@ function buildMaterial(
     mix(soil, vec3(gritSpeck.r, gritSpeck.g, gritSpeck.b), speck),
     dirty,
   );
-  material.colorNode = soiled;
+  const filmed = coat.w
+    .mul(mix(smoothstep(0.32, 0.345, radius).mul(0.6), float(1), onTread))
+    .mul(smoothstep(0.15, 0.85, pattern.a.mul(0.6).add(worn.g.mul(0.4))))
+    .mul(float(1).sub(groove.mul(0.5)))
+    .mul(float(1).sub(tyreWetness));
+  material.colorNode = mix(
+    soiled,
+    tyreDustTint.mul(dustAlbedo),
+    filmed.mul(dustCover),
+  );
   const isPainted = paint.r.max(paint.g);
   const rough = mix(
     float(wallRoughness).add(scuff.mul(0.12)).sub(wall.b.sub(0.5).mul(0.42)),
     float(treadRoughness)
       .sub(shoulder.mul(0.08))
-      .sub(polished.mul(0.32))
+      .sub(polished.mul(0.12))
       .add(abrasion.mul(0.14))
       .add(scoured.mul(0.1))
       .sub(rolls.mul(0.32))
@@ -769,7 +845,11 @@ function buildMaterial(
     float(0.96),
     dirty,
   );
-  material.roughnessNode = mix(dry, dry.min(wetRoughness), tyreWetness);
+  material.roughnessNode = mix(
+    mix(dry, float(dustRoughness), filmed.mul(0.8)),
+    dry.min(wetRoughness),
+    tyreWetness,
+  );
   material.metalnessNode = float(0);
   material.specularIntensityNode = float(1)
     .sub(torn.mul(float(0.55).add(smoothstep(0.1, 0.5, cracks).mul(0.4))))
@@ -779,14 +859,15 @@ function buildMaterial(
   const sheen = polished
     .mul(onTread)
     .mul(float(1).sub(dirty))
-    .mul(float(1).sub(flatMask));
+    .mul(float(1).sub(flatMask))
+    .mul(float(1).sub(filmed));
   material.clearcoatNode = mix(
     sheen.mul(0.19),
     float(wetCoat),
     tyreWetness,
   ).mul(float(1).sub(groove.mul(0.6)));
   material.clearcoatRoughnessNode = mix(
-    float(0.26),
+    float(0.55),
     float(wetCoatRoughness),
     tyreWetness,
   );
