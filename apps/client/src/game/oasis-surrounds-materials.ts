@@ -10,6 +10,8 @@ import {
   mix,
   mx_noise_float,
   positionWorld,
+  normalLocal,
+  positionLocal,
   sin,
   smoothstep,
   step,
@@ -34,6 +36,69 @@ const slabSize = 6;
 
 function hash(value: THREE.Node<"float">) {
   return fract(sin(value.mul(12.9898)).mul(43758.5453));
+}
+
+function districtMaterial() {
+  const material = new SkyLitMaterial();
+  material.name = "oasis district";
+  const tone = vec3(uv(1).x, uv(1).y, uv(2).x);
+  const style = uv().x;
+  const tower = step(1.95, style);
+  const vertical = normalLocal.y.abs().oneMinus();
+  const height = positionLocal.y.sub(uv().y);
+  const storeys = height.div(3.9);
+  const facade = positionLocal.x
+    .mul(normalLocal.z)
+    .sub(positionLocal.z.mul(normalLocal.x));
+  const bayIndex = facade.div(float(5.7).sub(style.mul(1.34)));
+  const cell = floor(bayIndex)
+    .add(floor(storeys).mul(51.97))
+    .add(style.mul(334.7));
+  const roll = hash(cell);
+  const x = fract(bayIndex).sub(0.5).abs(),
+    y = fract(storeys).sub(0.5).abs();
+  const wide = float(0.226).add(tower.mul(0.211));
+  const high = float(0.227).add(tower.mul(0.094));
+  const softU = fwidth(bayIndex).mul(0.57).clamp(0.017, 0.43);
+  const softV = fwidth(storeys).mul(0.57).clamp(0.017, 0.41);
+  const pane = smoothstep(wide.add(softU), wide.sub(softU), x)
+    .mul(smoothstep(high.add(softV), high.sub(softV), y))
+    .mul(vertical)
+    .mul(step(0.99, style))
+    .mul(step(0.1, height));
+  const lit = smoothstep(0.407, 0.812, roll).mul(pane);
+  const shade = mix(
+    vec3(0.038, 0.051, 0.066),
+    vec3(0.099, 0.166, 0.205),
+    tower,
+  );
+  const sill = mix(
+    tone.mul(0.71),
+    tone,
+    smoothstep(0.02, 0.27, fract(storeys)).max(step(style, 0.01)),
+  );
+  const falloff = smoothstep(0.15, 9, height).mul(0.42).add(0.58);
+  const garden = step(uv(2).y, -0.5);
+  const lane = smoothstep(12, 13, uv().x.abs().max(uv().y.abs()));
+  const porch = smoothstep(18, 0.5, uv().add(vec2(9, 11)).length());
+  const pavement = mix(tone, vec3(0.092, 0.082, 0.077), lane);
+  material.colorNode = mix(
+    mix(sill, shade, pane).mul(falloff.max(step(style, 0.01))),
+    pavement,
+    garden,
+  );
+  material.roughnessNode = float(0.85).sub(pane.mul(0.56));
+  const white = mix(
+    vec3(1, 0.575, 0.245),
+    vec3(0.67, 0.824, 1),
+    step(0.745, roll),
+  );
+  material.emissiveNode = tone
+    .mul(uv(2).y.max(0))
+    .add(white.mul(lit).mul(0.68))
+    .add(vec3(0.38, 0.16, 0.065).mul(porch.mul(porch).add(0.034)).mul(garden))
+    .mul(cityGlow);
+  return material;
 }
 
 function facadeMaterial(
@@ -351,6 +416,7 @@ function parkingSurface(grain: THREE.Texture) {
 export function oasisSurroundMaterials(look: OasisLook): AreaMaterials {
   return {
     special: {
+      "track oasis district": districtMaterial(),
       "track oasis facade": facadeMaterial(look.maps.pavement),
       "track oasis raceway": racewayMaterial(look.maps.asphalt),
       "track oasis yard": yardMaterial(look.maps.pavement),

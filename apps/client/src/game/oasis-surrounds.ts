@@ -1,4 +1,5 @@
 import type { LampSpot } from "./desert-lamps.ts";
+import { neighbourhoods } from "./oasis-districts.ts";
 import { hospitality } from "./oasis-festival.ts";
 import { services } from "./oasis-services.ts";
 import { lotParts } from "./desert-lots.ts";
@@ -51,6 +52,7 @@ export function oasisSurroundParts(site: OasisSite): Part[] {
     services(site, extra.ponds ?? [], lots),
     ...pavingParts(venue.roads ?? [], venue.lawns ?? [], base, roadLamps, null),
     ...oasisLampPools(lotLamps, roadLamps),
+    neighbourhoods(site),
     ...oasisHorizon(extra.relief, centre),
   ];
 }
