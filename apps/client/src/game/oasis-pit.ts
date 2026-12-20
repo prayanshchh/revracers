@@ -31,7 +31,8 @@ export function oasisPitParts(site: OasisSite): Part[] {
   const fronds = new Builder(2);
   const rigLabels = new Builder(3);
   buildingParts(pit, body, fabric, signage);
-  garageParts(pit, body, { garage, interior, signage });
+  const haze = new Builder(3);
+  garageParts(pit, body, { garage, interior, signage, haze });
   paddockParts(pit, body, ground, fronds, signage);
   pitCarpet(site, pit.sign, signage);
   const gates = pitGates(site.list, site.track, site.edges, signage);
@@ -44,20 +45,11 @@ export function oasisPitParts(site: OasisSite): Part[] {
     rigLabels,
   );
   const avenue = paddockLamps(pit);
-  const lamps = pitLamps(pit);
-  const haze = new Builder(3);
-  for (const row of [lamps, avenue])
-    for (const {
-      head: [x = 0, y = 0, z = 0],
-    } of row)
-      lightHaze(
-        haze,
-        [x, y, z],
-        row === avenue ? 2.18 : 2.51,
-        row === avenue ? 0.65 : 0.57,
-        row === avenue ? 0.08 : 0.62,
-      );
-  site.spots.push(...lamps, ...avenue);
+  for (const {
+    head: [x = 0, y = 0, z = 0],
+  } of avenue)
+    lightHaze(haze, [x, y, z], 2.18, 0.65, 0.08);
+  site.spots.push(...pitLamps(pit), ...avenue);
   return [
     ...pitLaneParts(site.list, site.track, site.edges),
     avenueLights(avenue),
