@@ -321,6 +321,65 @@ function crenellate(site: Site, ring: Vector2[], top: number, colour: Colour) {
   });
 }
 
+function addDish(
+  site: Site,
+  ring: Vector2[],
+  frame: Oriented,
+  y: number,
+  seed: number,
+) {
+  const p = frame.centre
+    .clone()
+    .addScaledVector(frame.across, -frame.width * 0.28);
+  if (seeded(seed + 21) > 0.27 && insideRing(ring, p.x, p.y))
+    dish(site, p, y, frame.along);
+}
+function dish(site: Site, p: Vector2, roof: number, along: Vector2) {
+  const at = (r: number, a: number, h: number) => [
+    p.x + Math.cos(a) * r,
+    roof + h + Math.sin(a) * r * 0.62,
+    p.y + Math.sin(a) * r,
+  ];
+  const first = site.solid.count;
+  const paintDish = paint(tankTone, facadeCode.plain);
+  site.solid.vertex(at(0, 0, 1.34), [0, 1, 0], paintDish);
+  for (let k = 0; k <= 16; k++) {
+    const a = (k * Math.PI) / 8;
+    site.solid.vertex(at(0.81, a, 1.61), [0, 0.85, -0.52], paintDish);
+    if (k > 0) site.solid.index.push(first, first + k + 1, first + k);
+  }
+  site.block([p.x, roof + 0.74, p.y], [0.122, 1.48, 0.122], along, steelTone);
+  site.block([p.x, roof + 1.79, p.y], [0.043, 0.85, 0.043], along, shadeTone);
+  site.block([p.x, roof + 2.162, p.y], [0.11, 0.18, 0.16], along, steelTone);
+}
+
+function vents(
+  site: Site,
+  p: Vector2,
+  along: Vector2,
+  y: number,
+  tank: boolean,
+) {
+  const at = (x: number, z: number, h: number): [number, number, number] => [
+    p.x + x * along.x - z * along.y,
+    y + h,
+    p.y + x * along.y + z * along.x,
+  ];
+  if (tank) {
+    for (const h of [0.58, 1.65])
+      site.block(at(0, 0, h), [1.53, 0.071, 1.53], along, steelTone);
+    site.block(at(0, 0, 1.86), [0.39, 0.14, 0.39], along, plantTone);
+  } else {
+    for (let i = 0; i < 5; i++)
+      site.block(
+        at(0, 0.568, 0.2 + i * 0.151),
+        [1.41, 0.062, 0.044],
+        along,
+        shadeTone,
+      );
+    site.block(at(0, 0, 1.11), [1.19, 0.042, 0.76], along, steelTone);
+  }
+}
 function rooftop(
   site: Site,
   ring: Vector2[],
@@ -356,8 +415,10 @@ function rooftop(
         frame.along,
         steelTone,
       );
+    vents(site, p, frame.along, roof, tank);
     placed++;
   }
+  addDish(site, ring, frame, roof, seed);
   if (size > stairArea) {
     const p = frame.centre
       .clone()

@@ -596,10 +596,11 @@ function wetAsphalt(
   water: () => THREE.Node<"float">,
   sky: SkyRadiance | null,
   pooled: boolean,
+  drainage = false,
 ): void {
   const detail = asphaltDetails.get(material);
   const state = whenWet(() => {
-    const level = water();
+    const level = drainage ? water().mul(uv(3).y) : water();
     return vec4(
       wetOf(level),
       pooled ? puddles(level, water === trackedWater) : float(0),
@@ -718,10 +719,11 @@ function applyWetness(
   material: THREE.MeshStandardNodeMaterial,
   source: THREE.MeshStandardMaterial,
   sky: SkyRadiance | null,
+  drainage = false,
 ): void {
   const name = source.name;
   if (name.endsWith("road asphalt"))
-    wetAsphalt(material, trackedWater, sky, true);
+    wetAsphalt(material, trackedWater, sky, true, drainage);
   else if (name.endsWith("asphalt"))
     wetAsphalt(material, () => wetOff, sky, !name.includes("pit"));
   else if (
@@ -740,6 +742,7 @@ export interface BakedGround {
   grain: THREE.Texture;
   natural?: NaturalGround;
   street?: boolean;
+  roadDrainage?: boolean;
 }
 
 interface NaturalGround {
@@ -1119,7 +1122,7 @@ function applyShading(
   shadersBySuffix
     .find(({ suffix }) => source.name.endsWith(suffix))
     ?.shade(material, source, baked);
-  if (baked) applyWetness(material, source, sky);
+  if (baked) applyWetness(material, source, sky, baked.roadDrainage);
   if (groundMaterials.test(source.name)) {
     material.colorNode = (material.colorNode ?? materialColor).mul(
       contactShade(),

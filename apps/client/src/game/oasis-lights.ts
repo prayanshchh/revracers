@@ -1,5 +1,16 @@
 import * as THREE from "three/webgpu";
-import { normalView, positionViewDirection, vec3 } from "three/tsl";
+import {
+  exp,
+  modelViewMatrix,
+  normalView,
+  positionLocal,
+  positionViewDirection,
+  smoothstep,
+  transpose,
+  uv,
+  vec3,
+  vec4,
+} from "three/tsl";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import plan from "../../../../content/tracks/pearl-oasis/lights.json";
 import pit from "../../../../content/tracks/pearl-oasis/pit.json";
@@ -39,8 +50,8 @@ function onCores(): Mast[] {
 const masts: Mast[] = [...plan.masts, ...onCores()];
 const aimBeyond = 2.5;
 const cone: [number, number] = [
-  Math.cos((22 * Math.PI) / 180),
-  Math.cos((36 * Math.PI) / 180),
+  Math.cos((25 * Math.PI) / 180),
+  Math.cos((43 * Math.PI) / 180),
 ];
 const plinth = 0.4;
 const throwNear = 1;
@@ -151,6 +162,23 @@ function rackShape(cluster: Cluster = upper): THREE.BufferGeometry {
   const top = (cluster.tiers - 1) * tierGap;
   const width = cluster.across * pitch + 0.3;
   const parts: THREE.BufferGeometry[] = [
+    new THREE.BoxGeometry(width + 0.25, 0.09, 0.92).translate(0, -0.5, -0.28),
+    new THREE.BoxGeometry(width, 0.055, 0.055).translate(0, 0.48, -0.73),
+    ...[-1, 1].flatMap((sign) => [
+      new THREE.BoxGeometry(0.06, top + 0.65, 0.06).translate(
+        sign * (width / 2 - 0.18),
+        top / 2,
+        armOut - 0.12,
+      ),
+      new THREE.BoxGeometry(0.06, 1, 0.06).translate(
+        (sign * width) / 2,
+        0,
+        -0.73,
+      ),
+      new THREE.BoxGeometry(0.085, 1.35, 0.08)
+        .rotateZ(-sign * 0.79)
+        .translate(sign * 0.44, -0.98, -0.12),
+    ]),
     new THREE.BoxGeometry(0.26, top + 1.1, 0.26).translate(0, top / 2, 0),
     new THREE.CylinderGeometry(0.09, 0.09, 0.5, 8).translate(0, top + 0.8, 0),
   ];
@@ -206,8 +234,8 @@ function lampShape(cluster: Cluster = upper): THREE.BufferGeometry {
   );
 }
 
-const lampTint: [number, number, number] = [0.8, 0.88, 1];
-const haloRadius = 2.6;
+const lampTint: [number, number, number] = [0.66, 0.78, 1];
+const haloRadius = 4.9;
 const haloOffset = new THREE.Matrix4().makeTranslation(0, 1.5, 0.9);
 const beaconOffset = new THREE.Matrix4().makeTranslation(
   0,
@@ -241,15 +269,33 @@ function lampMaterial(glow: THREE.Node<"float">): THREE.Material {
   return material;
 }
 
+function haloShape(): THREE.BufferGeometry {
+  const mesh = new THREE.PlaneGeometry(0, 0).rotateX(lampPitch);
+  mesh.boundingSphere = new THREE.Sphere(
+    new THREE.Vector3(),
+    Math.hypot(haloRadius, haloRadius, 0.36),
+  );
+  return mesh;
+}
+
 function haloMaterial(glow: THREE.Node<"float">): THREE.Material {
   const material = new THREE.MeshBasicNodeMaterial({
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
-  const facing = normalView.dot(positionViewDirection).abs();
+  const disc = uv().mul(2).sub(1);
+  const offset = vec4(disc.mul(haloRadius), 0.36, 0);
+  material.positionNode = positionLocal.add(
+    transpose(modelViewMatrix).mul(offset).xyz,
+  );
+  const aim = normalView.dot(positionViewDirection);
+  const strength = smoothstep(-0.12, 0.68, aim);
+  const r2 = disc.dot(disc);
+  const core = exp(r2.mul(-23)).mul(0.58);
+  const veil = exp(r2.mul(-5.8)).mul(0.19);
   material.colorNode = vec3(...haloTint).mul(
-    glow.mul(haloPeak).mul(facing.pow(haloFalloff)),
+    glow.mul(strength).mul(core.add(veil)),
   );
   return material;
 }
@@ -261,10 +307,8 @@ function beaconMaterial(glow: THREE.Node<"float">): THREE.Material {
 }
 
 const lowerPeak = 30;
-const haloTint: [number, number, number] = [0.62, 0.74, 1];
-const haloPeak = 0.55;
-const haloFalloff = 5;
-const beaconPeak = 6;
+const haloTint: [number, number, number] = [0.39, 0.51, 1];
+const beaconPeak = 10;
 
 export const oasisMasts: MastStyle = {
   spacing: 46,
@@ -283,9 +327,9 @@ export const oasisMasts: MastStyle = {
   metal: 0x7d8186,
   spill: 0.03,
   floor: 0.002,
-  wash: 0.35,
-  washNear: 14,
-  washFar: 40,
+  wash: 0.68,
+  washNear: 19,
+  washFar: 59,
   place: placeMasts,
   shape: {
     pole: () => poleShape(),
@@ -303,7 +347,7 @@ export const oasisMasts: MastStyle = {
         place: lowerCluster,
       },
       {
-        geometry: () => new THREE.SphereGeometry(haloRadius, 20, 12),
+        geometry: haloShape,
         material: (glow) => haloMaterial(glow),
         place: (_, look) => look.clone().multiply(haloOffset),
       },

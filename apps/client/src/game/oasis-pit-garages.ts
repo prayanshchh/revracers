@@ -206,8 +206,57 @@ function plainDoor(block: Block, o: Opening) {
   );
 }
 
+function timingRack(block: Block, u: number, z: number) {
+  for (const side of [-1, 1]) {
+    const x = u + side * 0.57;
+    block.beam([x, z, 5.85], [x, z, 3.68], 0.048, "steel", kinds.metal);
+    block.box(
+      [x - 0.55, x + 0.55],
+      [z - 0.06, z + 0.08],
+      [3.13, 3.8],
+      "doorDark",
+      kinds.metal,
+    );
+    block.box(
+      [x - 0.515, x + 0.515],
+      [z - 0.072, z - 0.06],
+      [3.17, 3.76],
+      "screen",
+    );
+    for (let i = 0; i < 5; i++) {
+      const y = 3.24 + i * 0.1;
+      const s = Math.sin(u * 7 + i * 3 + side);
+      block.box(
+        [x - 0.44, x + 0.12 + s * 0.27],
+        [z - 0.079, z - 0.07],
+        [y, y + 0.03],
+        i === 4 ? "lamp" : "white",
+      );
+      block.box(
+        [x + 0.33, x + 0.48],
+        [z - 0.079, z - 0.07],
+        [y, y + 0.03],
+        s > 0 ? "pitGreen" : "capRed",
+      );
+    }
+  }
+  for (const x of [u - 0.22, u + 0.22])
+    block.beam([x, z, 5.82], [x, 9.1, 5.82], 0.09, "steel", kinds.metal);
+  for (let w = z; w <= 9.1; w += 0.63)
+    block.beam(
+      [u - 0.21, w, 5.78],
+      [u + 0.21, w, 5.78],
+      0.042,
+      "rail",
+      kinds.metal,
+    );
+  for (const x of [u - 0.1, u + 0.12])
+    block.beam([x, z, 5.81], [x, 9.1, 5.81], 0.049, "doorDark");
+}
+
 function bayFittings(block: Block, { u0, u1 }: Span) {
   const wall = u0 + 1.15;
+  timingRack(block, wall + 1.71, 3.2);
   for (const u of [wall, u1 - 1.15])
     block.box(
       [u - 0.05, u + 0.05],

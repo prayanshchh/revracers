@@ -82,7 +82,7 @@ const skyExposures: Partial<Record<string, number>> = {
 const overcastLevel = 1.2;
 const overcastZenith = 0.68;
 const overcastGround = 0.8;
-const overcastTint = new THREE.Vector3(0.93, 0.96, 1.0);
+const overcastTint = [0.93, 0.96, 1.0] as const;
 const overcastEnvGround = 0.55;
 const envStep = 0.04;
 const cloudScale = 1.4;
@@ -515,7 +515,7 @@ export class SkyBox {
     const clearLight = texture(clearEnvironment, uv()).rgb.mul(tint);
     const overcastLight = mix(
       clearLight.mul(overcastEnvGround),
-      vec3(overcastTint.x, overcastTint.y, overcastTint.z)
+      vec3(...(this.day?.overcast?.diffuse ?? overcastTint))
         .mul(this.overcastLevelAt(up))
         .mul(this.horizonLevel),
       smoothstep(-0.05, 0.02, up),
@@ -643,7 +643,7 @@ export class SkyBox {
             .mul(smoothstep(-0.02, cloudHorizon, direction.z)),
         )
       : float(1);
-    const cloudy = vec3(overcastTint.x, overcastTint.y, overcastTint.z).mul(
+    const cloudy = vec3(...(this.day?.overcast?.sky ?? overcastTint)).mul(
       gradient.mul(clouds).mul(this.horizonLevel).mul(this.overcastLight),
     );
     if (!detailed) return mix(clear, cloudy, this.overcast);
@@ -826,11 +826,8 @@ export class SkyBox {
 
   get overcastHorizon(): THREE.Color {
     const level = this.horizonLevel;
-    return new THREE.Color(
-      overcastTint.x * level,
-      overcastTint.y * level,
-      overcastTint.z * level,
-    );
+    const [r, g, b] = this.day?.overcast?.sky ?? overcastTint;
+    return new THREE.Color(r * level, g * level, b * level);
   }
 
   get sunIntensity(): number {

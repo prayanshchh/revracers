@@ -24,6 +24,8 @@ export const kinds = {
   tower: 4,
   pavers: 5,
   leaves: 6,
+  bark: 7,
+  lawn: 8,
 };
 
 export function finish(name: PaintName, kind = kinds.plain): number[][] {

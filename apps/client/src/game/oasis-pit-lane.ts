@@ -1,4 +1,7 @@
+import { Kit, lane as detail } from "./oasis-pit-kit.ts";
 import { finish, plan } from "./oasis-pit-plan.ts";
+import { graphicFace } from "./oasis-pit-signs.ts";
+import type { OasisSite } from "./oasis-site.ts";
 import { axesOf, firstTeamBay, type PitSide, teamOfBay } from "./street-pit.ts";
 import {
   box,
@@ -13,6 +16,7 @@ import {
 
 const marks = plan.boxes;
 const lift = 0.03;
+const { carpet } = detail;
 
 interface Lane {
   at: (s: number) => Station;
@@ -63,10 +67,35 @@ export function pitBoxes(
     paint: finish("boxLine"),
     out: new Builder(3),
   };
-  const span: [number, number] = [fast + marks.fast, side.front - 0.3];
+  const span: [number, number] = [
+    Math.max(fast + marks.fast, fast + carpet.inset + carpet.width + 0.12),
+    side.front - 0.3,
+  ];
   const count = Math.round((side.to - side.from) / side.bay);
   for (let bay = firstTeamBay; bay < count; bay += 2)
     if (teamOfBay(bay))
       teamBox(lane, side.from + (bay + 1) * side.bay, stop, span);
   return lane.out.part("pit boxes", "track oasis pit paint");
+}
+
+export function pitCarpet(site: OasisSite, sign: number, mesh: Builder) {
+  const pit = site.track.pitLane;
+  const start = pit.wallStart + carpet.afterEntry;
+  const run = wrap(pit.wallEnd - carpet.beforeExit - start, site.length);
+  const kit = new Kit(site.list, site.length, sign);
+  const inner = pit.fastLane + carpet.inset;
+  const outer = inner + carpet.width;
+  for (let d = 0; d < run; d += carpet.panel) {
+    const a = start + d;
+    const b = Math.min(start + run, a + carpet.panel);
+    const point = (s: number, l: number) => kit.point([s, l, 0.025]);
+    graphicFace(
+      mesh,
+      sign > 0
+        ? [point(a, inner), point(b, inner), point(b, outer), point(a, outer)]
+        : [point(a, outer), point(b, outer), point(b, inner), point(a, inner)],
+      Math.floor(d / carpet.panel) % 4 < 2 ? "laneBlue" : "laneGreen",
+      (b - a) / carpet.panel,
+    );
+  }
 }

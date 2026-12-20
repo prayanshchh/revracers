@@ -10,7 +10,7 @@ import {
 } from "./oasis-barriers-materials.ts";
 import { oasisParts } from "./oasis-layout.ts";
 import { oasisLightMaterials } from "./oasis-lights-materials.ts";
-import { oasisPitMaterials } from "./oasis-pit-materials.ts";
+import { garageWear, oasisPitMaterials } from "./oasis-pit-materials.ts";
 import type {
   AreaMaterials,
   OasisLook,
@@ -69,10 +69,10 @@ function merged<T>(tables: (Record<string, T> | undefined)[]) {
 function areaMaterials(look: OasisLook): AreaMaterials[] {
   return [
     oasisSurfaceMaterials(look),
-    oasisPitMaterials(),
+    oasisPitMaterials(look),
     oasisBarrierMaterials(look),
     oasisLightMaterials(),
-    oasisStandMaterials(),
+    oasisStandMaterials(look),
     oasisTowerMaterials(),
     oasisSurroundMaterials(look),
   ];
@@ -103,7 +103,7 @@ export async function buildOasisCircuit(
     {
       track,
       anisotropy,
-      baked: { ...bakedGround(maps), street: true },
+      baked: { ...bakedGround(maps), street: true, roadDrainage: true },
       sky,
       special: merged<THREE.Material>([
         {
@@ -115,10 +115,21 @@ export async function buildOasisCircuit(
       ]),
     },
   );
+  garageWear(
+    materialOf("track garage interior"),
+    maps.pavement,
+    track.pitLane.baySpacing,
+  );
   const root = new THREE.Group();
   root.name = "oasis circuit";
   const { parts, crew, cars, lamps } = oasisParts(track, line, venue);
-  for (const part of parts) root.add(meshOf(part, materialOf(part.material)));
+  const cast =
+    /^(?:grandstands|tower|pit (?:building|membranes|rigs|gantries|wall stands)|oasis (?:boards|gantry steel|broadcast|building walls|screens))/;
+  for (const part of parts) {
+    const mesh = meshOf(part, materialOf(part.material));
+    mesh.castShadow ||= cast.test(part.name);
+    root.add(mesh);
+  }
   root.add(oasisLandmarks());
   root.userData["poles"] = [];
   root.userData["lamps"] = lamps;

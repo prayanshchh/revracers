@@ -6,6 +6,9 @@ import {
   plan,
   type Point,
 } from "./oasis-pit-plan.ts";
+import { accessControl, reception } from "./oasis-pit-reception.ts";
+import { serviceCart } from "./oasis-pit-service-cart.ts";
+import { eventPrint } from "./oasis-pit-signs.ts";
 import { sheet } from "./oasis-structure.ts";
 import type { Paint } from "./street-pit.ts";
 import { Builder } from "./training-layout.ts";
@@ -63,12 +66,99 @@ function frond(
   leaves.mesh.grid(strips + 1, 3, first, true);
 }
 
+function dates(
+  block: Block,
+  u: number,
+  w: number,
+  height: number,
+  seed: number,
+) {
+  for (let i = 0; i < 5; i++) {
+    const a = i * 1.257 + seed;
+    const x = u + Math.cos(a) * 0.51;
+    const z = w + Math.sin(a) * 0.51;
+    const y = height - 0.45 - hashed(seed + i) * 0.39;
+    block.beam([u, w, height], [x, z, y], 0.048, "frondDry");
+    for (let k = 0; k < 4; k++) {
+      const dx = x + Math.cos(k * 1.57) * 0.078;
+      const dz = z + Math.sin(k * 1.57) * 0.078;
+      block.drum(
+        [dx, dz],
+        [y - 0.39 + hashed(i + k) * 0.1, y],
+        [0.037, 0.104],
+        k === 1 ? "trunk" : "sandstoneShade",
+        kinds.leaves,
+      );
+    }
+  }
+  for (const sign of [-1, 1]) {
+    const z = w + sign * 1.041;
+    block.box(
+      [u - 1.16, u + 1.16],
+      [z - 0.113, z + 0.113],
+      [0.431, 0.515],
+      "cream",
+      kinds.stone,
+    );
+    block.box(
+      [u + sign * 1.041 - 0.113, u + sign * 1.041 + 0.113],
+      [w - 0.931, w + 0.931],
+      [0.431, 0.515],
+      "cream",
+      kinds.stone,
+    );
+  }
+}
+
+function bench(block: Block, u: number, w: number) {
+  for (const x of [u - 0.67, u + 0.67]) {
+    block.box(
+      [x - 0.081, x + 0.081],
+      [w - 0.28, w + 0.28],
+      [0.005, 0.43],
+      "steel",
+      kinds.metal,
+    );
+    block.beam(
+      [x, w + 0.16, 0.42],
+      [x, w + 0.27, 0.91],
+      0.044,
+      "steel",
+      kinds.metal,
+    );
+  }
+  for (let k = 0; k < 5; k++) {
+    const z = w - 0.285 + k * 0.116;
+    block.box([u - 0.98, u + 0.98], [z, z + 0.107], [0.409, 0.467], "trunk");
+    const h = 0.582 + k * 0.071;
+    block.box(
+      [u - 0.98, u + 0.98],
+      [w + 0.16 + k * 0.014, w + 0.229 + k * 0.014],
+      [h, h + 0.062],
+      "trunk",
+    );
+  }
+}
+
 function palm(block: Block, leaves: Block, u: number, w: number, seed: number) {
   const height = 6.5 + hashed(seed) * 2.2;
-  block.drum([u, w], [0, height], [0.32, 0.24], "trunk");
+  block.drum([u, w], [0, height], [0.32, 0.24], "trunk", kinds.bark);
   for (let h = 0.5; h < height - 0.3; h += 0.32)
-    block.drum([u, w], [h, h + 0.16], [0.3, 0.27], "trunk");
-  block.drum([u, w], [height - 0.4, height + 0.5], [0.42, 0.2], "trunk");
+    block.drum(
+      [u, w],
+      [h, h + 0.16],
+      [0.327 - (h / height) * 0.06, 0.276 - (h / height) * 0.05],
+      "trunk",
+      kinds.bark,
+    );
+  block.drum(
+    [u, w],
+    [height - 0.4, height + 0.5],
+    [0.42, 0.2],
+    "trunk",
+    kinds.bark,
+  );
+  dates(block, u, w, height, seed);
   const top: Point = [u, w, height + 0.2];
   for (let k = 0; k < 25; k++) {
     const tier = k % 3;
@@ -163,13 +253,13 @@ export function paddockLamps(pit: PitPlan): LampSpot[] {
 }
 
 function hedge(block: Block, [u0, u1]: [number, number], w: number) {
-  const rows = Math.ceil((u1 - u0) / 0.64);
-  const facets = 8;
+  const rows = Math.ceil((u1 - u0) / 0.49);
+  const facets = 10;
   for (let r = 0; r < rows; r++) {
     const point = (j: number, k: number): Point => {
       const u = u0 + ((u1 - u0) * j) / rows;
       const taper = Math.min(1, j * 0.6, (rows - j) * 0.6) * 0.95 + 0.05;
-      const rough = 0.92 + hashed(u * 6.7 + w * 2.1 + k * 3.2) * 0.19;
+      const rough = 0.955 + hashed(u * 6.7 + w * 2.1 + k * 3.2) * 0.09;
       const angle = (Math.PI * k) / facets;
       return [
         u,
@@ -223,6 +313,46 @@ function tentPeak(
     "white",
     kinds.metal,
   );
+}
+
+function glazedEntrance(block: Block, u: number, w: number) {
+  for (const offset of [-1.14, 0, 1.14])
+    block.box(
+      [u + offset - 0.047, u + offset + 0.047],
+      [w - 0.08, w + 0.01],
+      [0.13, 2.81],
+      "mullion",
+      kinds.metal,
+    );
+  block.box(
+    [u - 1.18, u + 1.18],
+    [w - 0.085, w + 0.01],
+    [2.78, 2.85],
+    "mullion",
+    kinds.metal,
+  );
+  for (const x of [u - 0.16, u + 0.16])
+    block.beam(
+      [x, w - 0.11, 0.9],
+      [x, w - 0.11, 1.26],
+      0.047,
+      "rail",
+      kinds.metal,
+    );
+  block.box(
+    [u - 1.45, u + 1.45],
+    [w - 0.69, w + 0.04],
+    [0.01, 0.15],
+    "cream",
+    kinds.stone,
+  );
+  block.box(
+    [u - 1.17, u + 1.17],
+    [w - 0.58, w - 0.07],
+    [0.15, 0.166],
+    "carpet",
+  );
+  block.box([u - 0.53, u + 0.53], [w - 0.29, w - 0.01], [3.19, 3.3], "lamp");
 }
 
 function teamBuilding(
@@ -301,6 +431,25 @@ function teamBuilding(
         "rail",
         kinds.metal,
       );
+    if (k === (index % 2 === 0 ? 3 : 6)) {
+      const centre = (a + b) / 2;
+      glazedEntrance(block, centre, w0 + 1.55);
+      block.box(
+        [a + 0.46, b - 0.46],
+        [w0 - 0.73, w0 + 1.6],
+        [3.3, 3.51],
+        "soffit",
+      );
+      block.box(
+        [a + 0.43, b - 0.43],
+        [w0 - 0.78, w0 - 0.7],
+        [3.31, 3.54],
+        "steel",
+        kinds.metal,
+      );
+      if (index === 1 || index === 3)
+        serviceCart(block, centre + 4.9, w0 - 2.25);
+    }
   }
   block.box([u1 - 4, u1 - 0.4], [w1, w1 + 0.08], [0.5, top - 0.5], "coreRed");
   block.box(
@@ -321,19 +470,104 @@ function teamBuilding(
     );
 }
 
-function hospitality(block: Block) {
+function hospitality(block: Block, signs: Block) {
   const [hx, hz] = pad.hospitality.at as [number, number];
   const [hu, hw] = block.local(hx, hz);
   const { along, across } = pad.hospitality;
   const span: [number, number] = [hu - along / 2, hu + along / 2];
-  block.box(span, [hw - across / 2, hw + across / 2], [0, 4.6], "white");
+  const face = hw - across / 2;
+  block.box(span, [face, hw + across / 2], [0, 4.6], "white");
+  for (let k = 0; k < 16; k++) {
+    const x = span[0] + (along * k) / 16;
+    block.box(
+      [x, x + along / 16],
+      [face - 0.05, face],
+      [0.3, 3.6],
+      k % 3 === 0 ? "glass" : "glassLit",
+      kinds.glass,
+    );
+    block.box(
+      [x, x + along / 16],
+      [face - 0.114, face - 0.049],
+      [2.63, 2.69],
+      "mullion",
+      kinds.metal,
+    );
+  }
+  for (const sign of [-1, 1])
+    for (const step of [10.3, 17.1, 22.7]) {
+      const x = hu + sign * step;
+      block.box(
+        [x - 1.71, x + 1.71],
+        [face - 2.01, face],
+        [3.16, 3.29],
+        "soffit",
+      );
+      block.box(
+        [x - 1.65, x + 1.65],
+        [face - 1.97, face - 1.91],
+        [3.11, 3.16],
+        "lamp",
+      );
+      for (const shift of [-1.41, 1.41]) {
+        const a = x + shift;
+        block.beam(
+          [a, face - 1.92, 3.25],
+          [a, face, 4.04],
+          0.047,
+          "rail",
+          kinds.metal,
+        );
+        block.drum(
+          [a, face - 1.19],
+          [0.02, 0.53],
+          [0.21, 0.31],
+          "cream",
+          kinds.stone,
+        );
+        block.drum(
+          [a, face - 1.19],
+          [0.49, 1.21],
+          [0.32, 0.071],
+          "hedge",
+          kinds.leaves,
+        );
+      }
+    }
+  for (let u = span[0] + 0.12; u < span[1]; u += 3.45)
+    block.box(
+      [u - 0.039, u + 0.039],
+      [face - 0.1, face - 0.03],
+      [0.22, 3.68],
+      "mullion",
+      kinds.metal,
+    );
   block.box(
-    span,
-    [hw - across / 2 - 0.05, hw - across / 2],
-    [0.3, 3.6],
-    "glass",
-    kinds.glass,
+    [hu - 7.8, hu + 7.8],
+    [face - 3.35, face + 0.08],
+    [0.02, 0.17],
+    "cream",
+    kinds.stone,
   );
+  block.box(
+    [hu - 3.9, hu + 3.9],
+    [face - 3.31, face - 0.11],
+    [0.175, 0.19],
+    "carpet",
+  );
+  block.box([hu - 8.2, hu + 8.2], [face - 3.55, face], [3.62, 4.2], "cream");
+  eventPrint(signs, [hu - 2.9, hu + 2.9], [3.68, 4.14], face - 3.56);
+  for (const side of [-1, 1]) {
+    const u = hu + side * 7.5;
+    block.drum(
+      [u, face - 3.05],
+      [0.17, 3.65],
+      [0.105, 0.075],
+      "rail",
+      kinds.metal,
+    );
+    glazedEntrance(block, hu + side * 2.2, face - 0.055);
+  }
   for (let k = 0; k < 4; k++)
     for (const side of [-1, 1])
       tentPeak(
@@ -346,7 +580,10 @@ function hospitality(block: Block) {
       );
 }
 
-function avenue(block: Block, leaves: Block, [first, last]: [number, number]) {
+function avenue(block: Block, leaves: Block, [first, north]: [number, number]) {
+  const [hx, hz] = pad.hospitality.at as [number, number];
+  const [hospitality] = block.local(hx, hz);
+  const last = Math.min(north, hospitality - pad.hospitality.along / 2 - 2.1);
   const [palmX, palmY] = pad.palms as [number, number];
   const [, palmA] = block.local(palmX, 40);
   const [, palmB] = block.local(palmY, 40);
@@ -357,9 +594,16 @@ function avenue(block: Block, leaves: Block, [first, last]: [number, number]) {
     "cream",
     kinds.stone,
   );
-  block.box([first, last], [palmA - 1.4, palmB + 1.4], [0.18, 0.2], "lawn");
+  block.box(
+    [first, last],
+    [palmA - 1.4, palmB + 1.4],
+    [0.18, 0.2],
+    "lawn",
+    kinds.lawn,
+  );
   let seed = 1;
-  for (let u = first + 4; u < last - 4; u += pad.palmEvery) {
+  for (let u = first + 4; u + pad.palmEvery <= last; u += pad.palmEvery) {
+    if (seed % 6 === 1) bench(block, u + 2.91, palmA - 2.14);
     palm(block, leaves, u, palmA, seed++);
     palm(block, leaves, u + pad.palmEvery / 2, palmB, seed++);
     hedge(block, [u + 1.6, u + pad.palmEvery - 1.6], palmA);
@@ -372,6 +616,7 @@ export function paddockParts(
   mesh: Block["mesh"],
   ground: Block["mesh"],
   fronds: Block["mesh"],
+  signage: Block["mesh"],
 ) {
   const block = pit.block(mesh);
   const floor = pit.block(ground);
@@ -394,12 +639,14 @@ export function paddockParts(
       [0.028, 0.044],
       "plaque",
     );
+  accessControl(block, first + 2.1, roadIn);
   avenue(block, pit.block(fronds), [first, last]);
   lamps(block, [first, last]);
   pad.teams.forEach((team, index) => {
     const [x, z] = team.at as [number, number];
     const [u, w] = block.local(x, z);
     teamBuilding(block, u, w, team.along, team.across, index);
+    reception(block, u, w - team.across / 2, index);
   });
-  hospitality(block);
+  hospitality(block, pit.block(signage));
 }

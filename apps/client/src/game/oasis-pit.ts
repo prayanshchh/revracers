@@ -1,8 +1,10 @@
 import { pitLaneParts } from "./desert-pitlane.ts";
 import { buildingParts } from "./oasis-pit-building.ts";
 import { garageParts, garageSide, pitLamps } from "./oasis-pit-garages.ts";
-import { pitGates } from "./oasis-pit-gates.ts";
-import { pitBoxes } from "./oasis-pit-lane.ts";
+import { avenueLights } from "./oasis-surrounds-lamps.ts";
+import { pitGates, speedBoardArt } from "./oasis-pit-gates.ts";
+import { pitBoxes, pitCarpet } from "./oasis-pit-lane.ts";
+import { visitors } from "./oasis-pit-reception.ts";
 import { pitRigs } from "./oasis-pit-rigs.ts";
 import { pitWallStands } from "./oasis-pit-wall.ts";
 import { paddockLamps, paddockParts } from "./oasis-pit-paddock.ts";
@@ -26,32 +28,41 @@ export function oasisPitParts(site: OasisSite): Part[] {
   const interior = new Builder(3);
   const signage = new Builder(1);
   const fronds = new Builder(2);
+  const rigLabels = new Builder(3);
   buildingParts(pit, body, fabric, signage);
   garageParts(pit, body, { garage, interior, signage });
-  paddockParts(pit, body, ground, fronds);
-  site.spots.push(...pitLamps(pit), ...paddockLamps(pit));
+  paddockParts(pit, body, ground, fronds, signage);
+  pitCarpet(site, pit.sign, signage);
+  const gates = pitGates(site.list, site.track, site.edges, signage);
+  const side = garageSide(pit);
+  const rigs = pitRigs(
+    site.list,
+    site.length,
+    side,
+    site.track.pitLane.boxLateral,
+    rigLabels,
+  );
+  const avenue = paddockLamps(pit);
+  site.spots.push(...pitLamps(pit), ...avenue);
   return [
     ...pitLaneParts(site.list, site.track, site.edges),
+    avenueLights(avenue),
     body.part("pit building", "track oasis pit paint"),
     fabric.part("pit membranes", "track oasis pit membrane"),
     signage.part("pit signage", "track oasis pit print"),
     ground.part("paddock paving", "track oasis pit paint"),
     fronds.part("pit palms", "track oasis pit leaves"),
     garage.part("garage front", "track garage front"),
+    rigLabels.part("pit rig labels", "track garage front"),
     interior.part("garage interior", "track garage interior"),
-    ...pitKit(site.list, site.length, garageSide(pit), site.track.pitLane, {
+    ...pitKit(site.list, site.length, side, site.track.pitLane, {
       stands: true,
       booms: true,
-    }),
-    pitWallStands(site.list, site.length, garageSide(pit)),
-    pitGates(site.list, site.track, site.edges),
-    pitRigs(
-      site.list,
-      site.length,
-      garageSide(pit),
-      site.track.pitLane.boxLateral,
-    ),
-    pitBoxes(site.list, site.length, garageSide(pit), [
+    }).map(speedBoardArt),
+    pitWallStands(site.list, site.length, side),
+    gates,
+    rigs,
+    pitBoxes(site.list, site.length, side, [
       site.track.pitLane.fastLane,
       site.track.pitLane.boxLateral,
     ]),
@@ -62,9 +73,10 @@ export function oasisPitCrew(site: OasisSite): {
   crew: CrewSpot[];
   cars: GarageCar[];
 } {
-  const side = garageSide(pitPlan(site));
+  const pit = pitPlan(site);
+  const side = garageSide(pit);
   return {
-    crew: crewSpots(site.list, site.length, side),
+    crew: [...crewSpots(site.list, site.length, side), ...visitors(pit)],
     cars: garageCars(side, site.length),
   };
 }

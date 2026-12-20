@@ -54,8 +54,9 @@ export class Kit {
     );
   }
 
-  point([s, lateral, h]: Spot): number[] {
-    return place(this.at(s), lateral, h);
+  point([s, lateral, h]: Spot): [number, number, number] {
+    const [x = 0, y = 0, z = 0] = place(this.at(s), lateral, h);
+    return [x, y, z];
   }
 
   slab(
