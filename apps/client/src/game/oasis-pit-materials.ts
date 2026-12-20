@@ -449,6 +449,54 @@ function speedGraphics(ink: CanvasRenderingContext2D, text: PrintWords) {
   }
 }
 
+function dataScreens(ink: CanvasRenderingContext2D, text: PrintWords) {
+  text(
+    "SECTOR    /    BEST             GAP              LAP",
+    316,
+    837,
+    544,
+    "700 26px monospace",
+    "#8caebc",
+  );
+  for (let i = 0; i < 5; i++) {
+    const y = 850 + i * 32;
+    ink.fillStyle = i % 2 ? "#1b2e47" : "#26354a";
+    ink.fillRect(20, y, 603, 31);
+    ink.fillStyle =
+      ["#e98439", "#34c8b7", "#c490ef", "#deb247", "#7ea3df"][i] ?? "#6da0d0";
+    ink.fillRect(20, y, 11, 31);
+    text(
+      [
+        "01   28.124   +0.04    1:30.141",
+        "02   29.452   +0.16    1:30.256",
+        "03   28.904   +0.53    1:30.622",
+        "04   29.048   +0.85    1:30.941",
+        "05   28.811   +0.91    1:31.003",
+      ][i] ?? "",
+      330,
+      y + 16,
+      553,
+      "700 24px monospace",
+      "#e5e9e4",
+    );
+  }
+  for (let i = 0; i < 3; i++) {
+    ink.strokeStyle = ["#eada73", "#70ddc3", "#f3839a"][i] ?? "white";
+    ink.lineWidth = 4;
+    ink.beginPath();
+    for (let k = 0; k < 100; k++)
+      ink.lineTo(
+        652 + k * 3.48,
+        847 +
+          i * 58 +
+          Math.cos(k * 0.32 + i) * 11 +
+          Math.sin(k * 0.83) * 5 +
+          (k % 22),
+      );
+    ink.stroke();
+  }
+}
+
 function pitPrintedArt() {
   const canvas = document.createElement("canvas");
   canvas.width = 1024;
@@ -501,9 +549,7 @@ function pitPrintedArt() {
   ink.fillStyle = "#147892";
   ink.fillRect(0, 768, 1024, 45);
   text("PEARL OASIS CIRCUIT", 512, 792, 936, "800 31px sans-serif", "#ebf7fa");
-  text("LIVE TIMING", 512, 902, 844, "800 67px sans-serif", "#e5e9e4");
-  ink.fillStyle = "#b88830";
-  ink.fillRect(58, 978, 908, 7);
+  dataScreens(ink, text);
 
   laneGraphics(ink, text);
   clockGraphics(ink, text);
@@ -550,7 +596,20 @@ export function garageWear(
     .mul(smoothstep(8.4, 4.4, p.y))
     .mul(mark.g.add(0.14));
   const stain = smudge.mul(0.43).add(mark.b.mul(0.27)).mul(floor);
-  material.colorNode = material.colorNode.mul(float(1).sub(stain));
+  const team = vec3(uv(1).x, uv(1).y, uv(2).x);
+  const lane = p.x.sub(bay / 2 - 1.1).abs();
+  const edge = smoothstep(1.9, 2.05, lane).mul(smoothstep(3.41, 3.23, lane));
+  const arrow = fract(p.y.mul(0.75).add(lane.mul(0.84)));
+  const stripe = smoothstep(0.71, 0.76, arrow)
+    .mul(edge)
+    .mul(0.71)
+    .add(edge.mul(0.28))
+    .mul(floor);
+  material.colorNode = mix(
+    material.colorNode as THREE.Node<"vec3">,
+    team,
+    stripe,
+  ).mul(float(1).sub(stain));
   material.roughnessNode = mix(float(0.62), float(0.2).add(stain), floor);
   material.normalNode = screenBump(mark.g.mul(floor).mul(0.012), 1);
 }

@@ -14,6 +14,7 @@ import {
   plan,
   type Span,
 } from "./oasis-pit-plan.ts";
+import { workshop } from "./oasis-pit-workshop.ts";
 import { fasciaPrint } from "./oasis-pit-signs.ts";
 import { type PitSide, teamColour } from "./street-pit.ts";
 import { frontFace, frontKinds, garageBay } from "./street-venue.ts";
@@ -387,7 +388,10 @@ export function garageParts(
       continue;
     }
     if (!seatOfBay(o.bay)) shutter(block, o);
-    else bayFittings(block, o);
+    else {
+      bayFittings(block, o);
+      workshop(block, signs, (o.u0 + o.u1) / 2, o.bay);
+    }
     teamDoor(pit, o.bay, parts);
   }
 }

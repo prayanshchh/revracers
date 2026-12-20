@@ -181,6 +181,26 @@ export function accessControl(block: Block, u: number, w: number) {
 export function visitors(pit: PitPlan): CrewSpot[] {
   const block = pit.block(new Builder(1));
   const out: CrewSpot[] = [];
+  for (const bay of pit.bays) {
+    const team = teamOfBay(bay.index);
+    if (!team) continue;
+    const lane = pit.site.track.pitLane;
+    for (const [du, w, heading] of [
+      [1.64, 8.94, 1.66],
+      [-0.96, -1.4, -1.1],
+    ] as const) {
+      out.push({
+        team: team.car,
+        s:
+          (lane.garageStart + (bay.index + 0.5) * lane.baySpacing) %
+          pit.site.length,
+        position: block.at((bay.u0 + bay.u1) / 2 + du, w, 0.028),
+        heading,
+        pose: bay.index % 2 ? "talking" : "arms_folded",
+        garage: true,
+      });
+    }
+  }
   plan.paddock.teams.forEach((team, i) => {
     const car = teamOfBay(i * 2 + 1);
     if (!car) return;
