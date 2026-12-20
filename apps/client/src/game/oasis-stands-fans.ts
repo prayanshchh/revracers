@@ -79,6 +79,22 @@ function striped(
   });
 }
 
+export function pennant(kit: Kit, pole: Vec, index: number, tall: number) {
+  const [x, y, z] = pole;
+  const design = designs[index % designs.length];
+  if (!design) return;
+  const wave = index * 2.39;
+  const width = 3.53 + hash(index) * 1.14;
+  const point = (u: number, h: number): Vec => [
+    x + u * 0.86,
+    y + tall + h - 0.21 - u * 0.093 + Math.sin(u * 2.3 + wave) * u * 0.023,
+    z + u * 0.36 + Math.sin(u * 2.7 + h * 0.36 + wave) * u * 0.083,
+  ];
+  kit.beam([x, y - 0.4, z], [x, y + tall, z], 0.114, galvanised);
+  kit.beam([x, y - 0.28, z], [x, y + 1.1, z], 0.32, galvanised);
+  striped(kit, point, [width, 1.93], design, index % 3 === 0);
+}
+
 function banners(
   kit: Kit,
   frame: MainShape["frame"],

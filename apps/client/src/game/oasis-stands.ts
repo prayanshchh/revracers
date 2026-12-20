@@ -17,6 +17,7 @@ import {
   seatSpots,
 } from "./oasis-stands-main.ts";
 import type { OasisSite } from "./oasis-site.ts";
+import { bleachers } from "./oasis-fanzones.ts";
 import { height } from "./oasis-terrain.ts";
 import { Builder, type Part } from "./training-layout.ts";
 
@@ -25,7 +26,7 @@ type Ground = (x: number, z: number) => number;
 function shapes(ground: Ground) {
   return {
     main: mainShape(plan.main as MainSpec, ground),
-    light: (plan.light as LightSpec[]).map((spec, i) =>
+    light: [...(plan.light as LightSpec[]), ...bleachers].map((spec, i) =>
       lightShape(spec, i, ground),
     ),
   };

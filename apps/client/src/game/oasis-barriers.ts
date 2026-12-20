@@ -118,6 +118,42 @@ function nearest(list: Station[], at: number[]): Station {
   return best;
 }
 
+const campaigns = [
+  "device red",
+  "flag navy",
+  "watch green",
+  "courier yellow",
+  "energy blue",
+  "crypto navy",
+  "cruise navy",
+  "hashtag navy",
+];
+
+function rotation(span: Span, side: Side, start: number): Span[] {
+  if (span.design === "none" || span.design === "painted blocks") return [span];
+  const count = Math.max(
+    1,
+    Math.round((span.to - span.from) / (side === "left" ? 58 : 47)),
+  );
+  const spanSize = (span.to - span.from) / count;
+  let last = span.design;
+  return Array.from({ length: count }, (_, i) => {
+    const index =
+      (start * 5 + i * 3 + (side === "left" ? 0 : 4)) % campaigns.length;
+    const brand = campaigns[index] ?? span.design;
+    if (i)
+      last =
+        brand === last
+          ? (campaigns[(index + 1) % campaigns.length] ?? brand)
+          : brand;
+    return {
+      from: span.from + i * spanSize,
+      to: span.from + (i + 1) * spanSize,
+      design: last,
+    };
+  });
+}
+
 function sideSpans(site: OasisSite, side: Side): Span[] {
   const anchors = plan.boards
     .filter((anchor) => anchor.side === side)
@@ -126,10 +162,10 @@ function sideSpans(site: OasisSite, side: Side): Span[] {
       design: anchor.design,
     }))
     .sort((a, b) => a.s - b.s);
-  return anchors.map((anchor, k) => {
+  return anchors.flatMap((anchor, k) => {
     const next = anchors[(k + 1) % anchors.length] ?? anchor;
     const to = next.s > anchor.s ? next.s : next.s + site.length;
-    return { from: anchor.s, to, design: anchor.design };
+    return rotation({ from: anchor.s, to, design: anchor.design }, side, k);
   });
 }
 
@@ -222,7 +258,11 @@ function boardStrip(
   for (const station of rows) {
     const wall = run.lateral(station) - standoff;
     const normal = outward(station, -sign);
-    const u = (sign > 0 ? station.s - start : end - station.s) / boardLength;
+    const reach = Math.max(0.01, end - start);
+    const u =
+      ((sign > 0 ? station.s - start : end - station.s) *
+        Math.max(1, Math.round(reach / boardLength))) /
+      reach;
     for (const height of [boardLow, boardHigh])
       builder.vertex(place(station, sign * wall, height), normal, [
         [u, atlasV(row, (height - boardLow) / (boardHigh - boardLow))],

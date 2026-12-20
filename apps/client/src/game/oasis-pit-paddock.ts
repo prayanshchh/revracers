@@ -23,7 +23,7 @@ function hashed(value: number): number {
   return x - Math.floor(x);
 }
 
-function frond(
+export function frond(
   leaves: Block,
   base: Point,
   angle: number,
