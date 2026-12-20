@@ -7,6 +7,7 @@ import {
   type Point,
 } from "./oasis-pit-plan.ts";
 import { colonnade, lounge, orders, piece } from "./oasis-pit-loggia.ts";
+import { border, crown, drains } from "./oasis-pit-gardens.ts";
 import { accessControl, reception } from "./oasis-pit-reception.ts";
 import { serviceCart } from "./oasis-pit-service-cart.ts";
 import { eventPrint } from "./oasis-pit-signs.ts";
@@ -30,7 +31,7 @@ function frond(
   size: number,
   paint: "frond" | "frondDry",
 ) {
-  const strips = 5;
+  const strips = 9;
   const du = Math.cos(angle);
   const dw = Math.sin(angle);
   const first = leaves.mesh.count;
@@ -47,9 +48,12 @@ function frond(
       leaves.along[1] * nx + leaves.inward[1] * nz,
     ];
     for (const v of [0, 0.5, 1]) {
-      const across = (v - 0.5) * size * 0.32;
+      const across = (v - 0.5) * size * (0.3 + Math.sin(t * Math.PI) * 0.16);
       const h =
-        base[2] + size * (0.51 * t - droop * t * t) - Math.abs(across) * 0.27;
+        base[2] +
+        size * (0.51 * t - droop * t * t) -
+        Math.abs(across) * 0.42 +
+        Math.sin(angle * 9 + t * 6) * across * 0.4;
       leaves.mesh.vertex(
         leaves.at(
           base[0] + du * reach - dw * across,
@@ -159,18 +163,19 @@ function palm(block: Block, leaves: Block, u: number, w: number, seed: number) {
     "trunk",
     kinds.bark,
   );
+  crown(block, u, w, height);
   dates(block, u, w, height, seed);
   const top: Point = [u, w, height + 0.2];
-  for (let k = 0; k < 25; k++) {
+  for (let k = 0; k < 34; k++) {
     const tier = k % 3;
-    const angle = (k / 25) * Math.PI * 2 + hashed(seed + k) * 0.25;
+    const angle = (k / 34) * Math.PI * 2 + hashed(seed + k) * 0.25;
     const dry = tier === 2 && hashed(seed + k * 3) < 0.5;
     frond(
       leaves,
       top,
       angle,
-      dry ? 1.3 : 0.35 + tier * 0.35 + hashed(seed + k * 7) * 0.3,
-      dry ? 2.2 : 3.0 + hashed(seed + k * 5) * 1.1,
+      dry ? 1.3 : 0.18 + tier * 0.48 + hashed(seed + k * 7) * 0.3,
+      dry ? 2.7 : 3.65 + hashed(seed + k * 5) * 1.5,
       dry ? "frondDry" : "frond",
     );
   }
@@ -251,30 +256,6 @@ export function paddockLamps(pit: PitPlan): LampSpot[] {
         reach: pad.lampReach,
       });
   return out;
-}
-
-function hedge(block: Block, [u0, u1]: [number, number], w: number) {
-  const rows = Math.ceil((u1 - u0) / 0.49);
-  const facets = 10;
-  for (let r = 0; r < rows; r++) {
-    const point = (j: number, k: number): Point => {
-      const u = u0 + ((u1 - u0) * j) / rows;
-      const taper = Math.min(1, j * 0.6, (rows - j) * 0.6) * 0.95 + 0.05;
-      const rough = 0.955 + hashed(u * 6.7 + w * 2.1 + k * 3.2) * 0.09;
-      const angle = (Math.PI * k) / facets;
-      return [
-        u,
-        w + Math.cos(angle) * 0.69 * taper * rough,
-        0.18 + Math.sin(angle) ** 0.68 * 0.91 * taper * rough,
-      ];
-    };
-    for (let k = 0; k < facets; k++)
-      block.quad(
-        [point(r, k), point(r + 1, k), point(r + 1, k + 1), point(r, k + 1)],
-        "hedge",
-        kinds.leaves,
-      );
-  }
 }
 
 function tentPeak(
@@ -611,8 +592,8 @@ function avenue(block: Block, leaves: Block, [first, north]: [number, number]) {
     if (seed % 6 === 1) bench(block, u + 2.91, palmA - 2.14);
     palm(block, leaves, u, palmA, seed++);
     palm(block, leaves, u + pad.palmEvery / 2, palmB, seed++);
-    hedge(block, [u + 1.6, u + pad.palmEvery - 1.6], palmA);
-    hedge(block, [u + 1.6, u + pad.palmEvery - 1.6], palmB);
+    border(block, leaves, [u + 1.34, u + pad.palmEvery - 1.34], palmA);
+    border(block, leaves, [u - 2.99, u + 2.99], palmB);
   }
 }
 
@@ -634,9 +615,14 @@ export function paddockParts(
     "pavers",
     kinds.pavers,
   );
-  floor.box([first, last], [roadIn - 7, roadIn], [-0.05, 0.035], "paddockRoad");
-  for (const edge of [roadIn - 7, roadIn])
-    floor.box([first, last], [edge - 0.1, edge + 0.1], [0.025, 0.062], "steel");
+  floor.box(
+    [first, last],
+    [roadIn - 7, roadIn],
+    [-0.05, 0.035],
+    "paddockRoad",
+    kinds.pavers,
+  );
+  for (const edge of [roadIn - 7, roadIn]) drains(floor, first, last, edge);
   for (let u = first + 9; u < last - 3; u += 13.5)
     floor.box(
       [u - 0.32, u + 0.32],

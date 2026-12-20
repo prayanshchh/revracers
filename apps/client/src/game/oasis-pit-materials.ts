@@ -116,9 +116,15 @@ function paint(pavement: THREE.Texture, grass: THREE.Texture) {
       .min(acrossBrick.min(float(1).sub(acrossBrick))),
   );
   const paved = colour
-    .mul(brick.sub(0.5).mul(0.17).add(1).add(grain).sub(water.b.mul(0.36)))
-    .mul(float(1).sub(joint.mul(0.28)));
-  const base = mix(mix(colour, stoneColour, stone), paved, pavers);
+    .mul(brick.sub(0.5).mul(0.46).add(1).add(grain).sub(water.b.mul(0.36)))
+    .mul(float(1).sub(joint.mul(0.58)));
+  const stripe = fract(run.mul(0.327));
+  const trim = smoothstep(0.065, 0.045, stripe).mul(0.34);
+  const stainBrick = texture(pavement, positionLocal.xz.mul(0.115)).r;
+  const walk = paved
+    .mul(vec3(0.86, 0.68, 0.48))
+    .mul(stainBrick.mul(0.53).add(0.64).sub(trim));
+  const base = mix(mix(colour, stoneColour, stone), walk, pavers);
   const foliage = kindIs(6);
   const leafTone = float(0.75).add(grain.mul(5)).add(band.mul(0.35));
   const blades = texture(grass, positionLocal.xz.mul(0.42)).rgb;
@@ -229,6 +235,53 @@ function membrane(pavement: THREE.Texture) {
   return material;
 }
 
+function myrtle() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+  const ink = canvas.getContext("2d");
+  if (!ink) throw new Error("Shrub canvas unavailable");
+  let seed = 792;
+  const random = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  for (let i = 0; i < 58; i++) {
+    const angle = (random() - 0.5) * 1.26;
+    const x = 256 + Math.sin(angle) * 374;
+    const y = 17 + Math.abs(angle) * 127 + random() * 201;
+    ink.strokeStyle = "#554633";
+    ink.lineWidth = 3;
+    ink.beginPath();
+    ink.moveTo(241 + 30 * random(), 510);
+    ink.quadraticCurveTo(x, 360, x, y);
+    ink.stroke();
+    for (let k = 0; k < 26; k++) {
+      const scale = random();
+      const u = x + (random() - 0.5) * 56 + (256 - x) * scale * scale * 0.76;
+      const v = y + scale * (483 - y);
+      const hue = 66 + Math.floor(random() * 33);
+      const light = Math.round(13 + random() * 22 + (1 - v / 512) * 8);
+      ink.fillStyle = `hsl(${String(hue)} 40% ${String(light)}%)`;
+      ink.beginPath();
+      ink.ellipse(
+        u,
+        v,
+        3.2 + random() * 5,
+        8 + random() * 12,
+        (random() - 0.5) * 2.9,
+        0,
+        Math.PI * 2,
+      );
+      ink.fill();
+    }
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 8;
+  return map;
+}
+
 function palmLeaves() {
   const canvas = document.createElement("canvas");
   canvas.width = 512;
@@ -265,9 +318,14 @@ function palmLeaves() {
   const atlas = new THREE.CanvasTexture(canvas);
   atlas.colorSpace = THREE.SRGBColorSpace;
   atlas.anisotropy = 8;
-  const leaf = texture(atlas);
-  const tone = mix(vec3(0.81, 0.94, 0.8), vec3(1.22, 0.87, 0.57), uv(1).x);
-  const colour = leaf.rgb.mul(tone).mul(uv(1).y.mul(0.28).add(0.86));
+  const shrub = step(1.5, uv(1).x);
+  const leaf = mix(texture(atlas), texture(myrtle()), shrub);
+  const tone = mix(
+    vec3(0.81, 0.94, 0.8),
+    vec3(1.22, 0.87, 0.57),
+    uv(1).x.mul(shrub.oneMinus()),
+  );
+  const colour = leaf.rgb.mul(tone).mul(uv(1).y.mul(0.71).add(0.83));
   const material = new SkyLitMaterial({
     side: THREE.DoubleSide,
     alphaTest: 0.27,
@@ -275,7 +333,7 @@ function palmLeaves() {
   material.colorNode = colour;
   material.opacityNode = leaf.a;
   material.roughnessNode = float(0.89);
-  material.emissiveNode = colour.mul(cityGlow).mul(0.43);
+  material.emissiveNode = colour.mul(cityGlow.mul(0.63).add(0.17));
   return material;
 }
 
