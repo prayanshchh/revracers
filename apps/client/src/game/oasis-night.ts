@@ -33,10 +33,14 @@ export const oasisDay: DayLook = {
   exposure: 0.94,
   sunlight: [1.04, 1, 0.94],
   skies: {
+    noon: { photo: [1.015, 1.11, 1.13] },
     morning: {
       photo: [0.83, 0.96, 1.03],
       sunlight: [1.13, 1, 0.82],
       visibility: 3400,
+    },
+    circuit: {
+      overcast: { sky: [0.81, 0.82, 0.92], diffuse: [3.78, 3.83, 3.72] },
     },
     afternoon: {
       air: [1.14, 1.04, 0.93],
