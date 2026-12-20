@@ -158,43 +158,55 @@ def walls(osm, path, kappa, half, step):
 
 
 def pit_lane(s, xy, values, length):
-    entry = PIT_ENTRY % length
-    exit_ = PIT_EXIT % length
+    layout = {
+        "garageStart": GARAGE_START, "bays": GARAGE_BAYS, "baySpacing": BAY_SPACING, "wallStart": PIT_WALL_START,
+        "wallEnd": PIT_WALL_END, "pitWall": PIT_WALL, "speedLimit": PIT_SPEED, "garageFront": GARAGE_FRONT,
+        "pitWallDeck": PIT_WALL_DECK, "pitLaneSign": PIT_LANE_SIGN, "playerBay": PLAYER_BAY,
+        "boxLateral": BOX_LATERAL, "fastLane": FAST_LANE,
+    }
+    return right_pit_lane(s, xy, values, length, PIT_ENTRY % length, PIT_EXIT % length, layout)
+
+
+def right_pit_lane(s, xy, values, length, entry, exit_, layout):
     rows = np.flatnonzero(on_arc(s, entry, exit_, length))
     rows = rows[np.argsort((s[rows] - entry) % length)]
     forward = np.roll(xy, -1, 0) - np.roll(xy, 1, 0)
     forward /= np.linalg.norm(forward, axis=1)[:, None]
     normal = np.stack([-forward[:, 1], forward[:, 0]], 1)
     lane = xy[rows] - normal[rows] * values["lane"][rows][:, None]
-    garage_start = GARAGE_START % length
-    garage_end = (GARAGE_START + GARAGE_BAYS * BAY_SPACING) % length
+    garage_start = layout["garageStart"] % length
+    garage_end = (layout["garageStart"] + layout["bays"] * layout["baySpacing"]) % length
     return {
         "side": "right",
         "entry": round(entry, 3),
-        "wallStart": round(PIT_WALL_START % length, 3),
-        "wallEnd": round(PIT_WALL_END % length, 3),
+        "wallStart": round(layout["wallStart"] % length, 3),
+        "wallEnd": round(layout["wallEnd"] % length, 3),
         "exit": round(exit_, 3),
-        "pitWall": PIT_WALL,
-        "speedLimit": PIT_SPEED,
+        "pitWall": layout["pitWall"],
+        "speedLimit": layout["speedLimit"],
         "centerline": [
             {"x": round(float(p[0]), ROUND), "y": 0.0, "z": round(float(-p[1]), ROUND)} for p in lane
         ],
         "garageStart": round(garage_start, 3),
         "garageEnd": round(garage_end, 3),
-        "garageFront": GARAGE_FRONT,
-        "pitWallDeck": PIT_WALL_DECK,
-        "pitLaneSign": PIT_LANE_SIGN,
-        "pitBarrier": GARAGE_FRONT,
-        "playerBay": PLAYER_BAY,
-        "boxDistance": round((garage_start + (PLAYER_BAY + 1) * BAY_SPACING) % length, 3),
-        "boxLateral": BOX_LATERAL,
-        "fastLane": FAST_LANE,
-        "baySpacing": BAY_SPACING,
+        "garageFront": layout["garageFront"],
+        "pitWallDeck": layout["pitWallDeck"],
+        "pitLaneSign": layout["pitLaneSign"],
+        "pitBarrier": layout["garageFront"],
+        "playerBay": layout["playerBay"],
+        "boxDistance": round((garage_start + (layout["playerBay"] + 1) * layout["baySpacing"]) % length, 3),
+        "boxLateral": layout["boxLateral"],
+        "fastLane": layout["fastLane"],
+        "baySpacing": layout["baySpacing"],
     }
 
 
 def lane_profile(osm, path, step, half):
-    lane = osm.chain(PIT_WAYS)
+    profile, _, _ = lane_offsets(osm.chain(PIT_WAYS), path)
+    return np.maximum(box(profile, 12.0), half + ENTRY_LANE / 2)
+
+
+def lane_offsets(lane, path):
     seg = np.linalg.norm(np.diff(lane, axis=0), axis=1)
     along = np.concatenate([[0.0], np.cumsum(seg)])
     fine = np.arange(0.0, along[-1], 1.0)
@@ -204,14 +216,16 @@ def lane_profile(osm, path, step, half):
     normal = np.stack([-tangent[:, 1], tangent[:, 0]], 1)
     total = np.zeros(len(path))
     weight = np.zeros(len(path))
+    nearest = []
     for point in points:
         i = int(np.argmin(np.sum((path - point) ** 2, 1)))
+        nearest.append(i)
         total[i] += -(point - path[i]) @ normal[i]
         weight[i] += 1.0
     known = weight > 0
     index = np.arange(len(path))
     profile = np.interp(index, index[known], total[known] / weight[known], period=len(path))
-    return np.maximum(box(profile, 12.0), half + ENTRY_LANE / 2)
+    return profile, nearest[0], nearest[-1]
 
 
 def held_out(s, lane, length):
@@ -274,6 +288,21 @@ def straights(kappa, step, length):
     return sorted(out)
 
 
+def centerline_rows(xy, values):
+    return [
+        {
+            "x": round(float(p[0]), ROUND),
+            "y": 0.0,
+            "z": round(float(-p[1]), ROUND),
+            "width": round(float(values["width"][i]), 3),
+            "camber": 0.0,
+            "wallLeft": round(float(values["left"][i]), 3),
+            "wallRight": round(float(values["right"][i]), 3),
+        }
+        for i, p in enumerate(xy)
+    ]
+
+
 def build(root):
     source = root / "source"
     osm = Osm(source / "osm.json")
@@ -297,18 +326,7 @@ def build(root):
     values["lane"] = held_out(s, values["lane"], length)
     values["right"] = pit_side(s, values["right"], values["lane"], length)
     surface = surface_survey(source, xy, values, length, kappa, found)
-    centerline = [
-        {
-            "x": round(float(p[0]), ROUND),
-            "y": 0.0,
-            "z": round(float(-p[1]), ROUND),
-            "width": round(float(values["width"][i]), 3),
-            "camber": 0.0,
-            "wallLeft": round(float(values["left"][i]), 3),
-            "wallRight": round(float(values["right"][i]), 3),
-        }
-        for i, p in enumerate(xy)
-    ]
+    centerline = centerline_rows(xy, values)
     grid = [
         {
             "distance": round(GRID_FRONT - GRID_SPACING * slot, 3),
@@ -319,7 +337,7 @@ def build(root):
     turns = numbered(kappa, step)
     track = {
         "id": root.name,
-        "name": "Dune Bay Circuit",
+        "name": "Qatar Circuit",
         "length": round(length, 3),
         "width": WIDTH,
         "runoff": surface["runoff"],

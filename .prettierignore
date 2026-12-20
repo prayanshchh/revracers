@@ -35,4 +35,12 @@ content/tracks/dune-bay/sd-frame.json
 content/tracks/dune-bay/circuit-map.json
 content/tracks/dune-bay/venue.json
 content/tracks/dune-bay/source/
+content/tracks/pearl-oasis/track.json
+content/tracks/pearl-oasis/racing-line.json
+content/tracks/pearl-oasis/ai-line.json
+content/tracks/pearl-oasis/sd-frame.json
+content/tracks/pearl-oasis/circuit-map.json
+content/tracks/pearl-oasis/venue.json
+content/tracks/pearl-oasis/terrain.json
+content/tracks/pearl-oasis/source/
 content/scenery/trees/trees.json

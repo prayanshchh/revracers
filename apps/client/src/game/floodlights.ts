@@ -34,6 +34,8 @@ export interface Pole {
   aim: THREE.Vector3;
   power: number;
   reach?: number;
+  cone?: [number, number];
+  fade?: [number, number];
 }
 
 export interface FloodMap {
@@ -65,6 +67,22 @@ export interface MastStyle {
   wash?: number;
   washNear?: number;
   washFar?: number;
+  place?: (points: TrackPoint[]) => Pole[];
+  shape?: MastShape;
+  lamp?: [number, number, number];
+}
+
+interface MastShape {
+  pole: () => THREE.BufferGeometry;
+  rack: () => THREE.BufferGeometry;
+  lamps: () => THREE.BufferGeometry;
+  dress?: MastDress[];
+}
+
+interface MastDress {
+  geometry: () => THREE.BufferGeometry;
+  material: (glow: THREE.Node<"float">) => THREE.Material;
+  place: (pole: Pole, look: THREE.Matrix4) => THREE.Matrix4 | null;
 }
 
 export const parkMasts: MastStyle = {
@@ -203,6 +221,7 @@ export function layoutPoles(
   pit: PitSpan | null,
   style: MastStyle = parkMasts,
 ): Pole[] {
+  if (style.place) return style.place(points);
   const along = lengths(points);
   const lap = along[along.length - 1] ?? 0;
   const count = Math.max(1, Math.round(lap / style.spacing));
@@ -218,11 +237,13 @@ export function layoutPoles(
   return poles;
 }
 
-function beam(cosine: number): number {
-  const t = Math.min(
-    1,
-    Math.max(0, (cosine - beamOuter) / (beamInner - beamOuter)),
-  );
+function coneOf(cone?: [number, number]): [number, number] {
+  return cone ?? [beamInner, beamOuter];
+}
+
+function beam(cosine: number, cone?: [number, number]): number {
+  const [inner, outer] = coneOf(cone);
+  const t = Math.min(1, Math.max(0, (cosine - outer) / (inner - outer)));
   return t * t * (3 - 2 * t);
 }
 
@@ -233,6 +254,8 @@ export function inWorld(poles: Pole[], toWorld: THREE.Matrix4): Pole[] {
     aim: pole.aim.clone().applyMatrix4(toWorld),
     power: pole.power,
     ...(pole.reach === undefined ? {} : { reach: pole.reach }),
+    ...(pole.cone === undefined ? {} : { cone: pole.cone }),
+    ...(pole.fade === undefined ? {} : { fade: pole.fade }),
   }));
 }
 
@@ -374,6 +397,13 @@ interface Grid {
   texel: number;
 }
 
+function faded(lamp: Pole, distance: number): number {
+  if (!lamp.fade) return 1;
+  const [near, far] = lamp.fade;
+  const t = Math.min(1, Math.max(0, (distance - near) / (far - near)));
+  return 1 - t * t * (3 - 2 * t);
+}
+
 function rangeOf(lamp: Pole): number {
   return lamp.reach ?? reach;
 }
@@ -396,7 +426,8 @@ function addLamp(
   const uy = ay / axis;
   const uz = dz / axis;
   const power = lamp.power;
-  const span = beamInner - beamOuter;
+  const [inner, outer] = coneOf(lamp.cone);
+  const span = inner - outer;
   const range = rangeOf(lamp);
   const fromRow = Math.max(0, Math.floor((hy - range - originY) / texel));
   const toRow = Math.min(height - 1, Math.ceil((hy + range - originY) / texel));
@@ -417,12 +448,12 @@ function addLamp(
       const dx = originX + (column + 0.5) * texel - hx;
       const squared = dx * dx + partial;
       const distance = Math.sqrt(squared);
-      const t = ((dx * ux + facingY) / distance - beamOuter) / span;
+      const t = ((dx * ux + facingY) / distance - outer) / span;
       if (t <= 0 && spill <= 0) continue;
       const b = Math.max(spill, t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
       data[rowBase + column] =
         (data[rowBase + column] ?? 0) +
-        (power * (-dz / distance) * b) / squared;
+        (power * (-dz / distance) * b * faded(lamp, distance)) / squared;
     }
   }
 }
@@ -457,7 +488,11 @@ function worldLamp(
   const axis = Math.hypot(ax, ay, az);
   const facing = (dx * ax + dy * ay + dz * az) / (distance * axis);
   return (
-    (pole.power * (-dz / distance) * Math.max(spill, beam(facing))) / squared
+    (pole.power *
+      (-dz / distance) *
+      Math.max(spill, beam(facing, pole.cone)) *
+      faded(pole, distance)) /
+    squared
   );
 }
 
@@ -532,6 +567,23 @@ function lampRack(style: MastStyle) {
   return mergeGeometries(parts);
 }
 
+function shapeOf(style: MastStyle) {
+  const { shape } = style;
+  if (!shape)
+    return {
+      pole: mastGeometry(),
+      head: lampRack(style),
+      lamps: lampGeometry(style),
+      dress: [],
+    };
+  return {
+    pole: shape.pole(),
+    head: shape.rack(),
+    lamps: shape.lamps(),
+    dress: shape.dress ?? [],
+  };
+}
+
 export class Floodlights {
   readonly root = new THREE.Group();
   placed: THREE.Object3D | null = null;
@@ -567,6 +619,27 @@ export class Floodlights {
     this.root.add(...this.meshes(poles));
   }
 
+  private dressMesh(
+    item: MastDress,
+    poles: Pole[],
+    looks: THREE.Matrix4[],
+  ): THREE.InstancedMesh {
+    const placed = poles.flatMap((pole, i) => {
+      const look = looks[i];
+      const at = look ? item.place(pole, look) : null;
+      return at ? [at] : [];
+    });
+    const mesh = new THREE.InstancedMesh(
+      item.geometry(),
+      item.material(this.glow),
+      placed.length,
+    );
+    placed.forEach((at, i) => {
+      mesh.setMatrixAt(i, at);
+    });
+    return mesh;
+  }
+
   private meshes(poles: Pole[]): THREE.Mesh[] {
     const { style } = this;
     const metal = new THREE.MeshStandardNodeMaterial({
@@ -575,7 +648,12 @@ export class Floodlights {
       metalness: 0.7,
     });
     const lamp = new THREE.MeshBasicNodeMaterial();
-    lamp.colorNode = vec3(lampColour.r, lampColour.g, lampColour.b).mul(
+    const [lr, lg, lb] = style.lamp ?? [
+      lampColour.r,
+      lampColour.g,
+      lampColour.b,
+    ];
+    lamp.colorNode = vec3(lr, lg, lb).mul(
       float(style.lampPeak).mul(this.glow).add(0.04),
     );
     const cell = uv().mul(6).fract().sub(0.5).length();
@@ -586,31 +664,31 @@ export class Floodlights {
         smoothstep(0.14, 0.03, fwidth(uv()).length()),
       ),
     );
-    const pole = mastGeometry();
-    const head = lampRack(style);
+    const { pole, head, lamps, dress } = shapeOf(style);
     const poleMesh = new THREE.InstancedMesh(pole, metal, poles.length);
     const headMesh = new THREE.InstancedMesh(head, metal, poles.length);
-    const lampMesh = new THREE.InstancedMesh(
-      lampGeometry(style),
-      lamp,
-      poles.length,
-    );
+    const lampMesh = new THREE.InstancedMesh(lamps, lamp, poles.length);
     const matrix = new THREE.Matrix4();
     const look = new THREE.Matrix4();
+    const looks: THREE.Matrix4[] = [];
     const up = new THREE.Vector3(0, 1, 0);
+    const level = new THREE.Vector3();
     poles.forEach((p, i) => {
       matrix.makeScale(1, p.head.y - p.base.y, 1).setPosition(p.base);
       poleMesh.setMatrixAt(i, matrix);
-      look.lookAt(p.aim, p.head, up).setPosition(p.head);
+      level.set(p.aim.x, style.shape ? p.head.y : p.aim.y, p.aim.z);
+      look.lookAt(level, p.head, up).setPosition(p.head);
       headMesh.setMatrixAt(i, look);
       lampMesh.setMatrixAt(i, look);
+      looks.push(look.clone());
     });
-    for (const mesh of [poleMesh, headMesh, lampMesh]) {
+    const dressed = dress.map((item) => this.dressMesh(item, poles, looks));
+    for (const mesh of [poleMesh, headMesh, lampMesh, ...dressed]) {
       mesh.computeBoundingSphere();
       mesh.frustumCulled = false;
       mesh.castShadow = false;
       mesh.receiveShadow = false;
     }
-    return [poleMesh, headMesh, lampMesh];
+    return [poleMesh, headMesh, lampMesh, ...dressed];
   }
 }

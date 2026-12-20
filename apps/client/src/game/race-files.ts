@@ -3,6 +3,7 @@ import roadUrl from "../../../../content/tracks/hill-country/road.glb?url";
 import { type Circuit, circuitFiles, engineDownloads } from "./circuits.ts";
 import { crowdAtlas, crowdFiles } from "./crowd.ts";
 import { desertFiles } from "./desert-ground.ts";
+import { oasisFiles } from "./oasis-ground.ts";
 import { gridFile } from "./car-files.ts";
 import { groundFiles } from "./road.ts";
 import {
@@ -37,6 +38,7 @@ export const crewFile = crewUrl;
 
 function builtFiles(circuit: Circuit): string[] | null {
   if (circuit.ground === "street") return streetFiles;
+  if (circuit.ground === "oasis") return oasisFiles();
   return circuit.ground === "desert" ? desertFiles : null;
 }
 

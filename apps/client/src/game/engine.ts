@@ -27,6 +27,7 @@ import {
 export { carField, carStride, carWheel, frameIndex } from "./frame-layout.ts";
 import {
   carStride,
+  dustStride,
   frameIndex,
   pitStateSize,
   tyreField,
@@ -47,6 +48,7 @@ const barrierValues = 8;
 const weatherFields = 13;
 const telemetryWheels = 8;
 const gravelStride = 8;
+const kerbStride = 4;
 export interface WheelGrip {
   slip: number;
   load: number;
@@ -207,7 +209,8 @@ type Scratch =
   | "tyres"
   | "barrier"
   | "passes"
-  | "sectors";
+  | "sectors"
+  | "dust";
 
 function scratchSizes(cars: number): Record<Scratch, number> {
   return {
@@ -221,6 +224,7 @@ function scratchSizes(cars: number): Record<Scratch, number> {
     barrier: barrierValues,
     passes: passBatch * passFields,
     sectors: fieldSectorsSize(cars),
+    dust: cars * dustStride,
   };
 }
 
@@ -231,6 +235,7 @@ export class Engine {
   private readonly scratch = new Map<Scratch, number>();
   private readonly sizes: Record<Scratch, number>;
   private seat: EngineSeat | null = null;
+  private dustView: Float64Array | null = null;
   private stepper: ((now: number) => void) | null = null;
 
   private constructor(
@@ -768,6 +773,15 @@ export class Engine {
     };
   }
 
+  carsDust(): Float64Array {
+    const pointer = this.memory("dust");
+    this.module._sdCarsDust(pointer, this.carCount);
+    const buffer = this.module.HEAPF64.buffer;
+    if (this.dustView?.buffer !== buffer)
+      this.dustView = new Float64Array(buffer, pointer, this.sizes.dust);
+    return this.swapped(this.dustView, dustStride);
+  }
+
   carsGravel(limit: number): Float64Array {
     const pointer = this.module._malloc(limit * gravelStride * 8);
     const count = this.module._sdCarsGravel(pointer, limit);
@@ -778,6 +792,18 @@ export class Engine {
     ).slice();
     this.module._free(pointer);
     return this.swapped(values, gravelStride);
+  }
+
+  carsKerb(limit: number): Float64Array {
+    const pointer = this.module._malloc(limit * kerbStride * 8);
+    const count = this.module._sdCarsKerb(pointer, limit);
+    const values = new Float64Array(
+      this.module.HEAPF64.buffer,
+      pointer,
+      count * kerbStride,
+    ).slice();
+    this.module._free(pointer);
+    return this.swapped(values, kerbStride);
   }
 
   tyreInfo(): TyreInfo {

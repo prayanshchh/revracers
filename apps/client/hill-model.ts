@@ -35,7 +35,7 @@ function verify(
 ): void {
   if (!bytes || !expected.equals(bytes))
     throw new Error(
-      `Hill Country's ${name} no longer matches its standalone texture`,
+      `Austin's ${name} no longer matches its standalone texture`,
     );
 }
 

@@ -18,6 +18,7 @@ import { startCircuit, wasm } from "../support/speed-dreams.ts";
 describe.runIf(existsSync(wasm)).each([
   { track: "neon-boulevard", lapSeconds: 140 },
   { track: "dune-bay", lapSeconds: 120 },
+  { track: "pearl-oasis", lapSeconds: 120 },
 ])("$track weekend", ({ track, lapSeconds }) => {
   test("every car leaves its garage and sets a clean timed lap", async () => {
     const plan = subset(planWeekend("corvus", 0, null), 6);

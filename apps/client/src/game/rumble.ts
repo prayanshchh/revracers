@@ -17,6 +17,10 @@ const climb = { heave: 0.1, pitch: 0.065, roll: 0.07 };
 const drop = 0.6;
 const ride = { heave: 2.8, pitch: 2, roll: 1.6 };
 const grassRide = 0.5;
+const flatRide = 0.4;
+const flatKnotHertz = 12;
+const flatBuzz = 0.45;
+const flatClimb = 2.6;
 const buzzYaw = 0.0004;
 const buzzPitch = 0.0006;
 const front = [0, 1];
@@ -37,6 +41,7 @@ export function bounceMatrix(
 
 export interface RumbleWheel {
   surface: number;
+  ribbed?: boolean | undefined;
 }
 
 export interface Shake {
@@ -66,10 +71,24 @@ export function rumbleTarget(
   return onRough * Math.min(1, Math.abs(speed) / fullSpeed);
 }
 
-function roughness(surface: number): number {
-  if (surface === kerb) return 1;
-  if (surface === grass) return grassRide;
+function smoothKerb(wheel: RumbleWheel): boolean {
+  return wheel.surface === kerb && wheel.ribbed === false;
+}
+
+function climbOf(wheel: RumbleWheel): number {
+  if (wheel.surface === kerb) return 1;
+  if (wheel.surface === grass) return grassRide;
   return 0;
+}
+
+function roughness(wheel: RumbleWheel): number {
+  return smoothKerb(wheel) ? flatRide : climbOf(wheel);
+}
+
+function buzzShare(wheels: RumbleWheel[]): number {
+  const kerbs = wheels.filter((w) => w.surface === kerb);
+  if (kerbs.length === 0) return 1;
+  return kerbs.some((w) => !smoothKerb(w)) ? 1 : flatBuzz;
 }
 
 function hash(n: number): number {
@@ -124,12 +143,17 @@ export class Rumble {
     this.amount +=
       (target - this.amount) * (1 - Math.exp(-Math.max(0, dt) / time));
     const pace = Math.min(1, Math.abs(speed) / strikeSpeed);
-    const rough = wheels.map((w) => roughness(w.surface));
-    rough.forEach((r, i) => {
+    const rough = wheels.map(roughness);
+    const knots = wheels.map((w) =>
+      smoothKerb(w) ? flatKnotHertz : knotHertz,
+    );
+    wheels.forEach((wheel, i) => {
+      const r = climbOf(wheel);
       const change = r - (this.on[i] ?? 0);
       this.on[i] = r;
       if (change === 0) return;
-      const size = change * pace * (change > 0 ? 1 : drop);
+      const sharp = smoothKerb(wheel) ? flatClimb : 1;
+      const size = change * pace * (change > 0 ? sharp : drop);
       const sideSign = left.includes(i) ? 1 : -1;
       const endSign = front.includes(i) ? 1 : -1;
       this.heave.kick(size * climb.heave);
@@ -139,13 +163,13 @@ export class Rumble {
     const span = Math.min(Math.max(0, dt), longestStep);
     for (let done = 0; done < span; done += substep) {
       const h = Math.min(substep, span - done);
-      const at = (now - span + done + h) * knotHertz;
+      const at = now - span + done + h;
       let heave = 0;
       let pitch = 0;
       let roll = 0;
       rough.forEach((r, i) => {
         if (r === 0) return;
-        const bump = noise(i + 1, at) * r * pace;
+        const bump = noise(i + 1, at * (knots[i] ?? knotHertz)) * r * pace;
         heave += bump;
         pitch += bump * (front.includes(i) ? 1 : -1);
         roll += bump * (left.includes(i) ? 1 : -1);
@@ -154,7 +178,7 @@ export class Rumble {
       this.pitch.step((pitch * ride.pitch) / 1000, h);
       this.roll.step((roll * ride.roll) / 1000, h);
     }
-    const buzz = this.amount * Math.min(1, pace * 2);
+    const buzz = this.amount * Math.min(1, pace * 2) * buzzShare(wheels);
     return {
       amount: this.amount,
       heave: this.heave.value,

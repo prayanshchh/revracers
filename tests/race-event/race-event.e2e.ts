@@ -118,6 +118,11 @@ test.describe("race event screens", () => {
     await expect(active).toHaveAttribute("data-track", "dune-bay");
     expect(await centreOffset(page)).toBeLessThan(30);
     await page.keyboard.press("ArrowRight");
+    await expect(active).toHaveAttribute("data-track", "pearl-oasis");
+    expect(await centreOffset(page)).toBeLessThan(30);
+    await page.keyboard.press("ArrowRight");
+    await expect(active).toHaveAttribute("data-track", "pearl-oasis");
+    await page.keyboard.press("ArrowLeft");
     await expect(active).toHaveAttribute("data-track", "dune-bay");
     await page.keyboard.press("ArrowLeft");
     await expect(active).toHaveAttribute("data-track", "neon-boulevard");
@@ -129,7 +134,7 @@ test.describe("race event screens", () => {
 
     await expect(page.locator(".ev-conditions")).toBeVisible();
     await expect(page.locator(".ev-cond-head")).toContainText(
-      "Neon Boulevard Circuit",
+      "Las Vegas Circuit",
     );
     await expect(hero).toHaveAttribute(
       "data-still",
@@ -202,12 +207,12 @@ test.describe("race event screens", () => {
     await expect(active).toHaveAttribute("data-track", "neon-boulevard");
     await page.keyboard.press("Escape");
     await expect(page.locator(".front-hub")).toContainText(
-      "Set up a session at Neon Boulevard Circuit",
+      "Set up a session at Las Vegas Circuit",
     );
 
     await page.reload();
     await expect(page.locator(".front-hub")).toContainText(
-      "Set up a session at Neon Boulevard Circuit",
+      "Set up a session at Las Vegas Circuit",
       { timeout: 60_000 },
     );
   });

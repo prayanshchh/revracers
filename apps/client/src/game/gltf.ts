@@ -33,17 +33,19 @@ import type {
   CarTextures,
   DashReadout,
 } from "./carpaint.ts";
-import { frameIndex } from "./frame-layout.ts";
+import { frameIndex, tyreLoad } from "./frame-layout.ts";
 import { gltfLoader } from "./gltf-loader.ts";
 import { gridFile } from "./car-files.ts";
 import { mergedMesh, placedCopy } from "./merge.ts";
 import { bounceMatrix } from "./rumble.ts";
 import { RearFlap } from "./rear-flap.ts";
-import { setTyreShadows, shadowOnlyLayer } from "./road.ts";
+import { setTyreShadows, shadowOnlyLayer, type TyreShadow } from "./road.ts";
 import { carFile } from "./teams.ts";
 import type { WingParts } from "./pit-props.ts";
 import type { TyreMount } from "./tyre-stones.ts";
 import { compounds, type WheelTyre } from "./tyres.ts";
+import { TyreFlex } from "./tyre-flex.ts";
+import { type KerbRide, type WheelSpot, wheelSpot } from "./kerb-ride.ts";
 import {
   deflatedSag,
   markTyres,
@@ -154,6 +156,7 @@ interface Wheel {
   look: TyreLook;
   flatSpin: number;
   slump: WheelSlump;
+  flex: TyreFlex;
 }
 
 type CarUse = "school" | "studio" | "race";
@@ -207,10 +210,12 @@ const worldDown = new THREE.Vector3(0, 0, -1);
 const towardGround = new THREE.Vector3();
 const meshToWorld = new THREE.Matrix4();
 
-function groundIn(mesh: THREE.Object3D, out: THREE.Vector2): THREE.Vector2 {
+function groundIn(mesh: THREE.Object3D, out: THREE.Vector2): number {
   meshToWorld.copy(mesh.matrixWorld).invert();
   towardGround.copy(worldDown).transformDirection(meshToWorld);
-  return out.set(towardGround.y, towardGround.z).normalize();
+  const across = Math.hypot(towardGround.y, towardGround.z);
+  out.set(towardGround.y, towardGround.z).normalize();
+  return towardGround.x / Math.max(across, 1e-6);
 }
 
 function shadowCaster(model: THREE.Object3D, look: DamageLook): THREE.Object3D {
@@ -295,7 +300,7 @@ export class GltfCar {
   private visualAxleMid = 0;
   private visualWheelHeight = 0;
   private offsetReady = false;
-  private contacts: { centre: THREE.Vector3; axis: THREE.Vector3 }[] = [];
+  private contacts: TyreShadow[] = [];
   private readonly pitLift = { heave: 0, pitch: 0 };
   private readonly pitTurn = new THREE.Matrix4();
   private readonly body = { heave: 0, pitch: 0, roll: 0 };
@@ -303,6 +308,13 @@ export class GltfCar {
   private wingHidden = false;
   private readonly bounce = new THREE.Matrix4();
   private readonly unbounce = new THREE.Matrix4();
+  private ride: KerbRide | null = null;
+  private readonly spot: WheelSpot = {
+    x: 0,
+    y: 0,
+    forward: [1, 0],
+    right: [0, 1],
+  };
   private readonly basisY = new THREE.Vector3();
   private readonly basisZ = new THREE.Vector3();
   private readonly compoundColour = new THREE.Color(compounds[1].colour);
@@ -310,6 +322,7 @@ export class GltfCar {
   private compoundShown = -1;
   private readonly radii: number[] = [];
   private readonly widths: number[] = [];
+  private tyreDust: ArrayLike<number> = [];
   private materials: CarMaterials | null = null;
   private carScene: THREE.Object3D | null = null;
   private readonly axes = new THREE.Group();
@@ -416,9 +429,14 @@ export class GltfCar {
       ((this.wheels[0]?.rest.z ?? 0) + (this.wheels[2]?.rest.z ?? 0)) / 2;
     this.visualWheelHeight =
       this.wheels.reduce((sum, w) => sum + w.rest.y, 0) / this.wheels.length;
-    this.contacts = this.wheels.map(() => ({
+    const size = new THREE.Vector3();
+    this.contacts = this.wheels.map((wheel, i) => ({
       centre: new THREE.Vector3(),
       axis: new THREE.Vector3(),
+      radius: this.radii[i] ?? lostWheelRadius,
+      halfWidth:
+        new THREE.Box3().setFromObject(wheel.tyre ?? wheel.spin).getSize(size)
+          .x / 2,
     }));
   }
 
@@ -538,6 +556,7 @@ export class GltfCar {
         look,
         flatSpin: 0,
         slump: wheelSlump(0, true, true),
+        flex: new TyreFlex(),
       });
     }
   }
@@ -584,6 +603,23 @@ export class GltfCar {
       for (const part of this.cockpitParts) part.visible = onboard;
     this.onboard = onboard;
     if (this.driverHead) this.driverHead.visible = driver;
+  }
+
+  useRide(ride: KerbRide): void {
+    this.ride = ride;
+  }
+
+  private kerbLift(frame: Float64Array, i: number, seconds: number): number {
+    if (!this.ride) return 0;
+    const at = frameIndex.wheels + i * 7;
+    wheelSpot(
+      frame,
+      frameIndex.posMat,
+      frame[at] ?? 0,
+      frame[at + 1] ?? 0,
+      this.spot,
+    );
+    return this.ride.lift(0, i, this.spot, seconds);
   }
 
   setRumble(heave: number, pitch: number, roll: number): void {
@@ -638,7 +674,8 @@ export class GltfCar {
   private orientTyres(): void {
     for (const wheel of this.wheels) {
       if (!wheel.tyre) continue;
-      groundIn(wheel.tyre, wheel.look.down);
+      wheel.look.tilt =
+        wheel.look.slope + groundIn(wheel.tyre, wheel.look.down);
       if (wheel.look.flat <= 0) continue;
       const turning = wheel.spin.rotation.x;
       wheel.spin.rotation.x = wheel.flatSpin;
@@ -756,7 +793,7 @@ export class GltfCar {
       look.wear = unit(state.wear);
       look.flat = unit(state.flat);
       look.shred = unit(state.shred);
-      look.sag = deflatedSag(state.leak);
+      look.deflated = deflatedSag(state.leak);
       look.dirt = unit(state.dirt);
       look.gravel = unit(state.gravel);
       wheel.flatSpin = state.flatAt;
@@ -824,6 +861,7 @@ export class GltfCar {
       longestFrame,
     );
     this.posedAt = now;
+    this.flexTyres(frame);
     if (!this.offsetReady) {
       this.model.position.x =
         (wheel(0, 0) + wheel(1, 0) + wheel(2, 0) + wheel(3, 0)) / 4 -
@@ -844,7 +882,12 @@ export class GltfCar {
         back[14];
       w.pivot.position.set(
         w.rest.x + slump.out,
-        w.rest.y + (wheel(i, 2) - w.restZ) + planted - w.look.sag - slump.drop,
+        w.rest.y +
+          (wheel(i, 2) - w.restZ) +
+          planted +
+          this.kerbLift(frame, i, seconds) -
+          w.look.sag -
+          slump.drop,
         w.rest.z + slump.back,
       );
       w.pivot.rotation.set(0, 0, 0);
@@ -867,6 +910,24 @@ export class GltfCar {
     const turned = -(frame[frameIndex.steer] ?? 0) * steeringWheelRotation;
     this.steeringWheel?.rotation.set(0, 0, turned);
     this.arms?.pose(turned);
+  }
+
+  useTyreDust(film: ArrayLike<number>): void {
+    this.tyreDust = film;
+  }
+
+  private flexTyres(frame: Float64Array): void {
+    const time = frame[frameIndex.time] ?? 0;
+    this.wheels.forEach((wheel, i) => {
+      wheel.look.dust = this.tyreDust[i] ?? 0;
+      wheel.flex.step(
+        frame,
+        frameIndex.tyreLoads + i * tyreLoad.stride,
+        time,
+        this.widths[i] ?? 0,
+      );
+      wheel.flex.apply(wheel.look, this.radii[i] ?? 0);
+    });
   }
 
   private updateDash(frame: Float64Array): void {

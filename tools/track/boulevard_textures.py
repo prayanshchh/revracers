@@ -13,16 +13,16 @@ WRAP = (2048, 256)
 MARK_HEIGHT = 0.62
 MARK_WIDTH = 0.42
 EVENT_ROWS = (
-    ("#NEONBOULEVARD", "#0a0a0c", "#ffffff", "montserrat", 800),
+    ("#LASVEGAS26", "#0a0a0c", "#ffffff", "montserrat", 800),
     ("REVRACERS", "#f4f4f6", "#101014", "anton", None),
-    ("NEON BOULEVARD GRAND PRIX", "#2a0f6e", "#ff3db8", "oswald", 700),
+    ("LAS VEGAS RACE WEEKEND", "#2a0f6e", "#ff3db8", "oswald", 700),
     ("REVRACERS 26", "#e10600", "#ffffff", "anton", None),
-    ("#HILLCOUNTRYGP", "#0a0a0c", "#ffffff", "montserrat", 800),
-    ("HILL COUNTRY GRAND PRIX", "#12296b", "#ffffff", "oswald", 700),
+    ("#AUSTIN26", "#0a0a0c", "#ffffff", "montserrat", 800),
+    ("AUSTIN RACE WEEKEND", "#12296b", "#ffffff", "oswald", 700),
 )
 LATE_ROWS = (
-    ("#DUNEBAYGP", "#0a0a0c", "#ffffff", "montserrat", 800),
-    ("DUNE BAY GRAND PRIX", "#6a1638", "#f3e9d2", "oswald", 700),
+    ("#QATAR26", "#0a0a0c", "#ffffff", "montserrat", 800),
+    ("QATAR RACE WEEKEND", "#6a1638", "#f3e9d2", "oswald", 700),
 )
 BACKDROPS = {
     "NORTHWIND": "#141f5c",
@@ -50,7 +50,7 @@ SCREEN_GRID = (4, 4)
 SCREEN_GUTTER = 8
 SCREEN_DRIVERS = (("corvus", 0), ("velza", 0), ("meridian", 1), ("halden", 0), ("azura", 1))
 SCREEN_BRANDS = ("KESTREL", "VOLTARA", "NORTHWIND")
-SCREEN_CAPTIONS = ("LIGHTS OUT", "TURN 1", "THE BOULEVARD", "PIT STRAIGHT", "ONBOARD")
+SCREEN_CAPTIONS = ("LIGHTS OUT", "TURN 1", "THE STRIP", "PIT STRAIGHT", "ONBOARD")
 PORTRAIT_CROP = (60, 20, 540, 470)
 
 
@@ -232,8 +232,8 @@ def map_card(track, fonts):
     draw.line(line + line[:1], fill=(255, 255, 255), width=3)
     x, y = line[0]
     draw.rectangle((x - 5, y - 5, x + 5, y + 5), fill=(225, 6, 0))
-    text_at(draw, "NEON", font(fonts, "anton", 44), "#ffffff", (92, 70))
-    text_at(draw, "BOULEVARD", font(fonts, "anton", 34), "#ff3db8", (92, 114))
+    text_at(draw, "LAS", font(fonts, "anton", 44), "#ffffff", (92, 70))
+    text_at(draw, "VEGAS", font(fonts, "anton", 34), "#ff3db8", (92, 114))
     text_at(draw, f"{track['length'] / 1000:.2f} KM", font(fonts, "oswald", 24, 700), "#ffffff", (92, 168), 2)
     text_at(draw, "17 TURNS", font(fonts, "montserrat", 14, 700), "#c9ccd2", (92, 198), 3)
     return tile
@@ -268,8 +268,8 @@ def title_card(fonts):
     slashes(tile, (255, 61, 184, 60), 250, 46, 5)
     draw = ImageDraw.Draw(tile)
     text_at(draw, "REVRACERS 26", font(fonts, "anton", 30), "#ffffff", (width / 2, 58), 3)
-    text_at(draw, "NEON BOULEVARD", font(fonts, "anton", 58), "#ffffff", (width / 2, 122))
-    text_at(draw, "GRAND PRIX", font(fonts, "oswald", 40, 700), "#ff3db8", (width / 2, 184), 6)
+    text_at(draw, "LAS VEGAS", font(fonts, "anton", 58), "#ffffff", (width / 2, 122))
+    text_at(draw, "RACE WEEKEND", font(fonts, "oswald", 40, 700), "#ff3db8", (width / 2, 184), 6)
     return tile
 
 

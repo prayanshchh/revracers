@@ -16,6 +16,7 @@ import {
   uv,
   vec3,
 } from "three/tsl";
+import { circuitChart } from "./garage-art.ts";
 import { cityGlow } from "./street-city.ts";
 import { SkyLitMaterial } from "./sky-ambient.ts";
 import type { StreetTrack } from "./street-layout.ts";
@@ -112,34 +113,26 @@ function board(
   ctx.font = "bold 40px Arial";
   ctx.letterSpacing = "9px";
   ctx.fillText(sub, 58, 198, 623);
-  const xs = track.centerline.map((p) => p.x);
-  const zs = track.centerline.map((p) => p.z);
-  const left = Math.min(...xs),
-    top = Math.min(...zs);
-  const scale = Math.min(
-    240 / (Math.max(...xs) - left),
-    190 / (Math.max(...zs) - top),
-  );
   ctx.lineWidth = 8;
   ctx.strokeStyle = "#ffe4be";
   ctx.lineJoin = "round";
   ctx.beginPath();
-  for (const { x, z } of track.centerline)
-    ctx.lineTo(743 + (x - left) * scale, 32 + (z - top) * scale);
+  for (const [x, y] of circuitChart(track, 240, 190))
+    ctx.lineTo(743 + x, 32 + y);
   ctx.closePath();
   ctx.stroke();
   ctx.restore();
 }
 
-export function clubScreens(track: StreetTrack) {
+export function clubScreens(track: StreetTrack, name = "QATAR") {
   const canvas = document.createElement("canvas");
   canvas.width = 1024;
   canvas.height = 768;
   const ctx = canvas.getContext("2d");
   if (ctx) {
-    board(ctx, track, "DUNE BAY", "GRAND PRIX", 0);
-    board(ctx, track, "RACE CONTROL", "DUNE BAY", 1);
-    board(ctx, track, "SKY CLUB", "DUNE BAY", 2);
+    board(ctx, track, name, "GRAND PRIX", 0);
+    board(ctx, track, "RACE CONTROL", name, 1);
+    board(ctx, track, "SKY CLUB", name, 2);
   }
   const map = new THREE.CanvasTexture(canvas);
   map.flipY = false;

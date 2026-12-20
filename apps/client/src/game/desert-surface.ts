@@ -39,8 +39,6 @@ export interface GroundMaps {
 }
 
 const apronStep = 0.5;
-const apronReach = 64;
-const apronFold = 5429;
 const apronEdge = 0.02;
 const sectorBlend = 4;
 const asphaltColour: Rgb = [0.05, 0.052, 0.05];
@@ -156,7 +154,41 @@ function sand(map: THREE.Texture) {
   return { colour, relief, roughness: soft.mul(0.17).add(0.79) };
 }
 
-function folded(maps: GroundMaps): {
+interface ApronBands {
+  a: THREE.Node<"vec4">;
+  b: THREE.Node<"vec4">;
+  lateral: Node;
+  s: Node;
+  rubber: Node;
+  paint: (colour: Node3) => Node3;
+  layer: (mask: Node, paint: Node3, rough: number) => void;
+}
+
+export interface ApronDesign {
+  reach: number;
+  fold: number;
+  paint: (bands: ApronBands) => void;
+}
+
+const duneApron: ApronDesign = {
+  reach: 64,
+  fold: 5429,
+  paint: ({ a, b, lateral, s, rubber, paint, layer }) => {
+    const painted = mix(
+      sectorColour(s, rightSectors),
+      sectorColour(s, leftSectors),
+      step(0, lateral),
+    );
+    layer(a.r, paint(painted).mul(rubber), 0.62);
+    layer(b.r, paint(mosaic(lateral, s)), 0.62);
+  },
+};
+
+function folded(
+  maps: GroundMaps,
+  apronReach: number,
+  apronFold: number,
+): {
   a: THREE.Node<"vec4">;
   b: THREE.Node<"vec4">;
   lateral: Node;
@@ -208,8 +240,9 @@ export function shadeDesertGround(
   made: THREE.MeshStandardNodeMaterial,
   maps: GroundMaps,
   gravel: GravelMaps,
+  apron: ApronDesign = duneApron,
 ) {
-  const { a, b, lateral, s, within } = folded(maps);
+  const { a, b, lateral, s, within } = folded(maps, apron.reach, apron.fold);
   const ground = sand(maps.soil);
   const tone = texture(maps.grain, positionWorld.xy.div(grainTile))
     .rgb.dot(vec3(1 / 3))
@@ -246,13 +279,15 @@ export function shadeDesertGround(
     roughness = mix(roughness, float(rough), cover);
   };
   layer(a.b, vec3(...asphaltColour).mul(textured(asphaltGrain)), 0.86);
-  const painted = mix(
-    sectorColour(s, rightSectors),
-    sectorColour(s, leftSectors),
-    step(0, lateral),
-  );
-  layer(a.r, painted.mul(textured(paintGrain)).mul(rubber), 0.62);
-  layer(b.r, mosaic(lateral, s).mul(textured(paintGrain)), 0.62);
+  apron.paint({
+    a,
+    b,
+    lateral,
+    s,
+    rubber,
+    paint: (colour) => colour.mul(textured(paintGrain)),
+    layer,
+  });
   layer(a.g, vec3(...whiteColour).mul(textured(lineGrain)), 0.55);
   const city = smoothstep(
     1480,

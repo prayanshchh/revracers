@@ -1,7 +1,7 @@
 import { type Body, checkInteger, Invalid } from "./validate.ts";
 
 const options = {
-  track: ["hill-country", "neon-boulevard", "dune-bay"],
+  track: ["hill-country", "neon-boulevard", "dune-bay", "pearl-oasis"],
   compound: ["soft", "medium", "hard", "inter", "wet"],
   tyreWear: ["off", "real", "raceLength"],
   startType: ["standing", "rolling"],

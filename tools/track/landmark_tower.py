@@ -307,7 +307,7 @@ def stage(tower, parts, write):
     front.bar(0, 0.0, 13.65, length, 0.32, 2.72, srgb("#171f32"))
     front.bar(0, 0.2, 12.35, length, 0.19, 0.2, RED)
     front.wall = front.light
-    front.lettering(write, "HILL COUNTRY   /   LIVE", 0, 0.21, 12.97, 1.45)
+    front.lettering(write, "AUSTIN   /   LIVE", 0, 0.21, 12.97, 1.45)
     front.wall = steel
     for x in np.linspace(-15.0, 15.0, 13):
         front.bar(x, 0, 12.06, 0.46, 0.52, 0.5, SCRIM)
@@ -327,7 +327,7 @@ def stage(tower, parts, write):
                 for dz in (-1, 1):
                     panel.wall.poly([panel.at(x + sign * k, 0.22, 8.1 + z * dz)
                                      for k, z in [(0, 0), (0.84, 0), (-3.25, 6.55), (-4.1, 6.55)]], srgb(colour))
-        panel.lettering(write, "HILL COUNTRY", 0, 0.23, 6.94, 2.42)
+        panel.lettering(write, "AUSTIN", 0, 0.23, 6.94, 2.42)
         panel.lettering(write, "A U S T I N     /     T E X A S", 0, 0.23, 4.71, 0.82, srgb("#ffc786"))
 
 

@@ -63,14 +63,13 @@ import {
   type AsphaltDetail,
   gravelBed,
   type GravelMaps,
-  type KerbPaint,
   lushGrass,
   mownAlong,
   meadow,
   screenBump,
-  shadeKerb,
   turf,
 } from "./track-surface.ts";
+import { type KerbPaint, shadeKerb } from "./kerb-paint.ts";
 import { releaseOnceUploaded } from "./preload.ts";
 import { prime, primed } from "./prime.ts";
 import { reliefKerbs } from "./kerb-relief.ts";
@@ -247,20 +246,17 @@ export function casterCascades(mesh: THREE.Mesh): number {
 }
 const bodyContact = { x: 0.07, hx: 2.3, hy: 0.72, reach: 0.75, strength: 0.62 };
 const tyreContacts = [
-  [1.49, -0.74, 0.2, 0.15],
-  [1.49, 0.74, 0.2, 0.15],
-  [-2.01, -0.74, 0.22, 0.2],
-  [-2.01, 0.74, 0.22, 0.2],
+  [1.49, -0.74, 0.08, 0.14],
+  [1.49, 0.74, 0.08, 0.14],
+  [-2.01, -0.74, 0.09, 0.19],
+  [-2.01, 0.74, 0.09, 0.19],
 ] as const;
-const tyreSizes = [
-  [0.36, 0.155],
-  [0.36, 0.155],
-  [0.366, 0.205],
-  [0.366, 0.205],
-] as const;
+const tyreCount = 4;
 const tyreShadowSoftness = 0.03;
-const tyreReach = 0.26;
-const tyreStrength = 0.88;
+const tyreReach = 0.3;
+const tyreStrength = 0.45;
+const contactLine = 0.05;
+const contactLineStrength = 0.88;
 const contactRange = 6;
 const tyreHubMargin = 0.5;
 const groundMaterials =
@@ -326,10 +322,12 @@ const contactShade = Fn(() => {
         bodyContact.reach,
       ).mul(bodyContact.strength),
     );
-    for (const [x, y, hx, hy] of tyreContacts)
-      shade = shade.mul(
-        float(1).sub(fade(box(x, y, hx, hy), tyreReach).mul(tyreStrength)),
-      );
+    for (const [x, y, hx, hy] of tyreContacts) {
+      const patch = box(x, y, hx, hy);
+      shade = shade
+        .mul(float(1).sub(fade(patch, tyreReach).mul(tyreStrength)))
+        .mul(float(1).sub(fade(patch, contactLine).mul(contactLineStrength)));
+    }
     result.assign(shade);
   });
   return result;
@@ -337,33 +335,39 @@ const contactShade = Fn(() => {
 
 const sunDirection = uniform(new THREE.Vector3(0, 0, 1)).setGroup(renderGroup);
 const tyresPresent = uniform(0).setGroup(renderGroup);
-const tyres = tyreSizes.map(() => ({
+const tyres = Array.from({ length: tyreCount }, () => ({
   centre: uniform(new THREE.Vector3()).setGroup(renderGroup),
   axis: uniform(new THREE.Vector3(0, 1, 0)).setGroup(renderGroup),
+  size: uniform(new THREE.Vector2()).setGroup(renderGroup),
 }));
 const tyreHub = uniform(new THREE.Vector3()).setGroup(renderGroup);
 const tyreHubReach = uniform(0).setGroup(renderGroup);
 const hubPoint = new THREE.Vector3();
 
-export function setTyreShadows(
-  present: boolean,
-  wheels: { centre: THREE.Vector3; axis: THREE.Vector3 }[],
-): void {
+export interface TyreShadow {
+  centre: THREE.Vector3;
+  axis: THREE.Vector3;
+  radius: number;
+  halfWidth: number;
+}
+
+export function setTyreShadows(present: boolean, wheels: TyreShadow[]): void {
   tyresPresent.value = present ? 1 : 0;
   hubPoint.set(0, 0, 0);
   wheels.forEach((wheel, i) => {
     tyres[i]?.centre.value.copy(wheel.centre);
     tyres[i]?.axis.value.copy(wheel.axis);
+    tyres[i]?.size.value.set(wheel.radius, wheel.halfWidth);
     hubPoint.add(wheel.centre);
   });
   hubPoint.divideScalar(wheels.length);
   tyreHub.value.copy(hubPoint);
   let reach = 0;
-  wheels.forEach((wheel, i) => {
-    const [radius, halfWidth] = tyreSizes[i] ?? [0, 0];
+  wheels.forEach((wheel) => {
     reach = Math.max(
       reach,
-      wheel.centre.distanceTo(hubPoint) + Math.hypot(radius, halfWidth),
+      wheel.centre.distanceTo(hubPoint) +
+        Math.hypot(wheel.radius, wheel.halfWidth),
     );
   });
   tyreHubReach.value = reach * reach + tyreHubMargin;
@@ -376,8 +380,9 @@ const tyreSunlight = Fn(() => {
   If(
     fromHub.dot(fromHub).sub(towardSun.mul(towardSun)).lessThan(tyreHubReach),
     () => {
-      const open = tyres.map((tyre, i) => {
-        const [radius, halfWidth] = tyreSizes[i] ?? [0, 0];
+      const open = tyres.map((tyre) => {
+        const radius = tyre.size.x;
+        const halfWidth = tyre.size.y;
         const offset = positionWorld.sub(tyre.centre);
         const across = offset.dot(tyre.axis);
         const sunAcross = sunDirection.dot(tyre.axis);
@@ -385,14 +390,14 @@ const tyreSunlight = Fn(() => {
         const sunRadial = sunDirection.sub(tyre.axis.mul(sunAcross));
         const a = sunRadial.dot(sunRadial).max(1e-4);
         const b = radial.dot(sunRadial);
-        const c = radial.dot(radial).sub(radius * radius);
+        const c = radial.dot(radial).sub(radius.mul(radius));
         const root = b.mul(b).sub(a.mul(c)).max(0).sqrt();
         const safeAcross = sunAcross
           .abs()
           .max(1e-4)
           .mul(step(0, sunAcross).mul(2).sub(1));
-        const enter = float(-halfWidth).sub(across).div(safeAcross);
-        const leave = float(halfWidth).sub(across).div(safeAcross);
+        const enter = halfWidth.negate().sub(across).div(safeAcross);
+        const leave = halfWidth.sub(across).div(safeAcross);
         const from = b.negate().sub(root).div(a).max(enter.min(leave)).max(0);
         const to = b.negate().add(root).div(a).min(enter.max(leave));
         const blocked = smoothstep(0, tyreShadowSoftness, to.sub(from));
@@ -591,10 +596,11 @@ function wetAsphalt(
   water: () => THREE.Node<"float">,
   sky: SkyRadiance | null,
   pooled: boolean,
+  drainage = false,
 ): void {
   const detail = asphaltDetails.get(material);
   const state = whenWet(() => {
-    const level = water();
+    const level = drainage ? water().mul(uv(3).y) : water();
     return vec4(
       wetOf(level),
       pooled ? puddles(level, water === trackedWater) : float(0),
@@ -713,10 +719,11 @@ function applyWetness(
   material: THREE.MeshStandardNodeMaterial,
   source: THREE.MeshStandardMaterial,
   sky: SkyRadiance | null,
+  drainage = false,
 ): void {
   const name = source.name;
   if (name.endsWith("road asphalt"))
-    wetAsphalt(material, trackedWater, sky, true);
+    wetAsphalt(material, trackedWater, sky, true, drainage);
   else if (name.endsWith("asphalt"))
     wetAsphalt(material, () => wetOff, sky, !name.includes("pit"));
   else if (
@@ -735,6 +742,7 @@ export interface BakedGround {
   grain: THREE.Texture;
   natural?: NaturalGround;
   street?: boolean;
+  roadDrainage?: boolean;
 }
 
 interface NaturalGround {
@@ -1114,7 +1122,7 @@ function applyShading(
   shadersBySuffix
     .find(({ suffix }) => source.name.endsWith(suffix))
     ?.shade(material, source, baked);
-  if (baked) applyWetness(material, source, sky);
+  if (baked) applyWetness(material, source, sky, baked.roadDrainage);
   if (groundMaterials.test(source.name)) {
     material.colorNode = (material.colorNode ?? materialColor).mul(
       contactShade(),
@@ -1326,6 +1334,29 @@ function hillMaps(
   if (source.name === hillHorizon) source.map = maps.horizon;
 }
 
+function splitKerbs(root: THREE.Object3D): void {
+  const kerbs: THREE.Mesh<THREE.BufferGeometry, THREE.Material>[] = [];
+  root.traverse((object) => {
+    if (object instanceof THREE.Mesh) {
+      const mesh = object as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+      if (mesh.material.name === kerbMaterial) kerbs.push(mesh);
+    }
+  });
+  for (const kerb of kerbs) {
+    const parent = kerb.parent;
+    if (!parent) continue;
+    for (const geometry of reliefKerbs(kerb.geometry)) {
+      const piece = new THREE.Mesh(geometry, kerb.material);
+      piece.name = kerb.name;
+      piece.matrix.copy(kerb.matrix);
+      piece.matrix.decompose(piece.position, piece.quaternion, piece.scale);
+      parent.add(piece);
+    }
+    parent.remove(kerb);
+    kerb.geometry.dispose();
+  }
+}
+
 export async function loadRoad(
   url: string,
   anisotropy: number,
@@ -1341,12 +1372,11 @@ export async function loadRoad(
     frames,
   ]);
   const surfaces = new Map<THREE.Material, THREE.Material>();
+  splitKerbs(gltf.scene);
   gltf.scene.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return;
     const source = object.material as THREE.MeshStandardMaterial;
     hillMaps(source, baked);
-    if (source.name === kerbMaterial)
-      object.geometry = reliefKerbs(object.geometry as THREE.BufferGeometry);
     const made =
       surfaces.get(source) ?? surface(source, anisotropy, baked, sky);
     surfaces.set(source, made);

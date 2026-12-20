@@ -9,8 +9,8 @@ const physicsCar = "revracer-26";
 export const tracks = [
   {
     id: "hill-country",
-    label: "Hill Country Circuit",
-    detail: "Austin · 5.48 km",
+    label: "Austin Circuit",
+    detail: "Texas · 5.48 km",
     category: "circuit",
     length: 5528,
     hour: 14.8,
@@ -18,8 +18,8 @@ export const tracks = [
   },
   {
     id: "neon-boulevard",
-    label: "Neon Boulevard Circuit",
-    detail: "Las Vegas · 6.20 km · Night",
+    label: "Las Vegas Circuit",
+    detail: "Nevada · 6.20 km · Night",
     category: "circuit",
     length: 6210,
     hour: 22,
@@ -27,10 +27,19 @@ export const tracks = [
   },
   {
     id: "dune-bay",
-    label: "Dune Bay Circuit",
+    label: "Qatar Circuit",
     detail: "Lusail · 5.43 km · Night",
     category: "circuit",
     length: 5428,
+    hour: 20,
+    difficulty: "Medium",
+  },
+  {
+    id: "pearl-oasis",
+    label: "Bahrain Circuit",
+    detail: "Sakhir · 5.41 km · Night",
+    category: "circuit",
+    length: 5412,
     hour: 20,
     difficulty: "Medium",
   },

@@ -39,7 +39,7 @@ function grid(id: string) {
 }
 
 describe("circuit dressing", () => {
-  test.each(["neon-boulevard", "hill-country", "dune-bay"])(
+  test.each(["neon-boulevard", "hill-country", "dune-bay", "pearl-oasis"])(
     "%s keeps the ten lower signals in five ordered pairs",
     (id) => {
       const mesh = grid(id);

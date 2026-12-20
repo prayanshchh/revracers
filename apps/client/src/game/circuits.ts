@@ -23,6 +23,15 @@ import duneVenue from "../../../../content/tracks/dune-bay/venue.json?url";
 import duneTrees from "../../../../content/tracks/dune-bay/trees.bin?url";
 import duneXml from "../../../../content/tracks/dune-bay/dune-bay.xml?url";
 import duneAi from "../../wasm/dune-bay-ai.txt?url";
+import oasisFrame from "../../../../content/tracks/pearl-oasis/sd-frame.json?url";
+import oasisMap from "../../../../content/tracks/pearl-oasis/circuit-map.json?url";
+import oasisLine from "../../../../content/tracks/pearl-oasis/racing-line.json?url";
+import oasisTrack from "../../../../content/tracks/pearl-oasis/track.json?url";
+import oasisVenue from "../../../../content/tracks/pearl-oasis/venue.json?url";
+import oasisTrees from "../../../../content/tracks/pearl-oasis/trees.bin?url";
+import oasisXml from "../../../../content/tracks/pearl-oasis/pearl-oasis.xml?url";
+import oasisAi from "../../wasm/pearl-oasis-ai.txt?url";
+import { oasisDay, oasisNight } from "./oasis-night.ts";
 import trainingFrame from "../../../../content/tracks/training-ground/sd-frame.json?url";
 import trainingXml from "../../wasm/training-ground.track?url";
 import trainingMap from "../../../../content/tracks/training-ground/circuit-map.json?url";
@@ -31,8 +40,9 @@ import trainingTrack from "../../../../content/tracks/training-ground/track.json
 import trainingDome from "../../../../content/tracks/training-ground/sky/noon-dome.webp?url";
 import trainingEnv from "../../../../content/tracks/training-ground/sky/noon-env.webp?url";
 import trainingSky from "../../../../content/tracks/training-ground/sky/noon.json?url";
+import type { DustLook } from "./kerb-dust.ts";
 import type { Season } from "./scenery-look.ts";
-import type { Species } from "./scenery-trees.ts";
+import type { Dress, Species } from "./scenery-trees.ts";
 import type { CompactSky } from "./skybox.ts";
 import type { Lessons } from "./tutorial.ts";
 
@@ -42,7 +52,7 @@ export interface EngineFile {
   compression?: "gzip";
 }
 
-type CircuitGround = "glb" | "training" | "street" | "desert";
+type CircuitGround = "glb" | "training" | "street" | "desert" | "oasis";
 
 type Rgb = [number, number, number];
 
@@ -57,6 +67,8 @@ export interface NightLook {
   dome: number;
   layer: number;
   glare?: number;
+  crowd?: Rgb;
+  permanentMasts?: boolean;
 }
 
 export interface SkyLook {
@@ -71,6 +83,8 @@ export interface SkyLook {
   iris: readonly [number, number];
   milk: readonly [number, number, number];
   photo: Rgb;
+  sunlight?: Rgb;
+  overcast?: { sky: Rgb; diffuse: Rgb };
   sun: number;
   exposure: number;
 }
@@ -105,8 +119,10 @@ export interface Circuit {
   skyline?: string;
   parked?: string;
   flora?: Species[];
+  floraDress?: Dress;
   mapHeading?: number;
   season: Season;
+  dust?: DustLook;
 }
 
 export const trainingGround = "training-ground";
@@ -166,6 +182,16 @@ const circuits: Circuit[] = [
     parked: packedFile(hillCars),
     flora: ["liveoak", "juniper", "mesquite", "cedarelm"],
     season: "autumn",
+    dust: {
+      tint: [0.52, 0.46, 0.37],
+      amount: 1,
+      flecks: [
+        [0.46, 0.41, 0.33],
+        [0.34, 0.31, 0.25],
+        [0.2, 0.26, 0.08],
+        [0.31, 0.29, 0.12],
+      ],
+    },
   },
   {
     id: "neon-boulevard",
@@ -201,6 +227,15 @@ const circuits: Circuit[] = [
     venue: true,
     trees: null,
     season: "autumn",
+    dust: {
+      tint: [0.3, 0.29, 0.27],
+      amount: 0.6,
+      flecks: [
+        [0.2, 0.19, 0.18],
+        [0.29, 0.28, 0.26],
+        [0.12, 0.12, 0.12],
+      ],
+    },
   },
   {
     id: "dune-bay",
@@ -235,6 +270,51 @@ const circuits: Circuit[] = [
     flora: ["palm", "shrub"],
     mapHeading: 180,
     season: "autumn",
+    dust: {
+      tint: [0.6, 0.43, 0.27],
+      amount: 1.6,
+      flecks: [
+        [0.62, 0.46, 0.3],
+        [0.52, 0.38, 0.24],
+        [0.7, 0.55, 0.37],
+      ],
+    },
+  },
+  {
+    id: "pearl-oasis",
+    ground: "oasis",
+    city: null,
+    plan: oasisVenue,
+    engineFiles: [
+      { path: "tracks/circuit/pearl-oasis/pearl-oasis.xml", url: oasisXml },
+      { path: "tracks/circuit/pearl-oasis/ai.dat", url: oasisAi },
+    ],
+    frame: oasisFrame,
+    map: oasisMap,
+    racingLine: oasisLine,
+    track: oasisTrack,
+    lessons: { brake: 1, boost: 15, camera: 2 },
+    sky: null,
+    night: oasisNight,
+    day: oasisDay,
+    venue: true,
+    trees: oasisTrees,
+    flora: ["palm", "shrub", "mesquite"],
+    floraDress: {
+      mesquite: [1.38, 1.22, 1.55, 0.56],
+      palm: [0.94, 0.88, 0.86, 1],
+    },
+    mapHeading: -88,
+    season: "autumn",
+    dust: {
+      tint: [0.62, 0.47, 0.31],
+      amount: 1.5,
+      flecks: [
+        [0.64, 0.5, 0.33],
+        [0.54, 0.41, 0.27],
+        [0.72, 0.58, 0.4],
+      ],
+    },
   },
   {
     id: trainingGround,

@@ -27,7 +27,6 @@ import {
   vertexStage,
 } from "three/tsl";
 
-import { paintedFinish } from "./pavement.ts";
 import { turfDryness, turfTint } from "./scenery-look.ts";
 
 type FloatNode = THREE.Node<"float">;
@@ -51,28 +50,6 @@ const blotchScale = 0.045;
 const blotchStrength = 0.062;
 const mottleScale = 0.6;
 const mottleStrength = 0.042;
-const kerbBlock = 0.5;
-const kerbRed = vec3(0.52, 0.07, 0.068);
-const kerbWhite = vec3(0.74, 0.74, 0.71);
-const kerbGrain = 0.3;
-const kerbRubber = 0.62;
-const kerbSeam = 0.035;
-const kerbGroove = 0.012;
-const kerbWidth = 1.5;
-const kerbTile = 5;
-const kerbGrainScale = 0.9;
-const kerbGrooveDepth = 0.006;
-const kerbFoot = 0.025;
-const kerbFootShade = 0.6;
-const kerbFace = 0.004;
-const kerbJoint = 0.035;
-const kerbJointShade = 0.22;
-const kerbFaceShade = 0.3;
-const kerbFaceGrime = vec3(0.09, 0.085, 0.08);
-const kerbFaceRoughness = 0.85;
-const kerbGrainDepth = 0.0012;
-const kerbPaintRoughness = 0.5;
-const kerbRubberRoughness = 0.72;
 const lushGreen = vec3(0.062, 0.15, 0.03);
 const lushShare = 0.72;
 const patchScale = 0.07;
@@ -342,123 +319,6 @@ export function asphaltDetail(patched: boolean): AsphaltDetail {
     roughness: mix(float(1), float(seamRoughness / 0.8), crack),
     mottle,
   };
-}
-
-export interface KerbPaint {
-  red: [number, number, number];
-  white: [number, number, number];
-  edge?: [number, number, number];
-  edgeWidth?: number;
-}
-
-const chipColour = vec3(0.26, 0.25, 0.235);
-const dustColour = vec3(0.24, 0.2, 0.15);
-
-function weathered(
-  paint: ColourNode,
-  across: FloatNode,
-  along: FloatNode,
-  speck: FloatNode,
-): ColourNode {
-  const chips = smoothstep(
-    0.6,
-    0.65,
-    mx_noise_float(vec2(across.mul(16), along.mul(30)).add(9.1)),
-  );
-  const dust = smoothstep(0.45, 1, across).mul(
-    mx_noise_float(vec2(across.mul(4), along.mul(6)).add(3.7))
-      .mul(0.5)
-      .add(0.5),
-  );
-  return mix(
-    mix(paint, chipColour.mul(speck), chips.mul(0.85)),
-    dustColour.mul(speck),
-    dust.mul(0.5),
-  );
-}
-
-export function shadeKerb(
-  material: THREE.MeshStandardNodeMaterial,
-  grain: THREE.Texture,
-  pavement: THREE.Texture,
-  colours: KerbPaint | null = null,
-): void {
-  const red = colours ? vec3(...colours.red) : kerbRed;
-  const white = colours ? vec3(...colours.white) : kerbWhite;
-  const across = uv().x;
-  const along = uv().y;
-  const phase = fract(along);
-  const whiteBlock = aa(float(kerbBlock), phase).mul(
-    float(1).sub(aa(float(1 - 0.004), phase)),
-  );
-  const groove = float(1)
-    .sub(smoothstep(0, kerbGroove, phase.sub(kerbBlock).abs()))
-    .max(
-      float(1).sub(smoothstep(0, kerbGroove, phase.min(float(1).sub(phase)))),
-    );
-  const concrete = texture(
-    grain,
-    uv().mul(vec2(kerbWidth, kerbTile)).mul(kerbGrainScale),
-  )
-    .rgb.dot(vec3(1 / 3))
-    .div(0.0152);
-  const speck = mix(float(1), concrete, kerbGrain);
-  const streak = mx_noise_float(vec2(across.mul(9), along.mul(1.6)).add(4.4))
-    .mul(0.5)
-    .add(0.5);
-  const ridden = float(1).sub(smoothstep(0.15, 0.75, across));
-  const rubber = smoothstep(0.45, 0.85, streak.add(ridden.mul(0.35))).mul(
-    ridden.mul(0.8).add(0.2),
-  );
-  const seam = float(1).sub(smoothstep(0, kerbSeam, across));
-  const foot = float(1).sub(smoothstep(kerbFoot * 0.4, kerbFoot, across));
-  const face = smoothstep(1, 1 + kerbFace, across);
-  const joint = smoothstep(1 - kerbJoint, 1, across);
-  const blocks = mix(red, white, whiteBlock);
-  const paint = (
-    colours?.edge
-      ? mix(
-          vec3(...colours.edge),
-          blocks,
-          aa(float(colours.edgeWidth ?? 0), across),
-        )
-      : blocks
-  ).mul(speck);
-  const rubbed = mix(paint, paint.mul(1 - kerbRubber), rubber);
-  const finish = paintedFinish(pavement);
-  const marked = finish.paint(weathered(rubbed, across, along, speck));
-  const ribs = along.mul(10);
-  const ridge = fract(ribs);
-  const near = float(1).sub(smoothstep(0.08, 0.42, fwidth(ribs)));
-  const recess = smoothstep(0.16, 0, ridge)
-    .mul(near)
-    .mul(smoothstep(0.02, 0.24, across));
-  const lip = smoothstep(0.83, 0.99, ridge).mul(near);
-  const bevel = float(1).add(lip.mul(0.135)).sub(recess.mul(0.34));
-  const top = marked
-    .mul(bevel)
-    .mul(float(1).sub(seam.mul(0.15)))
-    .mul(float(1).sub(groove.mul(0.4)))
-    .mul(float(1).sub(foot.mul(kerbFootShade)))
-    .mul(float(1).sub(joint.mul(1 - kerbJointShade)));
-  material.colorNode = mix(
-    top,
-    mix(paint.mul(kerbFaceShade), kerbFaceGrime, 0.5),
-    face,
-  );
-  material.roughnessNode = mix(
-    mix(float(kerbPaintRoughness), float(kerbRubberRoughness), rubber),
-    float(kerbFaceRoughness),
-    face,
-  );
-  const height = groove
-    .mul(kerbGrooveDepth)
-    .negate()
-    .add(concrete.mul(kerbGrainDepth))
-    .add(finish.relief)
-    .sub(recess.mul(0.16))
-    .add(lip.mul(0.045));
-  material.normalNode = screenBump(height, 1);
 }
 
 export function lushGrass(photo: ColourNode, share: FloatNode): ColourNode {

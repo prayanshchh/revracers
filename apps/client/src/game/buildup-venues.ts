@@ -41,7 +41,7 @@ const hillZones: [number, number, number] = [880, 0, -230];
 const hillTurns: [number, number, number] = [800, 30, -60];
 
 const hillCountry: BuildUpVenue = {
-  event: "Hill Country Grand Prix 2026",
+  event: "Austin Race Weekend 2026",
   place: "Austin - USA",
   city: "Austin",
   turns: 20,
@@ -108,7 +108,7 @@ const boulevardWeather: Shot = {
 };
 
 const neonBoulevard: BuildUpVenue = {
-  event: "Neon Boulevard Grand Prix 2026",
+  event: "Las Vegas Race Weekend 2026",
   place: "Las Vegas - USA",
   city: "Las Vegas",
   turns: 17,
@@ -162,7 +162,7 @@ const duneCentre: [number, number, number] = [404, 0, -160];
 const duneTurns: [number, number, number] = [404, 20, -160];
 
 const duneBay: BuildUpVenue = {
-  event: "Dune Bay Grand Prix 2026",
+  event: "Qatar Race Weekend 2026",
   place: "Lusail - Qatar",
   city: "Lusail",
   turns: 16,
@@ -218,10 +218,69 @@ const duneBay: BuildUpVenue = {
   },
 };
 
+const oasisCentre: [number, number, number] = [370, 8, 112];
+const pearlOasis: BuildUpVenue = {
+  event: "Bahrain Race Weekend 2026",
+  place: "Sakhir - Bahrain",
+  city: "Sakhir",
+  turns: 15,
+  fact: "The tight left at Turn 10 starts while the car is still turning through Turn 9. Brake early and keep the inside front tyre rolling.",
+  country: "BH",
+  temperatures: { spring: 27, summer: 35, autumn: 29, winter: 18 },
+  season: "autumn",
+  title: {
+    eyeFrom: at(640, 68, 62),
+    eyeTo: at(602, 86, 54),
+    lookFrom: at(338, -23, 10),
+    lookTo: at(323, -22, 12),
+    fov: 39,
+  },
+  weather: {
+    eyeFrom: at(269, 20, 39),
+    eyeTo: at(314, 12, 34),
+    lookFrom: at(512, -25, 20),
+    lookTo: at(552, -31, 18),
+    fov: 38,
+  },
+  feature: {
+    eyeFrom: at(367, 7, 7),
+    eyeTo: at(417, 6, 10),
+    lookFrom: at(491, -39, 22),
+    lookTo: at(470, -41, 21),
+    fov: 46,
+  },
+  featureSeconds: 6,
+  gridCards: false,
+  mapLook: {
+    centre: [oasisCentre[0], oasisCentre[2]],
+    top: [0.39, 0.31, 0.23],
+    lit: [0.17, 0.124, 0.094],
+    shadow: [0.07, 0.06, 0.074],
+    parking: [0.058, 0.047, 0.05],
+    water: [0.026, 0.06, 0.095],
+    ground: [0.081, 0.061, 0.057],
+  },
+  maps: {
+    "map-sectors": [
+      orbit(oasisCentre, 2.84, 0.79, 2320, 34),
+      orbit(oasisCentre, 2.94, 0.7, 2180, 34),
+    ],
+    "map-zones": [
+      orbit(oasisCentre, 0.29, 0.65, 2180, 36),
+      orbit(oasisCentre, 0.11, 0.58, 2080, 36),
+    ],
+    "map-turns": [
+      orbit(oasisCentre, -2.86, 0.43, 2240, 32),
+      orbit(oasisCentre, -2.99, 0.36, 2160, 32),
+    ],
+  },
+};
+
 const venues: Record<string, BuildUpVenue> = {
   "hill-country": hillCountry,
   "neon-boulevard": neonBoulevard,
   "dune-bay": duneBay,
+  "pearl-oasis": pearlOasis,
 };
 
 export function buildUpVenue(circuit: string): BuildUpVenue {

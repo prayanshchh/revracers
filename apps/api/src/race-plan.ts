@@ -60,6 +60,7 @@ const circuits: Record<string, { length: number; utcHours: number }> = {
   "hill-country": { length: 5528, utcHours: -6 },
   "neon-boulevard": { length: 6210, utcHours: -8 },
   "dune-bay": { length: 5428, utcHours: 3 },
+  "pearl-oasis": { length: 5412, utcHours: 3 },
 };
 
 const namedHours: [string, number][] = [

@@ -216,7 +216,10 @@ def flora(osm, track, venue, rng):
     exempt = (kind == SPECIES.index("palm")) | lined
     keep &= ~contains_xy(blocked, points[:, 0], points[:, 1]) | exempt
     keep &= ~(lined & contains_xy(lanes, points[:, 0], points[:, 1]))
-    points, kind, low, high = points[keep], kind[keep], low[keep], high[keep]
+    return pack(points[keep], kind[keep], low[keep], high[keep], rng)
+
+
+def pack(points, kind, low, high, rng):
     keep = thin(points)
     points, kind, low, high = points[keep], kind[keep], low[keep], high[keep]
     height = low + (high - low) * rng.random(len(points))

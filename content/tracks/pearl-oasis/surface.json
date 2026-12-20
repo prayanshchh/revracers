@@ -1,0 +1,21 @@
+{
+  "mosaic": { "box": [240, -110, 640, 130] },
+  "pads": [
+    {
+      "text": "REVRACERS",
+      "x": -4.2,
+      "z": 673.6,
+      "facing": [0.91, -0.42],
+      "length": 25,
+      "depth": 6.8
+    },
+    {
+      "text": "REVRACERS",
+      "x": -45.9,
+      "z": 669.2,
+      "facing": [-0.93, 0.36],
+      "length": 25,
+      "depth": 7.5
+    }
+  ]
+}

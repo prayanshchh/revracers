@@ -10,7 +10,12 @@ import {
 import path from "node:path";
 import { minifyTrack } from "./minify-track.mjs";
 
-export const raceCircuits = ["hill-country", "neon-boulevard", "dune-bay"];
+export const raceCircuits = [
+  "hill-country",
+  "neon-boulevard",
+  "dune-bay",
+  "pearl-oasis",
+];
 
 function walk(dir) {
   return readdirSync(dir)

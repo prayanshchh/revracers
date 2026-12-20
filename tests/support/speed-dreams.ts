@@ -68,6 +68,16 @@ const trackFiles: Record<string, [string, string][]> = {
     ],
     ["apps/client/wasm/dune-bay-ai.txt", "tracks/circuit/dune-bay/ai.dat"],
   ],
+  "pearl-oasis": [
+    [
+      "content/tracks/pearl-oasis/pearl-oasis.xml",
+      "tracks/circuit/pearl-oasis/pearl-oasis.xml",
+    ],
+    [
+      "apps/client/wasm/pearl-oasis-ai.txt",
+      "tracks/circuit/pearl-oasis/ai.dat",
+    ],
+  ],
 };
 
 interface Files {

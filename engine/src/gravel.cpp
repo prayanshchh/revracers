@@ -177,7 +177,10 @@ bool sdGravelSealedAt(tTrackSeg *near, double x, double y)
 extern "C" void __wrap__Z19RtTrackGlobal2LocalP8trackSegffP9TrkLocPosi(tTrackSeg *seg, tdble x, tdble y, tTrkLocPos *p, int type)
 {
     __real__Z19RtTrackGlobal2LocalP8trackSegffP9TrkLocPosi(seg, x, y, p, type);
-    if (type != TR_LPOS_SEGMENT || !beds.surface || !p->seg)
+    if (type != TR_LPOS_SEGMENT || !p->seg)
+        return;
+    p->seg = sdKerbSeg(p->seg, p->toRight);
+    if (!beds.surface)
         return;
     auto clone = beds.clones.find(p->seg);
     if (clone == beds.clones.end())

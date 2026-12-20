@@ -1,4 +1,4 @@
-# Dune Bay Circuit
+# Qatar Circuit
 
 A floodlit desert circuit generated from open data by the tools in
 `tools/track`. The lap, the walls, the pit lane and the buildings around the

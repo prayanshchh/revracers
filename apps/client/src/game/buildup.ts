@@ -53,7 +53,6 @@ export interface BuildUpOptions {
   drawWorld: () => void;
   frame: Float64Array;
   track: TrackPoint;
-  trackLength: number;
   kind: "practice" | "race";
   grid: GridEntry[];
   spots: GridSpot[];
@@ -125,7 +124,6 @@ class BuildUpView {
     flag.src = flagUrl(options.venue.country);
     flag.alt = "";
     place.append(el("b", "", options.venue.place.toUpperCase()), flag);
-    this.buildStats(options.trackLength, options.venue.turns);
     this.buildPartners();
     this.mapUi.append(place, this.tags, this.stats, this.partners);
     this.flagSign.append(el("small", "", "Starting"), el("b", "", "Grid"));
@@ -154,7 +152,7 @@ class BuildUpView {
     host.append(this.root);
   }
 
-  private buildStats(length: number, turnCount: number): void {
+  buildStats(length: number, turnCount: number): void {
     const km = length / 1000;
     const distance = el("div", "");
     distance.append(
@@ -316,6 +314,7 @@ class Director {
     ]);
     this.map = map;
     this.flag = flag;
+    this.view.buildStats(map.data.track.length, options.venue.turns);
     this.buildLabels(map);
     if (portraits) {
       this.board = new GridBoard(options.venue.event, options.grid, portraits);
@@ -342,10 +341,12 @@ class Director {
       this.tag("s2", "Sector 2", ""),
       this.tag("s3", "Sector 3", ""),
       this.tag("detect", "Overtake Detection", ""),
-      this.tag("mode1", "Straight Mode 1", ""),
-      this.tag("mode2", "Straight Mode 2", ""),
       this.tag("trap", "Speed Trap", ""),
     );
+    for (const index of map.data.straights.keys()) {
+      const number = String(index + 1);
+      tags.append(this.tag(`mode${number}`, `Straight Mode ${number}`, ""));
+    }
     for (const turn of map.data.turns) {
       const disc = el("b", "bu-turn", String(turn.number));
       this.labels.set(`t${String(turn.number)}`, disc);
@@ -356,21 +357,22 @@ class Director {
   private labelPlaces(map: CircuitMap): Record<string, [string, number]> {
     const { sectors, straights, speedTrap, track } = map.data;
     const [a = 0, b = 0] = sectors;
-    const mid = (span: [number, number] | undefined) => {
-      const [from = 0, to = 0] = span ?? [];
-      const length = ((to - from + track.length) % track.length) / 2;
-      return from + length;
-    };
-    return {
+    const places: Record<string, [string, number]> = {
       start: ["map-sectors", 0],
       s1: ["map-sectors", a / 2],
       s2: ["map-sectors", (a + b) / 2],
       s3: ["map-sectors", (b + track.length) / 2],
       detect: ["map-zones", track.length * 0.94],
-      mode1: ["map-zones", mid(straights[0])],
-      mode2: ["map-zones", mid(straights[1])],
       trap: ["map-zones", speedTrap],
     };
+    straights.forEach(([from, to], index) => {
+      const span = (to - from + track.length) % track.length;
+      places[`mode${String(index + 1)}`] = [
+        "map-zones",
+        (from + span / 2) % track.length,
+      ];
+    });
+    return places;
   }
 
   private placeLabel(node: HTMLElement, map: CircuitMap, world: THREE.Vector3) {

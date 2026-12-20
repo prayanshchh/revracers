@@ -202,16 +202,22 @@ def roads(osm, track):
             continue
         points = dense(points, ROAD_STEP)
         keep = (gap(points) > ROAD_CLEAR + width / 2) & (tree.query(points)[0] < ROAD_REACH)
-        run = []
-        for point, ok in zip(points, keep):
-            if ok:
-                run.append(point)
-                continue
-            if len(run) >= 2:
-                out.append({"width": width, "line": flat(run)})
-            run = []
+        out += split_runs(points, keep, width)
+    return out
+
+
+def split_runs(points, keep, width):
+    out = []
+    run = []
+    for point, ok in zip(points, keep):
+        if ok:
+            run.append(point)
+            continue
         if len(run) >= 2:
             out.append({"width": width, "line": flat(run)})
+        run = []
+    if len(run) >= 2:
+        out.append({"width": width, "line": flat(run)})
     return out
 
 
@@ -244,13 +250,10 @@ def landmarks(osm):
     }
 
 
-def main():
-    root = Path(sys.argv[1] if len(sys.argv) > 1 else "content/tracks/dune-bay")
-    osm = Osm(root / "source" / "osm.json")
-    track = json.loads((root / "track.json").read_text())
+def map_output(layers, track):
     points = track["centerline"][::TRACK_STRIDE]
-    output = {
-        **classify(osm),
+    return {
+        **layers,
         "track": {
             "length": track["length"],
             "points": [v for p in points for v in (round(p["x"], ROUND), round(p["y"], ROUND), round(p["z"], ROUND))],
@@ -260,6 +263,13 @@ def main():
         "straights": track["straights"],
         "speedTrap": track["speedTrap"],
     }
+
+
+def main():
+    root = Path(sys.argv[1] if len(sys.argv) > 1 else "content/tracks/dune-bay")
+    osm = Osm(root / "source" / "osm.json")
+    track = json.loads((root / "track.json").read_text())
+    output = map_output(classify(osm), track)
     (root / "circuit-map.json").write_text(json.dumps(output, separators=(",", ":")) + "\n")
     venue_path = root / "venue.json"
     venue = json.loads(venue_path.read_text())

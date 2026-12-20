@@ -1,0 +1,76 @@
+import type { NightLook, DayLook } from "./circuits.ts";
+
+export const oasisNight: NightLook = {
+  permanentMasts: true,
+  zenith: [0.0039, 0.0045, 0.0171],
+  horizon: [0.0155, 0.0159, 0.0345],
+  glow: [0.079, 0.053, 0.103],
+  haze: [0.058, 0.054, 0.104],
+  visibility: 2290,
+  flood: 3.43,
+  tint: [0.878, 0.917, 1.17],
+  dome: 0.83,
+  layer: 22,
+  glare: 2.67,
+  crowd: [0.359, 0.337, 0.299],
+};
+
+export const oasisDay: DayLook = {
+  overcast: { sky: [0.38, 0.41, 0.493], diffuse: [1.76, 1.89, 1.96] },
+  path: { latitude: 26.03, declination: 5.7, highest: 69.67 },
+  tint: [0.753, 1.02, 1.25],
+  haze: [0.89, 1.17, 0.37],
+  veil: [1.14, 1.09, 1.01],
+  aloft: [0.67, 0.99, 1.37],
+  air: [1.11, 1.02, 0.89],
+  visibility: 5350,
+  scatter: 1.2,
+  glare: 0.115,
+  iris: [0.45, 0.05],
+  milk: [0.86, 0.38, 4.1],
+  photo: [0.66, 0.91, 1.15],
+  sun: 1.12,
+  exposure: 0.94,
+  sunlight: [1.04, 1, 0.94],
+  skies: {
+    noon: { photo: [1.015, 1.11, 1.13] },
+    morning: {
+      photo: [0.83, 0.96, 1.03],
+      sunlight: [1.13, 1, 0.82],
+      visibility: 3400,
+    },
+    circuit: {
+      overcast: { sky: [0.81, 0.82, 0.92], diffuse: [3.78, 3.83, 3.72] },
+    },
+    afternoon: {
+      air: [1.14, 1.04, 0.93],
+      sunlight: [1.1, 1, 0.9],
+      sun: 1.19,
+      exposure: 0.95,
+    },
+    late: {
+      photo: [0.97, 0.93, 0.98],
+      sunlight: [1.18, 1, 0.76],
+      sun: 1.48,
+      visibility: 2900,
+      scatter: 2.1,
+      iris: [0.83, -0.1],
+      milk: [1.14, 1.4, 5],
+      air: [1.09, 0.97, 0.94],
+    },
+    dusk: {
+      photo: [2.09, 1.67, 1.25],
+      sunlight: [1.08, 1.08, 0.96],
+      sun: 1.08,
+      air: [1.23, 0.85, 0.86],
+      exposure: 1.5,
+      visibility: 2600,
+    },
+    dawn: {
+      photo: [0.84, 0.79, 1.12],
+      sunlight: [1.25, 0.95, 0.74],
+      air: [1.14, 0.89, 0.91],
+      exposure: 0.87,
+    },
+  },
+};

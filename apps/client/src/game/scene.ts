@@ -11,6 +11,8 @@ import {
 import { liteCarFiles } from "./teams.ts";
 import { buildTrainingGround } from "./training-ground.ts";
 import { buildDesertCircuit } from "./desert-ground.ts";
+import { buildOasisCircuit, oasisVenue } from "./oasis-ground.ts";
+import { oasisMasts } from "./oasis-lights.ts";
 import type { DesertVenue } from "./desert-layout.ts";
 import {
   buildStreetCircuit,
@@ -38,6 +40,7 @@ import {
   type TrainingTrack,
 } from "./training-layout.ts";
 import { standSeats } from "./grandstand.ts";
+import { oasisSeats, oasisStewards } from "./oasis-stands.ts";
 import { clearedTrees, type Frames, venuePeople } from "./venue-dressing.ts";
 import { unbuilt } from "./landmark-footprints.ts";
 import { dressed } from "./street-venue.ts";
@@ -73,6 +76,7 @@ import {
   Sunlight,
 } from "./road.ts";
 import { Rumble, type RumbleWheel, type Shake } from "./rumble.ts";
+import { KerbRide, kerbField } from "./kerb-ride.ts";
 import type { AtmosphereState } from "./atmosphere.ts";
 import type { CameraPose } from "./buildup-shots.ts";
 import type { RacingLineData, RacingLineMode } from "./racing-line.ts";
@@ -122,6 +126,7 @@ import { useFloodAmbient } from "./sky-ambient.ts";
 import {
   Crowd,
   crowdLamps,
+  crowdTint,
   nearestCars,
   placedCrowd,
   plainSprites,
@@ -138,7 +143,9 @@ import {
   grassSurface,
   type WheelContact,
 } from "./gravel-spray.ts";
-import { tyreWetness } from "./tyre-paint.ts";
+import { type DustLook, KerbDust, plainDust } from "./kerb-dust.ts";
+import { Marbles } from "./marbles.ts";
+import { setTyreDustTint, tyreWetness } from "./tyre-paint.ts";
 import { frustumContains, WorldCuller } from "./world-culler.ts";
 import type { TyreInfo } from "./tyres.ts";
 
@@ -189,6 +196,7 @@ const nightGlare = 2.8;
 const nightAir = 0.285;
 const nightGlowMirror = 1.9;
 const roadSheen = 1.17;
+const fullCrowd: [number, number, number] = [1, 1, 1];
 const cloudCover: Record<string, number> = {
   "no cloud": 0,
   "few clouds": 0.3,
@@ -208,6 +216,25 @@ const shockFrom = 0.3;
 const shockFull = 1.2;
 const shockHold = 2.2;
 const shockFade = 1.6;
+
+function crowdAt(
+  circuit: Circuit,
+  light: SessionLight,
+): [number, number, number] {
+  const night = light.night >= 1 ? circuit.night?.crowd : undefined;
+  return night ?? fullCrowd;
+}
+
+function shareTyreDust(
+  film: Float32Array,
+  dust: DustLook,
+  car: GltfCar,
+  field: FieldCars | null,
+): void {
+  setTyreDustTint(dust.tint);
+  car.useTyreDust(film);
+  field?.useTyreDust(film);
+}
 
 function coverOf(clouds: string): number {
   const known = cloudCover[clouds];
@@ -314,6 +341,20 @@ function buildStreetLights(
   );
 }
 
+function needsMasts(circuit: Circuit, lamps: number): boolean {
+  return lamps > 0 || circuit.night?.permanentMasts === true;
+}
+
+function cullMasts(
+  culler: WorldCuller,
+  circuit: Circuit,
+  lights: Floodlights | null,
+): void {
+  if (!lights || !circuit.night?.permanentMasts) return;
+  for (const mesh of lights.root.children)
+    if (mesh instanceof THREE.InstancedMesh) culler.add(mesh);
+}
+
 function circuitLights(
   circuit: Circuit,
   data: TrackData,
@@ -325,6 +366,8 @@ function circuitLights(
     return buildStreetLights(data, polesOf(road), frame, start);
   if (circuit.ground === "desert")
     return buildFloodlights(data, frame, start, desertMasts, venueLamps(road));
+  if (circuit.ground === "oasis")
+    return buildFloodlights(data, frame, start, oasisMasts, venueLamps(road));
   return buildFloodlights(data, frame, start, parkMasts);
 }
 
@@ -377,8 +420,9 @@ function sessionLighting(
 ): SessionLighting {
   if (night) return nightLighting(skyBox, look);
   const [sr = 1, sg = 1, sb = 1] = skyBox.meta.sunColor;
+  const [r, g, b] = skyBox.day?.sunlight ?? [1, 1, 1];
   return {
-    colour: new THREE.Color(sr, sg, sb),
+    colour: new THREE.Color(sr * r, sg * g, sb * b),
     intensity: skyBox.sunIntensity,
     elevation: skyBox.meta.elevation,
     haze: skyBox.airHaze,
@@ -431,6 +475,12 @@ export async function fetchJson<T>(url: string): Promise<T> {
   }
 }
 
+function venueOf(circuit: Circuit): Promise<DesertVenue> | null {
+  if (!circuit.plan) return null;
+  if (circuit.ground === "oasis") return oasisVenue(circuit.plan, fetchJson);
+  return circuit.ground === "desert" ? fetchJson(circuit.plan) : null;
+}
+
 interface SharedLoads {
   sky: Promise<SkyBox>;
   env: Promise<CarEnvironment>;
@@ -474,10 +524,7 @@ function sharedLoads(
       circuit.ground === "street" && circuit.city
         ? fetchJson<CityData>(circuit.city)
         : null,
-    plan:
-      circuit.ground === "desert" && circuit.plan
-        ? fetchJson<DesertVenue>(circuit.plan)
-        : null,
+    plan: venueOf(circuit),
   };
 }
 
@@ -497,7 +544,7 @@ function groundOf(
   if (loads.plan) {
     return Promise.all([loads.track, loads.line, loads.plan]).then(
       ([data, line, plan]) =>
-        buildDesertCircuit(
+        (circuit.ground === "oasis" ? buildOasisCircuit : buildDesertCircuit)(
           data as unknown as StreetTrack,
           line as LinePath,
           plan,
@@ -565,6 +612,7 @@ function plantTrees(
         : circuit.trees,
       anisotropy,
       kinds,
+      circuit.floraDress,
     );
   if (!loads.city) return null;
   const rows = Promise.all([loads.city, framesOf(loads)]).then(
@@ -592,6 +640,7 @@ async function streetCrowd(
 async function desertCrowd(
   loads: SharedLoads,
   planLoad: Promise<DesertVenue>,
+  oasis: boolean,
 ): Promise<Float32Array> {
   const [plan, data, line] = await Promise.all([
     planLoad,
@@ -600,9 +649,11 @@ async function desertCrowd(
   ]);
   const track = data as unknown as TrainingTrack;
   const list = stations(track, line);
-  const seats = standSeats(list, track.length, plan.stands.map(dressed));
+  const seats = oasis
+    ? oasisSeats()
+    : standSeats(list, track.length, plan.stands.map(dressed));
   return placedCrowd(
-    clubGuests(list, track.length, plan.paddock),
+    oasis ? oasisStewards() : clubGuests(list, track.length, plan.paddock),
     seats,
     [],
     plainSprites,
@@ -620,7 +671,7 @@ async function venueExtras(
   if (!circuit.venue) return { people: null, crews: [] };
   const [people, crews] = await Promise.all([
     loads.plan
-      ? Crowd.load(desertCrowd(loads, loads.plan))
+      ? Crowd.load(desertCrowd(loads, loads.plan, circuit.ground === "oasis"))
       : loads.city
         ? Crowd.load(streetCrowd(loads, loads.city))
         : circuit.ground === "glb"
@@ -663,7 +714,9 @@ function standingCars(
   frame: Promise<PitFrame>,
   loads: SharedLoads,
 ): Promise<GridCars> {
-  return circuit.ground === "street" || circuit.ground === "desert"
+  return circuit.ground === "street" ||
+    circuit.ground === "desert" ||
+    circuit.ground === "oasis"
     ? garagedCars(engine, road, frame, loads)
     : parkedGrid(engine, team, loads);
 }
@@ -743,6 +796,7 @@ const defaultTextureLimit = 8192;
 const aiWheelRadius = 0.36;
 const gravelFields = 2;
 const gravelStride = 4 * gravelFields;
+const dustCars = 22;
 
 function offTrack(gravel: Float64Array, car: number): boolean {
   for (let i = 0; i < 4; i++)
@@ -802,6 +856,8 @@ export class Scene {
   private irisClock = 0;
   private irisTurn = 0;
   private cars: Float64Array | null = null;
+  private ride: KerbRide | null = null;
+  private kerbRises: (() => Float64Array) | null = null;
   private pits: Float64Array | null = null;
   private pitFeed: PitFeed | null = null;
   private crewGuest = -1;
@@ -856,7 +912,10 @@ export class Scene {
     new THREE.Vector3(),
     crewReach,
   );
-  readonly marks = new SkidMarks();
+  readonly marks = new SkidMarks(dustCars * 4);
+  private readonly marbles = new Marbles();
+  private readonly kerbDust: KerbDust;
+  private readonly radii = [0, 0, 0, 0];
   readonly gate = new PitGate();
   readonly atmosphere: AtmosphereState = {
     sunDirection: new THREE.Vector3(),
@@ -907,6 +966,7 @@ export class Scene {
     private readonly lapScale: number,
     private readonly field: FieldCars | null,
     private readonly gravel: GravelSpray,
+    dust: DustLook,
     private lights: StartLights,
     light: SessionLight,
     floodlights: Floodlights | null,
@@ -931,6 +991,15 @@ export class Scene {
     );
     this.tyreStones = new TyreStones(car.tyreMounts());
     this.tyreStones.meshes.forEach(warmLater);
+    this.kerbDust = new KerbDust(
+      dust,
+      gravel.cloud,
+      this.marks,
+      this.marbles,
+      gravel,
+      dustCars,
+    );
+    shareTyreDust(this.kerbDust.film, dust, car, field);
     crew?.attachCar(car.tyreMounts(), car.wingParts(), car.damage);
     const night = light.night >= 1;
     const lit = sessionLighting(skyBox, night, look);
@@ -961,6 +1030,7 @@ export class Scene {
     this.greyHaze.copy(skyBox.overcastHorizon).multiplyScalar(overcastHaze);
     this.scene.add(
       this.marks.mesh,
+      warmLater(this.marbles.mesh),
       ...presentRoots(this.crew),
       ...(fieldCrews?.roots ?? []),
       warmLater(this.gate.mesh),
@@ -1078,10 +1148,12 @@ export class Scene {
     cullScatter(culler, people, parked, skyline);
     cityGlow.value = light.lamps;
     crowdLamps.value = light.lamps;
+    crowdTint.value.setRGB(...crowdAt(circuit, light));
     const floodlights =
-      venue && light.lamps > 0
+      venue && needsMasts(circuit, light.lamps)
         ? circuitLights(circuit, gridData, road, frame, start)
         : null;
+    cullMasts(culler, circuit, floodlights);
     const track = new THREE.Group();
     track.add(
       placed,
@@ -1106,7 +1178,10 @@ export class Scene {
       fieldCrewsFor(crews, field),
       data.length / engine.trackLength(),
       field,
-      new GravelSpray(circuit.ground === "desert"),
+      new GravelSpray(
+        circuit.ground === "desert" || circuit.ground === "oasis",
+      ),
+      circuit.dust ?? plainDust,
       lights,
       light,
       floodlights,
@@ -1118,6 +1193,9 @@ export class Scene {
     scene.useGround(
       (x, y) => engine.groundHeight(x, y),
       (x, y) => engine.barriers(x, y),
+    );
+    scene.useKerbs(new KerbRide(kerbField(placed), engine.carCount), () =>
+      engine.carsKerb(engine.carCount),
     );
     engine.barriers(0, 0);
     return scene;
@@ -1275,8 +1353,16 @@ export class Scene {
   }
 
   useGround(ground: Ground, walls: Walls): void {
+    this.marbles.setGround(ground);
     this.debris.setGround(ground);
     this.debris.setWalls(walls);
+  }
+
+  useKerbs(ride: KerbRide, rises: () => Float64Array): void {
+    this.ride = ride;
+    this.kerbRises = rises;
+    this.car.useRide(ride);
+    this.field?.useRide(ride);
   }
 
   private placeDamaged(index: number, frame: Float64Array): boolean {
@@ -1297,6 +1383,7 @@ export class Scene {
   cutDebris(time: number): void {
     this.debris.cut(time);
     this.gravel.clear();
+    this.kerbDust.clear();
     this.tyreStones.clear();
     this.damageLog.cut(time);
     this.shockPeak = 0;
@@ -1315,6 +1402,28 @@ export class Scene {
   private showLogged(time: number): void {
     for (let i = 0; i < this.damageLog.carCount; i++)
       this.applyCar(i, this.damageLog.partsAt(i, time) ?? this.noDamage);
+  }
+
+  get tyreDust(): Float32Array {
+    return this.kerbDust.film;
+  }
+
+  updateDust(
+    frame: Float64Array,
+    wheels: readonly { radius: number }[],
+    dust: Float64Array,
+  ): void {
+    for (let i = 0; i < 4; i++) this.radii[i] = wheels[i]?.radius ?? 0.33;
+    this.kerbDust.update(
+      frame[frameIndex.time] ?? 0,
+      frame,
+      this.radii,
+      this.cars,
+      dust,
+      this.eye.x,
+      this.eye.y,
+      aiWheelRadius,
+    );
   }
 
   updateGravel(
@@ -1362,7 +1471,7 @@ export class Scene {
           ),
         );
       }
-    this.gravel.update(frame[frameIndex.time] ?? 0, sources);
+    this.gravel.update(frame[frameIndex.time] ?? 0, sources, this.eye);
     const stones = [0, 1, 2, 3].map((i) => gravel[i * gravelFields + 1] ?? 0);
     this.tyreStones.update(
       stones,
@@ -1522,7 +1631,7 @@ export class Scene {
     tyreRough: number,
   ): number {
     this.shake = this.rumble.update(
-      wheels,
+      this.kerbKinds(wheels),
       speed,
       now - this.lastFeel,
       now,
@@ -1531,6 +1640,19 @@ export class Scene {
     this.lastFeel = now;
     this.car.setRumble(this.shake.heave, this.shake.pitch, this.shake.roll);
     return this.shake.amount;
+  }
+
+  private feelKerbs(): void {
+    if (this.ride && this.kerbRises) this.ride.useRises(this.kerbRises());
+  }
+
+  private kerbKinds(wheels: RumbleWheel[]): RumbleWheel[] {
+    const ride = this.ride;
+    if (!ride) return wheels;
+    return wheels.map((wheel, i) => ({
+      surface: wheel.surface,
+      ribbed: ride.onKerb(0, i) ? ride.ribbed(0, i) : undefined,
+    }));
   }
 
   updatePit(control: PitControl, frame: Float64Array, fresh: number): void {
@@ -1804,6 +1926,7 @@ export class Scene {
       this.liveDraw = this.car.drawn;
       this.liveShown = this.presentOnly().map((root) => root.visible);
     }
+    this.ride?.useRises(null);
     this.car.pose(frame);
     this.car.showPastLamps(frame);
     this.car.setDraw(true, true, false);
@@ -1844,6 +1967,7 @@ export class Scene {
     const time = frame[frameIndex.time] ?? 0;
     this.stepFieldLamps(time);
     if (this.cinematic) this.showPast(time);
+    this.feelKerbs();
     this.car.update(frame);
     this.updateContact(frame);
     this.racingLine.update(

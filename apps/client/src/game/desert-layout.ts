@@ -7,7 +7,7 @@ import {
   closedRows,
   edgeLines,
   gantry,
-  kerbs,
+  kerbParts,
   lamps,
   type LinePath,
   markings,
@@ -211,7 +211,7 @@ function pitLights(
   }
 }
 
-function terrain(list: Station[]): Part {
+export function terrain(list: Station[]): Part {
   const builder = new Builder(2);
   const xs = list.map((s) => s.x);
   const zs = list.map((s) => s.z);
@@ -287,7 +287,7 @@ export function desertParts(
       edgeLines(list, track),
       markings(list, track),
       pitMarkings(list, track, false),
-      kerbs(list, track),
+      ...kerbParts(list, track),
       verge(list, track, edges),
       ...(paddock ? [paddockFloor(list, track, paddock)] : []),
       ...pitLaneParts(list, track, edges),
