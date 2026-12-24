@@ -229,8 +229,9 @@ export class Builder {
   }
 
   private mapped(uv: number[][]): void {
-    let set = 0;
-    for (const pair of uv) this.uvs[set++]?.push(pair[0] ?? 0, pair[1] ?? 0);
+    this.uvs.forEach((set, k) => {
+      set.push(uv[k]?.[0] ?? 0, uv[k]?.[1] ?? 0);
+    });
   }
 
   quad(a: number, b: number, c: number, d: number): void {

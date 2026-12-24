@@ -88,7 +88,7 @@ import type { CarStatus } from "./game/mfd.ts";
 import { type PadCommands, type PadInput, PadLink } from "./game/pad.ts";
 import { PhotoMode } from "./game/photo-mode.ts";
 import { PitWall, type PitWallContext } from "./game/pit-wall.ts";
-import { PlayerError, playerMessage } from "./game/player-error.ts";
+import { playerMessage } from "./game/player-error.ts";
 import { PodiumCeremony, type PodiumPlace } from "./game/podium.ts";
 import { Radio } from "./game/radio.ts";
 import { readyCard, type StrategyChoice } from "./game/ready-card.ts";
@@ -204,6 +204,8 @@ import {
   schoolFirst,
 } from "./game/school-early.ts";
 import { gpuDevice } from "./game/gpu-device.ts";
+import { canDraw } from "./game/graphics-support.ts";
+import { showNoGraphics } from "./no-graphics.ts";
 import { handOverStill, stillSeen, stillSkipped } from "./game/school-still.ts";
 import { fitStage } from "./game/stage.ts";
 import {
@@ -1534,8 +1536,10 @@ async function main(): Promise<void> {
   window.addEventListener("resize", fitStage);
   startController();
   watchKeyHints(document);
-  if (!("gpu" in navigator))
-    throw new PlayerError("This page needs WebGPU (Chrome 113 or newer).");
+  if (!(await canDraw())) {
+    showNoGraphics();
+    return;
+  }
 
   const renderer = await createRenderer(canvas);
 
@@ -2465,8 +2469,9 @@ async function main(): Promise<void> {
     }
     frameStale = false;
     canvas.style.transform = scene.mirrored ? "scaleX(-1)" : "";
+    incident.beforeMain();
     draw();
-    incident.render();
+    incident.afterMain();
   });
 }
 

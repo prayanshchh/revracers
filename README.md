@@ -64,7 +64,7 @@ RevRacers is an independent project and is not endorsed by the Speed Dreams team
 
 ## Getting started
 
-RevRacers runs in desktop Chrome with WebGPU enabled.
+RevRacers runs in desktop Chrome. It uses WebGPU, or WebGL2 when WebGPU is not available.
 
 You need:
 

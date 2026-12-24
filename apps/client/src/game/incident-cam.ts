@@ -52,6 +52,7 @@ export class IncidentCam {
   private readonly frustum = new THREE.Frustum();
   private readonly matrix = new THREE.Matrix4();
   private readonly canvas: HTMLCanvasElement;
+  private readonly copy: CanvasRenderingContext2D | null;
   private clip: Clip | null = null;
   private ready = false;
   private fitted = false;
@@ -69,6 +70,10 @@ export class IncidentCam {
     const canvas = root.querySelector("canvas");
     if (!canvas) throw new Error("incident replay needs a canvas");
     this.canvas = canvas;
+    this.copy =
+      "isWebGLBackend" in renderer.backend
+        ? canvas.getContext("2d", { alpha: false })
+        : null;
     this.target = new THREE.CanvasTarget(canvas);
     this.pipeline = new THREE.RenderPipeline(
       renderer,
@@ -129,7 +134,15 @@ export class IncidentCam {
     this.ready = true;
   }
 
-  render(): void {
+  beforeMain(): void {
+    if (this.copy) this.render();
+  }
+
+  afterMain(): void {
+    if (!this.copy) this.render();
+  }
+
+  private render(): void {
     if (!this.ready) return;
     this.ready = false;
     const { scene } = this;
@@ -143,6 +156,23 @@ export class IncidentCam {
     this.renderer.setCanvasTarget(this.target);
     this.pipeline.render();
     this.renderer.setCanvasTarget(main);
+    this.copyOut();
+  }
+
+  private copyOut(): void {
+    const { width, height } = this.canvas;
+    const shared = this.renderer.domElement;
+    this.copy?.drawImage(
+      shared,
+      0,
+      shared.height - height,
+      width,
+      height,
+      0,
+      0,
+      width,
+      height,
+    );
   }
 
   stop(): void {

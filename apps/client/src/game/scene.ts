@@ -835,10 +835,14 @@ async function parkedGrid(
 }
 
 function textureLimit(renderer: THREE.WebGPURenderer): number {
-  return (
-    (renderer.backend as { device?: GPUDevice }).device?.limits
-      .maxTextureDimension2D ?? defaultTextureLimit
-  );
+  const { device, gl } = renderer.backend as {
+    device?: GPUDevice;
+    gl?: WebGL2RenderingContext;
+  };
+  if (device) return device.limits.maxTextureDimension2D;
+  return gl
+    ? (gl.getParameter(gl.MAX_TEXTURE_SIZE) as number)
+    : defaultTextureLimit;
 }
 
 export function groundPrimes(circuit: Circuit): string[] {

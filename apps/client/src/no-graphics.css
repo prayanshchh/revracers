@@ -1,0 +1,63 @@
+.no-graphics {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 22px;
+  padding: 32px max(32px, calc(50vw - 340px));
+  overflow: auto;
+  background: #0b0c12;
+  color: #f4f5f8;
+  font-family: "Saira Variable", "Saira", system-ui, sans-serif;
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.ng-logo {
+  width: 150px;
+  height: 37px;
+  fill: #f4f5f8;
+}
+
+.no-graphics h1 {
+  margin: 0;
+  font-size: 44px;
+  font-style: italic;
+  font-weight: 850;
+  font-stretch: 112%;
+  line-height: 1.02;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+
+.no-graphics p,
+.no-graphics ol {
+  margin: 0;
+}
+
+.no-graphics ol {
+  display: grid;
+  gap: 12px;
+  padding-left: 1.3em;
+}
+
+.no-graphics li::marker {
+  color: #ff2e2e;
+  font-weight: 800;
+}
+
+.no-graphics button {
+  padding: 12px 28px;
+  border: 0;
+  border-radius: 6px;
+  background: #e10600;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 800;
+}
