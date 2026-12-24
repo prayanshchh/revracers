@@ -94,7 +94,7 @@ def vortex(t, race):
         mask = Image.new("L", box.size)
         ImageDraw.Draw(mask).rounded_rectangle((0, 0, 919, 517), radius=68, fill=255)
         im.paste(box, (20, 221), mask.filter(ImageFilter.GaussianBlur(8)))
-        typeset(im, 480, 203, "N E O N   •   G P", 54, stroke=4)
+        typeset(im, 480, 203, "N E O N   •   L I V E", 54, stroke=4)
         typeset(im, 480, 729, "REVRACERS", 62, stroke=5)
     else:
         size = int(170 + 17 * sin(t * 3))

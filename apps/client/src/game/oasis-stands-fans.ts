@@ -181,7 +181,7 @@ function fascia(
         at(to, 0.578, 0.053),
         at(from, 0.578, 0.053),
       ],
-      k < 5 ? "event" : "partner",
+      k < 5 ? "standEvent" : "standPartner",
     );
     kit.beam(at(from, -0.622, 0.047), at(to, -0.622, 0.047), 0.073, galvanised);
     for (const a of [m - pitch * 0.37, m + pitch * 0.37])

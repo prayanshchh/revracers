@@ -5,19 +5,21 @@ import numpy as np
 
 from landmark_frontages import Face, elevations
 from landmark_mesh import UP, srgb
+from landmark_pit import unit_plant
+from landmark_services import Wall, condenser, corner_pipes, dumpster, furnish, pallets, rooftop
 
 EARTH_RADIUS = 6378137.0
 TIMING_LINE = 13826373967
 STYLES = {
-    "media": {"wall": "#b9b4a6", "trim": "#e6e7e4", "roof": "#c9cac7", "bands": True, "plant": 6, "parapet": 0.9},
-    "office": {"wall": "#d9dbd8", "trim": "#f0f0ed", "roof": "#b7b8b5", "bands": True, "plant": 2, "parapet": 0.7},
-    "medical": {"wall": "#e4e5e2", "trim": "#c23a33", "roof": "#bcbdba", "bands": True, "plant": 2, "parapet": 0.6},
-    "hall": {"wall": "#d6d8d6", "trim": "#eeeeea", "roof": "#e9eae7", "bands": False, "plant": 2, "parapet": 0.5},
-    "shed": {"wall": "#c4c7c9", "trim": "#9da2a6", "roof": "#dfe1e1", "bands": False, "plant": 0, "parapet": 0.0, "pitch": 1.2},
-    "concession": {"wall": "#cbbfa8", "trim": "#7a2d2a", "roof": "#d3d1cb", "bands": True, "plant": 1, "parapet": 0.4},
-    "pavilion": {"wall": "#ece9e1", "trim": "#2c4d7a", "roof": "#f2f2ef", "bands": True, "plant": 0, "parapet": 0.3, "eave": 1.6},
+    "media": {"wall": "#b3a78f", "trim": "#d8d3c6", "roof": "#a39d90", "bands": True, "plant": 6, "parapet": 0.9},
+    "office": {"wall": "#b7aa90", "trim": "#dcd8cc", "roof": "#a9a395", "bands": True, "plant": 2, "parapet": 0.7},
+    "medical": {"wall": "#b5a992", "trim": "#cfc8b8", "roof": "#9c988f", "bands": True, "plant": 2, "parapet": 0.6},
+    "hall": {"wall": "#d0cfc8", "trim": "#dedcd3", "roof": "#c3c1b8", "bands": False, "plant": 2, "parapet": 0.5},
+    "shed": {"wall": "#bfc0bd", "trim": "#9da2a6", "roof": "#bcbcb6", "bands": False, "plant": 0, "parapet": 0.0, "pitch": 1.2},
+    "concession": {"wall": "#cbbfa8", "trim": "#7a2d2a", "roof": "#aca698", "bands": True, "plant": 1, "parapet": 0.4},
+    "pavilion": {"wall": "#ece9e1", "trim": "#2c4d7a", "roof": "#c4c1b6", "bands": True, "plant": 0, "parapet": 0.3, "eave": 1.6},
     "timber": {"wall": "#8e6240", "trim": "#5a3c27", "roof": "#3f2d22", "bands": False, "plant": 0, "parapet": 0.0, "pitch": 2.6},
-    "dining": {"wall": "#3b3f45", "trim": "#c9a646", "roof": "#cfcfcb", "bands": True, "plant": 2, "parapet": 0.8, "eave": 2.4},
+    "dining": {"wall": "#3b3f45", "trim": "#c9a646", "roof": "#a7a297", "bands": True, "plant": 2, "parapet": 0.8, "eave": 2.4},
     "station": {"wall": "#e9e9e6", "trim": "#151517", "roof": "#b8222b", "bands": True, "plant": 0, "parapet": 0.6},
 }
 BUILDINGS = {
@@ -64,7 +66,10 @@ STOREY = 3.6
 SKIRT = 0.6
 PLANT_SEED = 7
 GLASS = srgb("#232b33")
-PLANT = srgb("#a9adb0")
+SERVICES_SEED = 97
+PIPE_TONES = ("#c9c6bb", "#aeb1b0", "#8d8f8d")
+OPEN_WALLS = ("hall", "shed", "timber")
+BANDED = ("office", "medical", "concession", "media")
 
 
 def outlines(root):
@@ -103,6 +108,49 @@ def bands(glass, ring, floor, height):
             glass.poly([np.array([*p, floor + z + BAND[0]]), np.array([*q, floor + z + BAND[0]]), np.array([*q, floor + z + BAND[1]]), np.array([*p, floor + z + BAND[1]])], GLASS)
 
 
+def longest(ring):
+    edges = [np.asarray(b, float) - np.asarray(a, float) for a, b in zip(ring, ring[1:] + ring[:1])]
+    edge = max(edges, key=np.linalg.norm)
+    return np.array([*(edge / np.linalg.norm(edge)), 0.0])
+
+
+def within(ring, point):
+    x, y = point[:2]
+    crossed = [(a[1] > y) != (b[1] > y) and x < a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1]) for a, b in zip(ring, ring[1:] + ring[:1])]
+    return sum(crossed) % 2 == 1
+
+
+def services(parts, site, style, height, fronts, ring, top, placed):
+    paint = parts("buildings", "paint")
+    seed = int(abs(ring[0][0] * 71 + ring[0][1] * 29))
+    rng = np.random.default_rng(SERVICES_SEED + seed)
+    tone = srgb(PIPE_TONES[seed % len(PIPE_TONES)])
+    for face, width, doors in fronts:
+        wall = Wall(face, width, height, site.ground, rng, paint)
+        wall.taken += doors
+        if style in OPEN_WALLS:
+            corner_pipes(wall, height - 0.25, tone)
+            furnish(wall, "shed" if style == "shed" else "hall")
+        elif style in BANDED:
+            if style != "media":
+                corner_pipes(wall, height - 0.3, tone, 60.0)
+            for build, half in ((condenser, 0.75), (dumpster, 1.1), (pallets, 0.8)):
+                x = wall.spot(half) if rng.random() < 0.3 else None
+                if x is not None:
+                    build(wall, x)
+    if style in ("shed", "timber", "pavilion", "station"):
+        return
+    along = longest(ring)
+    span = np.ptp(np.asarray(ring) @ along[:2]), np.ptp(np.asarray(ring) @ np.cross(UP, along)[:2])
+    centre = np.array([*np.mean(np.asarray(ring), axis=0), top + 0.08])
+    count = int(np.clip(span[0] * span[1] / 55, 3, 12))
+
+    def clear(spot):
+        return within(ring, spot) and all(np.linalg.norm(spot[:2] - at) > 3.6 for at in placed)
+
+    rooftop(paint, centre, along, np.cross(UP, along), (span[0] * 0.36, span[1] * 0.32), rng, count, clear)
+
+
 def building(parts, site, style, height, ring, rng, label):
     ground = site.ground
     look = STYLES[style]
@@ -133,12 +181,16 @@ def building(parts, site, style, height, ring, rng, label):
         walls(paint, [tuple(p) for p in grown], lip - 0.35, lip, trim)
     if look["bands"]:
         bands(glass, ring, floor, height)
+    placed = []
     for _ in range(look["plant"]):
         spot = centre + rng.uniform(-0.25, 0.25, 2) * np.ptp(np.asarray(ring), axis=0)
         size = rng.uniform(1.2, 2.6, 2)
-        paint.box(np.array([*spot, floor + height + 0.8]), np.array([size[0], 0, 0]), np.array([0, size[1], 0]), UP * 0.8, PLANT)
-    if label != "media centre wing":
-        elevations(parts, ring, floor, height, style, trim, site.write)
+        along = longest(ring)
+        placed.append(spot)
+        unit_plant(paint, paint, np.array([*spot, floor + height + 0.08]), along, np.cross(UP, along), 2 * size[0], 1.2 + 0.5 * size[1], 1.3 + 0.2 * size[1])
+    fronts = elevations(parts, ring, floor, height, style, trim, site.write) if label != "media centre wing" else []
+    if fronts:
+        services(parts, site, style, height + parapet, fronts, ring, floor + height, placed)
     parts.footprint(label, ring)
 
 

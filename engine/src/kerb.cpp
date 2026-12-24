@@ -151,7 +151,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE int sdCarsKerb(double *out, int limit)
     return count;
 }
 
-extern "C" tdble __wrap__Z14RtTrackHeightLP9TrkLocPos(tTrkLocPos *p)
+static tdble surfaceHeight(tTrkLocPos *p)
 {
     if (bands.empty() || !p->seg)
         return __real__Z14RtTrackHeightLP9TrkLocPos(p);
@@ -171,4 +171,9 @@ extern "C" tdble __wrap__Z14RtTrackHeightLP9TrkLocPos(tTrkLocPos *p)
     tdble base = seg->vertex[TR_SR].z + p->toStart * seg->Kzl + tr * tan(seg->angle[TR_XS] + p->toStart * seg->Kzw);
     tdble noise = seg->surface->kRoughness * sin(seg->surface->kRoughWaveLen * lg);
     return base + across * atan2(seg->height, width) + noise * across / width;
+}
+
+extern "C" tdble __wrap__Z14RtTrackHeightLP9TrkLocPos(tTrkLocPos *p)
+{
+    return surfaceHeight(p) + (tdble)sdOpenCornerRise(p);
 }

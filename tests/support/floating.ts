@@ -117,22 +117,18 @@ function gridOf(pieces: Piece[], gap: number): Map<number, number[]> {
   return grid;
 }
 
-function neighbours(
-  index: number,
+function* neighbours(
+  box: Box,
   pieces: Piece[],
   grid: Map<number, number[]>,
   gap: number,
-): number[] {
-  const piece = pieces[index];
-  if (!piece) return [];
-  const found = new Set<number>();
-  for (const key of cellsOf(piece.box, gap))
+  skipped: (other: number) => boolean,
+): Generator<number> {
+  for (const key of cellsOf(box, gap))
     for (const other of grid.get(key) ?? []) {
       const next = pieces[other];
-      if (next && other !== index && touching(piece.box, next.box, gap))
-        found.add(other);
+      if (next && !skipped(other) && touching(box, next.box, gap)) yield other;
     }
-  return [...found];
 }
 
 function spread(
@@ -144,13 +140,15 @@ function spread(
 ): number[] | null {
   group[first] = first;
   const members = [first];
-  for (let m = 0; m < members.length; m++)
-    for (const other of neighbours(Number(members[m]), pieces, grid, gap)) {
-      if (group[other] === first) continue;
+  const own = (other: number) => group[other] === first;
+  for (const member of members) {
+    const box = pieces[member]?.box ?? emptyBox();
+    for (const other of neighbours(box, pieces, grid, gap, own)) {
       if (pieces[other]?.grounded || group[other] !== -1) return null;
       group[other] = first;
       members.push(other);
     }
+  }
   return members;
 }
 

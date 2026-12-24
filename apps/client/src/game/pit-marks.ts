@@ -1,17 +1,33 @@
 import { type PitLayout, type TeamBox, tiles } from "./pit-layout.ts";
 import { type Station, wrap } from "./training-layout.ts";
 
-export const fields = [
+interface Field {
+  from: number;
+  to: number;
+  side: 1 | -1;
+  tile: number;
+  reach: number;
+  plate?: { lateral: number; width: number };
+}
+
+export const fields: Field[] = [
   { from: 276, to: 432, side: -1, tile: tiles.fabulous, reach: 18.4 },
-  { from: 1613, to: 1643, side: 1, tile: tiles.channel, reach: 19 },
-  { from: 2032, to: 2109, side: -1, tile: tiles.badge, reach: 21.8 },
-  { from: 2114, to: 2158, side: -1, tile: tiles.club, reach: 19 },
-  { from: 3249, to: 3290, side: -1, tile: tiles.apex, reach: 19 },
-  { from: 5158, to: 5201, side: -1, tile: tiles.strip, reach: 17 },
+  {
+    from: 2079.3,
+    to: 2096.7,
+    side: -1,
+    tile: tiles.badge,
+    reach: 21.8,
+    plate: { lateral: -14.5, width: 13.4 },
+  },
 ];
 
 export function runoffArt(g: PitLayout) {
-  for (const { from, to, side, tile, reach } of fields) {
+  for (const { from, to, side, tile, reach, plate } of fields) {
+    if (plate) {
+      g.plate(tile, from, to, plate.lateral, plate.width);
+      continue;
+    }
     const kerbs = g.track.surfaces.filter(
       (span) =>
         span.kind === "kerb" &&

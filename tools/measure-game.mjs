@@ -20,6 +20,7 @@ const tracks = [
   "neon-boulevard",
   "dune-bay",
   "pearl-oasis",
+  "monza",
 ];
 const { values, positionals } = parseArgs({
   allowPositionals: true,

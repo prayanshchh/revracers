@@ -101,8 +101,13 @@ export function standMeshes(
     return dressed;
   };
   return pieces.map(({ part, look: key }) => {
-    if (!["sign", "red", "rail"].includes(key) && !key.startsWith("seat:"))
-      return known(part, key);
+    if (!["sign", "red", "rail"].includes(key) && !key.startsWith("seat:")) {
+      const mesh = known(part, key);
+      mesh.castShadow = !/^stand (?:soil|grass|soffit|planking)$/.test(
+        part.name,
+      );
+      return mesh;
+    }
     const mesh = meshOf(part, material(key));
     mesh.castShadow = true;
     return mesh;

@@ -3,6 +3,7 @@ import {
   hash,
   type Kit,
   local,
+  pier,
   type Site2,
   type Vec,
 } from "./oasis-stands-kit.ts";
@@ -25,6 +26,7 @@ import {
   white,
   yellow,
 } from "./oasis-stands-paint.ts";
+import { litFromWithin } from "./tower-light.ts";
 
 export interface SeatRow {
   frame: Site2;
@@ -118,7 +120,11 @@ export function frameOf(
     [b[0] + back[0] * depth, b[1] + back[1] * depth],
   ];
   const pad = Math.min(...corners.map(([x = 0, z = 0]) => ground(x, z)));
-  return { frame: { origin: [a[0], pad, a[1]], along, back }, length, depth };
+  return {
+    frame: { origin: [a[0], pad, a[1]], along, back, ground },
+    length,
+    depth,
+  };
 }
 
 export function mainShape(
@@ -311,8 +317,8 @@ function terraces(kit: Kit, shape: MainShape) {
       );
     });
   };
-  soffit(lowerFront, lowerLift - 0.5, walkFront, walkLift - 0.6);
-  soffit(walkFront, walkLift - 0.6, deckFront, boxFloor - 0.5);
+  for (const [from, to] of rakeRuns)
+    soffit(from, soffitAt(from), to, soffitAt(to));
 }
 
 function aisles(kit: Kit, shape: MainShape) {
@@ -443,19 +449,21 @@ function hospitality(kit: Kit, shape: MainShape) {
   });
 }
 
+const rakeRuns = [
+  [lowerFront, walkFront],
+  [walkFront, upperFront],
+  [upperFront, deckFront],
+] as const;
+
+function soffitAt(d: number) {
+  if (d < walkFront)
+    return lowerLift - 0.54 + ((d - lowerFront) * lowerRise) / rowDepth;
+  return walkLift - 0.58 + (Math.max(0, d - upperFront) * upperRise) / rowDepth;
+}
+
 function undercroft(kit: Kit, shape: MainShape) {
   const { frame, bays } = shape;
   const at = (a: number, d: number, h: number) => local(frame, a, d, h);
-  const soffitAt = (d: number) =>
-    d < walkFront
-      ? lowerLift -
-        0.5 +
-        ((d - lowerFront) / (walkFront - lowerFront)) *
-          (walkLift - lowerLift - 0.1)
-      : walkLift -
-        0.6 +
-        ((d - walkFront) / (deckFront - walkFront)) *
-          (boxFloor - walkLift + 0.1);
   for (const [index, a] of bays.entries()) {
     const next = bays[index + 1];
     if (next !== undefined) {
@@ -488,21 +496,23 @@ function undercroft(kit: Kit, shape: MainShape) {
           dark,
         );
     }
-    for (const d of [lowerFront + 0.4, 9, walkFront, deckFront + 0.3])
-      kit.beam(at(a, d, -0.4), at(a, d, soffitAt(d)), 0.6, concrete);
-    kit.beam(
-      at(a, backLine - 0.3, -0.4),
-      at(a, backLine - 0.3, deckTop),
-      0.7,
-      concrete,
-    );
-    kit.beam(
-      at(a, lowerFront, lowerLift - 0.7),
-      at(a, deckFront, boxFloor - 0.7),
-      0.45,
-      concrete,
-      0.9,
-    );
+    for (const d of [
+      lowerFront + 0.4,
+      9,
+      walkFront,
+      deckFront + 0.3,
+      backLine - 0.3,
+    ]) {
+      const rear = d > deckFront;
+      const head = rear ? boxFloor - 0.74 : soffitAt(d) - 0.92;
+      pier(kit, frame, a, d, rear ? deckTop : head + 0.18, 0.65, "cast");
+      if (next !== undefined)
+        kit.beam(at(a, d, head), at(next, d, head), 0.54, concrete, 0.68);
+    }
+    for (const [d0, d1] of [[0.35, lowerFront], ...rakeRuns] as const) {
+      const y = (d: number) => soffitAt(Math.max(d, lowerFront)) - 0.32;
+      kit.beam(at(a, d0, y(d0)), at(a, d1, y(d1)), 0.58, concrete, 0.74);
+    }
   }
 }
 
@@ -728,7 +738,7 @@ function oculus(kit: Kit, shape: MainShape, a: number) {
 }
 
 function roof(kit: Kit, shape: MainShape) {
-  const { frame, length } = shape;
+  const { length } = shape;
   const surface = (u: number, v: number): Vec => {
     const a = u * length;
     const front = frontEdge(shape, a);
@@ -736,13 +746,13 @@ function roof(kit: Kit, shape: MainShape) {
   };
   const holes = oculi(shape);
   kit.surface(
-    (u, v) => surface(1 - u, v),
+    surface,
     Math.round(length / 1.1),
     26,
     membrane,
     underside,
     (u, v) => {
-      const a = (1 - u) * length;
+      const a = u * length;
       const front = frontEdge(shape, a);
       const d = front + (roofBack - front) * v;
       return holes.every(
@@ -762,7 +772,7 @@ function roof(kit: Kit, shape: MainShape) {
     const purlin: Vec[] = [];
     for (let k = 0; k <= 120; k++) {
       const a = (k / 120) * length;
-      purlin.push(local(frame, a, d, roofHeight(shape, a, d) - 0.3));
+      purlin.push(roofAt(shape, a, d, -0.07));
     }
     kit.path(purlin, 0.16, white);
   }
@@ -779,13 +789,16 @@ function rib(kit: Kit, shape: MainShape, a: number) {
   for (let k = 0; k <= steps; k++) {
     const t = k / steps;
     const d = front + 0.2 + (backLine - front - 0.2) * t;
-    const h =
-      roofHeight(shape, a, d) - 0.5 * scallop(shape, a) * (1 - t) ** 3 - 0.25;
-    top.push(local(frame, a, d, h));
+    const joint = roofAt(shape, a, d, -0.2);
+    const h = joint[1] - frame.origin[1];
+    top.push(joint);
     const deep = 0.4 + 0.9 * Math.sin(Math.PI * Math.min(1, t * 1.15)) ** 0.7;
     bottom.push(local(frame, a, d, Math.max(deckTop, h - deep)));
   }
   kit.truss(top, bottom, 0.2, 0.08, white);
+  const knee = bottom[steps - 2];
+  if (knee)
+    kit.beam(local(frame, a, backLine - 0.3, deckTop + 1.1), knee, 0.32, white);
   kit.beam(
     local(frame, a, backLine - 0.3, deckTop),
     top[steps] ?? local(frame, a, backLine, deckTop),
@@ -946,6 +959,7 @@ function cageArch(
 
 function windTower(kit: Kit, shape: MainShape, m: number) {
   const { frame } = shape;
+  const first = kit.mesh.count;
   const at = (da: number, dd: number, h: number) =>
     local(frame, m + da, mastLine + dd, h);
   const corners: [number, number][] = [
@@ -1009,6 +1023,13 @@ function windTower(kit: Kit, shape: MainShape, m: number) {
     ring.push(at(Math.cos(t) * 2.1, Math.sin(t) * 2.1, ringH));
   }
   kit.path(ring, 0.3, white);
+  const [x, foot, z] = at(0, 0, roofHeight(shape, m, mastLine) + 1);
+  litFromWithin(kit.mesh, first, {
+    axis: [x, z],
+    foot,
+    top: at(0, 0, mastTop)[1],
+    slot: [0, 1],
+  });
   for (const side of [-1, 1]) {
     const target = m + side * 11.2;
     const d = frontEdge(shape, target);

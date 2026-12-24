@@ -14,7 +14,11 @@ const overcastBounce = 0.15;
 const overcastSpread = 0.78;
 const floodUp = uniform(new THREE.Color()).setGroup(renderGroup);
 const floodDown = uniform(new THREE.Color()).setGroup(renderGroup);
-const flood: { cover: THREE.Node<"float"> | null } = { cover: null };
+export type LightAt = (place: THREE.Node<"vec2">) => THREE.Node<"float">;
+const flood: { cover: THREE.Node<"float"> | null; at: LightAt | null } = {
+  cover: null,
+  at: null,
+};
 const canopyGain = 0.62;
 const canopyFloor = 0.0125;
 
@@ -31,6 +35,14 @@ export function floodlit(): boolean {
 
 export function canopyLight(): THREE.Node<"float"> {
   return flood.cover ? flood.cover.mul(canopyGain).add(canopyFloor) : float(1);
+}
+
+export function useLampMap(at: LightAt): void {
+  flood.at = at;
+}
+
+export function lampMap(): LightAt | null {
+  return flood.cover ? flood.at : null;
 }
 
 class SkyAmbient extends THREE.LightingNode {

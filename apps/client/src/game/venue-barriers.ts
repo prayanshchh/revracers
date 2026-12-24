@@ -7,9 +7,12 @@ import {
   up,
   wrap,
 } from "./training-layout.ts";
+import { plus, prism, straight, walker } from "./barrier-kit.ts";
+import { railBeams, railPost } from "./rail-beams.ts";
 import { beam, wallAt } from "./street-layout.ts";
 import { type Atlas } from "./trackside-plan.ts";
 import { type Height } from "./trackside-props.ts";
+import { wallHits } from "./wall-hits.ts";
 
 interface Run {
   from: number;
@@ -33,18 +36,9 @@ const railStep = 2;
 const railPitch = 0.3;
 const railFirst = 0.42;
 const railHalf = 0.155;
-const railProfile: [number, number][] = [
-  [0, -1],
-  [0.06, -0.52],
-  [0.012, 0],
-  [0.06, 0.52],
-  [0, 1],
-];
 const railFace = 0.02;
 const postBehind = 0.12;
-const postSize = 0.12;
 const postSink = 0.6;
-const spacer = [0.06, 0.1, 0.05];
 const boardStep = 2;
 const boardInset = 0.06;
 const boardLow = 1.1;
@@ -97,74 +91,53 @@ export function armcoParts(
   length: number,
   runs: Armco[],
   ground: Height,
+  rust = 0.4,
+  face = railFace,
 ): { rails: Builder; posts: Builder } {
-  const rails = new Builder(1);
-  const posts = new Builder(1);
+  const hits = wallHits(list);
+  const parts = { rails: new Builder(3), posts: new Builder(2) };
   for (const run of runs) {
     const rows = stations(list, length, run, railStep);
-    const points = wallPoints(rows, run.side, -railFace, ground);
+    const points = wallPoints(rows, run.side, -face, ground);
+    const path = points.map((point, i) => ({
+      foot: point.at(0),
+      out: [run.side * (rows[i]?.lx ?? 0), 0, run.side * (rows[i]?.lz ?? 0)],
+    }));
     const count = run.rails ?? 3;
-    for (let rail = 0; rail < count; rail++) {
-      const centre = railFirst + rail * railPitch;
-      railProfile.slice(0, -1).forEach(([d0, h0], k) => {
-        const [d1 = 0, h1 = 0] = railProfile[k + 1] ?? [];
-        for (let i = 0; i + 1 < points.length; i++) {
-          const a = points[i];
-          const b = points[i + 1];
-          const station = rows[i];
-          if (!a || !b || !station) continue;
-          const rise = (d1 - d0) * 6;
-          const size = Math.hypot(1, rise);
-          const normal = [
-            (-run.side * station.lx) / size,
-            rise / size,
-            (-run.side * station.lz) / size,
-          ];
-          const first = rails.count;
-          const corners = [
-            a.at(centre + h0 * railHalf, d0),
-            b.at(centre + h0 * railHalf, d0),
-            b.at(centre + h1 * railHalf, d1),
-            a.at(centre + h1 * railHalf, d1),
-          ];
-          for (const corner of corners) rails.vertex(corner, normal, [[0, 0]]);
-          if (run.side > 0) rails.quad(first, first + 1, first + 2, first + 3);
-          else rails.quad(first, first + 3, first + 2, first + 1);
-        }
-      });
-    }
-    const top = railFirst + (count - 1) * railPitch + railHalf;
-    points.forEach((point, i) => {
-      const station = rows[i];
-      if (!station) return;
-      const axes = [
-        [station.lx, 0, station.lz],
-        up,
-        [-station.lz, 0, station.lx],
-      ];
-      beam(
-        posts,
-        point.at(-postSink, -postBehind),
-        point.at(top, -postBehind),
-        postSize,
+    const centres = Array.from(
+      { length: count },
+      (_, rail) => railFirst + rail * railPitch,
+    );
+    railBeams(parts, path, { centres, rust, hits });
+    const { length: reach, at } = walker(path);
+    const posts = Math.max(1, Math.round(reach / railStep));
+    for (let k = 0; k <= posts; k++) {
+      const spot = at((k * reach) / posts);
+      const top = (centres[count - 1] ?? 0) + railHalf * 0.8;
+      railPost(
+        parts.posts,
+        { ...spot, foot: plus(spot.foot, spot.out, postBehind) },
+        postSink,
+        top,
+        rust,
       );
-      for (let rail = 0; rail < count; rail++) {
-        box(
-          posts,
-          point.at(railFirst + rail * railPitch, 0.029),
-          [0.019, 0.023, 0.023],
-          axes,
+      for (const centre of centres) {
+        const block = plus(
+          plus(spot.foot, spot.out, 0.05),
+          straight,
+          centre - 0.08,
         );
-        box(
-          posts,
-          point.at(railFirst + rail * railPitch, -postBehind / 2),
-          spacer,
-          axes,
+        prism(
+          parts.posts,
+          [block, plus(block, straight, 0.16)],
+          [spot.out, spot.along],
+          { half: [0.026, 0.045], rise: [1, 1], top: 9 },
+          { tone: 0.7, rust: rust * 0.4 },
         );
       }
-    });
+    }
   }
-  return { rails, posts };
+  return parts;
 }
 
 interface Sheet {

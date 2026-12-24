@@ -197,7 +197,7 @@ test.describe("saving the race's files ahead of the race", () => {
           (path) =>
             roadFile.test(path) ||
             teamCar.test(path) ||
-            /\.(?:hdr|track)$|\/pavement-.*\.png$|\/(?:dune-bay|hill-country)-|\/__phone\/site/.test(
+            /\.(?:hdr|track)$|\/pavement-.*\.png$|\/(?:dune-bay|hill-country|monza)-|\/__phone\/site/.test(
               path,
             ),
         ),

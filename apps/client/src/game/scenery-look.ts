@@ -4,9 +4,9 @@ import {
   Fn,
   If,
   positionWorld,
-  smoothstep,
   texture,
   uniform,
+  uv,
   renderGroup,
 } from "three/tsl";
 
@@ -100,99 +100,43 @@ export function useSeason(season: Season): void {
   foliageTurned.value.setRGB(...look.turned);
 }
 
-const noiseSize = 128;
-const noiseCells = 9;
-const cloudTile = 1500;
-const cloudDetailTile = 410;
-const cloudDetail = 0.14;
-const cloudEdge = 0.07;
-const cloudDepth = 0.6;
-const cloudDrift = new THREE.Vector2(6.5, 2.2);
-const cloudShareOfCover = 0.8;
+const shadowPixels = 512;
+const shadowSpan = 8192;
+const shadowStrength = uniform(0).setGroup(renderGroup);
+const shadowMiddle = uniform(new THREE.Vector2()).setGroup(renderGroup);
 
-function smoothNoise(seed: number): Float32Array {
-  let state = seed;
-  const random = () => {
-    state = (state * 1664525 + 1013904223) >>> 0;
-    return state / 4294967296;
-  };
-  const lattice = Float32Array.from(
-    { length: noiseCells * noiseCells },
-    random,
-  );
-  const at = (x: number, y: number) =>
-    lattice[(y % noiseCells) * noiseCells + (x % noiseCells)] ?? 0;
-  const field = new Float32Array(noiseSize * noiseSize);
-  for (let row = 0; row < noiseSize; row++)
-    for (let column = 0; column < noiseSize; column++) {
-      const x = (column / noiseSize) * noiseCells;
-      const y = (row / noiseSize) * noiseCells;
-      const ix = Math.floor(x);
-      const iy = Math.floor(y);
-      const fx = THREE.MathUtils.smootherstep(x - ix, 0, 1);
-      const fy = THREE.MathUtils.smootherstep(y - iy, 0, 1);
-      const top = at(ix, iy) * (1 - fx) + at(ix + 1, iy) * fx;
-      const bottom = at(ix, iy + 1) * (1 - fx) + at(ix + 1, iy + 1) * fx;
-      field[row * noiseSize + column] = top * (1 - fy) + bottom * fy;
-    }
-  return field;
+export const cloudShadowMap = new THREE.RenderTarget(
+  shadowPixels,
+  shadowPixels,
+  {
+    format: THREE.RedFormat,
+    type: THREE.HalfFloatType,
+    wrapS: THREE.MirroredRepeatWrapping,
+    wrapT: THREE.MirroredRepeatWrapping,
+    depthBuffer: false,
+  },
+);
+
+export function placeCloudShadows(x: number, y: number): void {
+  shadowMiddle.value.set(x, y);
 }
 
-function ranked(field: Float32Array): Uint8Array {
-  const order = Array.from(field.keys()).sort(
-    (a, b) => (field[a] ?? 0) - (field[b] ?? 0),
-  );
-  const out = new Uint8Array(field.length);
-  order.forEach((index, rank) => {
-    out[index] = Math.round((rank / (field.length - 1)) * 255);
-  });
-  return out;
+export function cloudShadowPlace(): THREE.Node<"vec2"> {
+  return uv().sub(0.5).mul(shadowSpan).add(shadowMiddle);
 }
-
-function noiseMap(): THREE.DataTexture {
-  const map = new THREE.DataTexture(
-    ranked(smoothNoise(20261110)),
-    noiseSize,
-    noiseSize,
-    THREE.RedFormat,
-    THREE.UnsignedByteType,
-  );
-  map.wrapS = THREE.RepeatWrapping;
-  map.wrapT = THREE.RepeatWrapping;
-  map.magFilter = THREE.LinearFilter;
-  map.minFilter = THREE.LinearMipmapLinearFilter;
-  map.generateMipmaps = true;
-  map.colorSpace = THREE.NoColorSpace;
-  map.needsUpdate = true;
-  return map;
-}
-
-const cloudShare = uniform(0).setGroup(renderGroup);
-const cloudOffset = uniform(new THREE.Vector2()).setGroup(renderGroup);
-let cloudField: THREE.DataTexture | null = null;
 
 export function cloudShade(): THREE.Node<"float"> {
-  const field = (cloudField ??= noiseMap());
   return Fn(() => {
     const shade = float(1).toVar();
-    If(cloudShare.greaterThan(0), () => {
-      const at = positionWorld.xy.add(cloudOffset);
-      const mass = texture(field, at.div(cloudTile)).r;
-      const detail = texture(field, at.div(cloudDetailTile)).r;
-      const sum = mass.add(detail.sub(0.5).mul(cloudDetail));
-      const clear = float(1).sub(cloudShare);
-      const cover = smoothstep(clear.sub(cloudEdge), clear.add(cloudEdge), sum);
-      shade.assign(
-        float(1).sub(
-          cover.mul(cloudDepth).mul(smoothstep(0, 0.05, cloudShare)),
-        ),
-      );
+    If(shadowStrength.greaterThan(0), () => {
+      const at = positionWorld.xy.sub(shadowMiddle).div(shadowSpan).add(0.5);
+      const cover = texture(cloudShadowMap.texture, at).level(float(0)).r;
+      shade.assign(cover.mul(shadowStrength).oneMinus());
     });
     return shade;
   })();
 }
 
-export function setCloudShadows(cover: number, time: number): void {
-  cloudShare.value = Math.min(1, Math.max(0, cover)) * cloudShareOfCover;
-  cloudOffset.value.copy(cloudDrift).multiplyScalar(time);
+export function setCloudShadows(strength: number): void {
+  shadowStrength.value = strength;
 }

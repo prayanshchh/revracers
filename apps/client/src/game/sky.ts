@@ -65,7 +65,7 @@ export interface SkyState {
 
 function afternoonOf(declination: number): boolean {
   const turned = ((declination % 360) + 360) % 360;
-  return turned > 90 && turned < 270;
+  return turned >= 90 && turned < 270;
 }
 
 function pathBearing(
@@ -128,19 +128,12 @@ export class SdSky {
     x: number,
     y: number,
   ): SkyState {
-    if (currentTime < 0) {
-      this.initialized = false;
-      return this.state;
-    }
-    if (!this.initialized) {
+    if (currentTime < 0 || !this.initialized) {
       this.sdSunDeclination =
         (15 * Math.trunc(this.local.timeOfDay)) / 3600 - 90.0;
-      this.sunDeclination = Math.fround(this.sdSunDeclination * deg);
       this.lastTimeLowSpeed = 60 * Math.floor(accelTime / 60.0);
-      this.initialized = true;
-      return this.state;
+      this.initialized = currentTime >= 0;
     }
-    this.reposition(x, y);
     const nextTimeLowSpeed = 60 * Math.floor((accelTime + 60.0) / 60.0);
     if (nextTimeLowSpeed !== this.lastTimeLowSpeed) {
       const deltaDecl = Math.fround(
@@ -152,6 +145,7 @@ export class SdSky {
       this.sunDeclination = Math.fround(this.sdSunDeclination * deg);
       this.lastTimeLowSpeed = nextTimeLowSpeed;
     }
+    this.reposition(x, y);
     this.state = this.updateLight();
     this.state.fogColor = this.fogState.color;
     this.state.fogDensity = this.fogState.density;

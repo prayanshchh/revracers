@@ -253,6 +253,7 @@ describe("kerbs on every circuit", () => {
     ["neon-boulevard", streetKerbs],
     ["dune-bay", fieldKerbs],
     ["pearl-oasis", blockKerbs],
+    ["monza", fieldKerbs],
   ] as const)(
     "%s physics kerbs have ribs exactly where ribs are drawn",
     (id, style) => {
@@ -286,6 +287,7 @@ describe("kerbs on every circuit", () => {
     ["neon-boulevard", streetKerbs],
     ["dune-bay", fieldKerbs],
     ["pearl-oasis", blockKerbs],
+    ["monza", fieldKerbs],
   ] as const)(
     "%s kerb mesh stays on the kerb spans of its own side",
     (id, style) => {

@@ -1,3 +1,5 @@
+import { type CornerRows, cornerRise } from "./open-corner.ts";
+import { refined } from "./refined.ts";
 import type { Part } from "./training-layout.ts";
 
 export interface TerrainData {
@@ -14,6 +16,8 @@ export interface TerrainData {
   paved: string;
   lap: {
     verge: number;
+    length: number;
+    corners: CornerRows[];
     levelUnit: number;
     x: string;
     z: string;
@@ -29,7 +33,6 @@ const pavedDrop = 0.18;
 const underDrop = 0.15;
 const underSpread = 1;
 const longestEdge = 8;
-const keySpan = 67108864;
 const surfaces = new Set([
   "lot surface",
   "service roads",
@@ -40,12 +43,16 @@ const props = new Set([
   "lot cars white",
   "lot cars silver",
   "lot cars dark",
+  "lot cars black",
+  "lot cars blue",
+  "lot shade",
   "lot glass",
-  "lot poles",
+  "lot lamp posts",
+  "lot lamp footings",
   "lot lamps",
   "road lamp posts",
+  "road lamp footings",
   "road lamps",
-  "lamp bulbs",
   "distant towns",
   "distant stacks",
   "distant flares",
@@ -131,6 +138,7 @@ class Field {
   readonly lap: Lap;
   readonly reaches: [Float32Array, Float32Array];
   readonly cells: Map<number, number[]>;
+  readonly rise: ReturnType<typeof cornerRise>;
 
   constructor(readonly data: TerrainData) {
     this.rim = data.edge.length;
@@ -151,6 +159,7 @@ class Field {
       right: unpacked(data.lap.right, data.unit),
       rows: x.length,
     };
+    this.rise = cornerRise(data.lap.corners);
     this.reaches = this.rims();
     this.cells = this.hashed();
   }
@@ -176,21 +185,32 @@ class Field {
   }
 
   land(x: number, z: number): number {
-    const { columns, rows, ground } = this;
+    return this.between(x, z, (i, j) => at(this.ground, j * this.columns + i));
+  }
+
+  drawn(x: number, z: number): number {
+    return this.between(x, z, (i, j) => this.shown(i, j));
+  }
+
+  private between(
+    x: number,
+    z: number,
+    node: (i: number, j: number) => number,
+  ): number {
+    const { columns, rows } = this;
     const u = this.slot(this.xs, this.data.x, this.data.columns, x);
     const v = this.slot(this.zs, this.data.z, this.data.rows, z);
     const i = Math.min(Math.floor(u), columns - 2);
     const j = Math.min(Math.floor(v), rows - 2);
     const a = u - i;
     const b = v - j;
-    const k = j * columns + i;
-    const east = at(ground, k + 1);
-    const south = at(ground, k + columns);
+    const east = node(i + 1, j);
+    const south = node(i, j + 1);
     if (a + b <= 1) {
-      const here = at(ground, k);
+      const here = node(i, j);
       return here + (east - here) * a + (south - here) * b;
     }
-    const across = at(ground, k + columns + 1);
+    const across = node(i + 1, j + 1);
     return across + (south - across) * (1 - a) + (east - across) * (1 - b);
   }
 
@@ -273,9 +293,12 @@ class Field {
     const ahead = inner ? found[1] + found[2] : found[1];
     const out = inner ? found[2] : found[1] + found[2];
     const wall = at(walls, a) * (1 - ahead) + at(walls, b) * ahead;
+    const lateral = out * (wall + this.data.lap.verge);
+    const s = ((a + ahead) * this.data.lap.length) / lap.rows;
+    const rise = this.rise(s, id & 1 ? -lateral : lateral);
     return {
-      beyond: out * (wall + this.data.lap.verge) - wall,
-      level: at(lap.level, a) * (1 - ahead) + at(lap.level, b) * ahead,
+      beyond: lateral - wall,
+      level: at(lap.level, a) * (1 - ahead) + at(lap.level, b) * ahead + rise,
     };
   }
 
@@ -415,67 +438,16 @@ export function height(x: number, z: number): number {
   return loaded().height(x, z);
 }
 
-function refined(part: Part): Part {
-  const position = Array.from(part.position);
-  const normal = Array.from(part.normal);
-  const uvs = part.uvs.map((uv) => Array.from(uv));
-  const index: number[] = [];
-  const middles = new Map<number, number>();
-  const between = (list: number[], size: number, a: number, b: number) => {
-    for (let k = 0; k < size; k++)
-      list.push(((list[a * size + k] ?? 0) + (list[b * size + k] ?? 0)) / 2);
-  };
-  const middle = (a: number, b: number): number => {
-    const key = Math.min(a, b) * keySpan + Math.max(a, b);
-    const known = middles.get(key);
-    if (known !== undefined) return known;
-    const made = position.length / 3;
-    between(position, 3, a, b);
-    between(normal, 3, a, b);
-    for (const uv of uvs) between(uv, 2, a, b);
-    middles.set(key, made);
-    return made;
-  };
-  const reach = (a: number, b: number) =>
-    Math.hypot(
-      (position[a * 3] ?? 0) - (position[b * 3] ?? 0),
-      (position[a * 3 + 2] ?? 0) - (position[b * 3 + 2] ?? 0),
-    );
-  const waiting = Array.from(part.index);
-  while (waiting.length >= 3) {
-    const c = waiting.pop() ?? 0;
-    const b = waiting.pop() ?? 0;
-    const a = waiting.pop() ?? 0;
-    const ab = reach(a, b);
-    const bc = reach(b, c);
-    const ca = reach(c, a);
-    const longest = Math.max(ab, bc, ca);
-    if (longest <= longestEdge) index.push(a, b, c);
-    else if (ab === longest) {
-      const m = middle(a, b);
-      waiting.push(a, m, c, m, b, c);
-    } else if (bc === longest) {
-      const m = middle(b, c);
-      waiting.push(a, b, m, a, m, c);
-    } else {
-      const m = middle(c, a);
-      waiting.push(a, b, m, m, b, c);
-    }
-  }
-  return {
-    ...part,
-    position: new Float32Array(position),
-    normal: new Float32Array(normal),
-    uvs: uvs.map((uv) => new Float32Array(uv)),
-    index: new Uint32Array(index),
-  };
+export function drawnGround(x: number, z: number): number {
+  return loaded().drawn(x, z);
 }
 
 export function drape(parts: Part[]): Part[] {
   const terrain = loaded();
   return parts.map((part) => {
     if (part.name === "terrain") return terrain.relief(part);
-    if (surfaces.has(part.name)) return terrain.raised(refined(part));
+    if (surfaces.has(part.name))
+      return terrain.raised(refined(part, longestEdge));
     if (props.has(part.name)) return terrain.raised(part);
     return part;
   });

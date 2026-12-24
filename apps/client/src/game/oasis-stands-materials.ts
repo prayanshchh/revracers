@@ -5,6 +5,7 @@ import {
   fwidth,
   positionLocal,
   reflectVector,
+  mx_noise_float,
   sin,
   smoothstep,
   texture,
@@ -20,6 +21,7 @@ import { screenBump } from "./track-surface.ts";
 import type { AreaMaterials, OasisLook } from "./oasis-site.ts";
 import { SkyLitMaterial } from "./sky-ambient.ts";
 import { cityGlow } from "./street-city.ts";
+import { towerGlow } from "./tower-light.ts";
 
 function standPaint({ maps: { pavement } }: OasisLook) {
   const material = new SkyLitMaterial();
@@ -47,7 +49,7 @@ function standPaint({ maps: { pavement } }: OasisLook) {
     y.mul(0.31).add(ray.z.mul(0.25)).fract(),
   ).mul(smoothstep(0.48, 0.31, room.fract().sub(0.5).abs()));
   const tooth = smoothstep(0.04, 0.005, room.fract());
-  const wear = chip.g.sub(0.5).mul(0.3).sub(broad.b.mul(0.26));
+  const wear = chip.g.sub(0.5).mul(0.3).sub(broad.b.mul(0.05));
   const clean = float(1).sub(glass).sub(tint).sub(display);
   const row = y.div(0.48);
   const stagger = run.div(1.28).add(row.floor().mul(0.5));
@@ -59,7 +61,14 @@ function standPaint({ maps: { pavement } }: OasisLook) {
   const piping = smoothstep(0.013, 0.001, seam.fract())
     .mul(smoothstep(0.13, 0.005, fwidth(seam)))
     .mul(fabric);
-  const grime = smoothstep(0.61, 0.86, broad.g).mul(base).mul(0.16);
+  const drawn = mx_noise_float(vec2(run.mul(2.7), y.mul(0.13)));
+  const washed = mx_noise_float(vec2(run.mul(0.31), y.mul(0.42)));
+  const sheet = sin(run.div(2.45).floor().mul(12.9).add(4.1)).mul(43758.5);
+  const grime = smoothstep(0.08, 0.62, drawn)
+    .mul(0.09)
+    .add(washed.mul(0.11))
+    .add(sheet.fract().sub(0.5).mul(0.1))
+    .mul(base);
   const shade = wear
     .sub(joint.mul(0.35))
     .sub(grime)
@@ -107,6 +116,9 @@ function standPaint({ maps: { pavement } }: OasisLook) {
       )
         .mul(uv().y)
         .mul(tint),
+    )
+    .add(
+      towerGlow(uv().y).mul(step(kind, 0.05)).mul(step(0.2, uv().y)).mul(0.95),
     );
   material.emissiveNode = night
     .mul(cityGlow)

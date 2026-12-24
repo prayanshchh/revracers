@@ -1,11 +1,13 @@
 import stadium from "../../../../content/tracks/pearl-oasis/stands.json";
 import { Block, kinds } from "./oasis-pit-plan.ts";
+import { newGrove, wallsRoundGroves } from "./oasis-palm-shade.ts";
 import { frond } from "./oasis-pit-paddock.ts";
 import type { OasisSite } from "./oasis-site.ts";
 import { pennant } from "./oasis-stands-fans.ts";
-import { Kit, hash, type Vec } from "./oasis-stands-kit.ts";
+import { type Coat, Kit, hash, type Vec } from "./oasis-stands-kit.ts";
 import type { LightSpec } from "./oasis-stands-light.ts";
 import {
+  concrete,
   dark,
   galvanised,
   lamp,
@@ -35,6 +37,7 @@ export const bleachers: LightSpec[] = [
     back: [909.8, -354.9],
     style: "aframe",
     full: 0.56,
+    base: 14.244588523769394,
   },
   {
     front: [
@@ -127,10 +130,14 @@ function reserves(site: OasisSite) {
   };
 }
 
+function fanPalmHeight(seed: number): number {
+  return 6.53 + hash(seed) * 4.57;
+}
+
 function tree(body: Builder, leaves: Builder, origin: Vec, seed: number) {
   const b = new Block(body, origin, [1, 0], [0, 1]);
   const foliage = new Block(leaves, origin, b.along, b.inward);
-  const h = 6.53 + hash(seed) * 4.57;
+  const h = fanPalmHeight(seed);
   b.drum([0, 0], [-0.63, h], [0.311, 0.214], "trunk", kinds.bark);
   b.drum([0, 0], [h - 0.9, h + 0.17], [0.24, 0.59], "frondDry", kinds.bark);
   b.drum([0, 0], [-0.16, 0.27], [1.07, 0.98], "sandstoneShade", kinds.stone);
@@ -145,6 +152,43 @@ function tree(body: Builder, leaves: Builder, origin: Vec, seed: number) {
       j > 14 ? "frondDry" : "frond",
     );
   }
+}
+
+function scrim(i: number, side: number): Coat | null {
+  const own = hash(i * 7.1 + side * 2.3);
+  if (own < 0.14) return null;
+  const { colour, glow } = hash(i * 1.9) > 0.5 ? signBlue : yellow;
+  const sun = own * 0.24;
+  const bleached = (value: number) => value * (1 - sun) + 0.36 * sun;
+  const [r, g, b] = colour;
+  return { colour: [bleached(r), bleached(g), bleached(b)], glow };
+}
+
+function footing(kit: Kit, [x, y, z]: Vec, i: number, axes: Vec[]) {
+  for (const s of [-1, 1])
+    for (const t of [-1, 1])
+      kit.block(
+        [x + s * 1.47, y + 0.06, z + t * 1.47],
+        [0.34, 0.2, 0.34],
+        axes,
+        concrete,
+      );
+  const side = hash(i * 3.3) > 0.5 ? 1 : -1;
+  const h = 7.6 + hash(i) * 4.7;
+  for (const s of [-0.21, 0.21])
+    kit.beam(
+      [x + s, y - 0.2, z + side * 1.56],
+      [x + s, y + h, z + side * 1.56],
+      0.05,
+      galvanised,
+    );
+  for (let rung = 0.4; rung < h; rung += 0.6)
+    kit.beam(
+      [x - 0.21, y + rung, z + side * 1.56],
+      [x + 0.21, y + rung, z + side * 1.56],
+      0.035,
+      galvanised,
+    );
 }
 
 function scaffold(kit: Kit, [x, y, z]: Vec, i: number) {
@@ -175,19 +219,24 @@ function scaffold(kit: Kit, [x, y, z]: Vec, i: number) {
         );
       }
     }
-    kit.block(
-      [x + s * 1.64, y + h + 0.54, z],
-      [0.053, 0.55, 1.66],
-      axes,
-      i % 2 ? signBlue : yellow,
-    );
-    kit.block(
-      [x, y + h + 0.54, z + s * 1.64],
-      [1.66, 0.55, 0.053],
-      axes,
-      i % 2 ? signBlue : yellow,
-    );
+    const across = scrim(i, s);
+    const along = scrim(i, s + 5);
+    if (across)
+      kit.block(
+        [x + s * 1.64, y + h + 0.54, z],
+        [0.053, 0.55, 1.66],
+        axes,
+        across,
+      );
+    if (along)
+      kit.block(
+        [x, y + h + 0.54, z + s * 1.64],
+        [1.66, 0.55, 0.053],
+        axes,
+        along,
+      );
   }
+  footing(kit, [x, y, z], i, axes);
   kit.block([x, y + h, z], [1.73, 0.14, 1.73], axes, dark);
   kit.block([x, y + h + 2.7, z], [1.83, 0.14, 1.83], axes, white);
   kit.block([x, y + h + 2.53, z], [1.74, 0.057, 1.77], axes, lamp);
@@ -258,6 +307,8 @@ export function fanZones(site: OasisSite) {
     body = new Builder(3);
   const open = reserves(site);
   const paths = serviceStrips(site, open);
+  const grove = newGrove("fan zones");
+  wallsRoundGroves(site.list);
   for (let i = 0; i < 33; i++) {
     const s = 385 + i * 146.7;
     const side = i % 2 ? 1 : -1;
@@ -275,7 +326,9 @@ export function fanZones(site: OasisSite) {
         -side,
         9.03 + hash(i) * 9,
       );
-      if (open(p[0], p[2])) tree(body, leaves, p, i * 22 + k);
+      if (!open(p[0], p[2])) continue;
+      tree(body, leaves, p, i * 22 + k);
+      grove.push({ foot: p, trunk: fanPalmHeight(i * 22 + k) });
     }
   }
   return [

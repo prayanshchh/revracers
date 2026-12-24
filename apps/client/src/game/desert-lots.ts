@@ -2,10 +2,19 @@ import { ShapeUtils, Vector2 } from "three";
 import { ringOf } from "./desert-buildings.ts";
 import { inside } from "./street-shell.ts";
 import { lampGains, type LampSpot } from "./desert-lamps.ts";
-import { box, Builder, type Part, up } from "./training-layout.ts";
+import {
+  type LampKit,
+  lampKit,
+  lampParts,
+  lampPost,
+  type LampSite,
+} from "./lamp-kit.ts";
+import { parkedCar } from "./parked-car.ts";
+import { Builder, type Part, up } from "./training-layout.ts";
 
 export interface Lot {
   ring: number[];
+  tented?: boolean;
 }
 
 interface LotFrame {
@@ -20,9 +29,11 @@ interface LotParts {
   white: Builder;
   silver: Builder;
   dark: Builder;
+  black: Builder;
+  blue: Builder;
   glass: Builder;
-  poles: Builder;
-  lamps: Builder;
+  shade: Builder;
+  kit: LampKit;
 }
 
 export const lotModule = 16;
@@ -30,14 +41,14 @@ export const lotBay = 2.7;
 const lotLampEvery = 44;
 const lotLift = 0.03;
 const carRows = [2.6, 13.4];
-const carLong = 4.4;
-const carWide = 1.8;
 const carFill = 0.34;
 const carsMost = 3500;
 const carEdge = 3;
 const lampHeight = 10;
 const lotLampReach = 40;
+const lotLampCone: [number, number] = [0.55, 0.2];
 const lampEdge = 6;
+const lampArm = 0.85;
 
 function seeded(index: number): number {
   const x = Math.sin(index * 91.17 + 17.3) * 43758.5453;
@@ -110,27 +121,40 @@ function span(frame: LotFrame): [number, number, number, number] {
   return [Math.min(...as), Math.max(...as), Math.min(...cs), Math.max(...cs)];
 }
 
-function car(
+function parked(
   parts: LotParts,
-  frame: LotFrame,
+  { along, across }: LotFrame,
   at: Vector2,
   base: number,
   seed: number,
 ): void {
-  const axes = [
-    [frame.across.x, 0, frame.across.y],
-    up,
-    [frame.along.x, 0, frame.along.y],
-  ];
-  const roll = seeded(seed + 5);
-  const paint =
-    roll < 0.25 ? parts.white : roll < 0.5 ? parts.silver : parts.dark;
-  box(paint, [at.x, base + 0.6, at.y], [carLong / 2, 0.34, carWide / 2], axes);
-  box(
-    parts.glass,
-    [at.x, base + 1.15, at.y],
-    [carLong * 0.27, 0.22, carWide * 0.45],
-    axes,
+  const roll = (salt: number) => seeded(seed + salt);
+  const nose = roll(6) < 0.7 ? 1 : -1;
+  const lean = (roll(7) - 0.5) * 0.09;
+  const ahead = across
+    .clone()
+    .multiplyScalar(nose)
+    .addScaledVector(along, lean)
+    .normalize();
+  const spot = at
+    .clone()
+    .addScaledVector(across, (roll(8) - 0.5) * 0.7)
+    .addScaledVector(along, (roll(9) - 0.5) * 0.3);
+  const { white, silver, dark, black, blue, glass, shade } = parts;
+  const paints = [white, silver, black, silver, black, blue, white, black];
+  parkedCar(
+    {
+      paint: paints[Math.floor(roll(5) * paints.length)] ?? black,
+      dark,
+      glass,
+      shade,
+    },
+    {
+      spot: [spot.x, base + lotLift, spot.y],
+      along: [ahead.x, 0, ahead.y],
+      across: [-ahead.y, 0, ahead.x],
+    },
+    roll(10),
   );
 }
 
@@ -151,7 +175,7 @@ function cars(
         if (seeded(key) > carFill) continue;
         const at = world(frame, a + lotBay / 2, c + row);
         if (!clear(frame.ring, at, carEdge)) continue;
-        car(parts, frame, at, base, key);
+        parked(parts, frame, at, base, key);
         budget.left -= 1;
       }
 }
@@ -161,70 +185,80 @@ function lamps(
   frame: LotFrame,
   base: number,
   spots: LampSpot[],
+  gain: number,
 ): void {
   const [a0, a1, c0, c1] = span(frame);
+  const { ring } = frame;
+  const held = spots.length;
   const start = (v: number) =>
     Math.floor(v / lotLampEvery) * lotLampEvery + lotLampEvery / 2;
   for (let a = start(a0); a < a1; a += lotLampEvery)
     for (let c = start(c0); c < c1; c += lotLampEvery) {
       const at = world(frame, a, c);
-      if (!clear(frame.ring, at, lampEdge)) continue;
-      const axes = [
-        [frame.along.x, 0, frame.along.y],
-        up,
-        [frame.across.x, 0, frame.across.y],
-      ];
-      box(
-        parts.poles,
-        [at.x, base + lampHeight / 2, at.y],
-        [0.11, lampHeight / 2, 0.11],
-        axes,
-      );
-      box(
-        parts.poles,
-        [at.x, base + lampHeight, at.y],
-        [0.9, 0.12, 0.25],
-        axes,
-      );
-      box(
-        parts.lamps,
-        [at.x, base + lampHeight - 0.14, at.y],
-        [0.8, 0.03, 0.2],
-        axes,
-      );
+      if (!clear(ring, at, lampEdge)) continue;
+      const lit = lampPost(parts.kit, {
+        foot: [at.x, at.y],
+        tips: [-1, 1].map((side) => [
+          at.x + frame.across.x * side * lampArm,
+          at.y + frame.across.y * side * lampArm,
+        ]),
+        base,
+        height: lampHeight,
+      });
+      if (!lit) continue;
       spots.push({
         head: [at.x, base + lampHeight - 0.2, at.y],
         aim: [at.x + 0.05, base, at.y],
-        gain: lampGains.lot,
+        gain,
         reach: lotLampReach,
+        cone: lotLampCone,
+        ...(spots.length === held
+          ? { plot: ring.map((p) => [p.x, base, p.y]) }
+          : {}),
       });
     }
 }
 
-export function lotParts(lots: Lot[], base: number, spots: LampSpot[]): Part[] {
+export function lotParts(
+  lots: Lot[],
+  base: number,
+  spots: LampSpot[],
+  site: LampSite = "sand",
+): Part[] {
   const parts: LotParts = {
     surface: new Builder(1),
-    white: new Builder(1),
-    silver: new Builder(1),
+    white: new Builder(2),
+    silver: new Builder(2),
     dark: new Builder(1),
+    black: new Builder(2),
+    blue: new Builder(2),
     glass: new Builder(1),
-    poles: new Builder(1),
-    lamps: new Builder(1),
+    shade: new Builder(1),
+    kit: lampKit(site),
   };
   const budget = { left: carsMost };
   lots.forEach((lot, index) => {
     const frame = frameOf(lot);
     surface(parts, frame, base);
+    if (lot.tented) return;
     cars(parts, frame, base, budget, index * 1009);
-    lamps(parts, frame, base, spots);
+    lamps(
+      parts,
+      frame,
+      base,
+      spots,
+      lampGains[site === "damp" ? "grove" : "park"],
+    );
   });
   return [
     parts.surface.part("lot surface", "track lot asphalt"),
-    parts.white.part("lot cars white", "track service white"),
-    parts.silver.part("lot cars silver", "track pole steel"),
+    parts.white.part("lot cars white", "track vehicle white"),
+    parts.silver.part("lot cars silver", "track vehicle silver"),
     parts.dark.part("lot cars dark", "track prop dark"),
+    parts.black.part("lot cars black", "track vehicle black"),
+    parts.blue.part("lot cars blue", "track vehicle blue"),
+    parts.shade.part("lot shade", "track vehicle shade"),
     parts.glass.part("lot glass", "track service glass"),
-    parts.poles.part("lot poles", "track pole steel"),
-    parts.lamps.part("lot lamps", "track stand lights"),
+    ...lampParts(parts.kit, "lot lamp"),
   ];
 }

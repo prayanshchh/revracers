@@ -7,6 +7,7 @@ from PIL import Image, ImageDraw
 from scipy.ndimage import median_filter, minimum_filter1d
 from scipy.spatial import cKDTree
 
+import open_corner
 from oasis_geo import LAP_WAYS, Osm
 from boulevard import box, curvature, densify, eased, on_arc, resample, smooth_path
 from dunebay import calmed, centerline_rows, filled, first_hits, right_pit_lane, rolled, straights
@@ -404,6 +405,10 @@ class Ground:
             mask[r0:r1, c0:c1] ^= np.asarray(image)
         return mask
 
+    def pave(self, rings):
+        if rings:
+            self.cells[self.covered(rings)] = PAVED
+
     def __call__(self, points):
         column = np.clip(((points[:, 0] - self.x0) / CLASS_CELL).astype(int), 0, self.cells.shape[1] - 1)
         row = np.clip(((-points[:, 1] - self.z0) / CLASS_CELL).astype(int), 0, self.cells.shape[0] - 1)
@@ -419,8 +424,9 @@ def first_run(mask, pause):
     return int(on[0]), int(last)
 
 
-def runoff(root, s, xy, values, surfaces, length, pit, at):
+def runoff(root, s, xy, values, surfaces, length, pit, at, corners, free):
     ground = Ground(root, xy)
+    ground.pave(open_corner.paved(corners))
     normal = left_normals(xy)
     half = values["width"] / 2
     step = length / len(s)
@@ -438,7 +444,7 @@ def runoff(root, s, xy, values, surfaces, length, pit, at):
     for i in rows:
         for side, sign in (("left", 1), ("right", -1)):
             edge = half[i] + (KERB_WIDTH if kerbed[side][i] else RUNOFF)
-            limit = values[side][i] - WALL_GAP
+            limit = values[side][i] - (0.0 if free[side][i] else WALL_GAP)
             if side == "right" and pit_rows[i]:
                 limit = min(limit, values["lane"][i] - ENTRY_LANE / 2 - 0.5)
             if side == "right" and walled[i]:
@@ -499,7 +505,9 @@ def build(root):
         point["y"] = round(float(values["level"][row]), 3)
     turns = numbered(kappa, step, at)
     surfaces = kerb_spans(survey, at, length)
-    sealed, turf = runoff(root, s, xy, values, surfaces, length, pit, at)
+    corners = open_corner.loaded(root)
+    open_corners, free = open_corner.opened(corners, xy, values, length)
+    sealed, turf = runoff(root, s, xy, values, surfaces, length, pit, at, corners, free)
     lights = round(at(START_LIGHTS), 1)
     pole = at(POLE_LINE)
     grid = [
@@ -525,6 +533,7 @@ def build(root):
         "gravel": [],
         "sealed": sealed,
         "turf": turf,
+        "openCorners": open_corners,
         "pitLane": pit,
         "sectors": [round(at(mark), 1) for mark in SECTORS],
         "startLine": lights,

@@ -35,6 +35,7 @@ const railHeight = 1.05;
 const faceGap = 0.04;
 const lockups = 2;
 const fillerEdge = 0.012;
+const fillerInset = 0.004;
 
 export interface GantryParts {
   steel: Builder;
@@ -47,6 +48,7 @@ interface Frame {
   forward: number[];
   left: number;
   right: number;
+  legs: number[];
   tall: number;
 }
 
@@ -132,23 +134,34 @@ function bannerColumns(frame: Frame, tall: number): Column[][] {
   const centre = Math.min(width, shown * lockup);
   const middle = (left - right) / 2;
   const share = shown / lockups;
+  const grain = (fillerEdge - fillerInset) * tall * wrapAspect;
   return [
-    [
-      [left, fillerEdge],
-      [middle + centre / 2, fillerEdge],
-    ],
+    ...fillers([left, middle + centre / 2], 0, grain),
     [
       [middle + centre / 2, 0],
       [middle - centre / 2, share],
     ],
-    [
-      [middle - centre / 2, share - fillerEdge],
-      [-right, share - fillerEdge],
-    ],
+    ...fillers([middle - centre / 2, -right], share - fillerEdge, grain),
   ];
 }
 
-export function bannerPanel(
+function fillers(
+  [from, to]: [number, number],
+  start: number,
+  grain: number,
+): Column[][] {
+  const count = Math.max(1, Math.round((from - to) / grain));
+  const edge = (k: number): Column => [
+    from + ((to - from) * k) / count,
+    start + (k % 2 ? fillerEdge - fillerInset / 2 : fillerInset / 2),
+  ];
+  return Array.from({ length: from - to > 0.01 ? count : 0 }, (_, k) => [
+    edge(k),
+    edge(k + 1),
+  ]);
+}
+
+function bannerPanel(
   faces: Builder,
   corners: number[][],
   normal: number[],
@@ -172,7 +185,7 @@ function banner(
 ): void {
   const tall = shape.high - shape.low;
   const columns = bannerColumns(frame, tall);
-  const share = columns[1]?.[1]?.[1] ?? 1;
+  const share = Math.max(...columns.flat().map(([, u]) => u));
   for (const side of [-1, 1]) {
     const along = side * (shape.depth / 2 + faceGap);
     const normal = frame.forward.map((value) => value * side);
@@ -259,7 +272,7 @@ function bridge(
     axes,
   );
   const pierTop = bridgeClear + sink;
-  for (const lateral of [frame.left, -frame.right])
+  for (const lateral of frame.legs)
     for (const along of [-1, 1])
       box(
         parts.deck,
@@ -285,11 +298,17 @@ function bridge(
 function frameOf(station: Station, spec: GantrySpec): Frame {
   const reach = spec.reach ? station.half + spec.reach : null;
   const room = spec.margin ?? margin;
+  const left = spec.left ?? reach ?? station.wallLeft + room;
+  const right = spec.right ?? reach ?? station.wallRight + room;
   return {
     station,
     forward: [-station.lz, 0, station.lx],
-    left: spec.left ?? reach ?? station.wallLeft + room,
-    right: spec.right ?? reach ?? station.wallRight + room,
+    left,
+    right,
+    legs: [
+      ...(spec.post === "right" ? [] : [left]),
+      ...(spec.post === "left" ? [] : [-right]),
+    ],
     tall: spec.height ?? bannerHeight,
   };
 }

@@ -1,3 +1,5 @@
+import { hungBanner, hungPart, loosePart, printedPart } from "./hung-print.ts";
+import { structureSources } from "./finish-structure.ts";
 import { plantVerges } from "./verge-grass.ts";
 import * as THREE from "three/webgpu";
 import dressing from "../../../../content/tracks/hill-country/dressing.json";
@@ -30,9 +32,19 @@ import {
   standFiles,
   standMeshes,
 } from "./venue-stands.ts";
+import { suiteSupports } from "./main-stand-frames.ts";
+import {
+  bakedCage,
+  bakedSoil,
+  fenceRuns,
+  settledBlocks,
+} from "./baked-cage.ts";
+import { drifts } from "./barrier-drift.ts";
+import type { WallSpot } from "./barrier-kit.ts";
 import { galvanisedSteel } from "./fence-steel.ts";
+import { roofPlant } from "./hill-roof.ts";
 import { releaseOnceUploaded } from "./preload.ts";
-import { meshOf } from "./training-ground.ts";
+import { geometryOf, meshOf } from "./training-ground.ts";
 import { type Part, place, type Station } from "./training-layout.ts";
 import { boardsFile, realBoards, standBoard } from "./trackside-boards.ts";
 import { structureParts } from "./venue-gantry.ts";
@@ -79,7 +91,12 @@ const blockMesh = "wall_tecpro";
 const blockTile = 3;
 const boardTile = 8;
 const fenceMeshes = /^(debris_fence|fence_steel)$/;
+const sheetMesh = /^debris_fence$/;
+const blockWall = /^wall_concrete$/;
+const wallClimate = -0.35;
+const railedDrop = 1.25;
 const steelMesh = /^fence_steel$/;
+const roofMesh = /^paddock_canopy$/;
 const wallMeshes = /^wall_(boards|tecpro|concrete)$/;
 const screenGlow = 0.35;
 const screenTurn = 0.45;
@@ -105,6 +122,7 @@ function sources(
       metalness,
     });
   return {
+    ...structureSources(),
     boards: new THREE.MeshStandardMaterial({
       name: "track wall boards",
       map,
@@ -115,13 +133,21 @@ function sources(
       map: real,
       roughness: 0.62,
     }),
+    aged: new THREE.MeshStandardMaterial({
+      name: "track aged boards",
+      map: real,
+      roughness: 0.72,
+    }),
     steel: plain("track gantry steel", 0.5, 0.45, 0.5),
+    rail: plain("track guard rail", 0.29, 0.5, 0.32),
+    post: plain("track rail fence steel", 0.27, 0.55, 0.2),
     deck: plain("track venue concrete", 0.55, 0.9),
     seats: plain("track stand deck", 0.3, 0.85),
     aisle: plain("track stand aisle", 0.58, 0.8),
     skirt: plain("track stand skirt", 0.05, 0.92),
     frame: plain("track stand frame", 0.42, 0.5, 0.4),
     roof: plain("track stand canopy", 0.8, 0.5, 0.2),
+    soil: plain("track barrier soil", 0.4, 0.95),
     crane: new THREE.MeshStandardMaterial({
       name: "track prop crane",
       color: new THREE.Color(0.78, 0.55, 0.05),
@@ -129,6 +155,7 @@ function sources(
       metalness: 0.3,
     }),
     dark: plain("track prop dark", 0.03, 0.6),
+    plant: plain("track venue plant", 1, 0.55),
   };
 }
 
@@ -274,6 +301,39 @@ function props(
   };
 }
 
+function renewedCage(
+  scene: THREE.Object3D,
+  dropAt: (x: number, z: number) => number,
+): WallSpot[][] {
+  const [sheet] = meshesOf(scene, sheetMesh);
+  const [steel] = meshesOf(scene, steelMesh);
+  if (!sheet || !steel) return [];
+  const runs = fenceRuns(sheet.geometry, dropAt);
+  const cage = bakedCage(runs);
+  for (const [mesh, part] of [
+    [sheet, cage.mesh],
+    [steel, cage.steel],
+  ] as const) {
+    mesh.geometry.dispose();
+    mesh.geometry = geometryOf(part);
+  }
+  return runs;
+}
+
+function furnishRoof(
+  scene: THREE.Object3D,
+  { list, length }: Frames,
+  material: THREE.Material,
+): void {
+  const geometry = roofPlant(meshesOf(scene, roofMesh)[0], list, length);
+  if (!geometry) return;
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.name = "roof_plant";
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  scene.add(mesh);
+}
+
 export function dressVenue(
   scene: THREE.Object3D,
   frames: Frames,
@@ -308,6 +368,9 @@ export function dressVenue(
       object.name === blockMesh ? blockTile / boardTile : 1,
       realBoards,
     );
+    object.geometry = geometryOf(
+      hungPart(printedPart(object.geometry), { list, sheet: 0.25 }),
+    );
     object.material = material("real");
   }
   for (const object of meshesOf(scene, lampMeshes))
@@ -324,6 +387,13 @@ export function dressVenue(
     for (const each of [object.material].flat()) galvanisedSteel(each);
   const railed = (x: number, z: number) =>
     inSector(dressing.armco, list, length, x, z);
+  const barriers = renewedCage(scene, (x, z) =>
+    railed(x, z) ? railedDrop : 0,
+  );
+  for (const object of meshesOf(scene, blockWall))
+    settledBlocks(object.geometry, wallClimate);
+  const soil = mesh(bakedSoil(barriers, drifts.limestone, railed), "soil");
+  soil.castShadow = false;
   for (const object of meshesOf(scene, wallMeshes))
     without(object.geometry, railed);
   const armco = armcoParts(list, length, dressing.armco, height);
@@ -356,8 +426,22 @@ export function dressVenue(
   const placed = props(frames, height, mesh);
   const stands = emptyStand();
   standParts(list, length, dressing.stands, stands, ground);
-  lineStandParts(lines, stands);
-  const pieces = standPieces(stands);
+  lineStandParts(lines, stands, ground);
+  suiteSupports(
+    stands,
+    list,
+    length,
+    ground,
+    dressing.stands.find((spec) => (spec.lift ?? 0) > 5),
+  );
+  const pieces = standPieces(stands).flatMap((piece) =>
+    piece.part.name === "stand banner"
+      ? hungBanner(piece.part).map((part, k) => ({
+          part,
+          look: k ? "deck" : piece.look,
+        }))
+      : [piece],
+  );
   const screens = signMesh(
     screenSigns(frames, height),
     texture(screensUrl, look.anisotropy),
@@ -366,24 +450,38 @@ export function dressVenue(
   screens.name = "venue_screens";
   scene.add(
     mesh(built.steel.part("banner steel", "track gantry steel"), "steel"),
-    mesh(built.faces.part("banner faces", "track real boards"), "real"),
+    mesh(built.faces.part("banner faces", "track aged boards"), "aged"),
     mesh(
       built.concrete.part("banner concrete", "track venue concrete"),
       "deck",
     ),
     mesh(built.dark.part("banner dark", "track prop dark"), "dark"),
-    mesh(markers.faces.part("marker boards", "track real boards"), "real"),
-    mesh(armco.rails.part("armco rails", "track gantry steel"), "steel"),
-    mesh(armco.posts.part("armco posts", "track gantry steel"), "steel"),
-    mesh(hoardings.faces.part("hoarding faces", "track real boards"), "real"),
+    mesh(
+      loosePart(markers.faces.part("marker boards", "track real boards")),
+      "real",
+    ),
+    mesh(armco.rails.part("armco rails", "track guard rail"), "rail"),
+    mesh(armco.posts.part("armco posts", "track rail fence steel"), "post"),
+    mesh(
+      hungPart(hoardings.faces.part("hoarding faces", "track real boards"), {
+        list,
+        sheet: 0.25,
+      }),
+      "real",
+    ),
     mesh(hoardings.frame.part("hoarding frame", "track prop dark"), "dark"),
-    mesh(signs.faces.part("billboard faces", "track real boards"), "real"),
+    mesh(
+      loosePart(signs.faces.part("billboard faces", "track real boards")),
+      "real",
+    ),
     mesh(signs.frame.part("billboard frame", "track prop dark"), "dark"),
     mesh(markers.posts.part("marker posts", "track stand frame"), "frame"),
     ...placed.meshes,
+    soil,
     screens,
     ...standMeshes(pieces, mesh, look),
   );
+  furnishRoof(scene, frames, material("plant"));
   const blocked = footprints(
     [...pieces.map(({ part }) => part), ...placed.parts],
     height,

@@ -47,6 +47,9 @@ function dynamicWeekendAtHillCountry(): void {
 }
 
 const lfsCheckedOut = process.platform !== "linux";
+const monzaTrackFile = /\/monza-[\w-]+\.xml$|\/tracks\/monza\/monza\.xml$/;
+const otherCircuitFile =
+  /\/(?:hill-country|neon-boulevard|dune-bay|pearl-oasis)-[\w-]+\.(?:xml|txt)$|\/(?:road|terrain|city)-[\w-]+\.(?:glb|json)$|\/tracks\/(?:hill-country|neon-boulevard|dune-bay|pearl-oasis)\/(?:[\w-]+\.xml|road\.glb|terrain\.json|city\.json|track\.json|venue\.json|trees\.bin)$/;
 const forecastRolls = 30;
 
 async function openEvent(page: Page, query = ""): Promise<void> {
@@ -54,6 +57,23 @@ async function openEvent(page: Page, query = ""): Promise<void> {
   await expect(page.locator(".front-hub")).toBeVisible({ timeout: 60_000 });
   await page.getByRole("button", { name: /^Race/ }).click();
   await expect(page.locator(".ev-circuits")).toBeVisible();
+}
+
+async function runningSession(page: Page) {
+  await page.waitForFunction(
+    () => document.body.dataset["driveStatus"] === "running",
+    null,
+    { timeout: 360_000 },
+  );
+  return page.evaluate(() => {
+    const engine = (window as unknown as { f1Debug: { engine: DebugEngine } })
+      .f1Debug.engine;
+    return {
+      length: engine.trackLength(),
+      compound: engine.tyreInfo().compound,
+      ...engine.trackLocal(),
+    };
+  });
 }
 
 async function centreOffset(page: Page): Promise<number> {
@@ -121,6 +141,12 @@ test.describe("race event screens", () => {
     await expect(active).toHaveAttribute("data-track", "pearl-oasis");
     expect(await centreOffset(page)).toBeLessThan(30);
     await page.keyboard.press("ArrowRight");
+    await expect(active).toHaveAttribute("data-track", "monza");
+    expect(await centreOffset(page)).toBeLessThan(30);
+    await expect(page.locator(".ev-count")).toHaveText("5 / 5");
+    await page.keyboard.press("ArrowRight");
+    await expect(active).toHaveAttribute("data-track", "monza");
+    await page.keyboard.press("ArrowLeft");
     await expect(active).toHaveAttribute("data-track", "pearl-oasis");
     await page.keyboard.press("ArrowLeft");
     await expect(active).toHaveAttribute("data-track", "dune-bay");
@@ -237,21 +263,7 @@ test.describe("race event screens", () => {
       await page.locator("[data-tyre=wet]").click();
       await page.locator("[data-event=start]").click();
 
-      await page.waitForFunction(
-        () => document.body.dataset["driveStatus"] === "running",
-        null,
-        { timeout: 360_000 },
-      );
-      const session = await page.evaluate(() => {
-        const engine = (
-          window as unknown as { f1Debug: { engine: DebugEngine } }
-        ).f1Debug.engine;
-        return {
-          length: engine.trackLength(),
-          compound: engine.tyreInfo().compound,
-          ...engine.trackLocal(),
-        };
-      });
+      const session = await runningSession(page);
       expect(session.length).toBeGreaterThan(6100);
       expect(session.length).toBeLessThan(6300);
       expect(session.rain).toBe(2);
@@ -270,6 +282,63 @@ test.describe("race event screens", () => {
         await page.keyboard.press(key);
         await expect(nextStop).toHaveText(new RegExp(`${tyre}$`));
       }
+    });
+
+  if (lfsCheckedOut)
+    test("Monza is picked as the fifth circuit, survives a reload and runs its own afternoon lap without another circuit's files", async ({
+      page,
+      context,
+    }) => {
+      test.setTimeout(420_000);
+      await seedPlayer(context);
+      await pastSchool(context);
+      await page.addInitScript(practiceAtHillCountry);
+      await openEvent(page, "&debug");
+      const active = page.locator(".ev-slide.active");
+      for (let press = 0; press < 4; press++)
+        await page.keyboard.press("ArrowRight");
+      await expect(active).toHaveAttribute("data-track", "monza");
+      await expect(active.locator("h2")).toHaveText("Monza");
+      await expect(page.locator(".ev-count")).toHaveText("5 / 5");
+      await page.keyboard.press("Enter");
+      await expect(page.locator(".ev-cond-head")).toContainText(
+        "Monza Circuit",
+      );
+      const hero = page.locator(".ev-hero");
+      await expect(hero).toHaveAttribute(
+        "data-still",
+        "monza/afternoon-light-cloud",
+      );
+      await expect.poll(() => shown(hero)).toBe(true);
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      await expect(page.locator(".front-hub")).toContainText(
+        "Set up a session at Monza Circuit",
+      );
+
+      const paths: string[] = [];
+      page.on("request", (request) => {
+        paths.push(new URL(request.url()).pathname);
+      });
+      await page.reload();
+      await expect(page.locator(".front-hub")).toContainText(
+        "Set up a session at Monza Circuit",
+        { timeout: 60_000 },
+      );
+      await page.getByRole("button", { name: /^Race/ }).click();
+      await expect(active).toHaveAttribute("data-track", "monza");
+      expect(await centreOffset(page)).toBeLessThan(30);
+      await page.locator("[data-event=next]").click();
+      await page.locator("[data-event=next]").click();
+      await page.locator("[data-event=start]").click();
+
+      const session = await runningSession(page);
+      expect(session.length).toBeGreaterThan(5750);
+      expect(session.length).toBeLessThan(5840);
+      expect(session.rain).toBe(0);
+      expect(session.timeOfDay).toBe(15 * 3600);
+      expect(paths.some((path) => monzaTrackFile.test(path))).toBe(true);
+      expect(paths.filter((path) => otherCircuitFile.test(path))).toEqual([]);
     });
 
   if (lfsCheckedOut)

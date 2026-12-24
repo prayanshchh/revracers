@@ -1,21 +1,22 @@
 import * as THREE from "three/webgpu";
-import { float, mix, vec3 } from "three/tsl";
+import { float, mix, texture, uv, vec2, vec3 } from "three/tsl";
 import type { AreaMaterials, OasisLook } from "./oasis-site.ts";
 import {
   oasisGroundFiles,
   shadeBasin,
   shadeOasisGround,
 } from "./oasis-surface-ground.ts";
-import { padMaterial } from "./oasis-surface-pads.ts";
-import { racingLine, roadAge, roadDustMaterial } from "./oasis-surface-road.ts";
+import { bandMaterial, padMaterial } from "./oasis-surface-pads.ts";
+import { roadDustMaterial } from "./oasis-surface-road.ts";
 import { floodSheen } from "./pavement.ts";
+import { wornPaint } from "./runoff-wear.ts";
+import { screenBump } from "./track-surface.ts";
 import { cityGlow } from "./street-city.ts";
 import { wetRunoff } from "./road.ts";
 import type { KerbPaint } from "./kerb-paint.ts";
 
 export const oasisSurfaceFiles = oasisGroundFiles;
 
-const roadTone: [number, number, number] = [0.54, 0.56, 0.54];
 const kerbPaint: KerbPaint = {
   red: [0.47, 0.016, 0.042],
   white: [0.71, 0.7, 0.63],
@@ -24,7 +25,8 @@ const kerbPaint: KerbPaint = {
   border: 0.15,
   block: 2.1,
   sand: [0.035, 0.034, 0.032],
-  worn: 0.55,
+  worn: 0.7,
+  soil: [0.43, 0.34, 0.23],
 };
 
 function gridYellow() {
@@ -37,20 +39,35 @@ function gridYellow() {
   });
 }
 
+function roughPaint(
+  made: THREE.MeshStandardNodeMaterial,
+  source: THREE.MeshStandardMaterial,
+  pavement: THREE.Texture,
+  size: THREE.Node<"vec2">,
+) {
+  if (!source.map) return;
+  const metres = uv().mul(size);
+  const worn = wornPaint(pavement, metres.x, metres.y, vec3(0.36, 0.3, 0.22));
+  made.colorNode = worn.paint(texture(source.map, uv()).rgb);
+  made.normalNode = screenBump(worn.relief, 0.5);
+}
+
 export function oasisSurfaceMaterials(look: OasisLook): AreaMaterials {
-  const { base, maps, soil, sky } = look;
+  const { base, maps, soil, sky, use } = look;
   const kerb = base["track road kerb"];
-  if (kerb) kerb.userData["kerb"] = kerbPaint;
+  if (kerb) kerb.userData["kerb"] = { ...kerbPaint, use };
   const ground = {
     soil,
     grain: maps.asphalt,
     pavement: maps.pavement,
     grass: maps.grass,
     streaks: maps.streaks,
+    use,
   };
   return {
     plain: {
       "track oasis pad paint": padMaterial(),
+      "track oasis band paint": bandMaterial(),
       "track oasis apron": new THREE.MeshStandardMaterial({
         name: "track oasis apron",
         roughness: 0.85,
@@ -59,8 +76,16 @@ export function oasisSurfaceMaterials(look: OasisLook): AreaMaterials {
     },
     special: { "track oasis road dust": roadDustMaterial() },
     decorate: {
+      "track oasis pad paint": (made, source) => {
+        roughPaint(made, source, maps.pavement, vec2(60, 56));
+        wetRunoff(made, sky, float(1), float(0), 0.32);
+      },
+      "track oasis band paint": (made, source) => {
+        roughPaint(made, source, maps.pavement, vec2(20, 3));
+        wetRunoff(made, sky, float(1), float(0), 0.32);
+      },
       "track desert sand": (made) => {
-        shadeBasin(made, soil);
+        shadeBasin(made, soil, use);
         wetRunoff(made, sky, float(0), float(0), 0.32);
       },
       "track oasis apron": (made) => {
@@ -68,13 +93,7 @@ export function oasisSurfaceMaterials(look: OasisLook): AreaMaterials {
         wetRunoff(made, sky, zones.sealed, zones.gravel, 0.32);
       },
       "track road asphalt": (made) => {
-        if (made.colorNode)
-          made.colorNode = roadAge(
-            made,
-            maps.pavement,
-            (made.colorNode as THREE.Node<"vec3">).mul(vec3(...roadTone)),
-          ).mul(racingLine());
-        made.emissiveNode = vec3(0.043, 0.047, 0.068)
+        made.emissiveNode = vec3(0.042, 0.043, 0.0435)
           .mul(mix(float(0.055), float(1), cityGlow))
           .mul(floodSheen(maps.pavement));
       },

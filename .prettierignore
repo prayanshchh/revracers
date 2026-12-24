@@ -43,4 +43,11 @@ content/tracks/pearl-oasis/circuit-map.json
 content/tracks/pearl-oasis/venue.json
 content/tracks/pearl-oasis/terrain.json
 content/tracks/pearl-oasis/source/
+content/tracks/monza/track.json
+content/tracks/monza/racing-line.json
+content/tracks/monza/ai-line.json
+content/tracks/monza/sd-frame.json
+content/tracks/monza/circuit-map.json
+content/tracks/monza/venue.json
+content/tracks/monza/source/
 content/scenery/trees/trees.json

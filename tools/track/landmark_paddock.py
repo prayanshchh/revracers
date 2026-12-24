@@ -4,7 +4,8 @@ import math
 import numpy as np
 
 from landmark_frontages import Face
-from landmark_mesh import UP, flat, heading, railing, srgb, truss, unit
+from landmark_mesh import UP, flat, heading, railing, shade, srgb, truss, unit
+from landmark_services import Wall, conduit, corner_pipes, furnish, louvre, strip
 
 UNITS = (90.0, 18.0, 72.0, 13.0, 7.6)
 TRUCK_ROWS = ((92.0, 300.0, 112.0), (92.0, 300.0, 124.0))
@@ -45,6 +46,11 @@ TYRE = srgb("#1b1b1d")
 YELLOW = srgb("#e3b51c")
 STEEL = srgb("#4b4f55")
 RED = srgb("#b8222b")
+GRUBBY = srgb("#6f6b62")
+AWNING = (srgb("#8c8a82"), srgb("#3a4350"), srgb("#5b6158"))
+TRAILERS = ("#f3f3f0", "#ebe9e1", "#e2e5e6", "#d9d5ca", "#c9ccce", "#eef0f1")
+TRAILER_SEED = 58
+PIPES = srgb("#a9aba8")
 
 
 def settled(line, points):
@@ -77,6 +83,26 @@ def umbrella(paint, foot, radius, colour):
     paint.box(foot + UP * 0.37, np.array([0.45, 0, 0]), np.array([0, 0.45, 0]), UP * 0.37, WHITE)
 
 
+def shrub(paint, foot, rng):
+    tall, wide = rng.uniform(0.72, 0.98), rng.uniform(0.47, 0.56)
+    green = srgb("#3a4a2b")
+    rows, sides = 4, 9
+    outline = ((0.0, 0.8), (0.3, 1.02), (0.68, 0.94), (0.92, 0.6), (1.0, 0.12))
+    rings = []
+    for height, reach in outline:
+        turns = (np.arange(sides) + rng.uniform(-0.22, 0.22, sides)) * 2 * math.pi / sides
+        spread = wide * reach * rng.uniform(0.86, 1.12, sides)
+        lift = tall * (height + (rng.uniform(-0.05, 0.05, sides) if height else 0.0))
+        rings.append(np.stack([foot[0] + np.cos(turns) * spread, foot[1] + np.sin(turns) * spread, foot[2] + np.broadcast_to(lift, sides)], axis=1))
+    for row in range(rows):
+        for k in range(sides):
+            j = (k + 1) % sides
+            tone = shade(green, rng.uniform(0.62, 1.3) * (0.72 + 0.12 * row))
+            low, high = rings[row], rings[row + 1]
+            paint.poly([low[k], low[j], high[j]], tone)
+            paint.poly([low[k], high[j], high[k]], shade(tone, rng.uniform(0.85, 1.15)))
+
+
 def team_units(parts, line, ground, write, teams):
     lateral, pitch, start, depth, tall = UNITS
     paint, glass = parts("paddock", "paint"), parts("paddock", "glass")
@@ -102,7 +128,7 @@ def team_units(parts, line, ground, write, teams):
         band = origin - across * 0.32
         framed(paint, glass, band + along * 0.8, band + along * (width - 0.8), 4.4, 6.2, out, 1.8, deep)
         paint.slab(origin - across * 0.42 + UP * (tall - 0.9), along * width, across * 0.12, 0.7, secondary)
-        write(paint, team["name"].upper(), "montserrat", 0.5, origin + along * (width - 1.0) - across * 0.43 + UP * (tall - 0.8), -along, UP, out, deep)
+        write(paint, team["name"].upper(), "montserrat", 0.5, origin + along * 1.0 - across * 0.43 + UP * (tall - 0.8), along, UP, out, deep)
         paint.slab(origin - across * 2.4 + UP * 3.4, along * width, across * 2.4, 0.2, WHITE)
         for t in (0.6, width - 0.6):
             paint.rod(origin + along * t - across * 2.3, origin + along * t - across * 2.3 + UP * 3.4, 0.06, FRAME, 4)
@@ -134,7 +160,7 @@ def team_units(parts, line, ground, write, teams):
         paint.beam(stair + UP * 0.1, stair - across * (depth - 2.5) + UP * tall, 0.14, FRAME)
         for t in (0.0, width):
             paint.box(origin + along * t - across * 3.2 + UP * 0.45, along * 0.5, across * 0.5, UP * 0.45, srgb("#3d3f40"))
-            paint.tube([origin + along * t - across * 3.2 + UP * 0.9, origin + along * t - across * 3.2 + UP * 1.8], [0.55, 0.15], srgb("#4f6b3a"), 6)
+            shrub(paint, origin + along * t - across * 3.2 + UP * 0.86, np.random.default_rng(k * 2 + int(t > 0)))
         flag = origin + along * (width / 2) - across * 4.2
         paint.rod(flag, flag + UP * 4.0, 0.03, FRAME, 3)
         paint.poly([flag + UP * 1.2, flag + UP * 1.2 + along * 0.7, flag + UP * 3.8 + along * 0.5, flag + UP * 3.9], primary)
@@ -213,20 +239,64 @@ def trucks(parts, line, ground, teams):
                 index += 1
 
 
+def trailer_kit(paint, base, along, across, tone, rng, ribbed):
+    body = base + along * 3.0
+
+    def bar(a, c, z, size, colour):
+        paint.box(body + along * a + across * c + UP * z, along * size[0] / 2, across * size[1] / 2, UP * size[2] / 2, colour)
+
+    for a in np.arange(-7.8, 7.9, 2.6) if ribbed else ():
+        for side in (-1, 1):
+            strip(paint, body + along * a + across * side * 1.3 + UP * 2.55, along * -side * 0.03, UP * 1.31, shade(tone, 0.86))
+    for side in (-1, 1):
+        bar(0, side * 1.29, 1.28, (16.3, 0.05, 0.14), GRUBBY)
+        bar(0, side * 1.28, 3.86, (16.3, 0.05, 0.09), FRAME)
+    side = 1 if rng.random() < 0.5 else -1
+    at = rng.uniform(-4.5, 5.5)
+    bar(at, side * 1.31, 2.35, (0.95, 0.06, 1.98), shade(tone, 0.78))
+    bar(at + 0.35, side * 1.36, 2.3, (0.05, 0.05, 0.22), STEEL)
+    for k in range(4):
+        bar(at, side * (1.45 + 0.26 * k), 1.12 - 0.27 * k, (1.0, 0.28, 0.05), FRAME)
+    for _ in range(int(rng.integers(1, 4))):
+        a = rng.uniform(-6.5, 6.8)
+        bar(a, rng.uniform(-0.4, 0.4), 4.08, (rng.uniform(0.8, 1.3), 0.9, 0.36), shade(FRAME, rng.uniform(0.7, 1.05)))
+    if rng.random() < 0.4:
+        bar(rng.uniform(-3, 3), -side * 1.62, 1.62, (rng.uniform(2.2, 5.0), 0.7, 0.9), shade(tone, 0.7))
+    if rng.random() < 0.45:
+        a = rng.uniform(-3.0, 2.0)
+        near, far = body + along * a + across * side * 1.3 + UP * 3.75, body + along * a + across * side * 3.0 + UP * 3.25
+        reach = along * rng.uniform(1.6, 2.6)
+        paint.poly([near - reach, near + reach, far + reach, far - reach], AWNING[int(rng.integers(len(AWNING)))])
+        for end in (-1, 1):
+            paint.rod(far + reach * end, far + reach * end * 1.02 - UP * 3.2, 0.025, FRAME, 4)
+    if rng.random() < 0.3:
+        foot = body + along * rng.uniform(4.5, 7.0) + UP * 3.9
+        paint.rod(foot, foot + UP * 0.8, 0.07, STEEL, 6)
+        tilt = unit(UP * 0.8 + along * rng.uniform(-0.6, 0.6) + across * rng.uniform(-0.5, 0.5))
+        paint.tube([foot + UP * 0.85, foot + UP * 0.85 + tilt * 0.12, foot + UP * 0.85 + tilt * 0.34], [0.12, 0.6, 1.05], shade(WHITE, rng.uniform(0.75, 0.95)), 14)
+
+
 def tv_compound(parts, line, ground):
-    paint, glass, metal = parts("paddock", "paint"), parts("paddock", "glass"), parts("paddock", "metal")
+    paint, glass = parts("paddock", "paint"), parts("paddock", "glass")
     s0, s1, gap, rows = TV_COMPOUND
+    rng = np.random.default_rng(TRAILER_SEED)
     for row in range(rows):
         for s in np.arange(s0, s1, 4.6):
-            lateral = line.wall(s, 1) + gap + row * 22.0
+            lateral = line.wall(s, 1) + gap + row * 22.0 + rng.uniform(-0.7, 0.9)
+            if rng.random() < 0.08:
+                continue
+            s += rng.uniform(-0.22, 0.22)
             base = line.at(s, lateral)
             floor = ground(*base[:2])
             if floor is None:
                 continue
             base[2] = floor
-            along = np.array([-line.direction(s)[1], line.direction(s)[0], 0.0])
-            if truck(paint, glass, base, along, line.direction(s), WHITE, line):
-                metal.beam(base + along * -2.0 + UP * 3.95, base + along * 10.0 + UP * 3.95, 0.5, FRAME, depth=0.35)
+            turn = rng.uniform(-0.018, 0.018)
+            across = line.direction(s) * math.cos(turn) + np.cross(UP, line.direction(s)) * math.sin(turn)
+            along = np.cross(UP, across)
+            tone = shade(srgb(TRAILERS[int(rng.integers(len(TRAILERS)))]), rng.uniform(0.84, 1.0))
+            if truck(paint, glass, base, along, across, tone, line):
+                trailer_kit(paint, base, along, across, tone, rng, row == 0)
         parts.footprint("tv compound", [line.at(s, line.wall(s, 1) + gap + row * 22.0 + c)[:2] for s, c in ((s0 - 9, -2), (s1 + 9, -2), (s1 + 9, 18), (s0 - 9, 18))])
 
 
@@ -571,6 +641,15 @@ def trackside_suites(parts, line, ground, write, spec, label):
     cloth.poly([at(-half - 0.3, -front - 0.2, roof + 0.65), at(half + 0.3, -front - 0.2, roof + 0.65), at(half + 0.3, front + over, roof), at(-half - 0.3, front + over, roof)], white)
     paint.poly([at(half, -front, terrace), at(-half, -front, terrace), at(-half, -front, roof + 0.6), at(half, -front, roof + 0.6)], white)
     right = np.cross(-n, UP)
+    rng = np.random.default_rng(int(abs(cx * 7 + cy)))
+    for middle, out, width, tall in ((at(0, -front, 0), -n, length, roof + 0.55), (at(half, 0, 0), u, depth, terrace), (at(-half, 0, 0), -u, depth, terrace)):
+        wall = Wall(Face(parts, label, middle, np.cross(UP, out), out), width, tall, ground, rng, paint)
+        corner_pipes(wall, tall - 0.2, PIPES, 24.0)
+        furnish(wall, "box", 0.8)
+        for x in np.arange(-width / 2 + 2.4, width / 2 - 2.0, 7.3):
+            if rng.random() < 0.7:
+                louvre(wall, x + rng.uniform(-0.8, 0.8), 3.6 + rng.uniform(-0.3, 0.3), rng.uniform(0.7, 1.4), rng.uniform(0.35, 0.6))
+        conduit(wall, tall - rng.uniform(0.6, 1.2))
     face = Face(parts, label, centre, right, n)
     face.bar(0, front + 0.77, roof - 0.34, length + 0.62, 0.17, 0.72, dark)
     face.bar(0, front + 0.79, roof - 0.72, length + 0.62, 0.18, 0.105, srgb("#da1434"))

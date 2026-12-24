@@ -15,7 +15,7 @@ import landmark_park
 import landmark_pit
 import landmark_t1
 import landmark_tower
-from landmark_mesh import Centreline, Ground, Part, Parts
+from landmark_mesh import PRINTED, Centreline, Ground, Part, Parts, printed
 from landmark_textures import TILES, maps
 
 LOOKS = {
@@ -36,8 +36,14 @@ AO_SAMPLES = 24
 AO_DISTANCE = 4.0
 AO_STRENGTH = 0.6
 AO_SKIPPED = ("glass", "flag", "lamp")
+WHITE_FROM = 0.4
+WHITE_AGED = (0.74, 0.715, 0.655)
+SUNWARD = (-0.35, -0.62, 0.7)
+SUN_FADE = 0.14
 GROUND_REACH = 260.0
 CELL = 160.0
+COLOUR_STEPS = 1023
+COLOUR_GRAIN = 64
 UNSHADOWED = {"rope"}
 SPARSE = 400
 SPARSE_BLOCK = 3
@@ -135,7 +141,7 @@ def writer(fonts):
         def place(v):
             return origin + right * (v[0] - low[0]) * scale + up * (v[1] - low[1]) * scale + out * (v[2] - low[2]) * scale
 
-        part.mesh(points, triangles, colour, place)
+        part.mesh(points, triangles, printed(colour), place)
         evaluated.to_mesh_clear()
         bpy.data.objects.remove(obj)
         bpy.data.curves.remove(curve)
@@ -166,6 +172,18 @@ def bake_ground(ground, objects):
     return obj
 
 
+def weathered(colour, facing):
+    light = colour @ np.array([0.2126, 0.7152, 0.0722])
+    chalked = np.clip((light - WHITE_FROM) / (1 - WHITE_FROM), 0, 1)[:, None]
+    colour = colour * (1 - chalked * (1 - np.array(WHITE_AGED)))
+    strong = colour.max(axis=1)
+    vivid = (strong - colour.min(axis=1)) / np.maximum(strong, 1e-3)
+    sun = np.clip(facing @ (np.array(SUNWARD) / np.linalg.norm(SUNWARD)), 0, 1)
+    fade = (SUN_FADE * vivid * sun)[:, None]
+    pale = (0.55 * strong + 0.45 * light)[:, None]
+    return colour * (1 - fade) + pale * fade
+
+
 def occlusion(ground):
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
@@ -191,6 +209,12 @@ def occlusion(ground):
         base.data.foreach_get("color", colour)
         shade, colour = shade.reshape(-1, 4), colour.reshape(-1, 4)
         colour[:, :3] *= (1 - AO_STRENGTH) + AO_STRENGTH * shade[:, :1]
+        facing = np.zeros(len(mesh.vertices) * 3)
+        mesh.vertices.foreach_get("normal", facing)
+        aged = colour[:, 3] > 0.5
+        colour[aged, :3] = weathered(colour[aged, :3], facing.reshape(-1, 3)[aged])
+        colour[:, 3] = 1.0
+        colour[:, :3] = np.round(np.clip(colour[:, :3], 0, 1) * COLOUR_STEPS) * COLOUR_GRAIN / 65535
         base.data.foreach_set("color", colour.ravel())
         mesh.color_attributes.remove(layer)
         mesh.color_attributes.active_color = mesh.color_attributes["Col"]
@@ -210,7 +234,11 @@ def emit_cell(name, look, points, faces, colours, uvs, smooth, materials):
     scale = 1.0 / TILES.get(look, 1.0) if look != "flag" else 1.0
     layer.data.foreach_set("uv", (uvs[used][loops] * scale).ravel())
     colour = mesh.color_attributes.new(name="Col", type="FLOAT_COLOR", domain="POINT")
-    colour.data.foreach_set("color", np.concatenate([colours[used], np.ones((len(used), 1))], axis=1).ravel())
+    tones = colours[used]
+    prints = tones[:, 0] >= PRINTED
+    tones = np.where(prints[:, None], tones - PRINTED, tones)
+    aged = np.where(prints & (look not in AO_SKIPPED), 0.0, 1.0)
+    colour.data.foreach_set("color", np.concatenate([tones, aged[:, None]], axis=1).ravel())
     mesh.materials.append(materials[look])
     obj = bpy.data.objects.new(name, mesh)
     obj.location = centre.tolist()

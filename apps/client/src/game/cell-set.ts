@@ -331,43 +331,58 @@ export function pointsOf(position: Position): Points {
   return { array: position.array, stride: position.itemSize, offset: 0 };
 }
 
-function eachCorner(
-  cell: Cell,
-  points: Points,
+type Extent = [number, number];
+
+function extentOf(
+  { runs }: Cell,
+  { array, stride, offset }: Points,
   corners: ArrayLike<number>,
-  use: (x: number, y: number, z: number) => void,
-): void {
-  const { array, stride, offset } = points;
-  for (let r = 0; r < cell.runs.length; r += 2) {
-    const start = cell.runs[r] ?? 0;
-    const end = start + (cell.runs[r + 1] ?? 0);
+  axis: number,
+): Extent {
+  let low = Infinity;
+  let high = -Infinity;
+  for (let r = 0; r < runs.length; r += 2) {
+    const start = runs[r] ?? 0;
+    const end = start + (runs[r + 1] ?? 0);
     for (let i = start; i < end; i++) {
-      const at = (corners[i] ?? 0) * stride + offset;
-      use(array[at] ?? 0, array[at + 1] ?? 0, array[at + 2] ?? 0);
+      const value = array[(corners[i] ?? 0) * stride + offset + axis] ?? 0;
+      low = Math.min(low, value);
+      high = Math.max(high, value);
     }
   }
+  return [low, high];
 }
 
-const cellBox = new THREE.Box3();
+function furthestFrom(
+  { runs, sphere: { center } }: Cell,
+  { array, stride, offset }: Points,
+  corners: ArrayLike<number>,
+): number {
+  const { x, y, z } = center;
+  let furthest = 0;
+  for (let r = 0; r < runs.length; r += 2) {
+    const start = runs[r] ?? 0;
+    const end = start + (runs[r + 1] ?? 0);
+    for (let i = start; i < end; i++) {
+      const at = (corners[i] ?? 0) * stride + offset;
+      const dx = (array[at] ?? 0) - x;
+      const dy = (array[at + 1] ?? 0) - y;
+      const dz = (array[at + 2] ?? 0) - z;
+      furthest = Math.max(furthest, dx * dx + dy * dy + dz * dz);
+    }
+  }
+  return Math.sqrt(furthest);
+}
 
 export function boundCell(
   cell: Cell,
   points: Points,
   corners: ArrayLike<number>,
 ): void {
-  const { min, max } = cellBox.makeEmpty();
-  eachCorner(cell, points, corners, (x, y, z) => {
-    min.set(Math.min(min.x, x), Math.min(min.y, y), Math.min(min.z, z));
-    max.set(Math.max(max.x, x), Math.max(max.y, y), Math.max(max.z, z));
-  });
-  cellBox.getBoundingSphere(cell.sphere);
-  const { center } = cell.sphere;
-  let furthest = 0;
-  eachCorner(cell, points, corners, (x, y, z) => {
-    const dx = x - center.x;
-    const dy = y - center.y;
-    const dz = z - center.z;
-    furthest = Math.max(furthest, dx * dx + dy * dy + dz * dz);
-  });
-  cell.sphere.radius = Math.sqrt(furthest);
+  const middle = (axis: number) => {
+    const [low, high] = extentOf(cell, points, corners, axis);
+    return low > high ? 0 : (low + high) * 0.5;
+  };
+  cell.sphere.center.set(middle(0), middle(1), middle(2));
+  cell.sphere.radius = furthestFrom(cell, points, corners);
 }

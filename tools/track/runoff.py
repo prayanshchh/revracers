@@ -262,6 +262,7 @@ def recolour(source, rows, lateral, half, walls, row_metres, shown):
 
 
 CHANNELS = ("red", "green", "blue", "white")
+GROUNDS = ("clear", "ground", "paving")
 REACH = 1.2
 CHUNK = 2048
 
@@ -279,14 +280,20 @@ def polygon_sdf(space, outline):
     edge = end - start
     length = np.maximum((edge * edge).sum(1), 1e-12)
     out = np.empty(len(centres))
+    low, high = np.minimum(start[:, 0], end[:, 0]) - REACH, np.maximum(start[:, 0], end[:, 0]) + REACH
     for k in range(0, len(centres), CHUNK):
         p = centres[k : k + CHUNK, None, :]
-        t = np.clip(((p - start) * edge).sum(-1) / length, 0, 1)
-        gap = p - (start + t[..., None] * edge)
+        close = (low <= p[..., 0].max()) & (high >= p[..., 0].min())
+        if not close.any():
+            out[k : k + CHUNK] = -np.inf
+            continue
+        a, b, along = start[close], end[close], edge[close]
+        t = np.clip(((p - a) * along).sum(-1) / length[close], 0, 1)
+        gap = p - (a + t[..., None] * along)
         distance = np.sqrt((gap * gap).sum(-1).min(1))
-        crossing = (start[:, 1] > p[..., 1]) != (end[:, 1] > p[..., 1])
-        at = start[:, 0] + (p[..., 1] - start[:, 1]) * edge[:, 0] / np.where(edge[:, 1] == 0, 1e-12, edge[:, 1])
-        inside = (crossing & (p[..., 0] < at)).sum(1) % 2 == 1
+        crossing = (a[:, 0] > p[..., 0]) != (b[:, 0] > p[..., 0])
+        at = a[:, 1] + (p[..., 0] - a[:, 0]) * along[:, 1] / np.where(along[:, 0] == 0, 1e-12, along[:, 0])
+        inside = (crossing & (p[..., 1] < at)).sum(1) % 2 == 1
         out[k : k + CHUNK] = np.where(inside, distance, -distance)
     return rows % space.rows, columns, out.reshape(len(rows), len(columns))
 
@@ -345,18 +352,19 @@ def clearing(source, rows, lateral, half, walls, row_metres, fonts, sealed):
     shape_ = (rows, len(lateral))
     clears = np.zeros(shape_, bool)
     grounds = np.zeros(shape_, bool)
+    pavings = np.zeros(shape_, bool)
     if data is None:
-        return clears, grounds
+        return clears, grounds, pavings
     space = Space(rows, lateral, half, walls, row_metres)
     road = np.abs(lateral)[None, :] <= half[:, None]
     for design in data["designs"]:
-        if design["kind"] in ("recolour", "stain") or design["colour"] not in ("clear", "ground"):
+        if design["kind"] in ("recolour", "stain") or design["colour"] not in GROUNDS:
             continue
         mask = shape(space, design, fonts) & ~road
         if design.get("clip", "paved") == "paved":
             mask &= sealed
-        (clears if design["colour"] == "clear" else grounds)[mask] = True
-    return clears, grounds
+        {"clear": clears, "ground": grounds, "paving": pavings}[design["colour"]][mask] = True
+    return clears, grounds, pavings
 
 
 def paint(source, rows, lateral, half, walls, row_metres, sealed_field):
@@ -372,7 +380,7 @@ def paint(source, rows, lateral, half, walls, row_metres, sealed_field):
     space = Space(rows, lateral, half, walls, row_metres)
     offroad = np.clip(0.5 + (np.abs(lateral)[None, :] - half[:, None]) / (2 * REACH), 0, 1).astype(np.float32)
     for design in data["designs"]:
-        if design["kind"] in ("recolour", "word", "stain") or design["colour"] in ("clear", "ground"):
+        if design["kind"] in ("recolour", "word", "stain") or design["colour"] in GROUNDS:
             continue
         field = design_field(space, design, offroad, sealed_field)
         layer = design.get("layer", 1) - 1

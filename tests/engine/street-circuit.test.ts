@@ -16,10 +16,11 @@ import {
 import { startCircuit, wasm } from "../support/speed-dreams.ts";
 
 describe.runIf(existsSync(wasm)).each([
-  { track: "neon-boulevard", lapSeconds: 140 },
-  { track: "dune-bay", lapSeconds: 120 },
-  { track: "pearl-oasis", lapSeconds: 120 },
-])("$track weekend", ({ track, lapSeconds }) => {
+  { track: "neon-boulevard", lapSeconds: 140, chicaneSpeed: undefined },
+  { track: "dune-bay", lapSeconds: 120, chicaneSpeed: undefined },
+  { track: "pearl-oasis", lapSeconds: 120, chicaneSpeed: undefined },
+  { track: "monza", lapSeconds: 115, chicaneSpeed: 13 },
+])("$track weekend", ({ track, lapSeconds, chicaneSpeed }) => {
   test("every car leaves its garage and sets a clean timed lap", async () => {
     const plan = subset(planWeekend("corvus", 0, null), 6);
     const m = await startField({
@@ -69,6 +70,7 @@ describe.runIf(existsSync(wasm)).each([
     const pit = layoutOf(track);
     const lap = driveStop(await startCircuit<RaceSystems>(undefined, track), {
       track,
+      ...(chicaneSpeed ? { chicaneSpeed } : {}),
     });
     expect([...lap.phases]).toEqual(
       expect.arrayContaining(["lane", "boxing", "service", "release"]),

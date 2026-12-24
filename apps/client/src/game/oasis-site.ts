@@ -1,7 +1,9 @@
+import type { GroundUse } from "./ground-use.ts";
 import type * as THREE from "three/webgpu";
 import type { LampSpot } from "./desert-lamps.ts";
 import type { DesertVenue } from "./desert-layout.ts";
 import { type LaneEdges, laneEdges } from "./desert-pitlane.ts";
+import { barrierLines } from "./open-corner.ts";
 import type { SkyRadiance } from "./road.ts";
 import type { Decorate } from "./street-ground.ts";
 import { pitSign, type StreetTrack, wallRuns } from "./street-layout.ts";
@@ -27,7 +29,7 @@ export interface OasisSite {
   at: (s: number) => Station;
   ground: (x: number, z: number) => number;
   edges: LaneEdges;
-  runs: ReturnType<typeof wallRuns>;
+  runs: ReturnType<typeof barrierLines<ReturnType<typeof wallRuns>[number]>>;
   paddock: (Paddock & { sign: number }) | null;
   spots: LampSpot[];
 }
@@ -39,6 +41,7 @@ export interface OasisLook {
   soil: THREE.Texture;
   gravel: GravelMaps;
   sky: SkyRadiance | null;
+  use: GroundUse;
 }
 
 export interface AreaMaterials {
@@ -62,7 +65,7 @@ export function oasisSite(
     at: (s) => stationAt(list, track.length, s),
     ground: height,
     edges: laneEdges(list, track),
-    runs: wallRuns(track),
+    runs: barrierLines(wallRuns(track), list, track),
     paddock: venue.paddock ? { ...venue.paddock, sign } : null,
     spots: [],
   };

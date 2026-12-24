@@ -2,71 +2,42 @@ import * as THREE from "three/webgpu";
 import {
   float,
   fract,
-  fwidth,
-  materialColor,
   materialRoughness,
-  renderGroup,
-  uniform,
   mix,
   normalLocal,
-  normalViewGeometry,
-  positionLocal,
-  positionViewDirection,
   smoothstep,
-  step,
-  texture,
-  uv,
-  vec2,
   vec3,
+  renderGroup,
+  uniform,
 } from "three/tsl";
-import { screenBump } from "./track-surface.ts";
-import { realBoards } from "./trackside-boards.ts";
-import { wraps } from "./trackside-plan.ts";
+import {
+  type Coat,
+  type Surface,
+  type Value,
+  emission,
+  shade,
+  joint,
+  finishCoat,
+  dampness,
+} from "./finish-coat.ts";
+import { footSoil, guardRail, wallConcrete } from "./finish-barrier.ts";
+import { hoarding } from "./finish-boards.ts";
+import { bodywork } from "./finish-vehicle.ts";
+import { plaster, sheetSteel, tentCloth } from "./finish-cabin.ts";
+import { fenceSteel, meshWire } from "./finish-fence.ts";
+import {
+  bladeTufts,
+  castConcrete,
+  decking,
+  earthRing,
+  glaze,
+  masonry,
+  metal,
+  padding,
+  sheeting,
+  steelwork,
+} from "./finish-structure.ts";
 
-type Surface = THREE.MeshStandardNodeMaterial;
-type Value = THREE.Node<"float">;
-
-function emission(material: Surface) {
-  return (material.emissiveNode ?? vec3(0)) as THREE.Node<"vec3">;
-}
-
-function shade(material: Surface, tone: Value) {
-  material.colorNode = (material.colorNode ?? materialColor).mul(tone);
-  if (material.emissiveNode)
-    material.emissiveNode = emission(material).mul(tone);
-}
-
-function metres() {
-  const n = normalLocal.abs();
-  const across = mix(positionLocal.x, positionLocal.z, step(n.z, n.x));
-  return mix(vec2(across, positionLocal.y), positionLocal.xz, step(0.72, n.y));
-}
-
-function joint(cell: Value, width: number) {
-  const distance = fract(cell.add(0.5)).sub(0.5).abs();
-  const edge = fwidth(cell);
-  return smoothstep(edge.add(width), 0, distance).mul(
-    smoothstep(width * 6, width, edge),
-  );
-}
-
-function finishCoat(map: THREE.Texture) {
-  const plane = metres();
-  const flake = texture(map, plane.div(3.6));
-  const stains = texture(map, plane.mul(vec2(0.34, 0.085)));
-  const grit = flake.r.sub(0.5);
-  const run = stains.g.sub(0.5);
-  const facing = normalViewGeometry
-    .dot(positionViewDirection)
-    .abs()
-    .clamp(0, 1);
-  const graze = facing.oneMinus().pow(3);
-  return { plane, grit, run, graze };
-}
-
-type Coat = ReturnType<typeof finishCoat>;
-
-const dampness = uniform(0).setGroup(renderGroup);
 const fallingRain = uniform(0).setGroup(renderGroup);
 const clock = uniform(0).setGroup(renderGroup);
 
@@ -106,84 +77,6 @@ function wetCoat(
   m.emissiveNode = emission(m).add(vec3(0.12, 0.145, 0.17).mul(bead));
 }
 
-function masonry(m: Surface, { plane, grit, run }: Coat) {
-  const panels = plane.div(vec2(2.4, 1.2));
-  const lines = joint(panels.x, 0.005).max(joint(panels.y, 0.008));
-  const holes = fract(panels.mul(2)).sub(0.5).mul(vec2(1.2, 0.6)).length();
-  const tie = smoothstep(0.029, 0.012, holes).mul(
-    smoothstep(0.045, 0.009, fwidth(holes)),
-  );
-  const drip = run.mul(0.55).add(grit.mul(0.54));
-  const cavities = lines.mul(0.31).add(tie.mul(0.59));
-  const light = normalLocal.y.mul(0.12).add(0.92);
-  shade(m, drip.add(1).sub(cavities).mul(light).max(0.14));
-  m.roughnessNode = run.mul(0.4).add(0.78).clamp(0.5, 0.96);
-  m.normalNode = screenBump(grit.mul(0.08).sub(cavities.mul(0.21)), 1);
-}
-
-function metal(m: Surface, { plane, grit, run, graze }: Coat) {
-  const patina = run.mul(0.32).add(grit.mul(0.39));
-  const sheen = normalLocal.y.mul(0.22).add(0.86).add(graze.mul(0.56));
-  const brush = joint(plane.y.mul(32), 0.12);
-  shade(m, sheen.add(patina).add(brush.mul(0.13)));
-  m.roughnessNode = patina.add(0.43).clamp(0.19, 0.73);
-  m.metalness = Math.max(0.27, m.metalness);
-  m.normalNode = screenBump(grit.add(brush.mul(0.6)).mul(0.058), 1);
-}
-
-function hoarding(m: Surface, { grit, run, graze }: Coat) {
-  const atlas = m.name === "track real boards" ? realBoards : wraps;
-  const period = atlas.v(1, 1) - atlas.v(0, 1);
-  const y = fract(uv().y.div(period));
-  const x = uv().x.mul(2);
-  const seam = joint(x, 0.0045);
-  const hem = y.min(y.oneMinus());
-  const band = smoothstep(0.073, 0.028, hem);
-  const stud = fract(x.mul(4)).sub(0.5).mul(1.04);
-  const rim = vec2(stud, hem.sub(0.065)).length();
-  const rivets = smoothstep(0.018, 0.009, rim).mul(
-    smoothstep(0.045, 0.008, fwidth(rim)),
-  );
-  const grime = smoothstep(0.68, 1, y).mul(run.mul(0.79).add(0.23));
-  const wrinkle = run.mul(0.31).add(grit.mul(0.22));
-  const wear = seam.mul(0.54).add(grime).add(band.mul(0.18));
-  const tone = wrinkle.add(1).sub(wear).add(graze.mul(0.19)).clamp(0.18, 1.32);
-  shade(m, tone);
-  m.emissiveNode = emission(m).add(vec3(0.35, 0.38, 0.43).mul(rivets));
-  m.normalNode = screenBump(
-    wrinkle.mul(0.12).sub(seam.mul(0.13)).add(rivets.mul(0.3)),
-    1,
-  );
-  m.roughnessNode = run.mul(0.26).add(0.51).sub(rivets.mul(0.2));
-}
-
-function meshWire(m: Surface, { graze, run }: Coat) {
-  const braid = fract(uv().x.add(uv().y)).sub(0.5).abs();
-  const clear = smoothstep(0.38, 0.045, fwidth(uv().x).max(fwidth(uv().y)));
-  const shine = braid.mul(1.8).sub(0.37).mul(clear).add(graze.mul(0.82));
-  const zinc = run.mul(0.27).add(0.73).add(shine);
-  const base = m.colorNode ?? materialColor;
-  m.colorNode = base.mul(zinc);
-  m.roughness = 0.38;
-  if (m.emissiveNode) m.emissiveNode = emission(m).mul(zinc);
-}
-
-function glaze(m: Surface, { graze, run, plane }: Coat) {
-  const lip = joint(plane.x.div(1.8), 0.009);
-  const sheen = vec3(0.048, 0.077, 0.12).mul(graze.mul(1.85).add(0.12));
-  m.emissiveNode = emission(m).add(sheen.mul(lip.oneMinus()));
-  shade(m, run.mul(0.16).add(1).sub(lip.mul(0.26)));
-}
-
-function sheeting(m: Surface, { plane, run, grit }: Coat) {
-  const ribs = joint(plane.x.mul(4), 0.067);
-  const lap = joint(plane.x.div(1.5), 0.009);
-  const tone = run.mul(0.29).add(grit.mul(0.26)).add(0.98);
-  const folds = ribs.mul(0.12).add(lap.mul(0.22));
-  shade(m, tone.sub(folds));
-  m.normalNode = screenBump(folds.mul(0.43).add(grit.mul(0.024)), 1);
-}
-
 function markings(m: Surface, { grit, run }: Coat) {
   const flake = smoothstep(-0.25, -0.42, grit);
   shade(
@@ -192,13 +85,44 @@ function markings(m: Surface, { grit, run }: Coat) {
   );
 }
 
+const porous = new Set<(material: Surface, coat: Coat) => void>([
+  wallConcrete,
+  masonry,
+  plaster,
+  decking,
+  castConcrete,
+  padding,
+  earthRing,
+  bladeTufts,
+]);
+
+const dryCoated = new Set<(material: Surface, coat: Coat) => void>([
+  markings,
+  meshWire,
+  footSoil,
+]);
+
 const finishes: [RegExp, (material: Surface, coat: Coat) => void][] = [
-  [/(?:real boards|wall boards|wall wraps|barrier print)$/, hoarding],
-  [/(?:debris|mesh) fence$/, meshWire],
+  [/vehicle (?:white|silver|black|blue)$/, bodywork],
   [
-    /(?:concrete|stand deck|stand aisle|paddock floor|service white|service blue|render)$/,
-    masonry,
+    /(?:(?:real|wall|aged|oasis) boards|(?:wall|aged) wraps|(?:barrier|pit) print|stand signs)$/,
+    hoarding,
   ],
+  [/(?:debris|mesh) fence$/, meshWire],
+  [/stand column$/, castConcrete],
+  [/stand steelwork$/, steelwork],
+  [/stand pads$/, padding],
+  [/stand soil$/, earthRing],
+  [/stand grass$/, bladeTufts],
+  [/stand aisle$/, decking],
+  [/fence steel$/, fenceSteel],
+  [/wall concrete$/, wallConcrete],
+  [/(?:guard rail|armco steel)$/, guardRail],
+  [/barrier soil$/, footSoil],
+  [/(?:concrete|stand deck|paddock floor|service white|render)$/, masonry],
+  [/cabin (?:steel|blue)$/, sheetSteel],
+  [/marquee red$/, tentCloth],
+  [/plaster$/, plaster],
   [
     /(?:steel|metal|stand frame|stand rails|prop crane|prop dark|gloss)$/,
     metal,
@@ -214,21 +138,26 @@ const finishes: [RegExp, (material: Surface, coat: Coat) => void][] = [
   ],
 ];
 
+const seeThrough = /(?:debris|mesh) fence$/;
+
 export function finishCircuit(root: THREE.Object3D, map: THREE.Texture): void {
   const seen = new Set<THREE.Material>();
   root.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return;
-    for (const m of [object.material].flat()) {
+    for (const m of [
+      object.material as THREE.Material | THREE.Material[],
+    ].flat()) {
+      if (seeThrough.test(m.name)) object.renderOrder = 1;
       if (!(m instanceof THREE.MeshStandardNodeMaterial) || seen.has(m))
         continue;
       seen.add(m);
+      if (m.userData["worn"]) continue;
       const entry = finishes.find(([pattern]) => pattern.test(m.name));
       if (!entry) continue;
       const coat = finishCoat(map);
       const finish = entry[1];
       finish(m, coat);
-      if (finish !== markings && finish !== meshWire)
-        wetCoat(m, coat, finish === masonry);
+      if (!dryCoated.has(finish)) wetCoat(m, coat, porous.has(finish));
     }
   });
 }

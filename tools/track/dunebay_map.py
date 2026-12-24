@@ -46,8 +46,42 @@ ARENA = 322578389
 TOWER = 1316236404
 ARENA_HEIGHT = 68.0
 ARENA_SCALE = 1.2
-TOWER_FLOORS = 4
+TOWER_PLINTH = (-161.7, -421.6, 31.0)
+BANK_FOOT = ((-180.8, -392.2), (-183.4, -384.6), (-178.0, -365.0), (-173.1, -354.6), (-110.6, -260.2))
+BANK_CREST = (
+    (-146.0, -392.5), (-146.7, -383.3), (-142.0, -360.5), (-136.8, -340.0), (-128.6, -317.3), (-119.6, -298.0),
+    (-121.1, -290.5), (-111.6, -283.8), (-98.9, -269.9), (-98.7, -262.0),
+)
 MODELLED = (152483596, 1567982803, 1037707301, ARENA, TOWER)
+PAVILION = 1316253593
+PAVILION_HEIGHT = 5.4
+TERRACE_HALL = 1316039486
+TERRACE_HEIGHT = 5.7
+PAVILION_CANOPY = {"at": (460.0, 63.0), "radius": 16.0, "under": 8.2}
+PADDOCK_CANOPIES = (
+    (324.0, 71.9, 12.1, 0.0), (319.0, 64.0, 13.45, 0.0), (312.5, 70.4, 9.95, 48.0),
+    (151.2, 71.8, 12.1, 0.0), (146.6, 64.0, 13.45, 0.0), (140.2, 71.2, 9.95, 0.0),
+)
+PADDOCK_PAVING = (
+    (302.8, 337.0, 65.7, 73.5), (313.8, 326.3, 73.5, 94.0),
+    (128.6, 163.4, 65.7, 75.7), (139.1, 152.3, 75.7, 97.9),
+    (438.8, 478.4, 47.0, 78.9), (583.4, 589.4, 32.8, 40.2),
+)
+PADDOCK_BEDS = ((327.2, 336.8, 65.9, 69.9), (153.9, 163.2, 66.3, 70.7), (128.8, 137.2, 66.0, 70.4))
+PADDOCK_POSTS = (
+    (327.7, 66.4), (336.4, 66.3), (303.2, 63.6), (154.4, 66.9), (162.7, 66.9), (129.3, 66.5), (136.7, 66.4),
+)
+PADDOCK_BOLLARDS = (
+    (329.7, 66.2), (332.8, 66.2), (327.6, 69.4), (306.0, 63.8), (303.4, 66.0), (310.4, 64.2),
+    (157.0, 66.7), (159.6, 66.7), (154.3, 70.2), (132.6, 66.4), (134.6, 66.3), (129.3, 70.0),
+    (316.6, 74.4), (323.0, 74.4), (142.6, 76.6), (149.0, 76.6),
+)
+PADDOCK_BENCHES = ((332.0, 65.0), (307.0, 62.0), (158.6, 65.4), (133.0, 65.1))
+PADDOCK_PLANTS = (
+    (330.9, 68.6, 3.5), (334.6, 68.4, 2.9), (305.4, 68.1, 3.7), (308.7, 65.6, 2.9),
+    (156.9, 69.1, 3.5), (161.0, 69.0, 2.9), (131.4, 68.9, 3.1), (135.0, 68.7, 3.5),
+    (448.4, 76.2, 2.4), (473.2, 72.4, 2.3), (472.8, 56.4, 1.9), (447.6, 51.2, 1.7), (467.4, 76.4, 1.8),
+)
 MARQUEES = (1442338650,)
 MARQUEE_EAVE = 4.0
 
@@ -73,6 +107,12 @@ def scenery(osm, track):
             continue
         fallback = 3.5 if carport else 16.0 if area > 5000 else 12.0 if area > 1500 else BUILDING_HEIGHT
         height = tag_height(tags, fallback)
+        if way["id"] == PAVILION:
+            out.append({"height": PAVILION_HEIGHT, "ring": flat(ring), "kind": "pavilion"})
+            continue
+        if way["id"] == TERRACE_HALL:
+            out.append({"height": TERRACE_HEIGHT, "ring": flat(ring), "kind": "terrace"})
+            continue
         out.append({"height": round(height, 1), "ring": flat(ring), **({"kind": "carport"} if carport else {})})
     return out
 
@@ -238,7 +278,43 @@ def lawns(osm, track):
     return out
 
 
-def landmarks(osm):
+def beside(track, s, lat):
+    points = track["centerline"]
+    index = round(s / track["length"] * len(points)) % len(points)
+    here, after = (np.array([points[(index + k) % len(points)][axis] for axis in ("x", "z")]) for k in (0, 1))
+    way = (after - here) / np.linalg.norm(after - here)
+    return here + way * (s - index * track["length"] / len(points)) + np.array([-way[1], way[0]]) * lat, way
+
+
+def canopies(osm, track):
+    def spot(s, lat, *more):
+        return [*flat(beside(track, s, lat)[0][None]), *more]
+
+    def slab(start, end, near, far):
+        return spot((start + end) / 2, (near + far) / 2, round((end - start) / 2, 2), round((far - near) / 2, 2))
+
+    way = beside(track, 300.0, 0.0)[1]
+    large = PAVILION_CANOPY
+    return {
+        "heading": round(float(np.arctan2(way[1], way[0])), 4),
+        "small": [spot(*place) for place in PADDOCK_CANOPIES],
+        "large": {
+            "spot": spot(*large["at"], large["radius"]),
+            "under": large["under"],
+            "ring": flat(frame_points(osm, osm.shapes[PAVILION])[:-1]),
+            "roof": PAVILION_HEIGHT,
+        },
+        "paving": [slab(*area) for area in PADDOCK_PAVING],
+        "beds": [slab(*area) for area in PADDOCK_BEDS],
+        "posts": [spot(*place) for place in PADDOCK_POSTS],
+        "bollards": [spot(*place) for place in PADDOCK_BOLLARDS],
+        "benches": [spot(*place) for place in PADDOCK_BENCHES],
+        "plants": [spot(*place) for place in PADDOCK_PLANTS],
+        "hall": flat(frame_points(osm, osm.shapes[TERRACE_HALL])[:-1]),
+    }
+
+
+def landmarks(osm, track):
     def ring(way_id, scale=1.0):
         points = frame_points(osm, osm.shapes[way_id])[:-1]
         centre = points.mean(axis=0)
@@ -246,7 +322,13 @@ def landmarks(osm):
 
     return {
         "arena": {"ring": ring(ARENA, ARENA_SCALE), "height": ARENA_HEIGHT},
-        "tower": {"ring": ring(TOWER), "floors": TOWER_FLOORS},
+        "tower": {
+            "ring": ring(TOWER),
+            "plinth": list(TOWER_PLINTH),
+            "foot": flat(np.array(BANK_FOOT)),
+            "crest": flat(np.array(BANK_CREST)),
+        },
+        "canopies": canopies(osm, track),
     }
 
 
@@ -274,7 +356,7 @@ def main():
     venue_path = root / "venue.json"
     venue = json.loads(venue_path.read_text())
     venue["buildings"] = scenery(osm, track)
-    venue["landmarks"] = landmarks(osm)
+    venue["landmarks"] = landmarks(osm, track)
     venue["service"] = service(osm, track, venue)
     venue["lots"] = lots(osm, track)
     venue["roads"] = roads(osm, track)

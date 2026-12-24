@@ -16,6 +16,7 @@ import {
   type StreetTrack,
   streetParts,
 } from "../../apps/client/src/game/street-layout.ts";
+import { monzaParts } from "../../apps/client/src/game/monza-layout.ts";
 import { oasisParts } from "../../apps/client/src/game/oasis-layout.ts";
 import type { OasisVenue } from "../../apps/client/src/game/oasis-site.ts";
 import type { GarageCar } from "../../apps/client/src/game/street-pit.ts";
@@ -157,10 +158,17 @@ function pits(): Pit[] {
     null,
     read("pearl-oasis", "venue.json") as OasisVenue,
   );
+  const monzaTrack = read("monza", "track.json") as StreetTrack;
+  const monza = monzaParts(
+    monzaTrack,
+    null,
+    read("monza", "venue.json") as DesertVenue,
+  );
   return [
     { name: "neon boulevard", track: neonTrack, ...neon },
     { name: "dune bay", track: duneTrack, ...dune },
     { name: "pearl oasis", track: oasisTrack, ...oasis },
+    { name: "monza", track: monzaTrack, ...monza },
   ];
 }
 

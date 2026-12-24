@@ -16,7 +16,8 @@ import {
   trainingParts,
 } from "./training-layout.ts";
 
-const shadowCasters = /^(wall|gantry)/;
+const shadowCasters =
+  /^(wall|gantry|stand (?:columns|steelwork|concrete|roof))/;
 const toneRows = 512;
 const toneColumns = 8;
 const toneBase = 0.26;
@@ -178,7 +179,7 @@ export function sources(
   };
 }
 
-export function meshOf(part: Part, material: THREE.Material): THREE.Mesh {
+export function geometryOf(part: Part): THREE.BufferGeometry {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute(
     "position",
@@ -194,7 +195,11 @@ export function meshOf(part: Part, material: THREE.Material): THREE.Mesh {
   geometry.setIndex(new THREE.BufferAttribute(part.index, 1));
   geometry.computeBoundingSphere();
   if (part.kerb) geometry.userData["kerb"] = part.kerb;
-  const mesh = new THREE.Mesh(geometry, material);
+  return geometry;
+}
+
+export function meshOf(part: Part, material: THREE.Material): THREE.Mesh {
+  const mesh = new THREE.Mesh(geometryOf(part), material);
   mesh.name = part.name.replaceAll(" ", "_");
   mesh.receiveShadow = true;
   mesh.castShadow = shadowCasters.test(part.name);

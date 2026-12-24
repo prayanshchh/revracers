@@ -10,24 +10,33 @@ import { Vector3 } from "three";
 import type { Builder } from "./training-layout.ts";
 
 const { storeys: level } = plan;
+const row = 256;
 const tiles = {
-  fascia: 0,
-  partner: 1,
-  event: 2,
-  timing: 3,
-  laneBlue: 4,
-  laneGreen: 5,
-  clock: 6,
-  speed: 7,
-};
+  fascia: [0, 1],
+  standPartner: [1, 1],
+  event: [2, 1],
+  timing: [3, 1],
+  laneBlue: [4, 1],
+  laneGreen: [5, 1],
+  clock: [6, 1],
+  speed: [7, 1],
+  standEvent: [8, 1],
+  coreEvent: [9, 2],
+  corePartner: [11, 2],
+} as const;
 type Graphic = keyof typeof tiles;
+export const printSheet = 13 * row;
+
+export function printRows(tile: Graphic) {
+  const [first, rows] = tiles[tile];
+  return { top: first * row, rows };
+}
 
 export function graphicUv(tile: Graphic, u: number, v: number): number[] {
   const padding = 2;
-  return [
-    u,
-    1 - ((tiles[tile] + 1) * 256 - padding - v * (256 - 2 * padding)) / 2048,
-  ];
+  const [first, rows] = tiles[tile];
+  const foot = (first + rows) * row - padding;
+  return [u, 1 - (foot - v * (rows * row - 2 * padding)) / printSheet];
 }
 
 export function graphicFace(
@@ -108,7 +117,7 @@ export function coreSigns(
     const span: [number, number] = [core.u0 + 0.54, core.u1 - 0.54];
     const height: [number, number] = [level.fascia + 0.25, level.core - 0.8];
     block.box(span, [-0.63, -0.49], height, "steel", kinds.metal);
-    print(signs, span, height, -0.64, "partner");
+    print(signs, span, height, -0.64, "corePartner");
   }
   if (core.end) return;
 
@@ -121,7 +130,7 @@ export function coreSigns(
     [span[0] + 0.08, span[1] - 0.08],
     [base + 0.08, top - 0.08],
     0.5,
-    index % 2 === 0 ? "event" : "timing",
+    index % 2 === 0 ? "coreEvent" : "timing",
   );
   for (const u of [centre - 2.9, centre + 2.9]) {
     block.beam(

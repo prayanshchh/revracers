@@ -1,4 +1,6 @@
+import { emptyStructure, planted, type Structure } from "./stand-footing.ts";
 import { box, type Builder } from "./training-layout.ts";
+import { drawnGround } from "./oasis-terrain.ts";
 
 export type Vec = [number, number, number];
 
@@ -61,6 +63,7 @@ export class Kit {
   constructor(
     readonly mesh: Builder,
     readonly haze?: Builder,
+    readonly structure: Structure = emptyStructure("sand"),
   ) {}
 
   glow(point: Vec, radius: number, strength: number, temperature: number) {
@@ -188,6 +191,7 @@ export class Kit {
 }
 
 export interface Site2 {
+  ground?: (x: number, z: number) => number;
   origin: Vec;
   along: [number, number];
   back: [number, number];
@@ -199,6 +203,41 @@ export function local(frame: Site2, a: number, d: number, h: number): Vec {
     frame.origin[1] + h,
     frame.origin[2] + frame.along[1] * a + frame.back[1] * d,
   ];
+}
+
+export function pier(
+  kit: Kit,
+  frame: Site2,
+  a: number,
+  d: number,
+  top: number,
+  size: number,
+  finish: "cast" | "painted" | "zinc",
+) {
+  const cast = finish === "cast";
+  const at = (along: number, out: number, h: number) =>
+    local(frame, a + along, d + out, h);
+  const grade = (along: number, out: number) => {
+    const [x, y, z] = at(along, out, 0);
+    return (frame.ground ? drawnGround(x, z) : y) - y;
+  };
+  if (top < grade(0, 0) + 0.6) return;
+  planted(
+    kit.structure,
+    {
+      along: [frame.along[0], 0, frame.along[1]],
+      out: [frame.back[0], 0, frame.back[1]],
+      at,
+      grade,
+    },
+    {
+      size: [size, size],
+      top,
+      cast,
+      main: size > 0.3,
+      painted: finish === "painted",
+    },
+  );
 }
 
 export function hash(n: number): number {

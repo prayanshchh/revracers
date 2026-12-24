@@ -1,3 +1,4 @@
+import { structureParts } from "./stand-footing.ts";
 import {
   type Part,
   place,
@@ -377,6 +378,7 @@ export function standPieces(parts: StandParts): { part: Part; look: string }[] {
       part: parts.roof.part("stand canopy", "track stand canopy"),
       look: "roof",
     },
+    ...structureParts(parts).map((part) => ({ part, look: part.material })),
     { part: parts.sign.part("stand signs", "track stand signs"), look: "sign" },
     {
       part: parts.red.part("stand cladding", "track stand cladding"),

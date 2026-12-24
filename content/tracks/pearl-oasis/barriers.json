@@ -61,7 +61,7 @@
       "design": "courier yellow"
     },
     {
-      "at": [-4.1, 706.7],
+      "at": [-26.6, 657.6],
       "side": "right",
       "design": "flag navy"
     },
@@ -233,6 +233,16 @@
     {
       "at": [47.2, 698.5],
       "side": "right",
+      "design": "flag navy"
+    },
+    {
+      "at": [26.3, 710.3],
+      "side": "right",
+      "design": "courier yellow"
+    },
+    {
+      "at": [-8.7, 697.8],
+      "side": "right",
       "design": "courier yellow"
     }
   ],
@@ -368,7 +378,7 @@
       "side": "left"
     },
     {
-      "at": [247.1, 80.3],
+      "at": [248.9, 94.2],
       "side": "left"
     },
     {
@@ -380,7 +390,7 @@
       "side": "right"
     },
     {
-      "at": [663.7, 350.8],
+      "at": [655.9, 356.9],
       "side": "left"
     },
     {

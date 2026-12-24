@@ -42,7 +42,7 @@ function arches(
     );
     if (k === bays) break;
     m.curve(
-      9,
+      13,
       (t) =>
         at(
           x + pitch * (0.5 - 0.5 * Math.cos(Math.PI * t)),

@@ -2,6 +2,7 @@ import * as THREE from "three/webgpu";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { float, smoothstep, uv, vec3 } from "three/tsl";
 import { carMaterials, carTextures } from "./carpaint.ts";
+import { bakeWear, dirtyCars } from "./car-wear.ts";
 import { DriverArms } from "./driver-arms.ts";
 import { carLamps, fitLamps, PastLamps, setLamps } from "./lamps.ts";
 import {
@@ -382,6 +383,7 @@ export class GltfCar {
     signal?: AbortSignal,
   ): Promise<GltfCar> {
     const lite = use === "school";
+    bakeWear(renderer);
     const car = new GltfCar();
     const anisotropy = renderer.getMaxAnisotropy();
     const [gltf, lod] = await carModels(team, use);
@@ -802,6 +804,10 @@ export class GltfCar {
 
   update(frame: Float64Array): void {
     this.pose(frame);
+    dirtyCars(
+      (frame[frameIndex.laps] ?? 0) - 1,
+      frame[frameIndex.curLapTime] ?? 0,
+    );
     this.updateDash(frame);
     this.updateRear(frame);
   }

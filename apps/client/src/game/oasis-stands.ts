@@ -1,3 +1,5 @@
+import { hungPart } from "./hung-print.ts";
+import { structureParts } from "./stand-footing.ts";
 import plan from "../../../../content/tracks/pearl-oasis/stands.json";
 import { arcade, mainEnds } from "./oasis-stands-ends.ts";
 import { fanDressing, stewards } from "./oasis-stands-fans.ts";
@@ -51,11 +53,15 @@ export function oasisStandParts(site: OasisSite): Part[] {
   const print = new Builder(1);
   fanDressing(chairs, main, light, print);
   return [
-    print.part("oasis stand banners", "track oasis pit print"),
+    hungPart(print.part("oasis stand banners", "track oasis pit print"), {
+      sheet: 0.5,
+      cloth: true,
+    }),
     bulbs.part("oasis stand lighting", "track oasis light haze"),
     displays.part("grandstand displays", "track oasis venue display"),
     kit.mesh.part("grandstands", "track oasis stands"),
     chairs.mesh.part("grandstand seats", "track oasis stands"),
+    ...structureParts(kit.structure),
   ];
 }
 

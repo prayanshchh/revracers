@@ -1,3 +1,4 @@
+import { hungWall, loosePart } from "./hung-print.ts";
 import {
   box,
   Builder,
@@ -20,7 +21,13 @@ import {
   up,
   wrap,
 } from "./training-layout.ts";
+import { wallBlocks } from "./barrier-blocks.ts";
+import { type DriftLook, drifts, footDrift } from "./barrier-drift.ts";
+import { marksOf, type WallSpot } from "./barrier-kit.ts";
+import { cageFence, newCage } from "./cage-fence.ts";
+import { type Ground, pavementHeight } from "./street-roads.ts";
 import { streetKerbs } from "./kerb-shape.ts";
+import type { BarrierLine, OpenCorner } from "./open-corner.ts";
 import {
   boxCentres,
   type CrewSpot,
@@ -31,7 +38,7 @@ import {
   startBanner,
   brakingBoards,
   crosswalks,
-  lightingTrusses,
+  lightingRig,
   onRig,
   roadDashesAt,
 } from "./street-fixtures.ts";
@@ -46,6 +53,8 @@ import {
   wrapV,
 } from "./trackside-plan.ts";
 import type { Zone as Plot } from "./trackside-props.ts";
+import { lampKit, lampParts, lampPost } from "./lamp-kit.ts";
+import type { RigBay } from "./street-rig-plan.ts";
 import { flagParts, terraceParts, terraceZones } from "./trackside-terrace.ts";
 
 interface StreetPit {
@@ -67,15 +76,17 @@ export interface StreetTrack extends TrainingTrack {
   pitLane: StreetPit;
   props?: TrackProp[];
   turns?: { number: number; distance: number; side: string }[];
+  openCorners?: OpenCorner[];
 }
 
-interface Run {
+export interface Run {
   sign: number;
   from: number;
   to: number;
   closed: boolean;
   backed: boolean;
   lateral: (station: Station) => number;
+  line?: BarrierLine;
 }
 
 export interface StreetPole {
@@ -83,31 +94,30 @@ export interface StreetPole {
   head: number[];
   aim: number[];
   arm: number[];
+  bay?: RigBay;
 }
 
 const barrierHeight = 1.1;
 const barrierThickness = 0.6;
 const wrapLength = barrierHeight * wrapAspect;
+const wordStretch = 0.02;
+const wallStretch = 0.009;
+const sharpTurn = Math.cos((25 * Math.PI) / 180);
+const turnReach = 1.5;
 const crossingBoards = ["boulevard tag", "boulevard prix", "aurenne"];
 const fenceInset = 0.22;
 const fenceKnee = 3.9;
 const fenceTop = 4.5;
 const fenceLean = 0.55;
-const fenceTile = 0.24;
 const postSpacing = 4;
-const postSize = 0.16;
-const railSize = 0.05;
+const streetClimate = { rust: 0.3, damp: 0.12, drift: drifts.street };
 const poleSpacing = 30;
 const poleSetback = 2.2;
 const poleHeight = 12.4;
 const poleArm = 2.6;
-const poleSize = 0.22;
-const headLength = 1.5;
-const headWidth = 0.55;
-const headDepth = 0.18;
-const cableHeights = [1.9, 2.7, 3.5];
-const cableSize = 0.035;
-const lampInset = 0.06;
+const poleGirth = 1.45;
+const headScale = 2.1;
+const cableRises = [0.32, 0.84, 1.36, 1.88, 2.4];
 const runoffTile = 2;
 const runoffColumns = 4;
 const laneWidth = 3.6;
@@ -182,17 +192,6 @@ export function spanRows(
   });
 }
 
-function runRows(list: Station[], length: number, run: Run): Station[] {
-  if (run.closed) return closedRows(list, length);
-  return spanRows(
-    list,
-    length,
-    run.from,
-    runSpan(run, length),
-    length / list.length,
-  );
-}
-
 function laneDashes(list: Station[], track: TrainingTrack): Part {
   const builder = new Builder(1);
   for (let s = lanesFrom; s < lanesTo; s += laneDash + laneGap) {
@@ -242,16 +241,23 @@ function runoff(list: Station[], track: StreetTrack): Part {
 interface Zone {
   from: number;
   to: number;
-  row: number;
-  start: number;
+  name: string;
 }
+
+interface PrintRow {
+  station: Station;
+  s: number;
+}
+
+type WordsOn = (board: string) => number;
+
+const pairedWords: WordsOn = () => 2;
 
 function wrapZones(length: number, side: number, spans: BoardSpan[]): Zone[] {
   return spans.map((span, index) => ({
     from: span.from,
     to: spans[index + 1]?.from ?? length,
-    row: boardRow(side > 0 ? span.left : span.right),
-    start: span.from,
+    name: side > 0 ? span.left : span.right,
   }));
 }
 
@@ -263,9 +269,7 @@ function runZones(run: Run, length: number, boards: BoardSpan[]): Zone[] {
     zones.flatMap((zone) => {
       const from = Math.max(zone.from + offset, run.from);
       const end = Math.min(zone.to + offset, to);
-      return end - from > 1
-        ? [{ from, to: end, row: zone.row, start: zone.start + offset }]
-        : [];
+      return end - from > 1 ? [{ from, to: end, name: zone.name }] : [];
     }),
   );
 }
@@ -274,18 +278,106 @@ function zoneRows(
   list: Station[],
   length: number,
   zone: Zone,
-): { station: Station; s: number }[] {
+  line?: BarrierLine,
+): PrintRow[] {
   const n = list.length;
   const spacing = length / n;
   const count = Math.max(2, Math.round((zone.to - zone.from) / spacing) + 1);
   return Array.from({ length: count }, (_, k) => {
     const s = zone.from + ((zone.to - zone.from) * k) / (count - 1);
-    return { station: stationAt(list, length, s), s };
+    const station = stationAt(list, length, s);
+    return { station: line?.at(station) ?? station, s };
   });
 }
 
-function panelU(zone: Zone, distance: number, sign: number): number {
-  return (sign > 0 ? distance - zone.start : zone.to - distance) / wrapLength;
+function joinedRows(
+  list: Station[],
+  length: number,
+  zones: Zone[],
+  line?: BarrierLine,
+): PrintRow[] {
+  return zones.flatMap((zone, i) =>
+    zoneRows(list, length, zone, line).slice(i > 0 ? 1 : 0),
+  );
+}
+
+function byBoard(zones: Zone[]): { name: string; zones: Zone[] }[] {
+  const groups: { name: string; zones: Zone[] }[] = [];
+  for (const zone of zones) {
+    const group = groups.at(-1);
+    if (group?.name === zone.name && group.zones.at(-1)?.to === zone.from)
+      group.zones.push(zone);
+    else groups.push({ name: zone.name, zones: [zone] });
+  }
+  return groups;
+}
+
+export function straights<T>(rows: T[], footOf: (row: T) => number[]): T[][] {
+  const ends = [0];
+  let mark = 0;
+  let recent: { to: number; ax: number; az: number }[] = [];
+  rows.slice(1).forEach((row, k) => {
+    const [dx, , dz] = minus(
+      vec3Of(footOf(row)),
+      vec3Of(footOf(rows[k] ?? row)),
+    );
+    const size = Math.hypot(dx, dz);
+    if (size < 0.01) return;
+    const [ax, az] = [dx / size, dz / size];
+    recent = recent.filter(({ to }) => mark - to < turnReach);
+    if (recent.some((last) => last.ax * ax + last.az * az < sharpTurn)) {
+      ends.push(k);
+      recent = [];
+    }
+    mark += size;
+    recent.push({ to: mark, ax, az });
+  });
+  return ends.map((from, i) => rows.slice(from, (ends[i + 1] ?? Infinity) + 1));
+}
+
+export function wordFit(
+  total: number,
+  word: number,
+  stretch = wordStretch,
+): [number, number] {
+  const fitted = total / Math.max(1, Math.round(total / word));
+  return Math.abs(fitted / word - 1) <= stretch
+    ? [0, fitted]
+    : [total % word, word];
+}
+
+function panelU(feet: number[][], sign: number, words: number): number[] {
+  const marks = marksOf(feet);
+  const total = marks[marks.length - 1] ?? 0;
+  const [plain, word] = words
+    ? wordFit(total, wrapLength / words, wallStretch)
+    : [0, wrapLength];
+  return marks.map(
+    (mark) =>
+      ((sign > 0 ? mark : total - mark) - plain) / (word * (words || 1)),
+  );
+}
+
+function printPiece(
+  builder: Builder,
+  piece: PrintRow[],
+  footOf: (row: PrintRow) => number[],
+  facing: number,
+  [board, words]: [string, number],
+): void {
+  const first = builder.count;
+  const feet = piece.map(footOf);
+  const print = panelU(feet, facing, words);
+  piece.forEach(({ station, s }, k) => {
+    const [x = 0, y = 0, z = 0] = feet[k] ?? [];
+    const normal = [-station.lx * facing, 0, -station.lz * facing];
+    for (const height of [0, barrierHeight])
+      builder.vertex([x, y + height, z], normal, [
+        [print[k] ?? 0, wrapV(boardRow(board), height / barrierHeight)],
+        [s, height],
+      ]);
+  });
+  builder.grid(piece.length, 2, first, facing < 0);
 }
 
 export function barrierFaces(
@@ -294,25 +386,23 @@ export function barrierFaces(
   runs: Run[],
   boards: BoardSpan[],
   material = "track wall wraps",
+  wordsOn = pairedWords,
 ): Part {
   const builder = new Builder(2);
   for (const run of runs)
     for (const back of run.backed ? [false, true] : [false]) {
       const facing = back ? -run.sign : run.sign;
-      for (const zone of runZones(run, track.length, boards)) {
-        const first = builder.count;
-        const rows = zoneRows(list, track.length, zone);
-        for (const { station, s } of rows) {
-          const wall = run.lateral(station) + (back ? barrierThickness : 0);
-          const normal = [-station.lx * facing, 0, -station.lz * facing];
-          const u = panelU(zone, s, facing);
-          for (const height of [0, barrierHeight])
-            builder.vertex(place(station, run.sign * wall, height), normal, [
-              [u, wrapV(zone.row, height / barrierHeight)],
-              [s, height],
-            ]);
-        }
-        builder.grid(rows.length, 2, first, facing < 0);
+      const footOf = ({ station }: PrintRow) =>
+        place(
+          station,
+          run.sign * (run.lateral(station) + (back ? barrierThickness : 0)),
+          0,
+        );
+      const groups = byBoard(runZones(run, track.length, boards));
+      for (const { name, zones } of groups) {
+        const rows = joinedRows(list, track.length, zones, run.line);
+        for (const piece of straights(rows, footOf))
+          printPiece(builder, piece, footOf, facing, [name, wordsOn(name)]);
       }
     }
   return builder.part("wall wraps", material);
@@ -334,103 +424,100 @@ export function facing(
   builder.quad(first, first + 1, first + 2, first + 3);
 }
 
-function runEnds(builder: Builder, rows: Station[], run: Run): void {
-  const ends = [
-    { station: rows[0], ahead: -1 },
-    { station: rows[rows.length - 1], ahead: 1 },
-  ];
-  for (const { station, ahead } of ends) {
-    if (!station) continue;
-    const wall = run.lateral(station);
-    const forward = [-station.lz * ahead, 0, station.lx * ahead];
-    const near = run.sign * wall;
-    const far = run.sign * (wall + barrierThickness);
-    facing(
-      builder,
-      [
-        place(station, near, 0),
-        place(station, far, 0),
-        place(station, far, barrierHeight),
-        place(station, near, barrierHeight),
-      ],
-      forward,
-    );
-  }
+function printRows(
+  list: Station[],
+  length: number,
+  run: Run,
+  boards: BoardSpan[],
+): Station[] {
+  const zones = runZones(run, length, boards);
+  return joinedRows(list, length, zones, run.line).map(
+    ({ station }) => station,
+  );
+}
+
+export function runPath(
+  list: Station[],
+  length: number,
+  run: Run,
+  inset: number,
+  rise: number,
+  boards: BoardSpan[],
+): WallSpot[] {
+  return printRows(list, length, run, boards).map((station) => ({
+    foot: place(station, run.sign * (run.lateral(station) + inset), rise),
+    out: [station.lx * run.sign, 0, station.lz * run.sign],
+  }));
+}
+
+export interface Climate {
+  rust: number;
+  damp: number;
+  drift: DriftLook;
 }
 
 export function barrierBody(
   list: Station[],
   track: TrainingTrack,
   runs: Run[],
-): Part {
-  const builder = new Builder(1);
+  climate: Climate,
+  boards: BoardSpan[],
+): Part[] {
+  const blocks = new Builder(3);
+  const soil = new Builder(3);
   for (const run of runs) {
-    const { sign } = run;
-    const rows = runRows(list, track.length, run);
-    if (!run.closed) runEnds(builder, rows, run);
-    const faces = [
-      {
-        from: 0,
-        to: barrierThickness,
-        low: barrierHeight,
-        high: barrierHeight,
-        n: 0,
-      },
-      {
-        from: barrierThickness,
-        to: barrierThickness,
-        low: barrierHeight,
-        high: 0,
-        n: 1,
-      },
-    ];
-    for (const face of run.backed ? faces.slice(0, 1) : faces) {
-      const first = builder.count;
-      for (const station of rows) {
-        const wall = run.lateral(station);
-        const normal =
-          face.n === 0 ? up : [station.lx * sign, 0, station.lz * sign];
-        for (const [distance, height] of [
-          [wall + face.from, face.low],
-          [wall + face.to, face.high],
-        ] as const)
-          builder.vertex(place(station, sign * distance, height), normal, [
-            [station.s / 2, (distance - wall + height) / 2],
-          ]);
-      }
-      builder.grid(rows.length, 2, first, sign < 0);
-    }
+    const path = runPath(list, track.length, run, 0, 0, boards);
+    wallBlocks(blocks, path, {
+      thick: barrierThickness,
+      high: barrierHeight,
+      back: !run.backed,
+      climate: climate.damp,
+    });
+    footDrift(soil, path, climate.drift);
   }
-  return builder.part("wall concrete", "track wall concrete");
+  return [
+    blocks.part("wall concrete", "track wall concrete"),
+    soil.part("barrier soil", "track barrier soil"),
+  ];
 }
 
-export function fenceMesh(
+const cageProfile: [number, number][] = [
+  [0, 0],
+  [0, fenceKnee - barrierHeight],
+  [-fenceLean, fenceTop - barrierHeight],
+];
+
+export function cageParts(
   list: Station[],
   track: TrainingTrack,
   runs: Run[],
-): Part {
-  const builder = new Builder(1);
-  const slant = Math.hypot(fenceLean, fenceTop - fenceKnee);
+  rust: number,
+  boards: BoardSpan[],
+): Part[] {
+  const cage = newCage();
   for (const run of runs) {
-    const { sign } = run;
-    const rows = runRows(list, track.length, run);
-    const first = builder.count;
-    for (const station of rows) {
-      const wall = run.lateral(station) + fenceInset;
-      const normal = [-station.lx * sign, 0, -station.lz * sign];
-      const points: [number, number, number][] = [
-        [wall, barrierHeight, barrierHeight / fenceTile],
-        [wall, fenceKnee, fenceKnee / fenceTile],
-        [wall - fenceLean, fenceTop, (fenceKnee + slant) / fenceTile],
-      ];
-      for (const [distance, height, v] of points)
-        builder.vertex(place(station, sign * distance, height), normal, [
-          [station.s / fenceTile, v],
-        ]);
-    }
-    builder.grid(rows.length, 3, first, sign < 0);
+    const path = runPath(
+      list,
+      track.length,
+      run,
+      fenceInset,
+      barrierHeight,
+      boards,
+    );
+    const shape = {
+      profile: cageProfile,
+      cables: cableRises,
+      every: postSpacing,
+      drop: 0,
+      rust,
+      closed: run.closed,
+    };
+    cageFence(path, shape, cage);
   }
-  return builder.part("debris fence", "track mesh fence");
+  return [
+    cage.mesh.part("debris fence", "track mesh fence"),
+    cage.steel.part("fence steel", "track fence steel"),
+  ];
 }
 
 type Vec3 = [number, number, number];
@@ -475,77 +562,6 @@ export function beam(
   box(builder, centre, [size / 2, length / 2, size / 2], [side, axis, other]);
 }
 
-function fenceUpright(builder: Builder, station: Station, side: number) {
-  const across = [station.lx, 0, station.lz];
-  const axes = [across, up, [-station.lz, 0, station.lx]];
-  const at = (rise: number, offset = 0) => place(station, side + offset, rise);
-  const centre = (barrierHeight + fenceKnee) / 2;
-  const height = (fenceKnee - barrierHeight) / 2;
-  box(builder, at(barrierHeight + 0.024), [0.18, 0.024, 0.166], axes);
-  box(builder, at(centre), [0.073, height, 0.017], axes);
-  for (const edge of [-1, 1])
-    box(builder, at(centre, edge * 0.078), [0.012, height, 0.072], axes);
-  for (const rise of [1.9, 3.5])
-    box(builder, at(rise), [0.103, 0.043, 0.095], axes);
-}
-
-export function fencePosts(
-  list: Station[],
-  track: TrainingTrack,
-  runs: Run[],
-): Part {
-  const builder = new Builder(1);
-  for (const run of runs) {
-    const { sign } = run;
-    const span = runSpan(run, track.length);
-    const count = Math.max(1, Math.round(span / postSpacing));
-    let previousTip: number[] | null = null;
-    let firstTip: number[] | null = null;
-    for (let k = 0; k < count + (run.closed ? 0 : 1); k++) {
-      const station = stationAt(
-        list,
-        track.length,
-        run.from + (k * span) / count,
-      );
-      const wall = run.lateral(station) + fenceInset;
-      fenceUpright(builder, station, sign * wall);
-      const knee = place(station, sign * wall, fenceKnee);
-      const tip = place(station, sign * (wall - fenceLean), fenceTop);
-
-      beam(builder, knee, tip, postSize);
-      if (previousTip) beam(builder, previousTip, tip, railSize);
-      previousTip = tip;
-      firstTip ??= tip;
-    }
-    if (run.closed && previousTip && firstTip)
-      beam(builder, previousTip, firstTip, railSize);
-    cables(builder, list, track, run);
-  }
-  return builder.part("fence steel", "track fence steel");
-}
-
-function cables(
-  builder: Builder,
-  list: Station[],
-  track: TrainingTrack,
-  run: Run,
-): void {
-  const { sign } = run;
-  const rows = runRows(list, track.length, run).filter(
-    (_, i, all) => i % 4 === 0 || i === all.length - 1,
-  );
-  for (const height of cableHeights) {
-    const first = builder.count;
-    for (const station of rows) {
-      const wall = run.lateral(station) + fenceInset - 0.03;
-      const normal = [-station.lx * sign, 0, -station.lz * sign];
-      for (const h of [height - cableSize / 2, height + cableSize / 2])
-        builder.vertex(place(station, sign * wall, h), normal, [[0, 0]]);
-    }
-    builder.grid(rows.length, 2, first, sign < 0);
-  }
-}
-
 function poleLateral(
   station: Station,
   sign: number,
@@ -583,83 +599,27 @@ function streetPoles(list: Station[], track: StreetTrack): StreetPole[] {
   return poles;
 }
 
-function lightColumn(builder: Builder, pole: StreetPole) {
-  const lift = (p: number[], by: number) =>
-    p.map((v, i) => (i === 1 ? v + by : v));
-  const base = lift(pole.base, -2);
-  beam(builder, base, pole.arm, poleSize);
-  beam(builder, base, lift(pole.base, 0.74), 0.37);
-  beam(builder, lift(pole.base, 0.71), lift(pole.base, 0.82), 0.42);
-  beam(builder, lift(pole.arm, -0.29), lift(pole.arm, 0.1), 0.3);
-  beam(builder, pole.arm, pole.head, poleSize * 0.55);
-  const brace = pole.arm.map((v, i) => v * 0.4 + (pole.head[i] ?? v) * 0.6);
-  beam(builder, lift(pole.arm, -1.18), brace, 0.086);
-}
-
-function lampCasing(builder: Builder, pole: StreetPole) {
-  const head = vec3Of(pole.head),
-    arm = vec3Of(pole.arm);
-  const across = unit([head[0] - arm[0], 0, head[2] - arm[2]]);
-  const along: Vec3 = [-across[2], 0, across[0]];
-  for (const offset of [-0.58, -0.24, 0.24, 0.58]) {
-    const fin = head.map(
-      (v, i) => v + offset * (along[i] ?? 0) + 0.117 * (up[i] ?? 0),
-    );
-    box(builder, fin, [headWidth * 0.47, 0.053, 0.025], [across, up, along]);
-  }
-  box(
-    builder,
-    head,
-    [headWidth / 2, headDepth / 2, headLength / 2],
-    [across, up, along],
-  );
-}
-
 function streetLighting(list: Station[], track: StreetTrack) {
   const poles = streetPoles(list, track);
-  const builder = new Builder(1);
-  for (const pole of poles) lightColumn(builder, pole);
-  lightingTrusses(list, track.length, poles, builder);
-  for (const pole of poles) lampCasing(builder, pole);
-  return { poles, steel: builder.part("pole steel", "track pole steel") };
-}
-
-const lampCorners = [
-  [-1, -1],
-  [1, -1],
-  [1, 1],
-  [-1, 1],
-] as const;
-
-function lampFace(builder: Builder, head: Vec3, arm: Vec3): void {
-  const dx = head[0] - arm[0];
-  const dz = head[2] - arm[2];
-  const l = Math.hypot(dx, dz) || 1;
-  const across: Vec3 = [dx / l, 0, dz / l];
-  const along: Vec3 = [-across[2], 0, across[0]];
-  const y = head[1] - headDepth / 2 - 0.01;
-  const first = builder.count;
-  for (const [a, b] of lampCorners) {
-    const wide = a * (headWidth / 2 - lampInset);
-    const long = b * (headLength / 2 - lampInset);
-    builder.vertex(
-      [
-        head[0] + across[0] * wide + along[0] * long,
-        y,
-        head[2] + across[2] * wide + along[2] * long,
-      ],
-      [0, -1, 0],
-      [[(a + 1) / 2, (b + 1) / 2]],
-    );
+  const rig = lightingRig(list, track.length);
+  const kit = lampKit("street");
+  for (const { base, head } of poles) {
+    const [x = 0, y = 0, z = 0] = base;
+    const [tx = 0, ty = 0, tz = 0] = head;
+    lampPost(kit, {
+      foot: [x, z],
+      tips: [[tx, tz]],
+      base: y,
+      height: ty - y,
+      girth: poleGirth,
+      head: headScale,
+      steady: true,
+    });
   }
-  builder.quad(first, first + 3, first + 2, first + 1);
-}
-
-function poleLamps(poles: StreetPole[]): Part {
-  const builder = new Builder(1);
-  for (const pole of poles)
-    lampFace(builder, vec3Of(pole.head), vec3Of(pole.arm));
-  return builder.part("pole lamps", "track pole lamps");
+  return {
+    poles: [...poles, ...rig],
+    posts: lampParts(kit, "street lamp", "track pole lamps"),
+  };
 }
 
 function overheads(
@@ -678,7 +638,7 @@ function overheads(
   ]);
   return [
     built.steel.part("overhead steel", "track gantry steel"),
-    built.faces.part("banner wraps", "track wall wraps"),
+    built.faces.part("banner wraps", "track aged wraps"),
     built.deck.part("overhead deck", "track stand concrete"),
   ];
 }
@@ -763,7 +723,7 @@ function hospitality(list: Station[], length: number): Part[] {
     built.frame.part("terrace frame", "track pole steel"),
     built.roof.part("terrace roof", "track stand roof"),
     built.glow.part("terrace lights", "track stand lights"),
-    flags.cloth.part("flag cloth", "track wall wraps"),
+    loosePart(flags.cloth.part("flag cloth", "track wall wraps")),
     flags.poles.part("flag poles", "track pole steel"),
   ];
 }
@@ -773,6 +733,7 @@ export function streetParts(
   line: LinePath | null,
   bridges: number[],
   venue: Venue,
+  terrain?: Ground,
 ): {
   parts: Part[];
   poles: StreetPole[];
@@ -783,7 +744,7 @@ export function streetParts(
   const side = venue.paddock
     ? { ...venue.paddock, wall: track.pitLane.pitWall }
     : null;
-  const { poles, steel } = streetLighting(list, track);
+  const { poles, posts } = streetLighting(list, track);
   const over = overheads(list, track, bridges);
   const runs = wallRuns(track);
   return {
@@ -795,19 +756,29 @@ export function streetParts(
       pitMarkings(list, track, true, false),
       ...kerbParts(list, track, streetKerbs),
       runoff(list, track),
-      barrierFaces(list, track, runs, dressing.boards, "track barrier print"),
-      barrierBody(list, track, runs),
-      fenceMesh(list, track, runs),
-      fencePosts(list, track, runs),
+      ...hungWall(
+        barrierFaces(list, track, runs, dressing.boards, "track barrier print"),
+        list,
+      ),
+      ...barrierBody(list, track, runs, streetClimate, dressing.boards),
+      ...cageParts(list, track, runs, streetClimate.rust, dressing.boards),
       brakingBoards(list, track.length, track.turns ?? []),
-      steel,
-      poleLamps(poles),
+      ...posts,
       ...over,
       gantry(list, track),
       startBanner(list, track),
       lamps(list, track),
       trackProps(list, track.length, track.props ?? []),
-      ...venueParts(list, track, venue, track.pitLane),
+      ...venueParts(
+        list,
+        track,
+        venue,
+        track.pitLane,
+        terrain
+          ? (st, d) =>
+              pavementHeight(terrain, st.x + d * st.lx, st.z + d * st.lz, st.y)
+          : null,
+      ),
       ...hospitality(list, track.length),
     ],
     poles,

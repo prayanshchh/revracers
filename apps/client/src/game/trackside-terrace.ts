@@ -1,3 +1,4 @@
+import { Vector3 } from "three";
 import {
   box,
   Builder,
@@ -8,7 +9,6 @@ import {
   wrap,
 } from "./training-layout.ts";
 import { beam, wallAt } from "./street-layout.ts";
-import { bannerPanel } from "./trackside-gantry.ts";
 import { boardRow, floorHeight, wrapV } from "./trackside-plan.ts";
 import type { Zone } from "./trackside-props.ts";
 
@@ -56,6 +56,8 @@ const flagLow = 2.3;
 const flagTall = 3.7;
 const flagWide = 0.95;
 const flagGap = 0.06;
+const flagRows = 14;
+const flagColumns = 5;
 const flagBoard = "revracers 26";
 const poleSize = 0.09;
 
@@ -266,6 +268,38 @@ export function terraceParts(
   return parts;
 }
 
+interface FlagFace {
+  spot: (far: number, rise: number) => number[];
+  normal: number[];
+  v: (far: number) => number;
+  flipped: boolean;
+}
+
+function flagFace(cloth: Builder, face: FlagFace): void {
+  const first = cloth.count;
+  const step = 0.02;
+  for (let r = 0; r <= flagRows; r++)
+    for (let c = 0; c <= flagColumns; c++) {
+      const far = c / flagColumns;
+      const rise = r / flagRows;
+      const [a, b, low, high] = [
+        face.spot(far - step, rise),
+        face.spot(far + step, rise),
+        face.spot(far, rise - step),
+        face.spot(far, rise + step),
+      ].map((point) => new Vector3().fromArray(point));
+      const normal = new Vector3().fromArray(face.normal);
+      if (a && b && low && high) {
+        const turned = b.sub(a).cross(high.sub(low)).normalize();
+        normal.copy(turned.multiplyScalar(Math.sign(turned.dot(normal)) || 1));
+      }
+      cloth.vertex(face.spot(far, rise), normal.toArray(), [
+        [rise * 0.5, face.v(far)],
+      ]);
+    }
+  cloth.grid(flagRows + 1, flagColumns + 1, first, face.flipped);
+}
+
 export function flagParts(
   list: Station[],
   length: number,
@@ -283,28 +317,30 @@ export function flagParts(
         place(station, run.side * (out + across), height);
       beam(poles, at(0, -0.3), at(0, flagPole), poleSize);
       const ahead = [-station.lz, 0, station.lx];
-      const edges = run.side > 0 ? [flagWide, flagGap] : [flagGap, flagWide];
-      const corners = [0, 1, 1, 0].map((far, k) => ({
-        across: edges[far] ?? 0,
-        rise: k < 2 ? 0 : 1,
-      }));
-      for (const side of [-1, 1]) {
-        const free = side * run.side < 0 ? 1 : 0;
-        bannerPanel(
-          cloth,
-          corners.map(({ across, rise }) =>
-            at(across, flagLow + rise * flagTall).map(
-              (value, axis) => value + (ahead[axis] ?? 0) * side * 0.02,
-            ),
-          ),
-          ahead.map((value) => value * side),
-          corners.map(({ across, rise }) => [
-            rise * 0.5,
-            wrapV(row, across === flagWide ? free : 1 - free),
-          ]),
-          side < 0,
+      const wind = 0.6 + 0.4 * Math.sin(station.s * 1.7);
+      const phase = station.s * 0.83;
+      const billow = (far: number, rise: number) =>
+        far *
+        wind *
+        (0.13 * Math.sin(phase + rise * 7 + far * 2.4) +
+          0.05 * Math.sin(phase * 2.3 - rise * 15 + far * 5));
+      const slump = (far: number, rise: number) =>
+        far * (1 - rise) * 0.05 * (1 + Math.sin(phase * 1.9));
+      const spot = (far: number, rise: number, lift: number) =>
+        at(
+          flagGap + (flagWide - flagGap) * far,
+          flagLow + rise * flagTall + slump(far, rise),
+        ).map(
+          (value, axis) =>
+            value + (ahead[axis] ?? 0) * (billow(far, rise) + lift),
         );
-      }
+      for (const side of [-1, 1])
+        flagFace(cloth, {
+          spot: (far, rise) => spot(far, rise, side * 0.012),
+          normal: ahead.map((value) => value * side),
+          v: (far) => wrapV(row, side * run.side < 0 ? far : 1 - far),
+          flipped: side * run.side > 0,
+        });
     }
   }
   return { cloth, poles };

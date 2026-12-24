@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { openCorners } from "./open-corners.mjs";
 
 const directory = process.argv[2] ?? "content/tracks/hill-country";
 const track = JSON.parse(
@@ -53,8 +54,8 @@ const sideSurface = track.sideSurface ?? "track-grass";
 const pitWallThin = 0.4;
 const pitDeckRamp = 20;
 const pitWallHeight = 1;
-const pitWallRamp = 30;
 const pit = track.pitLane;
+const pitWallRamp = pit?.ramp ?? 30;
 const pitSign = pit?.side === "right" ? -1 : 1;
 const pitShift = pit ? pitSign * (pit.pitWall - half) : 0;
 
@@ -166,6 +167,8 @@ const normals = points.map((_, i) => {
   const length = Math.hypot(b.x - a.x, b.y - a.y);
   return { x: -(b.y - a.y) / length, y: (b.x - a.x) / length };
 });
+const corners = openCorners(track);
+corners.standWalls(points, normals);
 points.forEach((p, i) => {
   const distance = i * spacing;
   p.shift = shiftAt(distance);
@@ -320,6 +323,8 @@ for (let i = 0; i < n; i++) {
       ribLeft: p0.ribLeft && p1.ribLeft,
       ribRight: p0.ribRight && p1.ribRight,
       shift: lerp(p0.shift, p1.shift, (s + e) / 2),
+      freeLeft: corners.free("left", i) && corners.free("left", i + 1),
+      freeRight: corners.free("right", i) && corners.free("right", i + 1),
       pitZone: p0.pitZone === p1.pitZone ? p0.pitZone : "mouth",
       pitThickness: lerp(p0.pitThickness, p1.pitThickness, (s + e) / 2),
     });
@@ -454,6 +459,7 @@ function sideOf(s, isLeft) {
     ? {
         kerb: s.kerbLeft,
         ribbed: s.ribLeft,
+        free: s.freeLeft,
         wallStart: s.wallLeftStart,
         wallEnd: s.wallLeftEnd,
         letter: "l",
@@ -463,6 +469,7 @@ function sideOf(s, isLeft) {
     : {
         kerb: s.kerbRight,
         ribbed: s.ribRight,
+        free: s.freeRight,
         wallStart: s.wallRightStart,
         wallEnd: s.wallRightEnd,
         letter: "r",
@@ -539,7 +546,7 @@ function side(name, s, isLeft) {
   return [
     `<section name="${name} Border">${border.xml}</section>`,
     `<section name="${name} Side">${num("start width", sideWidth(edge.wallStart), "m")}${num("end width", sideWidth(edge.wallEnd), "m")}${str("surface", surface)}</section>`,
-    `<section name="${name} Barrier">${num("width", 0.5, "m")}${num("height", 1, "m")}${str("surface", "barrier")}${str("style", "wall")}</section>`,
+    `<section name="${name} Barrier">${num("width", 0.5, "m")}${num("height", 1, "m")}${str("surface", "barrier")}${str("style", edge.free ? "no barrier" : "wall")}</section>`,
   ].join("");
 }
 
@@ -583,13 +590,21 @@ const body = segments
   .join("\n");
 
 function startingGrid() {
-  if (!track.gridRows) return "";
-  const [slot] = track.grid;
+  const [slot] = track.grid ?? [];
+  const pole =
+    slot && str("pole position side", slot.offset < 0 ? "right" : "left");
+  if (!track.gridRows)
+    return Math.abs(pitShift) > half
+      ? `
+<section name="Starting Grid">
+${pole}
+</section>`
+      : "";
   return `
 <section name="Starting Grid">
 ${num("rows", track.gridRows)}
 ${num("distance to start", track.length - slot.distance, "m")}
-${str("pole position side", slot.offset < 0 ? "right" : "left")}
+${pole}
 </section>`;
 }
 
@@ -602,7 +617,7 @@ const xml = `<?xml version="1.0" encoding="UTF-8"?>
 &default-surfaces;
 ${kerbSurfaces()}
 ${grassSurface()}${gravelSurface()}
-</section>${gravelSections()}${straightModeSection()}${sectorsSection()}
+</section>${gravelSections()}${corners.section(lapToEngine, num, str)}${straightModeSection()}${sectorsSection()}
 <section name="Header">
 ${str("name", track.name)}
 ${str("category", "circuit")}
@@ -638,7 +653,10 @@ ${body}
 writeFileSync(path.join(directory, `${track.id}.xml`), xml);
 
 function pitDistance(distance) {
-  if (track.id !== "neon-boulevard") return distance;
+  return track.id === "neon-boulevard" ? lapToEngine(distance) : distance;
+}
+
+function lapToEngine(distance) {
   const index = lapDistance(distance) / spacing;
   const i = Math.floor(index);
   return (

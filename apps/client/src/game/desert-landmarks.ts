@@ -17,12 +17,18 @@ import {
   sin,
   smoothstep,
   step,
-  time,
   uv,
   vec3,
 } from "three/tsl";
 import { Vector2 } from "three";
 import { ringOf } from "./desert-buildings.ts";
+import { lookoutMesh } from "./desert-lookout.ts";
+import type { LookoutSpot } from "./desert-lookout-plan.ts";
+import {
+  type PaddockCanopies,
+  paddockCanopies,
+} from "./desert-paddock-canopies.ts";
+import { weatherAt } from "./facade-life.ts";
 import { SkyLitMaterial } from "./sky-ambient.ts";
 import { cityGlow } from "./street-city.ts";
 import { Boxes } from "./street-landmarks.ts";
@@ -32,14 +38,10 @@ interface ArenaSpot {
   height: number;
 }
 
-interface TowerSpot {
-  ring: number[];
-  floors: number;
-}
-
 export interface DesertLandmarks {
   arena?: ArenaSpot;
-  tower?: TowerSpot;
+  tower?: LookoutSpot;
+  canopies?: PaddockCanopies;
 }
 
 type Node = THREE.Node<"float">;
@@ -55,23 +57,20 @@ const arenaDiamonds = 48;
 const arenaCrease = 0.9;
 const arenaRise = 5;
 const arenaLine = 0.019;
-const arenaGlow = 2.4;
-const arenaDot = 0.07;
-const arenaDotGrid = 4;
-const arenaDotGlow = 2.2;
-const arenaRibLow: [number, number, number] = [1, 0.043, 0.32];
-const arenaRibHigh: [number, number, number] = [0.93, 0.1, 0.78];
-const arenaDotPink: [number, number, number] = [1, 0.42, 0.85];
 const arenaValley = 0.22;
 const arenaValleyAt = 0.12;
 const arenaValleyWide = 0.24;
 const arenaCrownFrom = 0.84;
 const arenaCrownSink = 0.05;
-const arenaMagenta: [number, number, number] = [0.93, 0.046, 0.41];
 const arenaDeck = 1.09;
 const arenaFascia = 1.3;
-const arenaDeckGlow = 0.34;
-const arenaLipGlow = 2.4;
+const arenaFlood: [number, number, number] = [1, 0.75, 0.5];
+const arenaDark = 0.22;
+const arenaGraze = 0.085;
+const arenaRooms = 0.72;
+const arenaRoomGlow = 0.34;
+const arenaDeckGlow = 0.05;
+const arenaLipGlow = 0.3;
 const arenaColumnStep = 7;
 const plazaStone: [number, number, number] = [0.42, 0.34, 0.3];
 const plazaJoint: [number, number, number] = [0.3, 0.25, 0.22];
@@ -85,26 +84,9 @@ const gardenMedallionAt = 45;
 const gardenMedallionRadius = 10;
 const gardenGreen: [number, number, number] = [0.09, 0.16, 0.07];
 const gardenShrub: [number, number, number] = [0.045, 0.09, 0.04];
-const gardenLampGlow = 2.6;
+const gardenLampGlow = 1.1;
 const gardenSpill = 8;
 const plazaRows = 10;
-const towerSides = 120;
-const towerFloor = 4.4;
-const towerSlab = 0.75;
-const towerLobby = 5.5;
-const towerColumns = 5;
-const towerBranches = 3;
-const discRings = 14;
-const discDome = 0.7;
-const discDepth = 0.72;
-const discRibs = 48;
-const discSeam = 2.6;
-const discOculus = 2.2;
-const discFins = 180;
-const discLed = 1.05;
-const discBeams = 24;
-const discLightRing = 3;
-const discDownlight = 1.1;
 
 function resampled(ring: Vector2[], count: number): Vector2[] {
   const lengths = ring.map((p, i) =>
@@ -306,12 +288,6 @@ function shellGeometry(arena: Arena): THREE.BufferGeometry {
   return geometry;
 }
 
-function twinkle(cell: Node): Node {
-  const seed = fract(sin(cell.mul(78.233)).mul(43758.5453));
-  const pulse = sin(time.mul(seed.mul(1.7).add(0.4)).add(seed.mul(40)));
-  return step(0.55, seed).mul(pulse.mul(0.35).add(0.65));
-}
-
 function cellHash(cell: Node): Node {
   return fract(sin(cell.mul(12.9898)).mul(43758.5453));
 }
@@ -352,100 +328,41 @@ function arenaPanels() {
     cell,
     tone,
     glass,
-    spine,
     blue,
+    frames,
     glazingBars,
     finish: mix(surface, tint, frames),
   };
 }
 
-function lattice({ a, b, cell, spine }: ReturnType<typeof arenaPanels>): Node3 {
-  const u = uv().x;
-  const v = uv().y;
-  const crown = smoothstep(arenaCrownFrom - 0.04, arenaCrownFrom + 0.04, v);
-  const open = float(1).sub(crown);
-  const left = lines(a, arenaLine).mul(open);
-  const right = lines(b, arenaLine).mul(open);
-  const lip = smoothstep(0.012, 0.004, abs(v.sub(arenaCrownFrom)));
-  const rings = lines(
-    v
-      .sub(arenaCrownFrom)
-      .div(1 - arenaCrownFrom)
-      .mul(5),
-    0.05,
-  )
-    .mul(crown)
-    .mul(0.7)
-    .add(lip.mul(1.2));
-  const knots = left.mul(right);
-  const sub = floor(a.mul(2))
-    .mul(7)
-    .add(floor(b.mul(2)));
-  const dots = lines(a.mul(arenaDotGrid), arenaDot)
-    .mul(lines(b.mul(arenaDotGrid), arenaDot))
-    .mul(float(1).sub(max(lines(a, 0.12), lines(b, 0.12))))
-    .mul(twinkle(cell.add(sub)))
-    .mul(open);
-  const sweep = sin(
-    u
-      .mul(Math.PI * 6)
-      .add(v.mul(4))
-      .sub(time.mul(0.54)),
-  )
-    .mul(0.23)
-    .add(0.82);
-  const ribs = max(max(max(left, right), rings), spine.mul(open).mul(0.43));
-  const tint = mix(
-    vec3(...arenaRibLow),
-    vec3(...arenaRibHigh),
-    smoothstep(0.1, 0.8, v),
-  );
-  const hot = mix(tint, vec3(1, 0.92, 1), knots.clamp(0, 1));
-  const dotTint = mix(
-    vec3(0.95, 0.9, 1),
-    vec3(...arenaDotPink),
-    smoothstep(0.25, 0.6, v),
-  );
-  const dotGain = mix(float(0.6), float(1), smoothstep(0.2, 0.6, v));
-  return hot
-    .mul(ribs.add(knots).mul(sweep).mul(arenaGlow))
-    .add(dotTint.mul(dots.mul(dotGain).mul(arenaDotGlow)));
-}
-
-function panelLight({
-  a,
-  b,
+function shellLight({
+  cell,
   tone,
   glass,
   blue,
-  glazingBars,
+  frames,
 }: ReturnType<typeof arenaPanels>): Node3 {
   const u = uv().x;
   const v = uv().y;
-  const wave = sin(
-    u
-      .mul(Math.PI * 6)
-      .add(v.mul(5))
-      .sub(time.mul(0.54)),
-  )
-    .mul(0.5)
-    .add(0.5);
-  const wash = mix(vec3(0.174, 0.002, 0.062), vec3(0.56, 0.008, 0.23), wave);
-  const spill = max(lines(a, 0.18), lines(b, 0.18)).mul(0.19);
-  const facet = wash
-    .mul(tone.mul(0.65).add(0.53))
-    .mul(float(1).sub(blue.mul(0.68)));
+  const patches = weatherAt(vec2(u.mul(4), v.mul(0.43))).a;
+  const alive = step(arenaDark, cellHash(cell.mul(1.37).add(5.1)));
+  const grazing = exp(v.clamp(0, 1).mul(-2.7))
+    .mul(smoothstep(0.28, 0.78, patches))
+    .mul(tone.mul(0.7).add(0.4))
+    .mul(alive)
+    .mul(blue.mul(0.7).oneMinus());
   const panes = cellHash(
     floor(u.mul(arenaDiamonds * 8)).add(floor(v.mul(32)).mul(29)),
   );
-  const amber = vec3(1, 0.55, 0.24)
-    .mul(tone.mul(0.22).add(0.022))
-    .mul(smoothstep(0.3, 0, v));
-  const glazing = amber
-    .mul(panes.add(0.35))
-    .mul(float(1).sub(glazingBars.mul(0.73)))
-    .add(wash.mul(0.21));
-  return mix(facet, glazing, glass).add(wash.mul(spill));
+  const rooms = step(arenaRooms, panes)
+    .mul(panes.sub(arenaRooms).mul(3.4).add(0.12))
+    .mul(alive)
+    .mul(smoothstep(0.62, 0.1, v));
+  return mix(
+    vec3(...arenaFlood).mul(grazing.mul(arenaGraze)),
+    vec3(1, 0.62, 0.31).mul(rooms.mul(arenaRoomGlow)),
+    glass,
+  ).mul(frames.mul(0.8).oneMinus());
 }
 
 function shellMaterial(): THREE.MeshStandardNodeMaterial {
@@ -458,16 +375,18 @@ function shellMaterial(): THREE.MeshStandardNodeMaterial {
     .mul(panels.tone.mul(0.35).add(0.65));
   const recess = lines(panels.a, 0.042).max(lines(panels.b, 0.042));
   const edge = panels.glazingBars.max(recess);
-  material.colorNode = panels.finish
+  const shell = panels.finish
     .mul(edge.mul(0.37).oneMinus())
     .add(vec3(0.079, 0.125, 0.21).mul(pearl));
-  material.roughnessNode = mix(float(0.43), float(0.15), panels.glass);
+  material.roughnessNode = mix(float(0.52), float(0.2), panels.glass);
   material.metalnessNode = float(0.16);
-  const rim = vec3(0.22, 0.043, 0.177).mul(pearl).mul(edge.oneMinus());
-  material.emissiveNode = lattice(panels)
-    .add(panelLight(panels))
-    .add(rim)
-    .mul(cityGlow);
+  const dusted = weatherAt(vec2(uv().x.mul(9), uv().y.mul(0.8)));
+  material.colorNode = mix(
+    shell,
+    vec3(0.4, 0.34, 0.25),
+    dusted.g.mul(0.3).add(uv().y.mul(0.16)),
+  ).mul(dusted.r.mul(0.35).add(0.8));
+  material.emissiveNode = shellLight(panels).mul(cityGlow);
   return material;
 }
 
@@ -495,6 +414,11 @@ function podiumMaterial(perimeter: number): THREE.MeshStandardNodeMaterial {
   const v = uv().y;
   const mullion = lines(u, 0.06);
   const lobby = smoothstep(0.08, 0.16, v).mul(smoothstep(0.9, 0.8, v));
+  const party = cellHash(floor(u.div(7)).add(3.3));
+  const lobbyRooms = step(0.45, party)
+    .mul(party.mul(0.4))
+    .mul(cellHash(floor(u)).mul(0.6).add(0.5))
+    .add(0.015);
   const frame = max(mullion, lines(v.mul(2), 0.035));
   const pane = mix(
     vec3(0.025, 0.056, 0.079),
@@ -505,7 +429,7 @@ function podiumMaterial(perimeter: number): THREE.MeshStandardNodeMaterial {
   material.roughnessNode = float(0.2);
   material.metalnessNode = float(0.5);
   material.emissiveNode = vec3(1, 0.74, 0.5)
-    .mul(lobby.mul(float(1).sub(frame)).mul(cellHash(floor(u)).add(0.43)))
+    .mul(lobby.mul(float(1).sub(frame)).mul(lobbyRooms))
     .mul(cityGlow);
   return material;
 }
@@ -530,16 +454,21 @@ function deckGeometry(arena: Arena): THREE.BufferGeometry {
 function deckMaterial(): THREE.MeshStandardNodeMaterial {
   const material = new SkyLitMaterial({ side: THREE.DoubleSide });
   material.name = "venue concrete";
-  const v = uv().y;
+  const v = uv().y.clamp(0, 1);
   const deck = float(1).sub(step(0.8, v));
   const wash = exp(v.mul(-3.2)).mul(0.75).add(0.22).mul(deck);
   const lip = smoothstep(0.76, 0.8, v).mul(smoothstep(0.86, 0.81, v));
   const strip = smoothstep(0.93, 0.97, v);
   material.colorNode = vec3(0.63, 0.59, 0.52);
   material.roughnessNode = float(0.35);
-  material.emissiveNode = vec3(...arenaMagenta)
-    .mul(wash.mul(arenaDeckGlow))
-    .add(vec3(1, 0.55, 1).mul(lip.add(strip.mul(0.6)).mul(arenaLipGlow)))
+  const uneven = weatherAt(vec2(uv().x.mul(7), 0.31)).r;
+  material.emissiveNode = vec3(...arenaFlood)
+    .mul(
+      wash
+        .mul(arenaDeckGlow)
+        .add(lip.add(strip.mul(0.6)).mul(arenaLipGlow))
+        .mul(uneven.mul(1.5).add(0.1)),
+    )
     .mul(cityGlow);
   return material;
 }
@@ -705,7 +634,8 @@ function plazaMaterial(): THREE.MeshStandardNodeMaterial {
   const ground = mix(mix(paving, leaves, bed), vec3(0.02, 0.05, 0.08), water);
   material.colorNode = ground;
   material.roughnessNode = mix(float(0.8), float(0.95), bed);
-  material.emissiveNode = vec3(...arenaMagenta)
+  material.emissiveNode = ground
+    .mul(vec3(...arenaFlood))
     .mul(exp(w.max(-6).div(-gardenSpill)).mul(plazaSpill).mul(slabs.oneMinus()))
     .add(vec3(1, 0.88, 0.7).mul(lights.mul(gardenLampGlow)))
     .add(vec3(0.3, 0.55, 0.9).mul(water.mul(0.25)))
@@ -735,418 +665,6 @@ function arenaMesh(spot: ArenaSpot, base: number): THREE.Object3D {
   return group;
 }
 
-interface Tower {
-  centre: Vector2;
-  radius: number;
-  base: number;
-  floors: number;
-}
-
-function towerFrame(spot: TowerSpot, base: number): Tower {
-  const ring = ringOf(spot.ring);
-  const centre = centroid(ring);
-  const radius =
-    ring.reduce((sum, p) => sum + p.distanceTo(centre), 0) / ring.length;
-  return { centre, radius, base, floors: spot.floors };
-}
-
-function slabRadius(tower: Tower, level: number, angle: number): number {
-  const reach = [0.86, 1.02, 0.94, 1.08, 0.9, 1.04][level % 6] ?? 1;
-  const lean = [0.0, 1.4, 2.9, 4.2, 5.3, 0.7][level % 6] ?? 0;
-  const lobe =
-    0.09 * Math.cos(angle - lean) + 0.05 * Math.cos(2 * (angle + lean));
-  const a = angle - 0.5;
-  const corner = (Math.cos(a) ** 6 + Math.sin(a) ** 6) ** (-1 / 6);
-  return tower.radius * reach * (0.96 + lobe * 0.53) * corner;
-}
-
-function outline(
-  tower: Tower,
-  radius: (angle: number) => number,
-): [number, number][] {
-  return Array.from({ length: towerSides + 1 }, (_, k) => {
-    const angle = (k / towerSides) * Math.PI * 2;
-    const r = radius(angle);
-    return [
-      tower.centre.x + Math.cos(angle) * r,
-      tower.centre.y + Math.sin(angle) * r,
-    ];
-  });
-}
-
-function band(
-  sheet: Sheet,
-  points: [number, number][],
-  low: number,
-  high: number,
-  v: [number, number],
-): void {
-  const first = sheet.positions.length / 3;
-  for (const [h, along] of [
-    [low, v[0]],
-    [high, v[1]],
-  ] as const)
-    points.forEach(([x, z], k) => {
-      sheet.vertex(x, h, z, k / towerSides, along);
-    });
-  sheet.grid(2, points.length, first);
-}
-
-function cap(
-  sheet: Sheet,
-  points: [number, number][],
-  centre: Vector2,
-  h: number,
-  facing: number,
-): void {
-  const first = sheet.positions.length / 3;
-  sheet.vertex(centre.x, h, centre.y, 0.5, 0.5);
-  points.forEach(([x, z]) => {
-    sheet.vertex(x, h, z, 0.5, 0.5);
-  });
-  for (let k = 0; k + 1 < points.length; k++)
-    if (facing > 0) sheet.index.push(first, first + k + 2, first + k + 1);
-    else sheet.index.push(first, first + k + 1, first + k + 2);
-}
-
-function slabs(tower: Tower): { concrete: Sheet; glass: Sheet } {
-  const concrete = new Sheet();
-  const glass = new Sheet();
-  for (let level = 0; level <= tower.floors; level++) {
-    const top = tower.base + towerLobby + level * towerFloor;
-    const edge = outline(tower, (a) => slabRadius(tower, level, a));
-    band(concrete, edge, top - towerSlab, top, [0, 1]);
-    const screen = outline(tower, (a) => slabRadius(tower, level, a) - 0.12);
-    band(concrete, screen, top, top + 1.03, [1, 2]);
-    band(concrete, edge, top + 0.97, top + 1.08, [0, 0.16]);
-    cap(concrete, edge, tower.centre, top, 1);
-    cap(concrete, edge, tower.centre, top - towerSlab, -1);
-    if (level === tower.floors) break;
-    const core = outline(
-      tower,
-      (a) =>
-        Math.min(slabRadius(tower, level, a), slabRadius(tower, level + 1, a)) *
-        0.84,
-    );
-    band(glass, core, top, top + towerFloor - towerSlab, [level, level + 1]);
-  }
-  const lobby = outline(tower, () => tower.radius * 0.7);
-  band(glass, lobby, tower.base, tower.base + towerLobby - towerSlab, [-1, 0]);
-  return { concrete, glass };
-}
-
-function roofHeight(tower: Tower): number {
-  return tower.base + towerLobby + tower.floors * towerFloor;
-}
-
-interface Disc {
-  centre: Vector2;
-  radius: number;
-  height: number;
-}
-
-function discs(tower: Tower): Disc[] {
-  const top = roofHeight(tower);
-  const shift = new Vector2(Math.cos(2.2), Math.sin(2.2)).multiplyScalar(
-    tower.radius * 1.15,
-  );
-  return [
-    { centre: tower.centre, radius: tower.radius * 1.6, height: top + 9 },
-    {
-      centre: tower.centre.clone().add(shift),
-      radius: tower.radius * 0.95,
-      height: top + 4.2,
-    },
-  ];
-}
-
-interface DiscSheets {
-  top: Sheet;
-  rim: Sheet;
-  under: Sheet;
-}
-
-function polar(
-  sheet: Sheet,
-  disc: Disc,
-  height: (r: number) => number,
-  facing: number,
-): void {
-  const first = sheet.positions.length / 3;
-  for (let ring = 0; ring <= discRings; ring++) {
-    const r = (disc.radius * ring) / discRings;
-    for (let k = 0; k <= towerSides; k++) {
-      const angle = (k / towerSides) * Math.PI * 2;
-      sheet.vertex(
-        disc.centre.x + Math.cos(angle) * r,
-        height(r),
-        disc.centre.y + Math.sin(angle) * r,
-        k / towerSides,
-        r,
-      );
-    }
-  }
-  for (let ring = 0; ring < discRings; ring++)
-    for (let k = 0; k < towerSides; k++) {
-      const a = first + ring * (towerSides + 1) + k;
-      const b = a + towerSides + 1;
-      if (facing > 0) sheet.index.push(a, b, a + 1, a + 1, b, b + 1);
-      else sheet.index.push(a, a + 1, b, a + 1, b + 1, b);
-    }
-}
-
-function canopy(sheets: DiscSheets, disc: Disc): void {
-  const crown = (r: number) =>
-    disc.height + discDome * (1 - (r / disc.radius) ** 2);
-  polar(sheets.top, disc, crown, 1);
-  polar(sheets.under, disc, () => disc.height - discDepth, -1);
-  const rim = Array.from({ length: towerSides + 1 }, (_, k) => {
-    const angle = (k / towerSides) * Math.PI * 2;
-    return [
-      disc.centre.x + Math.cos(angle) * disc.radius,
-      disc.centre.y + Math.sin(angle) * disc.radius,
-    ] as [number, number];
-  });
-  band(sheets.rim, rim, disc.height - discDepth, disc.height + 0.25, [0, 1]);
-}
-
-function canopyWeb(boxes: Boxes, disc: Disc) {
-  const steps = 24;
-  const span = disc.radius / 5;
-  const node = (i: number, k: number) => {
-    const angle = (2 * Math.PI * (k + 0.5 * (i % 2))) / steps;
-    return new THREE.Vector3(
-      disc.centre.x + span * i * Math.cos(angle),
-      disc.height - discDepth - 0.12,
-      disc.centre.y + span * i * Math.sin(angle),
-    );
-  };
-  for (let i = 1; i <= 5; i++)
-    for (let k = 0; k < steps; k++) {
-      const p = node(i, k);
-      boxes.beam(p, node(i, k + 1), 0.22);
-      if (i === 5) continue;
-      boxes.beam(p, node(i + 1, k), 0.27);
-      boxes.beam(p, node(i + 1, k + (i % 2 ? 1 : -1)), 0.27);
-    }
-}
-
-function supports(boxes: Boxes, tower: Tower, disc: Disc): void {
-  canopyWeb(boxes, disc);
-  for (let c = 0; c < towerColumns; c++) {
-    const angle = ((c + 0.5) / towerColumns) * Math.PI * 2;
-    const foot = new THREE.Vector3(
-      disc.centre.x + Math.cos(angle) * disc.radius * 0.72,
-      tower.base,
-      disc.centre.y + Math.sin(angle) * disc.radius * 0.72,
-    );
-    const fork = foot.clone();
-    fork.y = disc.height - 7;
-    boxes.beam(foot, fork, 0.65);
-    for (let b = 0; b < towerBranches; b++) {
-      const spread = angle + (b - 1) * 0.39;
-      const reach = disc.radius * (b === 1 ? 0.92 : 0.78);
-      const tip = new THREE.Vector3(
-        disc.centre.x + Math.cos(spread) * reach,
-        disc.height - discDepth + 0.06,
-        disc.centre.y + Math.sin(spread) * reach,
-      );
-      boxes.beam(fork, tip, 0.5);
-    }
-  }
-}
-
-function concreteMaterial(): THREE.MeshStandardNodeMaterial {
-  const material = new SkyLitMaterial({ side: THREE.DoubleSide });
-  material.name = "venue concrete";
-  const v = uv().y;
-  const fins = lines(uv().x.mul(312), 0.21).mul(step(1, v));
-  const bronze = mix(vec3(0.48, 0.31, 0.17), vec3(0.088, 0.05, 0.023), fins);
-  material.colorNode = mix(vec3(0.76, 0.65, 0.5), bronze, step(0.98, v));
-  material.roughnessNode = float(0.45);
-  const strip = smoothstep(0.2, 0, abs(v.sub(0.08)));
-  material.emissiveNode = vec3(1, 0.69, 0.35)
-    .mul(strip.mul(1.85).add(float(0.11).sub(fins.mul(0.09))))
-    .mul(cityGlow);
-  return material;
-}
-
-function glassMaterial(): THREE.MeshStandardNodeMaterial {
-  const material = new SkyLitMaterial({ side: THREE.DoubleSide });
-  material.name = "venue glass";
-  const u = uv().x.mul(72);
-  const v = uv().y;
-  const pane = fract(v);
-  const roll = cellHash(floor(u.div(3)).add(floor(v).mul(57)));
-  const lit = roll.mul(0.66).add(0.21);
-  const mullion = max(lines(u, 0.035), lines(pane.sub(0.84), 0.016));
-  const shade = smoothstep(0.67, 0.82, pane).mul(step(0.54, roll));
-  const edge = smoothstep(0.42, 0.48, fract(u).sub(0.5).abs());
-  const interior = mix(vec3(0.13, 0.21, 0.29), vec3(0.63, 0.43, 0.22), roll);
-  const frame = vec3(0.57, 0.48, 0.34);
-  material.colorNode = mix(mix(interior, frame, shade), frame, mullion);
-  material.roughnessNode = mix(float(0.16), float(0.58), mullion);
-  material.metalnessNode = float(0.19);
-  const warm = mix(
-    vec3(0.25, 0.4, 0.52),
-    vec3(1, 0.64, 0.31),
-    smoothstep(0.15, 0.54, roll),
-  );
-  const ceiling = smoothstep(0.81, 0.87, pane).mul(smoothstep(0.94, 0.9, pane));
-  const room = warm
-    .mul(ceiling.mul(0.56).add(pane.mul(0.24)).add(0.12))
-    .mul(lit);
-  const reflected = vec3(0.065, 0.11, 0.17).mul(pane.add(0.2));
-  material.emissiveNode = mix(reflected, room, cityGlow)
-    .mul(mullion.oneMinus())
-    .mul(edge.mul(-0.4).add(1));
-  return material;
-}
-
-function balconyFrames(tower: Tower, steel: Boxes) {
-  for (let floor = 0; floor <= tower.floors; floor++) {
-    const top = tower.base + towerLobby + floor * towerFloor;
-    const point = (i: number, h: number) => {
-      const a = (i * 2 * Math.PI) / towerSides;
-      const radius = slabRadius(tower, floor, a) + 0.01;
-      return new THREE.Vector3(
-        tower.centre.x + radius * Math.cos(a),
-        top + h,
-        tower.centre.y + radius * Math.sin(a),
-      );
-    };
-    for (let k = 0; k < towerSides; k++) {
-      steel.beam(point(k, 0), point(k, 1.1), 0.075);
-      steel.beam(point(k, 1.1), point(k + 1, 1.1), 0.094);
-      if (k % 3 === 0) steel.beam(point(k, -towerSlab), point(k, -0.06), 0.09);
-    }
-  }
-}
-
-function perforate(material: THREE.MeshStandardNodeMaterial) {
-  const radial = uv().y;
-  const wedges = uv().x.mul(discBeams);
-  const beam = lines(wedges, 0.045);
-  const ring = lines(radial.div(discLightRing), 0.045);
-  const lace = lines(wedges.add(radial.div(4)), 0.07).add(
-    lines(wedges.sub(radial.div(4)), 0.07),
-  );
-  material.opacityNode = beam
-    .add(ring)
-    .add(lace)
-    .add(step(radial, discOculus))
-    .clamp(0, 1);
-  material.alphaTest = 0.5;
-}
-
-function discTopMaterial(): THREE.MeshStandardNodeMaterial {
-  const material = new SkyLitMaterial({ side: THREE.DoubleSide });
-  perforate(material);
-  const around = uv().x;
-  const r = uv().y;
-  const ribs = lines(around.mul(discRibs), 0.05);
-  const seams = lines(r.div(discSeam), 0.06);
-  const panel = floor(around.mul(discRibs)).add(floor(r.div(discSeam)).mul(37));
-  const shade = fract(sin(panel.mul(12.9898)).mul(43758.5453)).mul(0.07);
-  const perforated = lines(around.mul(discRibs * 6), 0.18)
-    .mul(lines(r.div(discSeam / 5), 0.18))
-    .mul(0.18);
-  const oculus = smoothstep(discOculus + 0.4, discOculus, r);
-  const halo = lines(r.sub(discOculus).div(1.2), 0.12).mul(
-    smoothstep(discOculus + 2, discOculus, r),
-  );
-  const white = vec3(0.8, 0.79, 0.76).mul(float(1).sub(shade));
-  const grooved = mix(
-    white,
-    vec3(0.5, 0.5, 0.49),
-    max(max(ribs, seams), perforated),
-  );
-  material.colorNode = mix(grooved, vec3(0.03, 0.035, 0.045), oculus);
-  material.roughnessNode = mix(float(0.55), float(0.15), oculus);
-  material.metalnessNode = float(0.25);
-  material.emissiveNode = vec3(1, 0.9, 0.75)
-    .mul(halo.mul(1.6).add(oculus.mul(0.25)))
-    .mul(cityGlow);
-  return material;
-}
-
-function discRimMaterial(): THREE.MeshStandardNodeMaterial {
-  const material = new SkyLitMaterial({ side: THREE.DoubleSide });
-  material.name = "venue metal";
-  const around = uv().x;
-  const v = uv().y;
-  const fins = lines(around.mul(discFins), 0.18);
-  const led = lines(v.sub(0.12).mul(10), 0.18).add(
-    lines(v.sub(0.86).mul(10), 0.12),
-  );
-  material.colorNode = mix(
-    vec3(0.82, 0.81, 0.78),
-    vec3(0.55, 0.55, 0.54),
-    fins,
-  );
-  material.roughnessNode = float(0.5);
-  material.emissiveNode = vec3(1, 0.88, 0.7)
-    .mul(led.clamp(0, 1).mul(discLed))
-    .mul(cityGlow);
-  return material;
-}
-
-function discUnderMaterial(): THREE.MeshStandardNodeMaterial {
-  const material = new SkyLitMaterial({ side: THREE.DoubleSide });
-  material.name = "venue metal";
-  perforate(material);
-  const around = uv().x;
-  const r = uv().y;
-  const beams = lines(around.mul(discBeams), 0.06);
-  const rings = lines(r.div(discLightRing), 0.05);
-  const lights = lines(around.mul(discBeams * 2).add(0.5), 0.08)
-    .mul(lines(r.div(discLightRing).add(0.5), 0.08))
-    .mul(smoothstep(discOculus + 1, discOculus + 3, r));
-  material.colorNode = mix(
-    vec3(0.34, 0.34, 0.33),
-    vec3(0.2, 0.2, 0.2),
-    max(beams, rings),
-  );
-  material.roughnessNode = float(0.6);
-  material.emissiveNode = vec3(1, 0.93, 0.82)
-    .mul(lights.mul(discDownlight).add(0.22))
-    .mul(cityGlow);
-  return material;
-}
-
-function steelMaterial(): THREE.MeshStandardNodeMaterial {
-  const material = new SkyLitMaterial();
-  material.name = "venue steel";
-  material.colorNode = vec3(0.8, 0.8, 0.79);
-  material.emissiveNode = vec3(0.35, 0.31, 0.25).mul(cityGlow);
-  material.roughnessNode = float(0.45);
-  material.metalnessNode = float(0.4);
-  return material;
-}
-
-function towerMesh(spot: TowerSpot, base: number): THREE.Object3D {
-  const tower = towerFrame(spot, base);
-  const { concrete, glass } = slabs(tower);
-  const sheets = { top: new Sheet(), rim: new Sheet(), under: new Sheet() };
-  const steel = new Boxes();
-  balconyFrames(tower, steel);
-  for (const disc of discs(tower)) {
-    canopy(sheets, disc);
-    supports(steel, tower, disc);
-  }
-  const group = new THREE.Group();
-  group.name = "landmark_tower";
-  group.add(
-    new THREE.Mesh(concrete.geometry(), concreteMaterial()),
-    new THREE.Mesh(glass.geometry(), glassMaterial()),
-    new THREE.Mesh(sheets.top.geometry(), discTopMaterial()),
-    new THREE.Mesh(sheets.rim.geometry(), discRimMaterial()),
-    new THREE.Mesh(sheets.under.geometry(), discUnderMaterial()),
-    new THREE.Mesh(steel.geometry(), steelMaterial()),
-  );
-  return group;
-}
-
 export function desertLandmarks(
   landmarks: DesertLandmarks | undefined,
   base: number,
@@ -1154,11 +672,7 @@ export function desertLandmarks(
   const group = new THREE.Group();
   group.name = "landmarks";
   if (landmarks?.arena) group.add(arenaMesh(landmarks.arena, base));
-  if (landmarks?.tower) group.add(towerMesh(landmarks.tower, base));
-  for (const child of group.children)
-    child.traverse((mesh) => {
-      mesh.castShadow = false;
-      mesh.receiveShadow = false;
-    });
+  if (landmarks?.tower) group.add(lookoutMesh(landmarks.tower));
+  if (landmarks?.canopies) group.add(paddockCanopies(landmarks.canopies));
   return group;
 }

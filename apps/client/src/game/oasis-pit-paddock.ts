@@ -8,6 +8,7 @@ import {
 } from "./oasis-pit-plan.ts";
 import { colonnade, lounge, orders, piece } from "./oasis-pit-loggia.ts";
 import { border, crown, drains } from "./oasis-pit-gardens.ts";
+import { newGrove } from "./oasis-palm-shade.ts";
 import { accessControl, reception } from "./oasis-pit-reception.ts";
 import { serviceCart } from "./oasis-pit-service-cart.ts";
 import { eventPrint } from "./oasis-pit-signs.ts";
@@ -17,6 +18,7 @@ import { Builder } from "./training-layout.ts";
 
 const pad = plan.paddock;
 const back = plan.depth;
+const paved = 0.02;
 
 function hashed(value: number): number {
   const x = Math.sin(value * 127.1 + 311.7) * 43758.5453;
@@ -145,6 +147,10 @@ function bench(block: Block, u: number, w: number) {
   }
 }
 
+function palmHeight(seed: number): number {
+  return 6.5 + hashed(seed) * 2.2;
+}
+
 export function palm(
   block: Block,
   leaves: Block,
@@ -152,7 +158,7 @@ export function palm(
   w: number,
   seed: number,
 ) {
-  const height = 6.5 + hashed(seed) * 2.2;
+  const height = palmHeight(seed);
   block.drum([u, w], [0, height], [0.32, 0.24], "trunk", kinds.bark);
   for (let h = 0.5; h < height - 0.3; h += 0.32)
     block.drum(
@@ -593,9 +599,15 @@ function avenue(block: Block, leaves: Block, [first, north]: [number, number]) {
     "lawn",
     kinds.lawn,
   );
+  const grove = newGrove("paddock");
   let seed = 1;
   for (let u = first + 4; u + pad.palmEvery <= last; u += pad.palmEvery) {
     if (seed % 6 === 1) bench(block, u + 2.91, palmA - 2.14);
+    const next = u + pad.palmEvery / 2;
+    grove.push(
+      { foot: block.at(u, palmA, paved), trunk: palmHeight(seed) },
+      { foot: block.at(next, palmB, paved), trunk: palmHeight(seed + 1) },
+    );
     palm(block, leaves, u, palmA, seed++);
     palm(block, leaves, u + pad.palmEvery / 2, palmB, seed++);
     border(block, leaves, [u + 1.34, u + pad.palmEvery - 1.34], palmA);

@@ -68,12 +68,19 @@ function copyPoints(
   const position = mesh.geometry.getAttribute("position");
   const { array, stride, offset } = pointsOf(position);
   const still = placement.equals(new THREE.Matrix4());
+  if (still && stride === 3 && array.length === position.count * 3) {
+    into.set(array, at * 3);
+    return;
+  }
   const point = new THREE.Vector3();
   for (let i = 0; i < position.count; i++) {
     const from = i * stride + offset;
     point.set(array[from] ?? 0, array[from + 1] ?? 0, array[from + 2] ?? 0);
     if (!still) point.applyMatrix4(placement);
-    point.toArray(into, (at + i) * 3);
+    const to = (at + i) * 3;
+    into[to] = point.x;
+    into[to + 1] = point.y;
+    into[to + 2] = point.z;
   }
 }
 
@@ -102,7 +109,8 @@ function sortCells(
   cellOf.forEach((id, triangle) => {
     const cell = set.cells[id];
     if (!cell) return;
-    into.set(corners.subarray(triangle * 3, triangle * 3 + 3), cell.end);
+    for (let k = 0; k < 3; k++)
+      into[cell.end + k] = corners[triangle * 3 + k] ?? 0;
     cell.end += 3;
   });
 }

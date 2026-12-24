@@ -1,8 +1,14 @@
 import * as THREE from "three/webgpu";
-import { materialReference } from "three/tsl";
+import { diffuseColor, materialReference, mix, vec3 } from "three/tsl";
 import { assetSaved, fetchAhead } from "./asset-store.ts";
 import { frameIndex } from "./frame-layout.ts";
-import { type CarEnvironment, lampGlow, useEnvironment } from "./carpaint.ts";
+import {
+  type CarEnvironment,
+  lampGlow,
+  resin,
+  useEnvironment,
+} from "./carpaint.ts";
+import { distantWear } from "./car-wear.ts";
 import { contactShadow, gltfToSdCar, wheelRest } from "./gltf.ts";
 import { gltfLoader } from "./gltf-loader.ts";
 import { gridFile } from "./car-files.ts";
@@ -62,31 +68,52 @@ function flatMaterial(
   return material;
 }
 
-function surfaceOf() {
+class AtlasMaterial extends THREE.MeshStandardNodeMaterial {
+  tintNode: THREE.Node<"vec3"> | null = null;
+
+  override setupDiffuseColor(builder: THREE.NodeBuilder): void {
+    super.setupDiffuseColor(builder);
+    if (this.tintNode) diffuseColor.rgb.assign(this.tintNode);
+  }
+}
+
+function surfaceOf(inPlace: boolean) {
   const orm = materialReference(
     "roughnessMap",
     "texture",
   ) as unknown as THREE.Node<"vec4">;
-  return { roughness: orm.g, metalness: orm.b.mul(0), occlusion: orm.r };
+  const colour = diffuseColor.rgb.mul(mix(vec3(1), resin, orm.b));
+  const worn = inPlace
+    ? distantWear(colour, orm.g)
+    : { colour, roughness: orm.g };
+  return { ...worn, metalness: orm.b.mul(0), occlusion: orm.r };
 }
 
-let atlasSurface: ReturnType<typeof surfaceOf> | null = null;
+const atlasSurfaces = new Map<boolean, ReturnType<typeof surfaceOf>>();
+
+function sharedSurface(inPlace: boolean): ReturnType<typeof surfaceOf> {
+  const made = atlasSurfaces.get(inPlace) ?? surfaceOf(inPlace);
+  atlasSurfaces.set(inPlace, made);
+  return made;
+}
 
 function atlasMaterial(
   team: string,
   env: CarEnvironment,
   single: boolean,
+  inPlace: boolean,
 ): THREE.MeshStandardNodeMaterial {
-  const material = new THREE.MeshStandardNodeMaterial({
+  const material = new AtlasMaterial({
     name: `${team} atlas`,
     map: textureOf(gridFile(team, "albedo-lod.jpg", single), true),
     roughnessMap: textureOf(gridFile(team, "orm-lod.jpg", single), false),
   });
   useEnvironment(material, env, envStrength);
-  atlasSurface ??= surfaceOf();
-  material.roughnessNode = atlasSurface.roughness;
-  material.metalnessNode = atlasSurface.metalness;
-  material.aoNode = atlasSurface.occlusion;
+  const surface = sharedSurface(inPlace);
+  material.tintNode = surface.colour;
+  material.roughnessNode = surface.roughness;
+  material.metalnessNode = surface.metalness;
+  material.aoNode = surface.occlusion;
   return material;
 }
 
@@ -152,12 +179,13 @@ function addParts(
   matrix: THREE.Matrix4,
   env: CarEnvironment,
   single = false,
+  inCarSpace = false,
 ): void {
   for (const { geometry, source } of parts) {
     if (atlasMaterials.has(source.name))
       batches.add(
         team,
-        () => atlasMaterial(team, env, single),
+        () => atlasMaterial(team, env, single, inCarSpace),
         placedCopy(geometry, matrix, textured),
       );
     else if (source.name === "tyre")
@@ -206,6 +234,7 @@ export async function teamModel(
     placed,
     env,
     single,
+    true,
   );
   addParts(
     flapBatches,
@@ -214,6 +243,7 @@ export async function teamModel(
     placed,
     env,
     single,
+    true,
   );
   const model = new THREE.Group();
   model.add(...batches.meshes());

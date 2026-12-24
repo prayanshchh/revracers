@@ -1,4 +1,6 @@
-import { beam, facing, type StreetPole, wallAt } from "./street-layout.ts";
+import { loosePart } from "./hung-print.ts";
+import { facing, type StreetPole, wallAt } from "./street-layout.ts";
+import { type RigBay, rigCentre } from "./street-rig-plan.ts";
 import {
   Builder,
   gantryFrame,
@@ -26,82 +28,35 @@ const rigs: Run[] = [
   { from: 4150, to: 5130, side: -1 },
   { from: 5350, to: 5960, side: 1 },
 ];
-const height = 10.8;
-const depth = 0.88;
 const spacing = 11;
-const bays = 8;
+const behindWall = 1.22;
+const lampOver = 0.88;
+const lampAhead = 0.28;
 
 export function onRig(distance: number): boolean {
   return rigs.some(({ from, to }) => distance >= from && distance <= to);
 }
 
-function frame(station: Station, side: number) {
-  const back = wallAt(station, side) + 1.22;
-  const at = (across: number, lift: number) =>
-    place(station, side * (back - across), lift);
-  return {
-    base: at(0, -0.32),
-    foot: at(0, height - depth),
-    arm: at(0, height),
-    top: at(0.77, height),
-    bottom: at(0.77, height - depth),
-    head: at(1.39, height),
-    aim: at(back + 1, 0),
-  };
-}
-
-function lattice(
-  steel: Builder,
-  a: ReturnType<typeof frame>,
-  b: ReturnType<typeof frame>,
-): void {
-  beam(steel, a.arm, b.arm, 0.087);
-  beam(steel, a.top, b.top, 0.092);
-  beam(steel, a.bottom, b.bottom, 0.092);
-  beam(steel, a.foot, b.foot, 0.087);
-  const between = (p: number[], q: number[], t: number) =>
-    p.map((v, i) => v + ((q[i] ?? 0) - v) * t);
-  let last = a.top;
-  for (let i = 1; i <= bays; i++) {
-    const next =
-      i % 2 === 0
-        ? between(a.top, b.top, i / bays)
-        : between(a.bottom, b.bottom, i / bays);
-    beam(steel, last, next, 0.068);
-    last = next;
-  }
-}
-
-export function lightingTrusses(
-  list: Station[],
-  length: number,
-  poles: StreetPole[],
-  steel: Builder,
-): void {
+export function lightingRig(list: Station[], length: number): StreetPole[] {
+  const poles: StreetPole[] = [];
   for (const { from, to, side } of rigs) {
     const spans = 2 * Math.round((to - from) / (2 * spacing));
-    let last: ReturnType<typeof frame> | undefined;
+    let last: RigBay | undefined;
     for (let k = 0; k <= spans; k++) {
-      const s = from + (k * (to - from)) / spans;
-      const row = frame(stationAt(list, length, s), side);
-      if (last) lattice(steel, last, row);
-      if (k % 2 === 0) {
-        beam(steel, row.base, row.arm, 0.215);
-        beam(steel, row.foot, row.bottom, 0.1);
-        beam(steel, row.foot, row.top, 0.08);
-      }
-      beam(steel, row.bottom, row.top, 0.082);
-      beam(steel, row.top, row.head, 0.13);
-      beam(steel, row.arm, row.top, 0.1);
-      poles.push({
-        base: row.base,
-        arm: row.arm,
-        head: row.head,
-        aim: row.aim,
-      });
-      last = row;
+      const station = stationAt(list, length, from + (k * (to - from)) / spans);
+      const back = wallAt(station, side) + behindWall;
+      const at = (across: number, lift: number) =>
+        place(station, side * (back - across), lift);
+      const centre = at(0, rigCentre);
+      const aim = at(back + 1, 0);
+      const bay = { centre, next: null, track: aim, tower: k % 2 === 0 };
+      if (last) last.next = centre;
+      last = bay;
+      const head = at(lampAhead, rigCentre + lampOver);
+      poles.push({ base: at(0, 0), arm: centre, head, aim, bay });
     }
   }
+  return poles;
 }
 
 interface Corner {
@@ -163,7 +118,7 @@ export function brakingBoards(
       );
     });
   }
-  return builder.part("braking boards", "track wall wraps");
+  return loosePart(builder.part("braking boards", "track wall wraps"));
 }
 
 export function crosswalks(
@@ -214,5 +169,5 @@ export function startBanner(list: Station[], track: TrainingTrack): Part {
       [[0, wrapV(row, 1)]],
     ],
   );
-  return board.part("start banner", "track wall wraps");
+  return loosePart(board.part("start banner", "track wall wraps"));
 }

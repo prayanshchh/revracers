@@ -12,7 +12,11 @@ import {
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { writeTrackData } from "./ai/track-data.mjs";
-import { sourceDigest, writeRaceFiles } from "./engine-server.mjs";
+import {
+  raceCircuits,
+  sourceDigest,
+  writeRaceFiles,
+} from "./engine-server.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const sd = path.join(root, "engine/speed-dreams");
@@ -89,6 +93,7 @@ const sources = [
   path.join(glue, "weather.cpp"),
   path.join(glue, "gravel.cpp"),
   path.join(glue, "kerb.cpp"),
+  path.join(glue, "open-corner.cpp"),
   path.join(glue, "car-state.cpp"),
   path.join(glue, "netcar.cpp"),
   path.join(glue, "wake.cpp"),
@@ -354,7 +359,7 @@ stage(
   path.join(root, "engine/data/local/drivers/human/cars"),
   path.join(data, "/sd/data/aisetup"),
 );
-for (const id of ["hill-country", "neon-boulevard", "dune-bay", "pearl-oasis"])
+for (const id of raceCircuits)
   writeTrackData(root, id, path.join(out, `${id}-ai.txt`));
 
 const exported = [

@@ -1,3 +1,6 @@
+import { hungBanner } from "./hung-print.ts";
+import { structureParts } from "./stand-footing.ts";
+import type { Site } from "./stand-members.ts";
 import {
   Builder,
   type Part,
@@ -9,7 +12,12 @@ import {
   wrap,
 } from "./training-layout.ts";
 import { facing, spanRows } from "./street-layout.ts";
-import { emptyStand, standParts, type StandSpec } from "./grandstand.ts";
+import {
+  emptyStand,
+  standParts,
+  type Ground,
+  type StandSpec,
+} from "./grandstand.ts";
 import { type PitEnds, pitKit, teamColour } from "./street-pit.ts";
 import {
   backRect,
@@ -547,10 +555,14 @@ export function venueParts(
   track: TrainingTrack,
   venue: Venue,
   pitLane: PitEnds & { pitWall: number },
+  grade: Ground | null = null,
+  site: Site = "street",
 ): Part[] {
   const { stands, paddock } = venue;
-  const built = emptyStand();
-  standParts(list, track.length, stands.map(dressed), built);
+  const built = emptyStand(site);
+  const seating = stands.map(dressed);
+  if (grade) for (const spec of seating) spec.lift ??= 0;
+  standParts(list, track.length, seating, built, grade);
   const garage = new Builder(3);
   const interior = new Builder(3);
   const hall = new Builder(1);
@@ -566,10 +578,11 @@ export function venueParts(
     built.deck.part("stand concrete", "track stand concrete"),
     built.aisle.part("stand aisles", "track stand aisle"),
     built.skirt.part("stand skirt", "track stand skirt"),
-    built.banner.part("stand banner", "track wall wraps"),
+    ...hungBanner(built.banner.part("stand banner", "track wall wraps")),
     built.roof.part("stand roof", "track stand roof"),
     built.frame.part("stand frame", "track pole steel"),
     built.glow.part("stand lights", "track stand lights"),
+    ...structureParts(built),
     garage.part("garage front", "track garage front"),
     interior.part("garage interior", "track garage interior"),
     hall.part("paddock hall", "track paddock hall"),

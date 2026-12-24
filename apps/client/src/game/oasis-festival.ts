@@ -2,6 +2,7 @@ import { lampGains } from "./desert-lamps.ts";
 import { piece } from "./oasis-pit-loggia.ts";
 import { Block, kinds, type PaintName, type Point } from "./oasis-pit-plan.ts";
 import type { OasisSite } from "./oasis-site.ts";
+import { hash } from "./oasis-stands-kit.ts";
 import type { Support } from "./oasis-surrounds-support.ts";
 import { Builder } from "./training-layout.ts";
 
@@ -15,10 +16,47 @@ const colours: PaintName[] = [
   "plaque",
 ];
 function livery(i: number) {
-  return colours[i % colours.length] ?? "white";
+  return colours[Math.floor(hash(i * 3.7 + 1) * colours.length)] ?? "white";
 }
 
-function marquee(b: Block, r: number, trim: PaintName) {
+function parked(i: number, reach: number) {
+  return (hash(i * 5.9 + 4) - 0.5) * 2 * reach;
+}
+
+function lounge(b: Block, r: number, trim: PaintName, seed: number) {
+  const use = hash(seed * 2.3 + 6);
+  const closed = use > 0.86;
+  piece(
+    b,
+    [0, 0, 1.45],
+    [r * 1.74, r * 1.6, 2.95],
+    closed ? "cream" : use > 0.6 ? "glass" : "glassLit",
+    closed ? kinds.plain : kinds.glass,
+  );
+  piece(b, [0, 0, 2.96], [r * 1.8, r * 1.65, 0.21], trim);
+  for (const s of [-1, 1]) {
+    for (let j = -3; j <= 3; j++)
+      piece(b, [j * r * 0.27, s * r * 0.8, 1.45], [0.16, 0.17, 2.9], "white");
+    const blind = 0.55 + hash(seed + s * 1.9) * 0.7;
+    const bay = Math.floor(hash(seed * 1.7 + s) * 6) - 3;
+    if (!closed)
+      piece(
+        b,
+        [(bay + 0.5) * r * 0.27, s * r * 0.806, 2.86 - blind / 2],
+        [r * 0.23, 0.03, blind],
+        "cream",
+      );
+    piece(b, [0, s * r * 0.8, 0.34], [r * 1.74, 0.19, 0.68], "shutter");
+    piece(
+      b,
+      [0, s * r * 0.81, 2.79],
+      [r * 1.67, 0.14, 0.1],
+      use > 0.74 ? "steel" : "lamp",
+    );
+  }
+}
+
+function marquee(b: Block, r: number, trim: PaintName, seed: number) {
   const eave = 2.8 + r * 0.16;
   const peak = eave + r * 0.63;
   const corner = (i: number): Point => [
@@ -57,7 +95,7 @@ function marquee(b: Block, r: number, trim: PaintName) {
             edge(i, c, layer + 1),
             edge(i, a, layer + 1),
           ],
-          i % 2 === 0 ? "white" : "cream",
+          hash(seed * 4.1 + i * 1.3) > 0.42 ? "white" : "cream",
         );
       const lower = (t: number): Point => {
         const [x, z, y] = edge(i, t, 0);
@@ -67,16 +105,8 @@ function marquee(b: Block, r: number, trim: PaintName) {
     }
   }
   b.drum([0, 0], [peak - 0.08, peak + 0.55], [r * 0.047, 0.015], "steel");
-  if (r > 5) {
-    piece(b, [0, 0, 1.45], [r * 1.74, r * 1.6, 2.95], "glassLit", kinds.glass);
-    piece(b, [0, 0, 2.96], [r * 1.8, r * 1.65, 0.21], trim);
-    for (const s of [-1, 1]) {
-      for (let j = -3; j <= 3; j++)
-        piece(b, [j * r * 0.27, s * r * 0.8, 1.45], [0.16, 0.17, 2.9], "white");
-      piece(b, [0, s * r * 0.8, 0.34], [r * 1.74, 0.19, 0.68], "shutter");
-      piece(b, [0, s * r * 0.81, 2.79], [r * 1.67, 0.14, 0.1], "lamp");
-    }
-  } else {
+  if (r > 5) lounge(b, r, trim, seed);
+  else {
     piece(b, [0, 0, 0.56], [r * 1.57, r * 1.05, 1.19], trim);
     piece(b, [0, 0, 1.17], [r * 1.63, r * 1.12, 0.11], "white");
     piece(b, [0, 0, eave - 0.57], [r * 1.48, 0.3, 0.18], "lamp");
@@ -216,34 +246,55 @@ export function hospitality(site: OasisSite, support?: Support) {
       marquee(
         block(102.6 - z * 0.041, z),
         5.23,
-        i % 3 === 1 ? "capRed" : "shutterWindow",
+        hash(i * 1.9 + 3) > 0.64 ? "capRed" : "shutterWindow",
+        i,
       );
       if (i % 4 === 0) pole(96.94 - z * 0.041, z + 5);
     }
     for (let i = 0; i < 15; i++) {
-      const z = i * 19.3 - 97;
-      transporter(block(95 - z * 0.041, z), i, i % 3 === 1);
+      const z = i * 19.3 - 97 + parked(i, 1.1);
+      transporter(
+        block(
+          95 - z * 0.041 + parked(i + 40, 0.14),
+          z,
+          0.041 + parked(i, 0.01),
+        ),
+        i,
+        i % 3 === 1,
+      );
     }
     for (let i = 0; i < 6; i++) {
-      marquee(block(117, 143 + i * 9), 4.21, livery(i));
+      marquee(block(117, 143 + i * 9), 4.21, livery(i), i + 30);
       for (let j = 0; j < 2; j++)
         terrace(block(101 + j * 5.7, 143 + i * 8.9), livery(i + j));
     }
   };
   const transport = () => {
     for (let i = 0; i < 5; i++) {
-      marquee(block(42 + i * 8.1, 216, 0), 3.97, livery(i + 2));
-      transporter(block(46.7 + i * 7.4, 284, 0), i + 2, true);
-      transporter(block(99 + i * 6.4, 238, 0), i + 6, false);
+      marquee(block(42 + i * 8.1, 216, 0), 3.97, livery(i + 2), i + 40);
+      transporter(
+        block(46.7 + i * 7.4, 284 + parked(i + 50, 0.7), parked(i + 60, 0.02)),
+        i + 2,
+        true,
+      );
+      transporter(
+        block(99 + i * 6.4, 238 + parked(i + 70, 0.7), parked(i + 80, 0.02)),
+        i + 6,
+        false,
+      );
       for (let j = 0; j < 3; j++)
         terrace(block(41 + i * 8, 226 + j * 6, 0), livery(i + j * 2));
     }
     for (let i = 0; i < 4; i++)
-      marquee(block(46 + i * 8, 310, 0), 3.93, livery(i));
+      marquee(block(46 + i * 8, 310, 0), 3.93, livery(i), i + 50);
     for (let i = 0; i < 3; i++)
       transporter(block(28 + i * 19, 352, Math.PI / 2), i, false);
     for (let i = 0; i < 8; i++)
-      transporter(block(18 + 6.35 * i, 473, 0), i, true);
+      transporter(
+        block(18 + 6.35 * i, 473 + parked(i + 90, 0.8), parked(i + 100, 0.02)),
+        i,
+        true,
+      );
   };
   function cabins() {
     for (const [x, z, length, width, , kind] of support?.boxes ?? []) {

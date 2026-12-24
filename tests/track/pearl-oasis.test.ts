@@ -3,14 +3,27 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 import { oasisParts } from "../../apps/client/src/game/oasis-layout.ts";
-import type { OasisVenue } from "../../apps/client/src/game/oasis-site.ts";
-import { height } from "../../apps/client/src/game/oasis-terrain.ts";
+import { oasisStandParts } from "../../apps/client/src/game/oasis-stands.ts";
+import {
+  oasisSite,
+  type OasisVenue,
+} from "../../apps/client/src/game/oasis-site.ts";
+import {
+  drawnGround,
+  height,
+} from "../../apps/client/src/game/oasis-terrain.ts";
 import type { StreetTrack } from "../../apps/client/src/game/street-layout.ts";
 import { tracks } from "../../apps/client/src/game/settings.ts";
 import type { Part } from "../../apps/client/src/game/training-layout.ts";
 import { centrelineFrame } from "../support/centreline.ts";
 import { floating } from "../support/floating.ts";
 import { repoRoot, run } from "../support/repo.ts";
+import { footings } from "../support/stand-footings.ts";
+import {
+  type DrivenLine,
+  offAsphalt,
+  wallCrossings,
+} from "../support/track-checks.ts";
 
 const directory = path.join(repoRoot, "content/tracks/pearl-oasis");
 const read = (name: string): unknown =>
@@ -19,36 +32,12 @@ const track = read("track.json") as StreetTrack & {
   sealed: [number, number, number][];
   turns: { distance: number }[];
 };
+const venue = read("venue.json") as OasisVenue;
 const points = track.centerline;
 const pitSide = (track.pitLane as unknown as { side: "left" | "right" }).side;
 const pitSign = pitSide === "left" ? 1 : -1;
 
-interface Line {
-  length: number;
-  x: number[];
-  z: number[];
-}
-
 const { step, frameAt, lateralOf } = centrelineFrame(track);
-
-function kerbWidth(side: "left" | "right", s: number): number {
-  let width = 0;
-  for (const surface of track.surfaces as {
-    kind: string;
-    side: string;
-    from: number;
-    to: number;
-    width: number;
-  }[]) {
-    if (surface.kind !== "kerb" || surface.side !== side) continue;
-    const inside =
-      surface.from <= surface.to
-        ? s >= surface.from && s <= surface.to
-        : s >= surface.from || s <= surface.to;
-    if (inside) width = Math.max(width, surface.width);
-  }
-  return width;
-}
 
 function sorted(part: Part, axis: number): number[] {
   const seen = new Set<number>();
@@ -103,8 +92,7 @@ function lifts(part: Part, floor: (x: number, z: number) => number) {
 describe("pearl oasis circuit", () => {
   const scratch = mkdtempSync(path.join(tmpdir(), "pearl-oasis-"));
   let made: Part[] | null = null;
-  const built = () =>
-    (made ??= oasisParts(track, null, read("venue.json") as OasisVenue).parts);
+  const built = () => (made ??= oasisParts(track, null, venue).parts);
   const named = (name: string): Part => {
     const found = built().find((part) => part.name === name);
     if (!found) throw new Error(`no part called ${name}`);
@@ -188,49 +176,13 @@ describe("pearl oasis circuit", () => {
   });
 
   test("no wall cuts across another stretch of the lap", () => {
-    const apart = 120;
-    const kerb = 1.5;
-    const crossed: string[] = [];
-    points.forEach((c, i) => {
-      const { lx, lz } = frameAt(i * step);
-      for (const reach of [c.wallLeft, -c.wallRight]) {
-        const x = c.x + lx * reach;
-        const z = c.z + lz * reach;
-        const hit = points.findIndex((other, j) => {
-          const along = Math.abs(j - i) * step;
-          return (
-            Math.min(along, track.length - along) >= apart &&
-            Math.hypot(x - other.x, z - other.z) <= other.width / 2 + kerb
-          );
-        });
-        if (hit >= 0)
-          crossed.push(
-            `wall at s ${(i * step).toFixed(0)} reaches the lap at s ${(hit * step).toFixed(0)}`,
-          );
-      }
-    });
-    expect(crossed).toEqual([]);
+    expect(wallCrossings(track)).toEqual([]);
   });
 
   test.each(["ai-line.json", "racing-line.json"])(
     "%s follows the current track.json and stays on the asphalt or the kerbs",
     (file) => {
-      const line = read(file) as Line;
-      expect(line.length).toBe(track.length);
-      expect(line.x).toHaveLength(points.length);
-      expect(line.z).toHaveLength(points.length);
-      points.forEach((c, i) => {
-        const { lx, lz } = frameAt(i * step);
-        const lateral =
-          ((line.x[i] ?? 0) - c.x) * lx + ((line.z[i] ?? 0) - c.z) * lz;
-        const side = lateral > 0 ? "left" : "right";
-        const wall = lateral > 0 ? c.wallLeft : c.wallRight;
-        const reach = Math.min(c.width / 2 + kerbWidth(side, i * step), wall);
-        expect(
-          Math.abs(lateral),
-          `${file} at s ${(i * step).toFixed(0)}`,
-        ).toBeLessThan(reach);
-      });
+      expect(offAsphalt(track, read(file) as DrivenLine)).toEqual([]);
     },
   );
 
@@ -273,6 +225,17 @@ describe("pearl oasis circuit", () => {
       }
   });
 
+  test("every grandstand footing pad sits in the ground with all four corners embedded", () => {
+    built();
+    const { pads, shallowest, deepest } = footings(
+      oasisStandParts(oasisSite(track, null, venue)),
+      drawnGround,
+    );
+    expect(pads).toBeGreaterThan(800);
+    expect(shallowest).toBeGreaterThan(0.1);
+    expect(deepest).toBeLessThan(0.65);
+  });
+
   test("the lap climbs and falls with the real land, and the road lies exactly on it", () => {
     const levels = points.map((point) => point.y);
     const climb = Math.max(...levels) - Math.min(...levels);
@@ -301,7 +264,13 @@ describe("pearl oasis circuit", () => {
       expect(real.high, name).toBeLessThan(0.1);
       expect(lifts(named(name), shown).low, name).toBeGreaterThan(0.03);
     }
-    for (const name of ["lot cars dark", "lot poles", "road lamp posts"])
+    for (const name of [
+      "lot cars dark",
+      "lot cars blue",
+      "lot shade",
+      "lot lamp posts",
+      "road lamp posts",
+    ])
       expect(lifts(named(name), height).low, name).toBeGreaterThan(-0.02);
     const x0 = Math.min(...points.map((point) => point.x)) - 150;
     const x1 = Math.max(...points.map((point) => point.x)) + 150;

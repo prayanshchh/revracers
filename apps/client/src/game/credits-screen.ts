@@ -54,6 +54,24 @@ const credits: Credit[] = [
     url: "https://www.esri.com/",
   },
   {
+    name: "Autodromo Nazionale Monza and the FIA",
+    role: "Published circuit maps the Monza Circuit lap length, sectors, corner numbers and Straight Mode zones follow",
+    licence: "Reference only, maps not shipped",
+    url: "https://www.monzanet.it/en/circuit/",
+  },
+  {
+    name: "Regione Lombardia DTM 5X5",
+    role: "Height of the Monza Circuit lap and the land around it",
+    licence: "Modello digitale del terreno (ed. 2015), CC BY 4.0, resampled",
+    url: "https://www.geoportale.regione.lombardia.it/",
+  },
+  {
+    name: "Regione Lombardia 2021 orthophoto (AGEA)",
+    role: "Aerial imagery measured, with Esri World Imagery, for the Monza Circuit track edges, kerbs and run-offs",
+    licence: "Measurements only, imagery not shipped",
+    url: "https://www.geoportale.regione.lombardia.it/",
+  },
+  {
     name: "Poly Haven",
     role: "Surface textures and skies",
     licence: "CC0 1.0",

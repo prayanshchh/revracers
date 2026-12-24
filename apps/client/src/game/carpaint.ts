@@ -13,7 +13,6 @@ import {
   max,
   mix,
   normalGeometry,
-  normalViewGeometry,
   positionGeometry,
   smoothstep,
   step,
@@ -29,6 +28,18 @@ import { type CarLamps, lampMaterials } from "./lamps.ts";
 import { carFile } from "./teams.ts";
 import { loadPicture, releaseOnceUploaded } from "./preload.ts";
 import { scraped } from "./car-damage.ts";
+import { bareRim } from "./cockpit-rim.ts";
+import {
+  bakeWear,
+  carPlane,
+  cleanCars,
+  dusted,
+  evenlyDusted,
+  gloveUse,
+  handled,
+  heated,
+  wornFinish,
+} from "./car-wear.ts";
 import { replaceImage, swapLater, upgradeLater } from "./upgrades.ts";
 
 const envWidth = 512;
@@ -43,10 +54,21 @@ const knitPitch = 1 / 0.0012;
 const screenLift = 1.15;
 const knitBump = 0.35;
 const weavePitch = 1 / 0.0025;
-const weaveDepth = 0.55;
-const towRough = 1.3;
-const towSmooth = 0.72;
-const coatRoughness = 0.095;
+const weaveDepth = 0.36;
+const weaveLift = 1.48;
+const towRough = 1.2;
+const towSmooth = 0.82;
+const plyWide = 0.29;
+const plyLong = 0.47;
+const filmPitch = 1.7;
+const filmDepth = 0.4;
+const carbonCoat = 0.5;
+const coatRoughness = 0.115;
+const seamTop = 0.3;
+const seamDeep = 0.18;
+const letterBlur = 5;
+const wheelWeave = 0.09;
+const wheelUse = 0.35;
 const beadPitch = 1 / 0.008;
 const beadShare = 0.3;
 const beadSmall = 0.12;
@@ -84,6 +106,24 @@ const shadedReflection: Record<string, number> = {
   grip: 0.3,
   headrest: 0.25,
 };
+const handledParts: Record<string, number> = {
+  grip: 1,
+  "wheel-bezel": 0.7,
+  "wheel-carbon": 0.7,
+  headrest: 0.5,
+  suit: 0.45,
+};
+const dustedParts: Record<string, number> = {
+  "carbon-part": 0.3,
+  rim: 0.5,
+  "rim-dark": 0.45,
+  titanium: 0.4,
+  exhaust: 0.35,
+  caliper: 0.45,
+  "wheel-nut": 0.3,
+};
+const gloveTone = 0.82;
+const gloveSoil = vec3(0.045, 0.04, 0.036);
 const satinParts = /^(wheel-carbon|btn-)/;
 const satinRoughness = 0.68;
 const mirrorLayout = {
@@ -149,6 +189,8 @@ function environmentPixels(): Uint16Array {
 export function carEnvironment(
   renderer: THREE.WebGPURenderer,
 ): CarEnvironment & { dispose(): void } {
+  bakeWear(renderer);
+  cleanCars();
   const source = new THREE.DataTexture(
     environmentPixels(),
     envWidth,
@@ -314,12 +356,27 @@ interface Weave {
   gloss: THREE.Node<"float">;
 }
 
-function weave(): Weave {
-  const n = abs(normalGeometry);
+function haloFilm(): THREE.Node<"float"> {
   const p = positionGeometry;
-  const flat = step(max(n.x, n.z), n.y);
-  const side = step(n.z, n.x);
-  const coords = mix(mix(p.xy, p.zy, side), p.xz, flat).mul(weavePitch);
+  return smoothstep(0.63, 0.67, p.y)
+    .mul(step(-0.4, p.z))
+    .mul(step(p.z, 1))
+    .mul(step(abs(p.x), 0.44));
+}
+
+function weave(): Weave {
+  const plane = carPlane();
+  const film = haloFilm();
+  const ply = floor(plane.div(vec2(plyWide, plyLong)).add(vec2(0.37, 0.81)));
+  const lay = hash(ply.x.mul(131).add(ply.y.mul(57)).add(65536));
+  const straight = plane
+    .mul(mix(float(1), float(filmPitch), film))
+    .mul(weavePitch);
+  const diagonal = vec2(
+    straight.x.add(straight.y),
+    straight.x.sub(straight.y),
+  ).mul(Math.SQRT1_2);
+  const coords = mix(straight, diagonal, step(0.45, lay).max(step(0.5, film)));
   const lane = floor(coords.x).add(floor(coords.y));
   const tow = fract(lane.mul(0.25));
   const warp = step(0.5, tow);
@@ -327,20 +384,29 @@ function weave(): Weave {
   const along = fract(coords.y).sub(0.5).abs();
   const thread = mix(across, along, warp).mul(2);
   const shape = float(1).sub(thread.pow(2));
-  const fade = float(1).sub(
-    smoothstep(0.32, 1.1, max(fwidth(coords.x), fwidth(coords.y))),
-  );
+  const fade = float(1)
+    .sub(smoothstep(0.32, 1.1, max(fwidth(coords.x), fwidth(coords.y))))
+    .mul(mix(float(1), float(filmDepth), film));
   const tone = mix(
     float(1),
-    shape.mul(weaveDepth).add(float(1).sub(weaveDepth)),
+    shape
+      .mul(weaveDepth)
+      .add(float(1).sub(weaveDepth))
+      .mul(mix(float(0.88), float(1.12), warp)),
     fade,
-  ).mul(mix(float(1), mix(float(0.86), float(1.14), warp), fade));
+  ).mul(mix(float(0.9), float(1.1), fract(lay.mul(7.3))));
   const gloss = mix(
     float(1),
     mix(float(towRough), float(towSmooth), warp),
     fade,
   );
-  return { tone, gloss };
+  return { tone: tone.mul(weaveLift), gloss };
+}
+
+export const resin = vec3(1.08, 1, 0.88);
+
+function laid(colour: THREE.Node<"vec3">, tone: THREE.Node<"float">) {
+  return colour.mul(resin).mul(tone);
 }
 
 export const carWetness = uniform(0).setGroup(renderGroup);
@@ -379,12 +445,16 @@ function atlasMaterial(
   const material = new THREE.MeshPhysicalNodeMaterial({ name });
   useEnvironment(material, env, envIntensity);
   const orm = texture(textures.orm, uv());
-  const albedo = texture(textures.albedo, uv()).rgb;
-  const carbon = orm.b;
+  const painted = {
+    albedo: texture(textures.albedo, uv()).rgb,
+    roughness: orm.g,
+    carbon: orm.b,
+  };
+  const { albedo, roughness, carbon } =
+    name === "body" ? bareRim(painted) : painted;
   const pattern = weave();
-  const coat = float(1).sub(smoothstep(0.45, 0.6, orm.g));
   const water = beads();
-  const base = albedo.mul(mix(float(1), pattern.tone.mul(1.6), carbon));
+  const base = mix(albedo, laid(albedo, pattern.tone), carbon);
   const paint =
     name === "helmet"
       ? mix(
@@ -393,12 +463,32 @@ function atlasMaterial(
           helmetSaturation,
         ).mul(helmetGain)
       : base;
-  const finish = orm.g.mul(mix(float(1), pattern.gloss, carbon));
   const height = texture(textures.bump, uv()).r;
+  const seams = smoothstep(seamTop, seamDeep, height);
+  const around = texture(textures.albedo, uv()).level(float(letterBlur)).rgb;
+  const lettering = smoothstep(
+    0.25,
+    0.4,
+    abs(luminance(painted.albedo).sub(luminance(around))),
+  )
+    .max(smoothstep(0.47, 0.4, height))
+    .mul(seams.oneMinus());
+  const used = wornFinish(
+    {
+      colour: paint,
+      roughness: roughness.mul(mix(float(1), pattern.gloss, carbon)),
+      coat: float(1)
+        .sub(smoothstep(0.45, 0.6, roughness))
+        .mul(mix(float(1), float(carbonCoat), carbon)),
+      occlusion: orm.r,
+      carbon,
+    },
+    seams,
+    lettering,
+    carWetness,
+  );
   const worn =
-    name === "body"
-      ? scraped({ colour: paint, roughness: finish, height, coat })
-      : { colour: paint, roughness: finish, height, coat };
+    name === "body" ? scraped({ ...used, height }) : { ...used, height };
   material.colorNode = worn.colour.max(water.mul(beadGrey));
   material.roughnessNode = mix(
     worn.roughness,
@@ -407,13 +497,14 @@ function atlasMaterial(
   );
   material.metalnessNode = float(0);
   material.aoNode = orm.r;
+  material.specularColorNode = mix(vec3(1), resin.mul(0.92), carbon);
   material.clearcoatNode = worn.coat.max(water);
   material.clearcoatRoughnessNode = mix(
-    float(coatRoughness),
-    pattern.gloss.mul(0.24),
+    float(coatRoughness).add(used.haze.mul(0.55)),
+    pattern.gloss.mul(0.27).add(used.haze.mul(0.4)),
     carbon,
-  );
-  material.clearcoatNormalNode = normalViewGeometry
+  ).clamp(0.05, 0.7);
+  material.clearcoatNormalNode = used.normal
     .add(skyward.mul(water.mul(beadLift)))
     .normalize();
   material.normalNode = bumpMap(worn.height, float(bumpStrength));
@@ -687,16 +778,57 @@ function texturedPart(
 ): void {
   if (physical.name === "glove") {
     const fabric = knit();
-    physical.colorNode = texture(textures.glove, uv()).rgb.mul(fabric);
+    const { soil, crease, faded } = gloveUse();
+    const cloth = texture(textures.glove, uv()).rgb.mul(gloveTone);
+    const grey = vec3(cloth.dot(vec3(0.2126, 0.7152, 0.0722)));
+    const washed = mix(cloth, grey.mul(1.25), faded.mul(0.16).add(0.05));
+    physical.colorNode = mix(washed, gloveSoil, soil.mul(0.34))
+      .mul(crease.mul(0.3).oneMinus())
+      .mul(fabric);
     physical.normalNode = bumpMap(fabric, float(knitBump));
     physical.roughness = 0.98;
   }
   if (physical.name === "wheel-face") {
     const face = texture(textures.wheelFace, uv()).rgb;
     const bare = float(1).sub(smoothstep(0.02, 0.06, luminance(face)));
-    physical.colorNode = face.mul(mix(float(1), weave().tone.mul(1.15), bare));
-    physical.roughness = 0.82;
+    const pattern = weave();
+    const used = handled(
+      {
+        colour: face.mul(
+          mix(float(1), pattern.tone.mul(0.78), bare.mul(wheelWeave)),
+        ),
+        roughness: mix(
+          float(0.6),
+          mix(float(1), pattern.gloss, float(wheelWeave)).mul(0.66),
+          bare,
+        ),
+      },
+      wheelUse,
+    );
+    physical.colorNode = used.colour;
+    physical.roughnessNode = used.roughness;
   }
+}
+
+function usedPart(physical: THREE.MeshPhysicalNodeMaterial): void {
+  const { name } = physical;
+  const hand = handledParts[name];
+  const film = dustedParts[name];
+  if (hand === undefined && film === undefined) return;
+  const plain = vec3(...physical.color.toArray());
+  const colour =
+    name === "titanium" || name === "exhaust" ? heated(plain) : plain;
+  const surface = {
+    colour: (physical.colorNode as THREE.Node<"vec3"> | null) ?? colour,
+    roughness:
+      (physical.roughnessNode as THREE.Node<"float"> | null) ??
+      float(physical.roughness),
+  };
+  const dust = name === "carbon-part" ? dusted : evenlyDusted;
+  const worn =
+    hand === undefined ? dust(surface, film ?? 0) : handled(surface, hand);
+  physical.colorNode = worn.colour;
+  physical.roughnessNode = worn.roughness;
 }
 
 function partMaterial(
@@ -712,13 +844,14 @@ function partMaterial(
   if (satinParts.test(name)) physical.roughness = satinRoughness;
   if (carbonMaterials.has(name)) {
     const pattern = weave();
-    physical.colorNode = color(physical.color).mul(pattern.tone.mul(1.6));
+    physical.colorNode = laid(vec3(...physical.color.toArray()), pattern.tone);
     physical.roughnessNode = float(physical.roughness).mul(pattern.gloss);
   }
   if (name === "carbon-part") {
     physical.clearcoat = 1;
     physical.clearcoatRoughness = coatRoughness;
   }
+  usedPart(physical);
   if (lampMaterials.has(name)) lampGlow(physical);
   else if (name.startsWith("led-")) ledGlow(physical);
   return physical;

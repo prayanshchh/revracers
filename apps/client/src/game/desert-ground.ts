@@ -1,22 +1,24 @@
+import { lampLens } from "./lamp-post.ts";
+import { stripLamps } from "./strip-lamps.ts";
+import { stoneWall } from "./garage-stone.ts";
+import { vehicleShade, vehicleSources } from "./vehicle-paint.ts";
 import { finishCircuit } from "./circuit-materials.ts";
+import { cabinWindow } from "./finish-cabin.ts";
 import { floodSheen } from "./pavement.ts";
 import { clubGlass, clubScreens, duneTrim } from "./desert-club.ts";
+import { farSkyline, renderedFacade } from "./desert-facades.ts";
 import * as THREE from "three/webgpu";
 import {
-  exp,
   float,
-  floor,
   fract,
   mix,
   mx_noise_float,
-  positionLocal,
   positionWorld,
-  fwidth,
-  sin,
   smoothstep,
   step,
   texture,
   uv,
+  vec2,
   vec3,
 } from "three/tsl";
 import apronAUrl from "../../../../content/tracks/dune-bay/textures/apron_a.png?url";
@@ -26,9 +28,12 @@ import { SkyLitMaterial } from "./sky-ambient.ts";
 import { cityGlow } from "./street-city.ts";
 import { wetRunoff, type SkyRadiance } from "./road.ts";
 import { bakedGround, loadMaps, meshOf, sources } from "./training-ground.ts";
-import type { LinePath } from "./training-layout.ts";
+import { roadHistory } from "./road-history-map.ts";
+import { type LinePath, stations } from "./training-layout.ts";
+import { groundUse, trafficOf } from "./ground-use.ts";
 import type { StreetTrack } from "./street-layout.ts";
-import { type DesertVenue, desertParts } from "./desert-layout.ts";
+import { type DesertVenue, desertParts, exitKerb } from "./desert-layout.ts";
+import { desertPoles } from "./desert-lights.ts";
 import { desertLandmarks } from "./desert-landmarks.ts";
 import {
   desertMaps,
@@ -41,6 +46,7 @@ import {
   materialPicker,
   streetFiles,
   streetSources,
+  wrapGlow,
 } from "./street-ground.ts";
 import type { KerbPaint } from "./kerb-paint.ts";
 
@@ -51,104 +57,35 @@ export const desertFiles = [
   apronBUrl,
 ];
 
-const roadTone: [number, number, number] = [0.6, 0.65, 0.7];
-
-const serviceWindow: [number, number, number] = [0.32, 0.25, 0.17];
 const lawnTint: [number, number, number] = [0.3, 0.44, 0.22];
-const storey = 3.6;
-const washReach = 3.5;
-const washGlow = 0.05;
-const bayWidth = 2.8;
-const downlightEvery = 2.6;
-const downlightShare = 0.14;
-const downlightPeak = 7;
 const sandColour = new THREE.Color(0.26, 0.235, 0.16);
 const sandRoughness = 0.96;
 const kerbPaint: KerbPaint = {
-  red: [0.05, 0.003, 0.013],
-  white: [0.51, 0.51, 0.5],
+  red: [0.3, 0.022, 0.105],
+  white: [0.84, 0.82, 0.79],
+  block: 3,
+  sand: [0.3, 0.26, 0.205],
+  sanded: 0.3,
+  rubber: 0.35,
+  soil: [0.44, 0.34, 0.23],
 };
+const exitKerbPaint: KerbPaint = {
+  ...kerbPaint,
+  rubber: 0.22,
+  exit: { line: [0.16, 0.5, 0.42], from: 0.16, to: 0.255 },
+  block: 1.8,
+};
+const sandVerge: [number, number, number] = [0.34, 0.235, 0.15];
+const distanceBlue: [number, number, number] = [0.02, 0.17, 0.62];
+const distanceWhite: [number, number, number] = [0.86, 0.87, 0.88];
 
 export function downlightMaterial(): THREE.MeshBasicNodeMaterial {
-  const material = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide });
-  const lamp = step(fract(uv().x.div(downlightEvery)), downlightShare);
-  material.colorNode = vec3(1, 0.96, 0.9).mul(
-    cityGlow.mul(downlightPeak).mul(lamp).add(0.05),
-  );
-  return material;
+  return stripLamps({ pitch: 2.6, share: 0.14, peak: 7, unlit: 0.05 });
 }
 
-function facadeMaterial(): THREE.MeshStandardNodeMaterial {
-  const material = new SkyLitMaterial({ side: THREE.DoubleSide });
-  material.name = "venue render";
-  const u = uv().x;
-  const h = uv().y;
-  const seed = uv(1).x;
-  const level = fract(h.div(storey));
-  const pane = fract(u.div(bayWidth));
-  const wide = step(0.48, seed);
-  const cell = floor(u.div(bayWidth))
-    .add(floor(h.div(storey)).mul(97.13))
-    .add(seed.mul(38.9));
-  const roll = fract(sin(cell.mul(12.9898)).mul(43758.5453));
-  const glazed = step(0.32, level)
-    .mul(step(level, 0.74))
-    .mul(step(float(0.16).sub(wide.mul(0.12)), pane))
-    .mul(step(pane, float(0.84).add(wide.mul(0.12))))
-    .mul(step(1.2, h));
-  const lit = step(0.7, roll).mul(roll.mul(0.5).add(0.25));
-  const grime = mx_noise_float(positionWorld.mul(0.35)).mul(0.06).add(1);
-  const render = mix(vec3(0.72, 0.66, 0.55), vec3(0.31, 0.37, 0.4), seed).mul(
-    grime,
-  );
-  const transom = step(0.025, level.sub(0.61).abs()).mul(
-    step(0.015, pane.sub(0.5).abs()),
-  );
-  const blind = smoothstep(0.54, 0.73, level).mul(step(0.84, roll));
-  const windows = glazed.mul(transom).mul(float(1).sub(blind));
-  material.colorNode = mix(render, vec3(0.024, 0.051, 0.072), windows);
-  material.roughnessNode = mix(float(0.88), float(0.15), glazed);
-  const wash = exp(h.max(0).div(-washReach)).mul(float(1).sub(glazed));
-  const cove = smoothstep(0.48, 0.66, level).mul(smoothstep(0.76, 0.72, level));
-  const room = mix(
-    vec3(0.43, 0.67, 1),
-    vec3(1, 0.71, 0.37),
-    smoothstep(0.76, 0.92, roll),
-  );
-  const glow = room.mul(windows).mul(lit).mul(cove.mul(0.8).add(0.47));
-  const recess = smoothstep(0.018, 0.12, pane.sub(0.5).abs());
-  material.emissiveNode = vec3(1, 0.8, 0.56)
-    .mul(wash.mul(washGlow).add(seed.mul(0.038)))
-    .add(glow.mul(recess.mul(0.45).add(0.55)))
-    .mul(cityGlow);
-  return material;
-}
-
-function skylineMaterial() {
-  const material = new SkyLitMaterial();
-  const colour = vec3(uv(1).x, uv(1).y, uv(2).x);
-  const h = positionLocal.y.div(4.4);
-  const x = positionLocal.x.sub(positionLocal.z).div(5.2);
-  const cell = floor(x).add(floor(h).mul(73));
-  const roll = fract(sin(cell.mul(13.513)).mul(18379.873));
-  const pane = smoothstep(0.49, 0.24, fract(x).sub(0.5).abs()).mul(
-    smoothstep(0.42, 0.18, fract(h).sub(0.5).abs()),
-  );
-  const lit = pane
-    .mul(step(0.47, roll))
-    .mul(smoothstep(1, 0.25, fwidth(h).max(fwidth(x))));
-  const windows = mix(
-    vec3(0.47, 0.72, 1),
-    vec3(1, 0.68, 0.33),
-    step(0.27, roll),
-  ).mul(lit.mul(0.74));
-  material.colorNode = colour;
-  material.roughnessNode = float(0.54);
-  material.emissiveNode = colour.mul(uv(2).y).add(windows).mul(cityGlow);
-  return material;
-}
-
-export function lotMaterial(): THREE.MeshStandardNodeMaterial {
+export function lotMaterial(
+  worn?: THREE.Texture,
+): THREE.MeshStandardNodeMaterial {
   const material = new SkyLitMaterial({ side: THREE.DoubleSide });
   material.name = "venue lot asphalt";
   const along = uv().x;
@@ -161,42 +98,82 @@ export function lotMaterial(): THREE.MeshStandardNodeMaterial {
   const line = float(1)
     .sub(smoothstep(0.02, 0.05, bay.min(float(1).sub(bay))))
     .mul(inRow);
-  material.colorNode = mix(
-    vec3(0.05, 0.05, 0.048),
-    vec3(0.34, 0.34, 0.33),
-    line,
-  );
+  const tar = worn ? vec3(0.077, 0.075, 0.071) : vec3(0.05, 0.05, 0.048);
+  const chalk = vec3(0.34, 0.34, 0.33);
+  material.colorNode = worn
+    ? lotWear(worn, tar, mix(tar, chalk, line.mul(0.72)), {
+        bay,
+        row,
+        inRow,
+      })
+    : mix(tar, chalk, line);
   material.roughnessNode = float(0.85);
   return material;
 }
 
+interface Stand {
+  bay: THREE.Node<"float">;
+  row: THREE.Node<"float">;
+  inRow: THREE.Node<"float">;
+}
+
+function lotWear(
+  worn: THREE.Texture,
+  tar: THREE.Node<"vec3">,
+  marked: THREE.Node<"vec3">,
+  { bay, row, inRow }: Stand,
+) {
+  const broad = texture(worn, uv().div(37));
+  const fine = texture(worn, uv().div(4.7));
+  const rubbed = smoothstep(0.42, 0.68, broad.g.add(fine.r.mul(0.2)));
+  const patch = smoothstep(0.62, 0.64, broad.r.add(fine.g.mul(0.06)));
+  const floor = mix(marked, tar, rubbed.mul(0.75)).mul(
+    broad.g.mul(0.5).add(fine.b.mul(0.45)).add(0.72),
+  );
+  const spot = vec2(
+    bay.sub(0.5).mul(lotBay),
+    row.sub(8).abs().sub(5.3),
+  ).length();
+  const drip = smoothstep(0.75, 0.1, spot.add(fine.g.mul(0.5)))
+    .mul(inRow)
+    .mul(smoothstep(0.35, 0.6, broad.b));
+  return floor.mul(patch.mul(0.28).add(drip.mul(0.5)).oneMinus().max(0.3));
+}
+
 export function roadMaterial(
   soil: THREE.Texture,
+  verge = sandVerge,
 ): THREE.MeshStandardNodeMaterial {
   const material = new SkyLitMaterial({ side: THREE.DoubleSide });
   const along = uv().x;
   const across = uv().y;
-  const edge = smoothstep(0.88, 0.92, across.abs()).mul(
-    float(1).sub(smoothstep(0.96, 0.99, across.abs())),
-  );
-  const dash = step(fract(along.div(9)), 0.45).mul(
-    float(1).sub(smoothstep(0.015, 0.03, across.abs())),
-  );
+  const half = uv(1).x;
   const surface = texture(soil, positionWorld.xy.div(29));
   const fine = texture(soil, positionWorld.xy.div(2.6));
-  const grit = surface.r.mul(0.28).add(fine.b.mul(0.41)).add(0.63);
-  const dust = smoothstep(
-    0.73,
-    1,
-    across.abs().add(surface.g.sub(0.5).mul(0.32)),
+  const inward = across.abs().oneMinus().mul(half);
+  const worn = smoothstep(0.46, 0.7, surface.g.add(fine.r.mul(0.2)));
+  const lined = step(3.4, half).mul(worn.mul(0.55).add(0.4));
+  const edge = smoothstep(0.2, 0.24, inward).sub(
+    smoothstep(0.34, 0.38, inward),
   );
-  const paint = edge.add(dash).clamp(0, 1);
-  const asphalt = mix(vec3(0.082, 0.077, 0.072), vec3(0.49, 0.47, 0.42), paint);
-  material.colorNode = mix(
+  const dash = step(fract(along.div(9)), 0.45).mul(
+    smoothstep(0.08, 0.05, across.abs().mul(half)),
+  );
+  const grit = surface.r.mul(0.28).add(fine.b.mul(0.41)).add(0.63);
+  const ragged = surface.g.sub(0.5).mul(1.5).add(fine.g.sub(0.5).mul(0.5));
+  const creep = smoothstep(0.55, 0.05, inward.add(ragged));
+  const patch = smoothstep(0.66, 0.69, surface.g.add(fine.g.mul(0.08)));
+  const asphalt = mix(
+    vec3(0.082, 0.077, 0.072),
+    vec3(0.061, 0.059, 0.057),
+    patch,
+  );
+  const marked = mix(
     asphalt,
-    vec3(0.34, 0.235, 0.15),
-    dust.mul(0.75),
-  ).mul(grit);
+    vec3(0.49, 0.47, 0.42),
+    edge.add(dash).clamp(0, 1).mul(lined),
+  );
+  material.colorNode = mix(marked, vec3(...verge), creep.mul(0.8)).mul(grit);
   material.roughnessNode = float(0.85);
   return material;
 }
@@ -232,6 +209,7 @@ function apronMap(url: string): THREE.Texture {
 
 export function venueSources(): Record<string, THREE.MeshStandardMaterial> {
   return {
+    ...vehicleSources(),
     "track desert sand": sandMaterial(),
     "track prop crane": new THREE.MeshStandardMaterial({
       name: "track prop crane",
@@ -256,9 +234,21 @@ export function venueSources(): Record<string, THREE.MeshStandardMaterial> {
       roughness: 0.1,
       metalness: 0.5,
     }),
-    "track service blue": new THREE.MeshStandardMaterial({
-      name: "track service blue",
-      color: new THREE.Color(0.04, 0.1, 0.26),
+    "track cabin steel": new THREE.MeshStandardMaterial({
+      name: "track cabin steel",
+      color: new THREE.Color(0.74, 0.74, 0.72),
+      roughness: 0.5,
+      metalness: 0.1,
+    }),
+    "track cabin glass": new THREE.MeshStandardMaterial({
+      name: "track cabin glass",
+      color: new THREE.Color(0.03, 0.035, 0.04),
+      roughness: 0.1,
+      metalness: 0.5,
+    }),
+    "track cabin blue": new THREE.MeshStandardMaterial({
+      name: "track cabin blue",
+      color: new THREE.Color(0.055, 0.13, 0.29),
       roughness: 0.6,
       metalness: 0.2,
     }),
@@ -288,14 +278,43 @@ export async function buildDesertCircuit(
   anisotropy: number,
   skyLoad: Promise<SkyRadiance | null>,
 ): Promise<THREE.Object3D> {
+  const worn = roadHistory(track, stations(track, line), line, anisotropy);
   const maps = await loadMaps(anisotropy);
   const byName: Record<string, THREE.MeshStandardMaterial> = {
     ...sources(maps),
     ...streetSources(maps, anisotropy),
     ...venueSources(),
+    "track yellow road paint": new THREE.MeshStandardMaterial({
+      name: "track road paint",
+      map: maps.paint,
+      color: new THREE.Color(0.72, 0.6, 0.03),
+      roughness: 1,
+    }),
+    "track dune guard rail": new THREE.MeshStandardMaterial({
+      name: "dune guard rail",
+      color: new THREE.Color(0.84, 0.84, 0.83),
+      roughness: 0.55,
+      metalness: 0.12,
+    }),
   };
+  const wrap = byName["track wall wraps"];
+  if (wrap) {
+    wrap.name = "dune wall wraps";
+    byName["track blue wall wraps"] = wrap.clone();
+    byName["track blue wall wraps"].name = "track blue wall wraps";
+  }
+  const { parts, crew, cars, lamps } = desertParts(track, line, venue);
+  const use = groundUse(
+    trafficOf(parts, stations(track, line), venue.roads ?? [], line),
+  );
   const kerb = byName["track road kerb"];
-  if (kerb) kerb.userData["kerb"] = kerbPaint;
+  if (kerb) {
+    const exit = kerb.clone();
+    exit.name = exitKerb;
+    exit.userData["kerb"] = { ...exitKerbPaint, use };
+    byName[exitKerb] = exit;
+    kerb.userData["kerb"] = { ...kerbPaint, use };
+  }
   const { soil, gravel } = desertMaps(anisotropy, maps.streaks);
   const ground = {
     soil,
@@ -304,9 +323,11 @@ export async function buildDesertCircuit(
     grain: maps.asphalt,
     pavement: maps.pavement,
     streaks: maps.streaks,
+    use,
   };
 
   const sky = await skyLoad;
+  const history = await worn;
   const materialOf = materialPicker(
     byName,
     (made, source) => {
@@ -314,47 +335,58 @@ export async function buildDesertCircuit(
         const zones = shadeDesertGround(made, ground, gravel);
         wetRunoff(made, sky, zones.sealed, zones.gravel, 0.32);
       } else if (source.name === "track road asphalt") {
-        if (made.colorNode)
-          made.colorNode = (made.colorNode as THREE.Node<"vec3">).mul(
-            vec3(...roadTone),
-          );
         made.emissiveNode = vec3(0.014, 0.016, 0.018)
           .mul(floodSheen(maps.pavement))
           .mul(cityGlow);
-      } else if (source.name === "track service glass") {
-        made.emissiveNode = vec3(...serviceWindow).mul(cityGlow);
+      } else if (source.name === "track cabin glass") {
+        made.emissiveNode = cabinWindow().mul(cityGlow);
+      } else if (source.name === "track blue wall wraps" && source.map) {
+        const face = mix(
+          vec3(...distanceWhite),
+          vec3(...distanceBlue),
+          smoothstep(0.25, 0.6, texture(source.map, uv()).g),
+        );
+        made.colorNode = face;
+        made.emissiveNode = face.mul(cityGlow.mul(wrapGlow));
       } else decorations[source.name]?.(made, source);
     },
     {
       track,
       anisotropy,
-      baked: { ...bakedGround(maps), street: true },
+      baked: { ...bakedGround(maps), street: true, history },
       sky,
+      garage: stoneWall,
       special: {
         "track stand lights": downlightMaterial(),
+        "track lamp lens": lampLens(),
         "track paddock hall": clubGlass(),
         "track paddock lights": new THREE.MeshBasicMaterial({
           color: 0x908190,
           side: THREE.DoubleSide,
         }),
         "track dune screens": clubScreens(track),
-        "track dune skyline": skylineMaterial(),
-        "track dune trim": duneTrim(),
-        "track scenery facade": facadeMaterial(),
-        "track lot asphalt": lotMaterial(),
-        "track service road": roadMaterial(soil),
+        "track dune skyline": farSkyline(),
+        "track dune trim": duneTrim(true),
+        "track scenery facade": renderedFacade(),
+        "track lot asphalt": lotMaterial(soil),
+        "track vehicle shade": vehicleShade(),
+        "track service road": roadMaterial(maps.pavement),
         "track desert lawn": lawnMaterial(maps.grass),
       },
     },
   );
   const root = new THREE.Group();
   root.name = "desert circuit";
-  const { parts, crew, cars, lamps } = desertParts(track, line, venue);
   for (const part of parts)
     if (part.index.length > 0)
       root.add(meshOf(part, materialOf(part.material)));
   root.add(desertLandmarks(venue.landmarks, track.centerline[0]?.y ?? 0));
   root.userData["poles"] = [];
+  root.userData["mastSites"] = desertPoles(
+    track,
+    parts,
+    venue.landmarks?.tower,
+  );
   root.userData["lamps"] = lamps;
   root.userData["crew"] = crew;
   root.userData["lap"] = track.length;

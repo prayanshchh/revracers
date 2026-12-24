@@ -212,7 +212,12 @@ export class Builder {
   vertex(p: number[], n: number[], uv: number[][]): void {
     this.position.push(p[0] ?? 0, p[1] ?? 0, p[2] ?? 0);
     this.normal.push(n[0] ?? 0, n[1] ?? 1, n[2] ?? 0);
-    uv.forEach((pair, set) => this.uvs[set]?.push(pair[0] ?? 0, pair[1] ?? 0));
+    this.mapped(uv);
+  }
+
+  private mapped(uv: number[][]): void {
+    let set = 0;
+    for (const pair of uv) this.uvs[set++]?.push(pair[0] ?? 0, pair[1] ?? 0);
   }
 
   quad(a: number, b: number, c: number, d: number): void {

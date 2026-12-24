@@ -11,7 +11,7 @@ import { upgradeAll } from "./upgrades.ts";
 
 function skyOf(settings: Settings, trackHour: number, now: Date): string[] {
   const hour = startHour(settings.timeOfDay, trackHour, now);
-  return hour === null ? [] : skyFor(hour);
+  return hour === null ? [] : skyFor(hour, settings.track);
 }
 
 export function eventFiles(settings: Settings, now = new Date()): string[] {
@@ -32,7 +32,7 @@ export function loadingFiles(settings: Settings, now = new Date()): string[] {
   return [
     ...engineDownloads(circuit),
     ...sceneFiles(circuit, carOf(settings).id, []),
-    ...(skyKnown ? skyFor(hour) : []),
+    ...(skyKnown ? skyFor(hour, circuit.id) : []),
   ];
 }
 
@@ -58,11 +58,11 @@ export function primeEvent(
   const sky = step === "settings" && hour !== null;
   const wanted = new Set([
     ...groundPrimes(circuit),
-    ...(sky ? skyPrimes(hour) : []),
+    ...(sky ? skyPrimes(hour, circuit.id) : []),
   ]);
   forgetPrimed((key) => wanted.has(key));
   primeGround(renderer, circuit);
-  if (sky) primeSky(hour);
+  if (sky) primeSky(hour, circuit.id);
 }
 
 export async function warmGame(

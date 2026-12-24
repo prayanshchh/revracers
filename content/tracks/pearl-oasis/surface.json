@@ -1,21 +1,36 @@
 {
-  "mosaic": { "box": [240, -110, 640, 130] },
+  "mosaic": {
+    "box": [240, -110, 640, 130]
+  },
   "pads": [
     {
-      "text": "REVRACERS",
-      "x": -4.2,
-      "z": 673.6,
-      "facing": [0.91, -0.42],
-      "length": 25,
-      "depth": 6.8
+      "words": [{ "text": "REVRACERS", "at": 0, "length": 23 }],
+      "shape": "chord",
+      "side": -1,
+      "turn": -1,
+      "from": 4904,
+      "to": 4972,
+      "depth": 0,
+      "letters": [4937.8, -20.2, 4.0],
+      "box": [60, 28]
     },
     {
-      "text": "REVRACERS",
-      "x": -45.9,
-      "z": 669.2,
-      "facing": [-0.93, 0.36],
-      "length": 25,
-      "depth": 7.5
+      "words": [{ "text": "REVRACERS", "at": 0, "length": 22 }],
+      "shape": "dome",
+      "side": 1,
+      "turn": -1,
+      "from": 4924,
+      "to": 4952,
+      "depth": 13,
+      "letters": [4937.8, 13.3, 4.0],
+      "box": [60, 28]
     }
-  ]
+  ],
+  "band": {
+    "text": "revracers",
+    "from": 481.1,
+    "to": 512,
+    "block": 10,
+    "width": 3.0
+  }
 }

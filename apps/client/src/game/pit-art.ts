@@ -145,85 +145,127 @@ function telemetry(c: Ctx, j: number) {
     return;
   } else bars(c, j);
 }
-function cityField(c: Ctx) {
-  c.fillStyle = "#39346e";
-  c.fillRect(0, 0, 2048, 256);
-  for (const k of [-1, 1]) {
-    const x = 1024 + k * 510;
-    for (let j = 0; j < 4; j++) {
-      const dx = x + k * (j % 2) * 107;
-      const y = 52 + 49 * j;
-      spark(c, dx, y, 68, 47, "#ff915d");
-      spark(c, dx, y, 62, 43, j % 2 ? "#fb5868" : "#d74583");
-    }
-    for (let j = 0; j < 3; j++) {
-      const dx = 1024 + k * (766 + 70 * j);
-      path(c, "#675193", [
-        dx,
-        15,
-        dx + 45 * k,
-        15,
-        dx + 106 * k,
-        128,
-        dx + 45 * k,
-        241,
-        dx,
-        241,
-        dx + 61 * k,
-        128,
-      ]);
-    }
-  }
-  text(c, "FABULOUS", 1024, 56, 713, 79);
-  c.save();
-  c.translate(1014, 158);
-  c.rotate(-0.06);
-  c.fillStyle = snow;
-  c.fillRect(-21, -44, 115, 37);
-  text(c, "LAS", 36, -25, 94, 28, "#39346e");
-  c.lineCap = "round";
+function outline(c: Ctx, colour: string, points: number[], width: number) {
+  c.beginPath();
+  for (let k = 0; k < points.length; k += 2)
+    c.lineTo(points[k] ?? 0, points[k + 1] ?? 0);
+  c.closePath();
+  c.strokeStyle = colour;
+  c.lineWidth = width;
   c.lineJoin = "round";
-  c.strokeStyle = snow;
-  c.lineWidth = 12;
-  c.stroke(
-    new Path2D(
-      "M-220 2 Q-140 -50 -112 -13 Q-126 23 -121 55 Q-42 -32 -22 -49 " +
-        "M-86 38 C-48 36 -31 -5 -57 8 C-93 27 -81 83 -21 28 " +
-        "M17 12 C-9 -17 -54 57 -19 49 Q-2 46 20 9 " +
-        "M21 8 Q-3 94 -37 80 Q-67 66 46 29 " +
-        "M80 16 C65 -19 15 49 43 50 Q58 51 83 10 Q49 92 126 9 " +
-        "M137 5 Q116 10 129 33 C141 59 95 59 112 40 Q143 57 188 19",
-    ),
+  c.stroke();
+}
+function die(c: Ctx, x: number, y: number, size: number, colour: string) {
+  const d = size * 0.42;
+  const stroke = size * 0.07;
+  outline(
+    c,
+    colour,
+    [x, y, x + size, y, x + size, y + size, x, y + size],
+    stroke,
   );
+  outline(
+    c,
+    colour,
+    [x, y, x + d, y - d, x + size + d, y - d, x + size, y],
+    stroke,
+  );
+  outline(
+    c,
+    colour,
+    [
+      x + size,
+      y,
+      x + size + d,
+      y - d,
+      x + size + d,
+      y + size - d,
+      x + size,
+      y + size,
+    ],
+    stroke,
+  );
+  for (const [u, v] of [
+    [0.25, 0.25],
+    [0.75, 0.25],
+    [0.5, 0.5],
+    [0.25, 0.75],
+    [0.75, 0.75],
+  ] as const) {
+    c.beginPath();
+    c.ellipse(
+      x + u * size,
+      y + v * size,
+      size * 0.09,
+      size * 0.09,
+      0,
+      0,
+      Math.PI * 2,
+    );
+    c.stroke();
+  }
+}
+const fieldStars: [number, number, string][] = [
+  [8, 2.4, "#c9b43c"],
+  [19, 6.8, "#4e8fc6"],
+  [27, 2.2, "#c45a94"],
+  [47, 1.9, "#5ba65b"],
+  [57, 8.9, "#c9b43c"],
+  [69, 1.7, "#4e8fc6"],
+  [82, 9.1, "#c45a94"],
+  [94, 1.8, "#c9b43c"],
+  [104, 9.0, "#5ba65b"],
+  [117, 1.9, "#c45a94"],
+  [126, 8.8, "#4e8fc6"],
+  [134, 2.3, "#5ba65b"],
+  [142, 7.4, "#c9b43c"],
+  [149, 3.1, "#4e8fc6"],
+  [153, 8.6, "#c45a94"],
+];
+function cityField(c: Ctx) {
+  c.fillStyle = "#282e32";
+  c.fillRect(0, 0, 2048, 256);
+  c.save();
+  c.scale(2048 / 156, 256 / 10.2);
+  for (const [x, y, colour] of fieldStars) spark(c, x, y, 0.9, 0.9, colour);
+  die(c, 31, 4.2, 3.6, "#c45a94");
+  die(c, 37.5, 5.1, 3.4, "#4e8fc6");
+  text(c, "REVRACERS", 92, 5.4, 78, 6.2);
   c.restore();
 }
 function badge(c: Ctx) {
-  for (const [inset, colour] of [
-    [0, snow],
-    [10, "#e4321d"],
-  ] as const) {
-    const b = 18 + inset;
-    path(c, colour, [
-      b,
-      128,
-      112,
-      b,
-      912,
-      b,
-      1024 - b,
-      128,
-      912,
-      256 - b,
-      112,
-      256 - b,
-    ]);
-  }
-  path(
-    c,
-    "#fe8829",
-    [72, 148, 104, 176, 922, 176, 951, 148, 908, 208, 114, 208],
-  );
-  text(c, "REVRACERS", 511, 107, 727, 93);
+  const ticket = (colour: string, inset: number) => {
+    const scoop = 2.3 + inset;
+    const lean = Math.asin(inset / scoop);
+    const quarter = Math.PI / 2;
+    c.beginPath();
+    for (const [i, x, y] of [
+      [0, -6.4, -8.4],
+      [1, 6.4, -8.4],
+      [2, 6.4, 8.4],
+      [3, -6.4, 8.4],
+    ] as const)
+      c.arc(x, y, scoop, (i + 1) * quarter - lean, i * quarter + lean, true);
+    c.closePath();
+    c.fillStyle = colour;
+    c.fill();
+  };
+  c.save();
+  c.scale(1024 / 17.4, 256 / 13.4);
+  c.translate(8.7, 6.7);
+  c.rotate(Math.PI / 2);
+  ticket(snow, 0);
+  c.save();
+  ticket("#b9372c", 0.55);
+  c.clip();
+  c.fillStyle = "#469745";
+  c.fillRect(-6.7, -8.7, 13.4, 7.2);
+  c.fillStyle = snow;
+  c.fillRect(-6.7, -1.75, 13.4, 0.55);
+  c.restore();
+  text(c, "REV", 0, -4.35, 6.9, 3.8);
+  text(c, "RACERS", 0, 2.6, 10.2, 3.9);
+  c.restore();
 }
 function welcome(c: Ctx) {
   c.fillStyle = "#142948";
@@ -354,16 +396,6 @@ export function pitAtlas(anisotropy: number) {
     ctx.fillStyle = snow;
     ctx.fillRect(0, 0, 512, 256);
   });
-  for (const [i, name, colour] of [
-    [13, "VOLTARA", "#0c579e"],
-    [14, "AURENNE", "#222330"],
-    [15, "NEON NIGHTS", "#9b225a"],
-  ] as const)
-    tile(i, (ctx) => {
-      ctx.fillStyle = colour;
-      ctx.fillRect(0, 0, 512, 256);
-      text(ctx, name, 256, 128, 444, 123);
-    });
   const map = new THREE.CanvasTexture(canvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.flipY = false;

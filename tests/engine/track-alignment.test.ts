@@ -33,7 +33,13 @@ const sampleStep = 5;
 const searchReach = 40;
 const tolerance = 0.35;
 const heightTolerance = 0.1;
-const circuits = ["hill-country", "neon-boulevard", "dune-bay", "pearl-oasis"];
+const circuits = [
+  "hill-country",
+  "neon-boulevard",
+  "dune-bay",
+  "pearl-oasis",
+  "monza",
+];
 
 function read(file: string): unknown {
   return JSON.parse(readFileSync(path.join(repoRoot, file), "utf8"));

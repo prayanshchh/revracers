@@ -1,3 +1,5 @@
+import { type CraneMeshes, craneMeshes, mobileCrane } from "./crane-kit.ts";
+import { loosePart } from "./hung-print.ts";
 import { replacedBaked } from "./hill-materials.ts";
 import * as THREE from "three/webgpu";
 import {
@@ -41,11 +43,7 @@ export type Height = (x: number, z: number) => number | null;
 
 const cell = 3;
 const ringLimit = 6;
-const boomLength = 27;
-const boomRise = 1.08;
 const boomTurn = 0.5;
-const hookDrop = 2.5;
-const hookLine = 0.12;
 const coarse = 6;
 const bucketSize = 64;
 const loftedBaked = /^prop_(dark|steel)$/;
@@ -93,64 +91,19 @@ export function heightField(meshes: THREE.Mesh[]): Height {
   };
 }
 
-interface Rig {
-  at: (forward: number, rise: number, left: number) => number[];
-  axes: number[][];
-}
-
-function rigOf(base: number[], heading: number[], side: number[]): Rig {
-  return {
-    at: (forward, rise, left) =>
-      base.map(
-        (value, axis) =>
-          value +
-          (heading[axis] ?? 0) * forward +
-          (up[axis] ?? 0) * rise +
-          (side[axis] ?? 0) * left,
-      ),
-    axes: [heading, up, side],
-  };
-}
-
-function carrier(body: Builder, dark: Builder, rig: Rig): void {
-  box(body, rig.at(0, 1.25, 0), [5.4, 0.45, 1.3], rig.axes);
-  box(body, rig.at(4.3, 2.35, 0), [1.1, 0.65, 1.25], rig.axes);
-  box(dark, rig.at(5.42, 2.5, 0), [0.03, 0.4, 1.1], rig.axes);
-  box(body, rig.at(-1.2, 2.45, 0), [2.4, 0.75, 1.2], rig.axes);
-  box(dark, rig.at(-0.2, 2.75, 1.05), [0.8, 0.6, 0.45], rig.axes);
-  box(dark, rig.at(-3.9, 2.3, 0), [0.7, 0.6, 1.3], rig.axes);
-  for (const axle of [3.6, 1.6, -1.6, -3.6])
-    for (const side of [-1.2, 1.2])
-      box(dark, rig.at(axle, 0.6, side), [0.6, 0.6, 0.22], rig.axes);
-  for (const reach of [-4.6, 4.6]) {
-    beam(body, rig.at(reach, 0.9, -3.4), rig.at(reach, 0.9, 3.4), 0.3);
-    for (const side of [-3.4, 3.4]) {
-      beam(body, rig.at(reach, 0.2, side), rig.at(reach, 0.9, side), 0.22);
-      box(dark, rig.at(reach, 0.12, side), [0.4, 0.12, 0.4], rig.axes);
-    }
-  }
-}
-
-function boom(body: Builder, dark: Builder, rig: Rig, turn: number): void {
-  const flat = Math.cos(boomRise);
-  const along = (reach: number) =>
-    rig.at(
-      -2.6 + Math.cos(turn) * flat * reach,
-      3.3 + Math.sin(boomRise) * reach,
-      Math.sin(turn) * flat * reach,
-    );
-  [0.95, 0.75, 0.55].forEach((size, section) => {
-    beam(
-      body,
-      along((boomLength * section) / 3 - (section > 0 ? 1.5 : 0)),
-      along((boomLength * (section + 1)) / 3),
-      size,
-    );
-  });
-  const tip = along(boomLength);
-  const hook = tip.map((value, axis) => value - (up[axis] ?? 0) * hookDrop);
-  beam(dark, tip, hook, hookLine);
-  box(dark, hook, [0.16, 0.3, 0.16], rig.axes);
+export function parkCrane(
+  kit: CraneMeshes,
+  station: Station,
+  across: number,
+  ground: Height,
+  turn = boomTurn,
+) {
+  const base = place(station, across, 0);
+  const [x = 0, , z = 0] = base;
+  base[1] = ground(x, z) ?? station.y;
+  const heading = [-station.lz, 0, station.lx];
+  const side = [station.lx, 0, station.lz];
+  mobileCrane(kit, base, [heading, side], turn * -Math.sign(across) * Math.PI);
 }
 
 export function craneParts(
@@ -158,22 +111,14 @@ export function craneParts(
   length: number,
   specs: CraneSpec[],
   ground: Height,
-): { body: Builder; dark: Builder } {
-  const body = new Builder(1);
-  const dark = new Builder(1);
+): CraneMeshes {
+  const kit = craneMeshes();
   for (const spec of specs) {
     const station = stationAt(list, length, spec.at);
-    const wall = wallAt(station, spec.side);
-    const base = place(station, spec.side * (wall + spec.back), 0);
-    const [x = 0, , z = 0] = base;
-    base[1] = ground(x, z) ?? station.y;
-    const heading = [-station.lz, 0, station.lx];
-    const side = [station.lx, 0, station.lz];
-    const rig = rigOf(base, heading, side);
-    carrier(body, dark, rig);
-    boom(body, dark, rig, (spec.turn ?? boomTurn) * -spec.side * Math.PI);
+    const across = spec.side * (wallAt(station, spec.side) + spec.back);
+    parkCrane(kit, station, across, ground, spec.turn);
   }
-  return { body, dark };
+  return kit;
 }
 
 interface StationIndex {
@@ -1081,7 +1026,7 @@ export function venueProps(
       look: "roof",
     },
     {
-      part: pylons.plates.part("pylon plates", "track real boards"),
+      part: loosePart(pylons.plates.part("pylon plates", "track real boards")),
       look: "real",
     },
     { part: posts.dark.part("marshal posts", "track prop dark"), look: "dark" },
@@ -1094,7 +1039,9 @@ export function venueProps(
       look: "dark",
     },
     {
-      part: posts.face.part("light panel faces", "track real boards"),
+      part: loosePart(
+        posts.face.part("light panel faces", "track real boards"),
+      ),
       look: "real",
     },
   ];

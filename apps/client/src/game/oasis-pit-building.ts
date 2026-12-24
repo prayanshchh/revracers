@@ -11,6 +11,7 @@ import {
   type Point,
   type Span,
 } from "./oasis-pit-plan.ts";
+import { litFromWithin } from "./tower-light.ts";
 
 const { storeys: level, facade } = plan;
 const back = plan.depth;
@@ -408,13 +409,7 @@ function plantRoom(block: Block, core: Core, index: number) {
       "steel",
       kinds.metal,
     );
-  block.drum(
-    [x, back - 3],
-    [top + 2.44, top + 2.62],
-    [0.092, 0.07],
-    "capRed",
-    kinds.tower,
-  );
+  block.drum([x, back - 3], [top + 2.44, top + 2.62], [0.092, 0.07], "capRed");
 }
 
 function windTower(block: Block, core: Core) {
@@ -425,6 +420,7 @@ function windTower(block: Block, core: Core) {
   const base = level.core;
   const top = level.tower;
   const post = 0.42;
+  const first = block.mesh.count;
   const corners: [number, number][] = [
     [middle - half, w0],
     [middle + half, w0],
@@ -548,6 +544,13 @@ function windTower(block: Block, core: Core) {
     "lattice",
     kinds.tower,
   );
+  const [x, foot, z] = block.at(middle, (w0 + w1) / 2, base);
+  litFromWithin(block.mesh, first, {
+    axis: [x, z],
+    foot,
+    top: foot + top - base,
+    slot: [2, 1],
+  });
   block.box(
     [middle - 2.2, middle + 2.2],
     [w0 + 1.8, w1 - 1.8],

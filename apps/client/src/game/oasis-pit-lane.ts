@@ -92,9 +92,9 @@ export function pitCarpet(site: OasisSite, sign: number, mesh: Builder) {
     graphicFace(
       mesh,
       sign > 0
-        ? [point(a, inner), point(b, inner), point(b, outer), point(a, outer)]
-        : [point(a, outer), point(b, outer), point(b, inner), point(a, inner)],
-      Math.floor(d / carpet.panel) % 4 < 2 ? "laneBlue" : "laneGreen",
+        ? [point(b, outer), point(a, outer), point(a, inner), point(b, inner)]
+        : [point(b, inner), point(a, inner), point(a, outer), point(b, outer)],
+      Math.floor(d / carpet.panel) % 2 === 0 ? "laneBlue" : "laneGreen",
       (b - a) / carpet.panel,
     );
   }

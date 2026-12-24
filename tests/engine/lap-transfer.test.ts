@@ -56,7 +56,13 @@ function flyingLap(m: TimedCar) {
 }
 
 describe.runIf(existsSync(wasm))("personal best uploads", () => {
-  test.each(["hill-country", "neon-boulevard", "dune-bay", "pearl-oasis"])(
+  test.each([
+    "hill-country",
+    "neon-boulevard",
+    "dune-bay",
+    "pearl-oasis",
+    "monza",
+  ])(
     "%s preserves the engine's timing samples in less than half the original JSON",
     async (track) => {
       const race = await startField({

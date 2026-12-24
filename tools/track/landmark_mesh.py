@@ -6,6 +6,7 @@ import numpy as np
 
 GROUND_MESHES = ("terrain", "verges")
 GROUND_CELL = 6.0
+PRINTED = 2.0
 COMPONENTS = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
 WIDTHS = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 UP = np.array([0.0, 0.0, 1.0])
@@ -15,6 +16,10 @@ def srgb(code):
     value = code.lstrip("#")
     rgb = [int(value[i : i + 2], 16) / 255 for i in (0, 2, 4)]
     return tuple(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb)
+
+
+def printed(colour):
+    return tuple(c + PRINTED for c in colour)
 
 
 def shade(colour, factor):

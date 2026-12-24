@@ -1,4 +1,10 @@
-import { type Coat, type Kit, local, type Vec } from "./oasis-stands-kit.ts";
+import {
+  type Coat,
+  type Kit,
+  local,
+  pier,
+  type Vec,
+} from "./oasis-stands-kit.ts";
 import { levels, type MainShape, strip } from "./oasis-stands-main.ts";
 import {
   concrete,
@@ -125,7 +131,7 @@ export function flight(
       rail.push(at(t, s, 1.0));
     }
     kit.path(rail, 0.065, lamp);
-    kit.glow(at(0.92, s, 1.035), 1.97, 0.48, 0.13);
+    if (top[1] - bottom[1] > 2) kit.glow(at(0.92, s, 1.035), 1.97, 0.48, 0.13);
   }
 }
 
@@ -257,13 +263,17 @@ function endDeck(kit: Kit, shape: MainShape, end: number, s: number) {
     ],
     concrete,
   );
-  for (let d = 0.6; d < d1; d += (d1 - 1.2) / 3)
+  for (let d = 0.6; d < d1; d += (d1 - 1.2) / 3) {
+    const a = reach - s * 0.5;
+    pier(kit, frame, a, d, lowerLift - 0.43, 0.55, "cast");
     kit.beam(
-      local(frame, reach - s * 0.5, d, -0.4),
-      local(frame, reach - s * 0.5, d, lowerLift - 0.4),
-      0.55,
+      local(frame, a, d, lowerLift - 0.66),
+      local(frame, end, d, lowerLift - 0.66),
+      0.48,
       concrete,
+      0.54,
     );
+  }
   const edge: Vec[] = [];
   for (let d = 0.2; d <= d1; d += (d1 - 0.2) / 8)
     edge.push(local(frame, reach - s * 0.1, d, lowerLift));

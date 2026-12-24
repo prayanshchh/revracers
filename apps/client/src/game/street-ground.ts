@@ -1,21 +1,19 @@
+import type { GarageWall } from "./garage-stone.ts";
 import { garageArt } from "./garage-art.ts";
 import { finishCircuit } from "./circuit-materials.ts";
+import { structureSources } from "./finish-structure.ts";
 import * as THREE from "three/webgpu";
 import {
   dot,
-  exp,
   float,
-  floor,
   fract,
   fwidth,
   mix,
-  mx_fractal_noise_float,
   mx_noise_float,
   normalViewGeometry,
   positionViewDirection,
   sin,
   smoothstep,
-  step,
   texture,
   uv,
   vec2,
@@ -35,6 +33,7 @@ import {
   meshOf,
   sources,
 } from "./training-ground.ts";
+import { roadHistory } from "./road-history-map.ts";
 import {
   stations,
   place,
@@ -60,6 +59,14 @@ import {
   pitSignMaterial,
 } from "./street-materials.ts";
 import type { CrewSpot, GarageCar } from "./street-pit.ts";
+import {
+  type GroundUse,
+  groundUse,
+  trafficOf,
+  useDistances,
+} from "./ground-use.ts";
+import { groundGrain, wornStreet } from "./ground-wear.ts";
+import { keepMirrorMask } from "./mirror-mask.ts";
 
 export const streetFiles = [wrapsUrl, fenceUrl, screensUrl];
 
@@ -69,7 +76,8 @@ const fenceColour = new THREE.Color(0.8, 0.82, 0.85);
 const fenceDensity = 0.86;
 const fenceSpill = 0.24;
 const steelSpill = 0.22;
-const wrapGlow = 0.95;
+export const wrapGlow = 0.95;
+const plainAt = 0.016;
 const shaftRadius = 4.6;
 const shaftStrength = 0.055;
 const shaftTop = 0.2;
@@ -79,25 +87,8 @@ const roofGlow = 0.2;
 const roofSheet = 0.45;
 const roofLap = 13;
 const roadTile = 2;
-const grimeAcross = 2;
-const grimeAlong = 0.04;
-const grimeStrength = 0.046;
-const laneWidth = 3.7;
-const dripReach = 0.42;
-const dripRun = 0.035;
-const dripShade = 0.035;
-const coverAcross = 4.6;
-const coverAlong = 64;
-const coverSpread = 0.7;
-const coverShare = 0.45;
-const coverRadius = 0.42;
-const coverShade = 0.5;
-const coverRim = 0.22;
-const patchAcross = 0.165;
-const patchAlong = 0.055;
-const patchShade = 0.938;
+const gutterSilt: [number, number, number] = [0.205, 0.19, 0.165];
 const laneWear = new THREE.Color(0.36, 0.36, 0.35);
-const roadTone = new THREE.Color(0.81, 0.8, 0.82);
 
 function image(url: string, colour: boolean, anisotropy: number) {
   const map = releaseOnceUploaded(new THREE.TextureLoader().load(url));
@@ -120,6 +111,7 @@ export function streetSources(
     new THREE.MeshStandardMaterial({ name, roughness: 1, ...params });
   return {
     ...sources(maps),
+    ...structureSources(),
     "track runoff asphalt": make("track runoff asphalt", {
       map: maps.asphalt,
       normalMap: maps.asphaltNormal,
@@ -133,12 +125,17 @@ export function streetSources(
       map: wraps,
       roughness: 0.55,
     }),
+    "track aged wraps": make("track aged wraps", {
+      map: wraps,
+      roughness: 0.7,
+    }),
     "track lane road paint": make("track lane road paint", {
       map: maps.paint,
       normalMap: maps.paintNormal,
       roughnessMap: maps.paintRoughness,
       color: laneWear,
     }),
+    "track barrier soil": make("track barrier soil", {}),
     "track mesh fence": make("track mesh fence", {
       map: fence,
       color: fenceColour,
@@ -146,7 +143,7 @@ export function streetSources(
       metalness: 0.2,
     }),
     "track fence steel": make("track fence steel", {
-      color: new THREE.Color(0.84, 0.85, 0.86),
+      color: new THREE.Color(0.6, 0.61, 0.62),
       roughness: 0.5,
       metalness: 0.1,
     }),
@@ -190,6 +187,29 @@ const steelGlow: Decorate = (made, source) => {
   made.emissiveNode = glowOf(source, steelSpill);
 };
 
+const printGlow =
+  (share: number): Decorate =>
+  (made, source) => {
+    if (source.map)
+      made.emissiveNode = texture(source.map, uv()).rgb.mul(
+        cityGlow.mul(share),
+      );
+  };
+
+function plainBefore(map: THREE.Texture) {
+  const u = uv().x;
+  return texture(map, vec2(u.max(u.negate().min(plainAt)), uv().y)).rgb;
+}
+
+export const wordPrint =
+  (share: number): Decorate =>
+  (made, source) => {
+    if (!source.map) return;
+    const ink = plainBefore(source.map);
+    made.colorNode = ink;
+    if (share) made.emissiveNode = ink.mul(cityGlow.mul(share));
+  };
+
 export const decorations: Record<string, Decorate> = {
   "track mesh fence": (made, source) => {
     if (!source.map) return;
@@ -197,12 +217,6 @@ export const decorations: Record<string, Decorate> = {
     made.emissiveNode = vec3(fenceColour.r, fenceColour.g, fenceColour.b).mul(
       cityGlow.mul(fenceSpill),
     );
-  },
-  "track road asphalt": (made) => {
-    if (made.colorNode)
-      made.colorNode = made.colorNode
-        .mul(streetGrime())
-        .mul(vec3(roadTone.r, roadTone.g, roadTone.b));
   },
   "track stand roof": (made, source) => {
     const sheet = uv().x.div(roofSheet);
@@ -218,69 +232,14 @@ export const decorations: Record<string, Decorate> = {
     made.colorNode = tone.mul(shade);
     made.emissiveNode = glowOf(source, roofGlow).mul(shade);
   },
-  "track wall wraps": (made, source) => {
-    if (source.map)
-      made.emissiveNode = texture(source.map, uv()).rgb.mul(
-        cityGlow.mul(wrapGlow),
-      );
-  },
+  "track barrier print": wordPrint(0.42),
+  "track wall wraps": wordPrint(wrapGlow),
+  "track aged wraps": printGlow(wrapGlow),
+  "dune wall wraps": wordPrint(wrapGlow),
+  "monza wall wraps": wordPrint(0),
   "track fence steel": steelGlow,
   "track pole steel": steelGlow,
 };
-
-function cellRoll(cell: THREE.Node<"vec2">, salt: number): THREE.Node<"float"> {
-  return fract(sin(cell.dot(vec2(12.9898, 78.233)).add(salt)).mul(43758.5453));
-}
-
-function drips(
-  across: THREE.Node<"float">,
-  along: THREE.Node<"float">,
-): THREE.Node<"float"> {
-  const centre = fract(across.div(laneWidth)).sub(0.5).abs().mul(laneWidth);
-  const pooled = mx_noise_float(vec2(across.mul(0.4), along.mul(dripRun)))
-    .mul(0.5)
-    .add(0.5);
-  return exp(centre.div(dripReach).pow(2).negate()).mul(pooled);
-}
-
-function manholes(
-  across: THREE.Node<"float">,
-  along: THREE.Node<"float">,
-): THREE.Node<"float"> {
-  const size = vec2(coverAcross, coverAlong);
-  const at = vec2(across, along).div(size);
-  const cell = floor(at);
-  const centre = vec2(cellRoll(cell, 1.7), cellRoll(cell, 5.3))
-    .sub(0.5)
-    .mul(coverSpread);
-  const reach = fract(at).sub(0.5).sub(centre).mul(size).length();
-  const present = step(cellRoll(cell, 9.1), coverShare);
-  const lid = smoothstep(coverRadius, coverRadius - 0.04, reach).mul(present);
-  const rim = smoothstep(coverRadius * 0.72, coverRadius * 0.8, reach);
-  return lid.mul(mix(float(coverShade), float(coverRim), rim));
-}
-
-function streetGrime(): THREE.Node<"float"> {
-  const across = uv().x.mul(roadTile);
-  const along = uv().y.mul(roadTile);
-  const streaks = mx_fractal_noise_float(
-    vec3(across.mul(grimeAcross), along.mul(grimeAlong), 0),
-    3,
-  );
-  const patch = smoothstep(
-    0.25,
-    0.32,
-    mx_fractal_noise_float(
-      vec3(across.mul(patchAcross), along.mul(patchAlong), 7),
-      2,
-    ),
-  );
-  return float(1)
-    .add(streaks.mul(grimeStrength))
-    .mul(mix(float(1), float(patchShade), patch))
-    .mul(float(1).sub(drips(across, along).mul(dripShade)))
-    .mul(float(1).sub(manholes(across, along)));
-}
 
 function lightShafts(poles: StreetPole[]): THREE.InstancedMesh {
   const cone = new THREE.CylinderGeometry(
@@ -295,9 +254,9 @@ function lightShafts(poles: StreetPole[]): THREE.InstancedMesh {
   const material = new THREE.MeshBasicNodeMaterial({
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
     side: THREE.FrontSide,
   });
+  keepMirrorMask(material, true);
   material.fog = false;
   const down = float(1).sub(uv().y);
   const facing = dot(normalViewGeometry, positionViewDirection).abs();
@@ -353,6 +312,7 @@ export function materialPicker(
     baked: BakedGround;
     sky: SkyRadiance | null;
     special?: Record<string, THREE.Material>;
+    garage?: GarageWall;
   },
 ): (name: string) => THREE.Material {
   const materials = new Map<string, THREE.Material>();
@@ -361,7 +321,7 @@ export function materialPicker(
     "track pole lamps": lampMaterial(),
     "track stand lights": lightStripMaterial(),
     "track paddock lights": lightStripMaterial(),
-    "track garage front": garageMaterial(boards),
+    "track garage front": garageMaterial(boards, look.garage),
     "track garage interior": garageInteriorMaterial(back),
     "track pit kit": pitKitMaterial(),
     "track pit signs": pitSignMaterial(),
@@ -390,10 +350,10 @@ function streetReflection() {
   const violet = spill(2130, 275, 1).add(spill(4080, 185, 1));
   const gold = spill(4580, 260, 1).add(spill(3430, 175, 1));
   const blue = spill(4590, 280, -1).add(spill(3920, 135, -1));
-  const colour = vec3(0.43, 0.02, 0.32)
+  const colour = vec3(0.108, 0.005, 0.08)
     .mul(violet)
-    .add(vec3(0.44, 0.18, 0.03).mul(gold))
-    .add(vec3(0.02, 0.16, 0.52).mul(blue));
+    .add(vec3(0.11, 0.045, 0.008).mul(gold))
+    .add(vec3(0.005, 0.04, 0.13).mul(blue));
   const gloss = mx_noise_float(vec2(across.mul(0.18), along.mul(0.064)))
     .mul(0.09)
     .add(0.9);
@@ -405,63 +365,46 @@ function stripAsphalt(
   pavement: THREE.Texture,
 ) {
   if (!made.colorNode) return;
-  const lane = uv().x.mul(roadTile / laneWidth);
-  const joint = fract(lane.add(0.5)).sub(0.5).abs();
-  const visible = smoothstep(0.08, 0.005, fwidth(lane));
-  const worn = mx_noise_float(vec2(lane, uv().y.mul(0.155)))
-    .mul(0.57)
-    .add(0.48);
-  const tar = smoothstep(0.007, 0.002, joint).mul(visible).mul(worn);
-  const edge = smoothstep(3.8, 7.5, uv().x.mul(roadTile).abs());
-  const shade = float(0.82).sub(edge.mul(0.22)).sub(tar.mul(0.14));
   const coloured = streetReflection();
   const pools = mx_noise_float(uv().mul(vec2(0.22, 0.08)).add(2.27))
     .mul(0.065)
     .add(0.93);
-  const light = floodSheen(pavement);
-  made.colorNode = made.colorNode
-    .mul(shade)
+  made.colorNode = (made.colorNode as THREE.Node<"vec3">)
     .mul(coloured.add(1))
     .mul(mix(float(1), pools, cityGlow));
   made.emissiveNode = coloured
     .mul(0.054)
     .add(vec3(0.009, 0.01, 0.012).mul(cityGlow))
-    .mul(light);
+    .mul(floodSheen(pavement));
 }
 
-const barrierPrint: Decorate = (made, source) => {
-  if (!source.map) return;
-  const print = texture(source.map, uv()).rgb;
-  const rise = uv(1).y;
-  const panel = uv(1).x.div(4);
-  const foot = smoothstep(0.28, 0, rise);
-  const seam = fract(panel.add(0.5)).sub(0.5).abs();
-  const joint = smoothstep(0.006, 0, seam).mul(
-    smoothstep(0.045, 0.005, fwidth(panel)),
+function kerbsideWear(made: THREE.MeshStandardNodeMaterial, use: GroundUse) {
+  if (!made.colorNode) return;
+  const worn = wornStreet(
+    made.colorNode as THREE.Node<"vec3">,
+    useDistances(use),
+    vec3(...gutterSilt),
+    groundGrain(),
+    { across: uv().x.mul(roadTile), along: uv().y.mul(roadTile) },
   );
-  const scuff = mx_noise_float(vec2(panel.mul(4), rise.mul(12)))
-    .mul(0.15)
-    .add(0.36);
-  const shade = float(1).sub(foot.mul(scuff)).sub(joint.mul(0.42));
-  made.colorNode = print.mul(shade);
-  made.emissiveNode = print.mul(cityGlow.mul(0.42)).mul(shade);
-};
+  made.colorNode = worn.colour;
+}
 
 const boulevardMaterials: Decorate = (made, source) => {
   decorations[source.name]?.(made, source);
 
-  if (source.name === "track barrier print") barrierPrint(made, source);
   if (source.name === "track mesh fence" && source.map) {
     made.opacityNode = texture(source.map, uv()).a.mul(0.72);
     made.emissiveNode = glowOf(source, 0.035);
     made.color.multiplyScalar(0.24);
   }
+  if (source.name === "track wall concrete") made.color.multiplyScalar(0.5);
   if (
     source.name === "track fence steel" ||
     source.name === "track pole steel"
   ) {
     const fence = source.name === "track fence steel";
-    made.color.multiplyScalar(fence ? 0.25 : 0.64);
+    made.color.multiplyScalar(fence ? 0.35 : 0.64);
     made.emissiveNode = glowOf(source, fence ? 0.035 : 0.12);
   }
 };
@@ -473,8 +416,17 @@ export async function buildStreetCircuit(
   anisotropy: number,
   skyLoad: Promise<SkyRadiance | null>,
 ): Promise<THREE.Object3D> {
+  const worn = roadHistory(track, stations(track, line), line, anisotropy);
   const maps = await loadMaps(anisotropy, streetUpgrades);
   const byName = streetSources(maps, anisotropy);
+  const { parts, poles, crew, cars } = streetParts(
+    track,
+    line,
+    city.bridges.map((b) => b.distance),
+    city.venue,
+    city.ground,
+  );
+  const use = groundUse(trafficOf(parts, stations(track, line), [], line));
   const kerb = byName["track road kerb"];
   if (kerb)
     kerb.userData["kerb"] = {
@@ -482,30 +434,29 @@ export async function buildStreetCircuit(
       white: [0.82, 0.81, 0.77],
       edge: [0.9, 0.87, 0.8],
       edgeWidth: 0.08,
+      worn: 0.7,
+      soil: [0.21, 0.195, 0.17],
+      use,
     };
   const sky = await skyLoad;
+  const history = await worn;
   const materialOf = materialPicker(
     byName,
     (made, source) => {
       boulevardMaterials(made, source);
       if (source.name === "track road asphalt")
         stripAsphalt(made, maps.pavement);
+      if (source.name === "track runoff asphalt") kerbsideWear(made, use);
     },
     {
       track,
       anisotropy,
-      baked: { ...bakedGround(maps), street: true },
+      baked: { ...bakedGround(maps), street: true, history },
       sky,
     },
   );
   const root = new THREE.Group();
   root.name = "street circuit";
-  const { parts, poles, crew, cars } = streetParts(
-    track,
-    line,
-    city.bridges.map((b) => b.distance),
-    city.venue,
-  );
   for (const part of parts)
     if (part.index.length > 0)
       root.add(meshOf(part, materialOf(part.material)));

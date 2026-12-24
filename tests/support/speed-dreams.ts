@@ -78,6 +78,10 @@ const trackFiles: Record<string, [string, string][]> = {
       "tracks/circuit/pearl-oasis/ai.dat",
     ],
   ],
+  monza: [
+    ["content/tracks/monza/monza.xml", "tracks/circuit/monza/monza.xml"],
+    ["apps/client/wasm/monza-ai.txt", "tracks/circuit/monza/ai.dat"],
+  ],
 };
 
 interface Files {

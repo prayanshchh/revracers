@@ -21,6 +21,7 @@ import {
   vec2,
   vec3,
 } from "three/tsl";
+import { rolls, weatherAt } from "./facade-life.ts";
 import { Mesh } from "./street-shell.ts";
 
 export interface Sign {
@@ -54,6 +55,8 @@ const ledPitch = 0.05;
 const ledGap = 0.3;
 const ledGain = 1.9;
 const casing = 0.02;
+const cabinetSize = 0.96;
+const cabinetSpread = 0.09;
 const boxDepth = 0.8;
 const wallDepth = 0.6;
 const post = 0.7;
@@ -134,13 +137,24 @@ function screenMaterial(
     1,
   );
   const dots = mix(float(1), lamp.mul(ledGain), close);
+  const cabinet = metres.div(cabinetSize);
+  const own = rolls(floor(cabinet).add(vec2(seed.mul(91.7), 3.1)));
+  const uneven = own.x
+    .mul(cabinetSpread)
+    .add(1 - cabinetSpread * 0.6)
+    .mul(step(0.012, own.y).mul(0.45).add(0.55))
+    .mul(
+      weatherAt(metres.mul(0.043).add(seed.mul(5.7)))
+        .r.mul(0.14)
+        .add(0.93),
+    );
   const edge = smoothstep(0, bezel, metres.x)
     .mul(smoothstep(0, bezel, size.x.sub(metres.x)))
     .mul(smoothstep(0, seam, metres.y))
     .mul(smoothstep(0, seam, size.y.sub(metres.y)));
   material.colorNode = mix(
     vec3(casing),
-    film.mul(dots).mul(edge).mul(glow.mul(shine).add(standby)),
+    film.mul(dots).mul(uneven).mul(edge).mul(glow.mul(shine).add(standby)),
     front,
   );
   return material;

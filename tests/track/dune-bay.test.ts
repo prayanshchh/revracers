@@ -1,14 +1,32 @@
 import { clubGuests } from "../../apps/client/src/game/desert-architecture.ts";
-import { stations } from "../../apps/client/src/game/training-layout.ts";
+import {
+  place,
+  stationAt,
+  stations,
+} from "../../apps/client/src/game/training-layout.ts";
 import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import * as THREE from "three";
-import { afterAll, describe, expect, test } from "vitest";
+import { afterAll, describe, expect, test, vi } from "vitest";
 import {
   type DesertVenue,
   desertParts,
+  exitKerb,
 } from "../../apps/client/src/game/desert-layout.ts";
+import {
+  bollards,
+  groundAt,
+  grove,
+  lanterns,
+  onHill,
+  parasols,
+  saplings,
+  sidesOf,
+  toPaving,
+  ways,
+} from "../../apps/client/src/game/desert-lookout-hill.ts";
+import { lookoutTrees } from "../../apps/client/src/game/desert-lookout-plan.ts";
 import type { StreetTrack } from "../../apps/client/src/game/street-layout.ts";
 import { circuitOf } from "../../apps/client/src/game/circuits.ts";
 import { headed } from "../../apps/client/src/game/map-heading.ts";
@@ -16,10 +34,11 @@ import {
   desertMasts,
   type FloodMap,
   floodMap,
-  layoutPoles,
   type Pole,
   sampleFlood,
 } from "../../apps/client/src/game/floodlights.ts";
+import { desertPoles } from "../../apps/client/src/game/desert-lights.ts";
+import { gantryParts } from "../../apps/client/src/game/trackside-gantry.ts";
 import { centrelineFrame } from "../support/centreline.ts";
 import { floating } from "../support/floating.ts";
 import { repoRoot, run } from "../support/repo.ts";
@@ -95,6 +114,12 @@ describe("dune bay circuit", () => {
     );
   }
 
+  function expectPlanted(x: number, z: number, root = 0): void {
+    if (!onHill(x, z)) return;
+    expect(root, "root").toBeCloseTo(groundAt(x, z) - 0.1, 3);
+    expect(toPaving(x, z), "plant on a path").toBeGreaterThan(0);
+  }
+
   test("no building, stand, garage, terrace, service prop, car park, road or lawn lies between the walls", () => {
     const { parts } = desertParts(track, null, venue);
     const built = parts.filter((part) =>
@@ -128,6 +153,83 @@ describe("dune bay circuit", () => {
           part.name,
         );
     }
+  });
+
+  test("no overhead sign or light mast stands on the run-off, and signs clear the cars", () => {
+    const list = stations(track, null);
+    const { deck } = gantryParts(list, track.length, venue.gantries);
+    for (let i = 0; i < deck.count; i++) {
+      const [x = 0, y = 0, z = 0] = deck.position.slice(i * 3, i * 3 + 3);
+      if (y < 5) expectOutsideWalls(x, z, "sign leg", true);
+      else expect(y).toBeGreaterThan(5.2);
+    }
+    const { parts } = desertParts(track, null, venue);
+    for (const { base } of desertPoles(track, parts, venue.landmarks?.tower))
+      expectOutsideWalls(base.x, base.z, "light mast", true);
+  });
+
+  test("a board or a bare rail closes both sides of the lap, and tall fences stand only where venue.json names them", () => {
+    const { parts } = desertParts(track, null, venue);
+    const list = stations(track, null);
+    const near = 4;
+    const cell = (x: number, z: number) =>
+      [Math.floor(x / near), Math.floor(z / near)].join();
+    const spots = (names: RegExp) => {
+      const cells = new Map<string, [number, number][]>();
+      for (const part of parts.filter(({ name }) => names.test(name)))
+        for (let i = 0; i < part.position.length; i += 3) {
+          const x = part.position[i] ?? 0;
+          const z = part.position[i + 2] ?? 0;
+          const known = cells.get(cell(x, z)) ?? [];
+          known.push([x, z]);
+          cells.set(cell(x, z), known);
+        }
+      return ([x = 0, , z = 0]: number[]) =>
+        [-near, 0, near].some((dx) =>
+          [-near, 0, near].some((dz) =>
+            (cells.get(cell(x + dx, z + dz)) ?? []).some(
+              ([px, pz]) => Math.hypot(px - x, pz - z) < near,
+            ),
+          ),
+        );
+    };
+    const closed = spots(/^(wall concrete|armco rails)$/);
+    const fenced = spots(/^debris fence$/);
+    const { garageStart, garageEnd, wallStart, wallEnd } = track.pitLane;
+    const within = (s: number, from: number, to: number) =>
+      (s - from + track.length) % track.length <=
+      (to - from + track.length) % track.length;
+    const named = (side: string, s: number, margin: number) =>
+      venue.fences.some(
+        (span) =>
+          span.side === side && within(s, span.from - margin, span.to + margin),
+      );
+    const faults = (side: string, s: number) => {
+      const station = stationAt(list, track.length, s);
+      const right = side === "right";
+      if (right && within(s, garageStart - 8, garageEnd + 8)) return [];
+      const reach = right ? -station.wallRight : station.wallLeft;
+      const wall = place(station, reach, 0);
+      const loose =
+        named(side, s, 8) || (right && within(s, wallStart - 8, wallEnd + 8));
+      const fits = fenced(wall) ? loose : !named(side, s, -8);
+      const label = `${side} ${String(s)}`;
+      return [
+        ...(closed(wall) ? [] : [`open wall ${label}`]),
+        ...(fits ? [] : [`misplaced fence ${label}`]),
+      ];
+    };
+    const found: string[] = [];
+    for (let s = 2; s < track.length; s += 4)
+      found.push(...faults("left", s), ...faults("right", s));
+    expect(found).toEqual([]);
+  });
+
+  test("every exit kerb named in venue.json is painted as one", () => {
+    const painted = desertParts(track, null, venue).parts.filter(
+      (part) => part.material === exitKerb,
+    );
+    expect(painted).toHaveLength(venue.exitKerbs.length);
   });
 
   test("hospitality guests stand on both decks behind the pit railings", () => {
@@ -193,12 +295,41 @@ describe("dune bay circuit", () => {
     return new THREE.Vector3(p.x, -p.z, p.y);
   }
 
+  function standing(): THREE.Vector3[] {
+    const { parts } = desertParts(track, null, venue);
+    const poles = desertPoles(track, parts, venue.landmarks?.tower);
+    const tops = parts.flatMap(({ position }) =>
+      Array.from({ length: position.length / 3 }, (_, i) =>
+        new THREE.Vector3().fromArray(position, i * 3),
+      ),
+    );
+    const { buffer } = Uint8Array.from(
+      readFileSync(path.join(directory, "trees.bin")),
+    );
+    const rows = new THREE.InterleavedBuffer(new Float32Array(buffer), 8);
+    const roots = new THREE.InterleavedBufferAttribute(rows, 3, 0);
+    return [
+      ...poles.map(
+        ({ base, head }) => new THREE.Vector3(base.x, head.y, base.z),
+      ),
+      ...tops.filter(({ y }) => y > 0.5),
+      ...Array.from(
+        { length: roots.count },
+        (_, i) => new THREE.Vector3(roots.getX(i), 0, -roots.getY(i)),
+      ),
+    ];
+  }
+
   function nightLights(): { masts: Pole[]; venueLamps: Pole[] } {
-    const { lamps } = desertParts(track, null, venue);
+    const { lamps, parts } = desertParts(track, null, venue);
     const of = (p: number[]) =>
       flat({ x: p[0] ?? 0, y: p[1] ?? 0, z: p[2] ?? 0 });
-    const masts = layoutPoles(points, track.pitLane, desertMasts).map(
-      (pole): Pole => ({ ...pole, head: flat(pole.head), aim: flat(pole.aim) }),
+    const masts = desertPoles(track, parts, venue.landmarks?.tower).map(
+      (pole): Pole => ({
+        ...pole,
+        head: flat(pole.head),
+        aim: flat(pole.aim),
+      }),
     );
     const venueLamps = lamps.map((lamp): Pole => {
       const head = of(lamp.head);
@@ -274,6 +405,14 @@ describe("dune bay circuit", () => {
     ).toBeGreaterThan(0.95);
   });
 
+  test("lamps reach every metre of the road, without help from the night fill light", () => {
+    const { masts } = nightLights();
+    const map = floodMap(points.map(flat), masts, 9, desertMasts.spill, 0);
+    const levels = points.map(flat).map(({ x, y }) => sampleFlood(map, x, y));
+    expect(Math.min(...levels)).toBeGreaterThan(0.85);
+    expect(Math.max(...levels)).toBeLessThan(1.3);
+  });
+
   test("the minimap and the circuit card start heading left like the reference and still turn right into Turn 1", () => {
     const heading = circuitOf("dune-bay").mapHeading;
     const plan = points.map((p): [number, number] => [p.x, p.z]);
@@ -310,5 +449,121 @@ describe("dune bay circuit", () => {
     expect(values.length / stride).toBeGreaterThan(1000);
     for (let i = 0; i < values.length; i += stride)
       expectOutsideWalls(values[i] ?? 0, -(values[i + 1] ?? 0), "tree", true);
+  });
+
+  test("the Turn 1 building and its planted bank stand behind the barrier, with no tree at the foot of its plinth", async () => {
+    vi.stubGlobal("document", {
+      createElement: () => ({ getContext: () => null }),
+      querySelector: () => null,
+    });
+    const { lookoutMesh } =
+      await import("../../apps/client/src/game/desert-lookout.ts");
+    vi.stubGlobal("fetch", () =>
+      Promise.resolve(
+        new Response(readFileSync(path.join(directory, "trees.bin"))),
+      ),
+    );
+    const tower = venue.landmarks?.tower;
+    if (!tower) throw new Error("no Turn 1 building in venue.json");
+    const spots = new Set<string>();
+    lookoutMesh(tower).traverse((node) => {
+      const { position } =
+        node instanceof THREE.Mesh
+          ? (node.geometry as THREE.BufferGeometry).attributes
+          : {};
+      for (let i = 0; position && i < position.count; i++)
+        spots.add(
+          `${position.getX(i).toFixed(0)},${position.getZ(i).toFixed(0)}`,
+        );
+    });
+    expect(spots.size).toBeGreaterThan(1000);
+    for (const spot of spots) {
+      const [x = 0, z = 0] = spot.split(",").map(Number);
+      expectOutsideWalls(x, z, "Turn 1 building", true);
+    }
+    const rows = await lookoutTrees("trees.bin", Promise.resolve(venue));
+    vi.unstubAllGlobals();
+    const [x0, z0, radius] = tower.plinth;
+    let near = 0;
+    for (let i = 0; i < rows.length; i += 8) {
+      const x = rows[i] ?? 0;
+      const z = -(rows[i + 1] ?? 0);
+      const gap = Math.hypot(x - x0, z - z0);
+      if (gap > 200) continue;
+      near++;
+      expect(gap, "tree at the foot of the plinth").toBeGreaterThan(
+        radius + 10,
+      );
+      expectOutsideWalls(x, z, "plant", true);
+      expectPlanted(x, z, rows[i + 2]);
+    }
+    expect(near).toBeGreaterThan(20);
+  });
+
+  test("the canopies, trees and lights of the Turn 1 garden stand clear of its road, the buildings and the masts", () => {
+    const { parts } = desertParts(track, null, venue);
+    const solid = desertPoles(track, parts, venue.landmarks?.tower).map(
+      ({ base }) => [base.x, base.z],
+    );
+    for (const { position } of parts)
+      for (let i = 0; i < position.length; i += 3)
+        if ((position[i + 1] ?? 0) > 0.5)
+          solid.push([position[i] ?? 0, position[i + 2] ?? 0]);
+    const roads = ways
+      .filter(({ finish }) => finish === "road")
+      .flatMap(({ line }) => sidesOf(line, 1));
+    const standing = [
+      ...parasols.map(([x, z]) => ({ x, z, reach: 7.6, foot: 1 })),
+      ...[...saplings, ...grove].map(([x, z]) => ({ x, z, reach: 2, foot: 1 })),
+      ...[...lanterns, ...bollards].map(([x, z]) => ({
+        x,
+        z,
+        reach: 0.6,
+        foot: 0.2,
+      })),
+    ];
+    for (const { x, z, reach, foot } of standing) {
+      const label = `garden piece at ${x.toFixed(1)}, ${z.toFixed(1)}`;
+      expectOutsideWalls(x, z, label, true);
+      expect(
+        solid.filter(([px = 0, pz = 0]) => Math.hypot(px - x, pz - z) < reach),
+        label,
+      ).toEqual([]);
+      const spot = new THREE.Vector2(x, z);
+      for (const [left, right] of roads)
+        expect(
+          spot.distanceTo(left.clone().lerp(right, 0.5)),
+          `${label} on the road`,
+        ).toBeGreaterThan(left.distanceTo(right) / 2 + foot);
+    }
+  });
+
+  test("the paddock canopies touch no building, mast, tree or pit lane, and the terrace hall stands outside the walls", async () => {
+    vi.stubGlobal("document", {
+      createElement: () => ({ getContext: () => null }),
+      querySelector: () => null,
+    });
+    const { paddockCanopies } =
+      await import("../../apps/client/src/game/desert-paddock-canopies.ts");
+    vi.unstubAllGlobals();
+    const plan = venue.landmarks?.canopies;
+    if (!plan) throw new Error("no paddock canopies in venue.json");
+    paddockCanopies(plan).traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return;
+      const built = (node.geometry as THREE.BufferGeometry).getAttribute(
+        "position",
+      );
+      for (let i = 0; i < built.count; i += 5)
+        expectOutsideWalls(built.getX(i), built.getZ(i), "paddock", true);
+    });
+    const solid = standing();
+    for (const [x, z, under] of plan.small)
+      expect(
+        solid.filter((p) => {
+          const gap = Math.hypot(p.x - x, p.z - z);
+          return gap < 0.9 || (gap < 7.6 && p.y > under - 0.2);
+        }),
+        `canopy at ${String(x)}, ${String(z)}`,
+      ).toEqual([]);
   });
 });

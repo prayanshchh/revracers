@@ -1,5 +1,21 @@
 import * as THREE from "three/webgpu";
-import { pitKitMaterial } from "./street-materials.ts";
+import {
+  float,
+  fract,
+  length,
+  mix,
+  normalLocal,
+  normalView,
+  positionLocal,
+  smoothstep,
+  step,
+  uv,
+  vec2,
+  vec3,
+} from "three/tsl";
+import { calmed, panelled, rolls, weatherAt } from "./facade-life.ts";
+import { gallery } from "./gallery-glass.ts";
+import { cityGlow } from "./street-city.ts";
 import { Mesh } from "./street-shell.ts";
 
 export interface Entrance {
@@ -26,8 +42,7 @@ const stoneDeep: Paint = { colour: [0.4, 0.35, 0.28], glow: 0.22 };
 const metal: Paint = { colour: [0.07, 0.07, 0.08], glow: 0.02 };
 const bronze: Paint = { colour: [0.16, 0.11, 0.06], glow: 0.12 };
 const soffit: Paint = { colour: [1, 0.9, 0.72], glow: 0.85 };
-const doors: Paint = { colour: [1, 0.8, 0.52], glow: 0.62 };
-const transom: Paint = { colour: [0.9, 0.7, 0.45], glow: 0.3 };
+const lobbyMark = 3;
 const trim: Paint = { colour: [1, 0.8, 0.42], glow: 1.9 };
 const paving: Paint = { colour: [0.3, 0.29, 0.27], glow: 0.05 };
 const carpet: Paint = { colour: [0.42, 0.03, 0.05], glow: 0.35 };
@@ -46,12 +61,21 @@ const doorHeight = 2.9;
 const mullionPitch = 2.4;
 const mullion = 0.07;
 const trimSize = 0.28;
-const unit: [number, number][] = [
-  [0, 0],
-  [1, 0],
-  [1, 1],
-  [0, 1],
-];
+const lampPitch = 1.8;
+const slabWide = 1.6;
+const slabTall = 1.2;
+
+function measured(corners: number[][]): [number, number][] {
+  const [a, b, , d] = corners.map((p) => new THREE.Vector3().fromArray(p));
+  const wide = a && b ? a.distanceTo(b) : 1;
+  const tall = a && d ? a.distanceTo(d) : 1;
+  return [
+    [0, 0],
+    [wide, 0],
+    [wide, tall],
+    [0, tall],
+  ];
+}
 
 class Frame {
   readonly out: THREE.Vector3;
@@ -81,16 +105,17 @@ class Frame {
 
   face(corners: number[][], normal: number[], paint: Paint): void {
     const [r, g, b] = paint.colour;
-    this.mesh.quad(corners, normal, unit, [r, g], [b, paint.glow]);
+    this.mesh.quad(corners, normal, measured(corners), [r, g], [b, paint.glow]);
   }
 
   fade(corners: number[][], paint: Paint, glows: number[]): void {
     const [r, g, b] = paint.colour;
+    const span = measured(corners);
     const first = corners.map((corner, k) =>
       this.mesh.vertex(
         corner,
         [0, 1, 0],
-        unit[k] ?? [0, 0],
+        span[k] ?? [0, 0],
         [r, g],
         [b, glows[k] ?? 0],
       ),
@@ -216,7 +241,8 @@ function glazing(frame: Frame, entrance: Entrance, floor: number): void {
   const half = (entrance.width * lobbyShare) / 2;
   const top = entrance.height - 0.4;
   const split = Math.min(floor + doorHeight, top - 0.6);
-  const pane = (low: number, high: number, paint: Paint) => {
+  const bays = Math.max(2, Math.round((half * 2) / mullionPitch));
+  const pane = (low: number, high: number) => {
     frame.front(
       [
         frame.at(-half, 0.2, low),
@@ -224,12 +250,11 @@ function glazing(frame: Frame, entrance: Entrance, floor: number): void {
         frame.at(half, 0.2, high),
         frame.at(-half, 0.2, high),
       ],
-      paint,
+      { colour: [high - low, (half * 2) / bays, 0], glow: lobbyMark },
     );
   };
-  pane(floor, split, doors);
-  pane(split, top, transom);
-  const bays = Math.max(2, Math.round((half * 2) / mullionPitch));
+  pane(floor, split);
+  pane(split, top);
   for (let k = 0; k <= bays; k++)
     frame.box(
       [-half + (k / bays) * half * 2, 0.27, (floor + top) / 2],
@@ -363,6 +388,78 @@ function portico(frame: Frame, entrance: Entrance): void {
   glazing(frame, entrance, floor);
 }
 
+function entranceMaterial(): THREE.MeshStandardNodeMaterial {
+  const material = new THREE.MeshStandardNodeMaterial({
+    side: THREE.DoubleSide,
+  });
+  const paint = vec3(uv(1).x, uv(1).y, uv(2).x);
+  const glow = uv(2).y;
+  const at = uv();
+  const glass = step(lobbyMark - 0.5, glow);
+  const lamp = step(1.2, glow).mul(glass.oneMinus());
+  const under = step(0.5, normalLocal.y.negate());
+  const flat = step(0.5, normalLocal.y.abs());
+  const rooms = gallery({
+    s: at.x,
+    h: at.y,
+    storey: uv(1).x.max(0.5),
+    mullion: uv(1).y.max(0.5),
+    unit: 4,
+    low: 0.005,
+    high: 0.99,
+    glass: [0.02, 0.024, 0.03],
+    frame: [0.1, 0.075, 0.045],
+    band: [0.1, 0.075, 0.045],
+    warmth: 0.95,
+    lit: 0.86,
+  });
+  const slab = panelled(
+    at.add(vec2(positionLocal.x.mul(0.13), 0)),
+    slabWide,
+    slabTall,
+    flat.oneMinus(),
+  );
+  const carpeted = step(0.3, paint.r.sub(paint.g)).mul(lamp.oneMinus());
+  const worn = paint.mul(
+    mix(slab.tone.mul(0.62).add(0.38), float(1), lamp.max(carpeted)),
+  );
+  const soil = weatherAt(
+    positionLocal.xz.mul(0.061).add(positionLocal.y.mul(0.037)),
+  );
+  const cell = at.div(lampPitch);
+  const own = rolls(cell.floor().add(positionLocal.y.mul(0.31).floor()));
+  const fitting = length(fract(cell).sub(0.5)).mul(lampPitch);
+  const bulb = smoothstep(0.13, 0.08, fitting).mul(4.5);
+  const pool = fitting.mul(-1.5).exp().mul(0.62);
+  const downlit = bulb
+    .add(pool)
+    .mul(own.x.mul(0.5).add(0.62))
+    .mul(step(0.06, own.y))
+    .add(0.1);
+  const segment = rolls(vec2(at.x.div(2.2).floor(), at.y.floor().add(4.3)));
+  const strip = segment.x.mul(0.45).add(0.62).mul(step(0.04, segment.y));
+  const washed = soil.a
+    .mul(1.05)
+    .add(0.4)
+    .mul(mix(at.y.mul(-0.16).exp().mul(0.5).add(0.62), float(1), flat));
+  const power = mix(mix(washed, downlit, under), strip, lamp);
+  material.colorNode = mix(worn, rooms.colour, glass);
+  material.roughnessNode = mix(soil.r.mul(0.25).add(0.45), rooms.rough, glass);
+  material.normalNode = mix(normalView, rooms.normal, glass);
+  material.emissiveNode = mix(
+    calmed(
+      worn
+        .mul(vec3(1, 0.88, 0.7))
+        .mul(glow)
+        .mul(power),
+      0.3,
+    ),
+    rooms.light.mul(1.25),
+    glass,
+  ).mul(cityGlow);
+  return material;
+}
+
 export function entranceMesh(entrances: Entrance[]): THREE.Mesh {
   const mesh = new Mesh();
   for (const entrance of entrances) {
@@ -370,9 +467,7 @@ export function entranceMesh(entrances: Entrance[]): THREE.Mesh {
     if (entrance.kind === "portico") portico(frame, entrance);
     else canopy(frame, entrance);
   }
-  const material = pitKitMaterial();
-  material.side = THREE.DoubleSide;
-  const result = new THREE.Mesh(mesh.geometry(), material);
+  const result = new THREE.Mesh(mesh.geometry(), entranceMaterial());
   result.name = "city_entrances";
   result.castShadow = false;
   return result;

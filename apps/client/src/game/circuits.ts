@@ -32,6 +32,16 @@ import oasisTrees from "../../../../content/tracks/pearl-oasis/trees.bin?url";
 import oasisXml from "../../../../content/tracks/pearl-oasis/pearl-oasis.xml?url";
 import oasisAi from "../../wasm/pearl-oasis-ai.txt?url";
 import { oasisDay, oasisNight } from "./oasis-night.ts";
+import { modelledPalms } from "./oasis-palm-shade.ts";
+import { height } from "./oasis-terrain.ts";
+import monzaFrame from "../../../../content/tracks/monza/sd-frame.json?url";
+import monzaMap from "../../../../content/tracks/monza/circuit-map.json?url";
+import monzaLine from "../../../../content/tracks/monza/racing-line.json?url";
+import monzaTrack from "../../../../content/tracks/monza/track.json?url";
+import monzaVenue from "../../../../content/tracks/monza/venue.json?url";
+import monzaTrees from "../../../../content/tracks/monza/trees.bin?url";
+import monzaXml from "../../../../content/tracks/monza/monza.xml?url";
+import monzaAi from "../../wasm/monza-ai.txt?url";
 import trainingFrame from "../../../../content/tracks/training-ground/sd-frame.json?url";
 import trainingXml from "../../wasm/training-ground.track?url";
 import trainingMap from "../../../../content/tracks/training-ground/circuit-map.json?url";
@@ -52,7 +62,8 @@ export interface EngineFile {
   compression?: "gzip";
 }
 
-type CircuitGround = "glb" | "training" | "street" | "desert" | "oasis";
+type CircuitGround =
+  "glb" | "training" | "street" | "desert" | "oasis" | "monza";
 
 type Rgb = [number, number, number];
 
@@ -212,6 +223,7 @@ const circuits: Circuit[] = [
     lessons: { brake: 1, boost: 12, camera: 13 },
     sky: null,
     night: {
+      permanentMasts: true,
       zenith: [0.001, 0.002, 0.008],
       horizon: [0.017, 0.021, 0.055],
       glow: [0.082, 0.033, 0.025],
@@ -253,6 +265,7 @@ const circuits: Circuit[] = [
     lessons: { brake: 1, boost: 16, camera: 2 },
     sky: null,
     night: {
+      permanentMasts: true,
       zenith: [0.0018, 0.0034, 0.009],
       horizon: [0.012, 0.018, 0.034],
       glow: [0.039, 0.026, 0.014],
@@ -268,6 +281,13 @@ const circuits: Circuit[] = [
     venue: true,
     trees: duneTrees,
     flora: ["palm", "shrub"],
+    floraDress: {
+      shrub: [1.17, 0.8, 1.02, 0.84],
+      palm: [1.16, 0.8, 0.96, 1],
+      lamplit: [70, 67, 42],
+      shadowAtFoot: true,
+      shadeOn: "flat",
+    },
     mapHeading: 180,
     season: "autumn",
     dust: {
@@ -303,6 +323,9 @@ const circuits: Circuit[] = [
     floraDress: {
       mesquite: [1.38, 1.22, 1.55, 0.56],
       palm: [0.94, 0.88, 0.86, 1],
+      shadowAtFoot: true,
+      shadeOn: height,
+      shadeAlso: modelledPalms,
     },
     mapHeading: -88,
     season: "autumn",
@@ -313,6 +336,69 @@ const circuits: Circuit[] = [
         [0.64, 0.5, 0.33],
         [0.54, 0.41, 0.27],
         [0.72, 0.58, 0.4],
+      ],
+    },
+  },
+  {
+    id: "monza",
+    ground: "monza",
+    city: null,
+    plan: monzaVenue,
+    engineFiles: [
+      { path: "tracks/circuit/monza/monza.xml", url: monzaXml },
+      { path: "tracks/circuit/monza/ai.dat", url: monzaAi },
+    ],
+    frame: monzaFrame,
+    map: monzaMap,
+    racingLine: monzaLine,
+    track: monzaTrack,
+    lessons: { brake: 1, boost: 7, camera: 8 },
+    sky: null,
+    night: null,
+    day: {
+      tint: [0.36, 0.78, 2.02],
+      haze: [0.9, 1.08, 1.1],
+      veil: [0.56, 0.9, 2.1],
+      aloft: [0.25, 0.66, 2.05],
+      air: [0.82, 0.88, 1.16],
+      visibility: 14500,
+      scatter: 3.4,
+      glare: 0.2,
+      iris: [1.3, 1.1],
+      milk: [1.7, 0.5, 3],
+      photo: [1, 1, 1],
+      sun: 1,
+      exposure: 1,
+      path: { latitude: 45.6156, declination: 6, highest: 50.4 },
+      skies: {
+        noon: { photo: [0.3, 0.66, 1.2] },
+        morning: { photo: [0.45, 0.63, 1.18] },
+        late: {
+          sun: 1.7,
+          exposure: 1.2,
+          iris: [1.8, -0.1],
+          visibility: 7000,
+          scatter: 6,
+          haze: [0.74, 0.9, 0.56],
+          milk: [1.6, 2, 3],
+          glare: 0.09,
+          veil: [0.46, 0.8, 1.02],
+          tint: [0.32, 0.64, 1.64],
+        },
+      },
+    },
+    venue: true,
+    trees: monzaTrees,
+    mapHeading: -85,
+    season: "summer",
+    dust: {
+      tint: [0.42, 0.37, 0.28],
+      amount: 0.9,
+      flecks: [
+        [0.36, 0.31, 0.23],
+        [0.27, 0.24, 0.18],
+        [0.17, 0.25, 0.08],
+        [0.24, 0.3, 0.11],
       ],
     },
   },

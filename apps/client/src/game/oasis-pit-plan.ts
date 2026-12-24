@@ -9,12 +9,14 @@ import {
   type Station,
   wrap,
 } from "./training-layout.ts";
+import { markPiece } from "./wall-wear.ts";
 
 type Plan = typeof plan;
 export type PaintName = keyof Plan["paints"];
 export type Point = [number, number, number];
 
 const longest = 40;
+const footing = 0.3;
 
 export const kinds = {
   plain: 0,
@@ -83,7 +85,8 @@ export class Block {
     const du = (u1 - u0) / along;
     const dw = (w1 - w0) / across;
     for (let i = 0; i < along; i++)
-      for (let j = 0; j < across; j++)
+      for (let j = 0; j < across; j++) {
+        const first = this.mesh.count;
         box(
           this.mesh,
           this.at(u0 + du * (i + 0.5), w0 + dw * (j + 0.5), (h0 + h1) / 2),
@@ -91,6 +94,8 @@ export class Block {
           this.axes(),
           finish(paint, kind),
         );
+        markPiece(this.mesh, first, Math.min(h0, h1) < footing);
+      }
   }
 
   beam(a: Point, b: Point, size: number, paint: PaintName, kind = kinds.plain) {
@@ -152,6 +157,7 @@ export class Block {
     const second = this.mesh.count;
     for (const p of points) this.mesh.vertex(p, reverse, finish(paint, kind));
     this.mesh.quad(second, second + 3, second + 2, second + 1);
+    markPiece(this.mesh, first);
   }
 }
 

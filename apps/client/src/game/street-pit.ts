@@ -64,7 +64,7 @@ const cartsAhead = 2.9;
 const jackAhead = 5.7;
 const tyreRadius = 0.37;
 const tyreWidth = 0.33;
-const tyreSides = 14;
+const tyreSides = 22;
 const garageDepth = 12;
 const carInGarage = 5.6;
 const signCells = 4;
@@ -77,6 +77,8 @@ const dark: Paint = { colour: [0.07, 0.075, 0.085], glow: 0 };
 const steel: Paint = { colour: [0.5, 0.52, 0.55], glow: 0.05 };
 const white: Paint = { colour: [0.86, 0.87, 0.88], glow: 0.08 };
 const blanket: Paint = { colour: [0.11, 0.11, 0.12], glow: 0 };
+const rim: Paint = { colour: [0.2, 0.205, 0.215], glow: 0 };
+const hollow: Paint = { colour: [0.018, 0.018, 0.02], glow: 0 };
 const screen: Paint = { colour: [0.1, 0.24, 0.55], glow: 0.9 };
 const lampRed: Paint = { colour: [1, 0.08, 0.05], glow: 3 };
 const lampGreen: Paint = { colour: [0.08, 1, 0.3], glow: 3 };
@@ -148,33 +150,60 @@ export function drum(
 ): void {
   const uvs = painted(paint);
   const [x = 0, y = 0, z = 0] = centre;
-  const ring = (k: number) => {
+  const spoke = (k: number): [number, number] => {
     const angle = (k / tyreSides) * Math.PI * 2;
     return [Math.cos(angle), Math.sin(angle)];
   };
+  const wall = builder.count;
+  for (let k = 0; k <= tyreSides; k++) {
+    const [c, s] = spoke(k);
+    for (const rise of [0, height])
+      builder.vertex(
+        [x + c * radius, y + rise, z + s * radius],
+        [c, 0, s],
+        uvs,
+      );
+  }
   for (let k = 0; k < tyreSides; k++) {
-    const [ax = 0, az = 0] = ring(k);
-    const [bx = 0, bz = 0] = ring(k + 1);
-    const first = builder.count;
-    const mid = [(ax + bx) / 2, 0, (az + bz) / 2];
-    builder.vertex([x + ax * radius, y, z + az * radius], mid, uvs);
-    builder.vertex([x + bx * radius, y, z + bz * radius], mid, uvs);
-    builder.vertex([x + bx * radius, y + height, z + bz * radius], mid, uvs);
-    builder.vertex([x + ax * radius, y + height, z + az * radius], mid, uvs);
-    builder.quad(first, first + 3, first + 2, first + 1);
-    const cap = builder.count;
-    builder.vertex([x, y + height, z], [0, 1, 0], uvs);
+    const a = wall + 2 * k;
+    builder.quad(a, a + 1, a + 3, a + 2);
+  }
+  const cap = builder.count;
+  builder.vertex([x, y + height, z], [0, 1, 0], uvs);
+  for (let k = 0; k <= tyreSides; k++) {
+    const [c, s] = spoke(k);
     builder.vertex(
-      [x + bx * radius, y + height, z + bz * radius],
+      [x + c * radius, y + height, z + s * radius],
       [0, 1, 0],
       uvs,
     );
-    builder.vertex(
-      [x + ax * radius, y + height, z + az * radius],
-      [0, 1, 0],
-      uvs,
-    );
-    builder.quad(cap, cap + 1, cap + 2, cap + 2);
+  }
+  for (let k = 0; k < tyreSides; k++)
+    builder.index.push(cap, cap + k + 2, cap + k + 1);
+}
+
+function blanketTag(
+  builder: Builder,
+  [x = 0, y = 0, z = 0]: number[],
+  turn: number,
+  paint: Paint,
+): void {
+  const uvs = painted(paint);
+  const first = builder.count;
+  const steps = 3;
+  for (let k = 0; k <= steps; k++) {
+    const angle = turn + (k / steps - 0.5) * 0.62;
+    const [c, s] = [Math.cos(angle), Math.sin(angle)];
+    for (const rise of [0, 0.085])
+      builder.vertex(
+        [x + c * (tyreRadius + 0.005), y + rise, z + s * (tyreRadius + 0.005)],
+        [c, 0, s],
+        uvs,
+      );
+  }
+  for (let k = 0; k < steps; k++) {
+    const a = first + 2 * k;
+    builder.quad(a, a + 1, a + 3, a + 2);
   }
 }
 
@@ -186,16 +215,31 @@ function tyreStack(
   compound: Paint,
 ): void {
   const base = place(station, lateral, 0.02);
-  drum(builder, base, tyreRadius, count * tyreWidth, blanket);
+  const [x = 0, y = 0, z = 0] = base;
   for (let k = 0; k < count; k++) {
-    const [x = 0, y = 0, z = 0] = base;
-    drum(
-      builder,
-      [x, y + k * tyreWidth + tyreWidth * 0.42, z],
-      tyreRadius + 0.006,
-      0.06,
-      compound,
-    );
+    const roll = (salt: number) => hash(x * 3.1 + z * 1.7 + k * 5.3 + salt);
+    const spot = [
+      x + (roll(1) - 0.5) * 0.035,
+      y + k * tyreWidth,
+      z + (roll(2) - 0.5) * 0.035,
+    ];
+    const [px = 0, py = 0, pz = 0] = spot;
+    const tone = 0.8 + 0.4 * roll(3);
+    drum(builder, spot, tyreRadius - 0.012, tyreWidth, dark);
+    drum(builder, [px, py + 0.02, pz], tyreRadius, tyreWidth - 0.04, {
+      colour: blanket.colour.map((each) => each * tone),
+      glow: 0,
+    });
+    const turn = roll(4) * 0.9 + Math.atan2(station.lz, station.lx);
+    for (const side of [0, Math.PI])
+      blanketTag(builder, [px, py + 0.13, pz], turn + side, compound);
+    if (k + 1 < count) continue;
+    const top = py + tyreWidth;
+    drum(builder, [px, top, pz], tyreRadius * 0.87, 0.002, compound);
+    drum(builder, [px, top, pz], tyreRadius * 0.8, 0.004, dark);
+    drum(builder, [px, top, pz], tyreRadius * 0.64, 0.006, rim);
+    drum(builder, [px, top, pz], tyreRadius * 0.52, 0.009, hollow);
+    drum(builder, [px, top, pz], tyreRadius * 0.17, 0.014, rim);
   }
 }
 

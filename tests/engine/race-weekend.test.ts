@@ -275,7 +275,7 @@ describe.runIf(existsSync(wasm))("race weekend on the real engine", () => {
     expect(stops).toBeGreaterThanOrEqual(4);
   }, 600_000);
 
-  test.each(["hill-country", "pearl-oasis"])(
+  test.each(["hill-country", "pearl-oasis", "monza"])(
     "every car starts with its front wheels in its own painted grid box at %s",
     async (track) => {
       const plan = planWeekend("corvus", lastSlot, null);

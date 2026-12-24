@@ -1,9 +1,11 @@
+import { panelled, weatherAt } from "./facade-life.ts";
 import { cityLights } from "./street-horizon.ts";
 import { Ornaments } from "./street-ornaments.ts";
 import { decorateHotels } from "./street-resorts.ts";
 import { frontages } from "./street-frontages.ts";
 import { exosphere, type NightShow } from "./street-show.ts";
 import * as THREE from "three/webgpu";
+import { castPier } from "./cast-pier.ts";
 import type { Entrance } from "./street-entrances.ts";
 import { type Building, buildingMesh } from "./street-facades.ts";
 import type { Landmarks } from "./street-landmarks.ts";
@@ -16,11 +18,13 @@ import {
   waterMesh,
 } from "./street-roads.ts";
 import { type Sign, signMesh } from "./street-screens.ts";
+import { servicesMesh } from "./street-services.ts";
 import { speciesIndex } from "./scenery-trees.ts";
 import { hash } from "./street-shell.ts";
 import type { Venue } from "./street-venue.ts";
 import {
   float,
+  normalLocal,
   uniform,
   vec3,
   vec2,
@@ -51,6 +55,7 @@ export interface CityData {
 
 export const cityGlow = uniform(0).setGroup(renderGroup);
 
+const beamCast = 9.2;
 const monorailWidth = 0.9;
 const monorailDepth = 1.7;
 const columnHalf = 0.7;
@@ -58,6 +63,7 @@ const capDepth = 1.3;
 const capHalf = 0.85;
 const columnStride = 6;
 const palmHeights = [11, 17] as const;
+const crownClear = 4;
 const leafyHeights = [7.5, 11.5] as const;
 const treeStride = 8;
 
@@ -195,63 +201,28 @@ function monorailBeam(quads: Quads, a: THREE.Vector3, b: THREE.Vector3): void {
     );
 }
 
-function cuboid(
-  quads: Quads,
-  centre: THREE.Vector3,
-  half: [number, number, number],
-  along: THREE.Vector3,
-  side: THREE.Vector3,
-): void {
-  const up = new THREE.Vector3(0, 1, 0);
-  const axes = [along, up, side];
-  const corner = (a: number, b: number, c: number) =>
-    centre
-      .clone()
-      .addScaledVector(along, a * half[0])
-      .addScaledVector(up, b * half[1])
-      .addScaledVector(side, c * half[2]);
-  for (let axis = 0; axis < 3; axis++) {
-    const normal = axes[axis] ?? up;
-    const u = axes[(axis + 1) % 3] ?? up;
-    const v = axes[(axis + 2) % 3] ?? up;
-    for (const sign of [1, -1]) {
-      const at = (a: number, b: number) => {
-        const k = [0, 0, 0];
-        k[axis] = sign;
-        k[(axis + 1) % 3] = a;
-        k[(axis + 2) % 3] = b;
-        return corner(k[0] ?? 0, k[1] ?? 0, k[2] ?? 0);
-      };
-      const facing = normal.clone().multiplyScalar(sign);
-      const corners = [at(-1, -1), at(1, -1), at(1, 1), at(-1, 1)];
-      const turn = u.clone().cross(v).dot(facing) > 0;
-      quads.add(turn ? corners : corners.reverse(), facing);
-    }
-  }
-}
-
 function monorailColumns(quads: Quads, columns: number[]): void {
   for (let i = 0; i + columnStride <= columns.length; i += columnStride) {
     const [x = 0, ground = 0, z = 0, top = 0, heading = 0, arm = 0] =
       columns.slice(i, i + columnStride);
     const along = new THREE.Vector3(Math.cos(heading), 0, Math.sin(heading));
     const side = new THREE.Vector3(-along.z, 0, along.x);
-    const shaftTop = top - capDepth;
-    const shaftBottom = ground - 1;
-    cuboid(
-      quads,
-      new THREE.Vector3(x, (shaftTop + shaftBottom) / 2, z),
-      [columnHalf, (shaftTop - shaftBottom) / 2, columnHalf],
-      along,
-      side,
-    );
-    cuboid(
-      quads,
-      new THREE.Vector3(x, top - capDepth / 2, z),
-      [capHalf, capDepth / 2, Math.max(arm / 2, columnHalf + 0.2)],
-      along,
-      side,
-    );
+    const faces = castPier({
+      foot: [x, ground - 1, z],
+      axes: [along.toArray(), side.toArray()],
+      half: [columnHalf, columnHalf],
+      tall: top - ground + 1,
+      head: {
+        half: [capHalf, Math.max(arm / 2, columnHalf + 0.2)],
+        deep: capDepth / 2,
+        slope: capDepth / 2,
+      },
+    });
+    for (const { corners, normal } of faces)
+      quads.add(
+        corners.map((p) => new THREE.Vector3().fromArray(p)),
+        new THREE.Vector3().fromArray(normal),
+      );
   }
 }
 
@@ -268,8 +239,18 @@ function monorailMesh(lines: number[][], columns: number[]): THREE.Mesh {
   const material = new THREE.MeshStandardNodeMaterial({
     side: THREE.DoubleSide,
   });
-  material.colorNode = vec3(0.46, 0.46, 0.44);
-  material.roughnessNode = float(0.85);
+  const along = positionLocal.x
+    .mul(normalLocal.z)
+    .sub(positionLocal.z.mul(normalLocal.x));
+  const cast = panelled(vec2(along, positionLocal.y), beamCast, 4.5);
+  const fumes = weatherAt(positionLocal.xz.mul(0.043));
+  const soffit = smoothstep(0.5, 0.9, normalLocal.y.negate());
+  material.colorNode = vec3(0.45, 0.44, 0.415)
+    .mul(cast.tone)
+    .mul(fumes.a.mul(0.4).add(0.76))
+    .mul(cast.drip.mul(0.35).oneMinus())
+    .mul(soffit.mul(0.3).oneMinus());
+  material.roughnessNode = float(0.88);
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = "city_monorail";
   return mesh;
@@ -290,6 +271,16 @@ function planted(list: number[], stride: number, palm: number): number[][] {
   return rows;
 }
 
+function underMonorail(city: CityData, x: number, z: number): boolean {
+  const { monorailColumns: columns } = city;
+  for (let i = 0; i + columnStride <= columns.length; i += columnStride)
+    if (
+      Math.hypot((columns[i] ?? 0) - x, (columns[i + 2] ?? 0) - z) < crownClear
+    )
+      return true;
+  return false;
+}
+
 export function sidewalkCrowd(city: CityData, cleared: Clear): number[] {
   const people = cleared(city.spectators, 3).slice();
   for (let i = 0; i < people.length; i += 3)
@@ -308,14 +299,17 @@ export function cityTrees(city: CityData, cleared: Clear): Float32Array {
     ...planted(city.trees, 3, palm),
     ...planted(cleared(city.streetTrees, 4), 4, palm),
   ];
-  const values = new Float32Array(rows.length * treeStride);
-  rows.forEach(([x = 0, y = 0, z = 0, kind = 0], i) => {
+  const kept = rows
+    .map((row, i) => [...row, i])
+    .filter(([x = 0, , z = 0]) => !underMonorail(city, x, z));
+  const values = new Float32Array(kept.length * treeStride);
+  kept.forEach(([x = 0, y = 0, z = 0, kind = 0, i = 0], k) => {
     const [low, high] = kind === palm ? palmHeights : leafyHeights;
     const height = low + (high - low) * hash(i * 1.7);
     const floor = pavementHeight(city.ground, x, z, y);
     values.set(
       [x, -z, floor - 0.04, height, kind, hash(i * 3.1 + 0.4)],
-      i * treeStride,
+      k * treeStride,
     );
   });
   return values;
@@ -337,6 +331,11 @@ export function buildCity(
     streetMesh(city.roads, city.ground, cityGlow),
     waterMesh(city.water, city.ground, cityGlow),
     buildingMesh(city.buildings, cityGlow, city.ground),
+    servicesMesh(city.buildings, city.ground, [
+      ...city.signs,
+      ...city.marquees,
+      ...city.entrances,
+    ]),
     monorailMesh(city.monorail, city.monorailColumns),
     detail.mesh("hotel architecture", cityGlow),
     signMesh(signs, screens, cityGlow, show),

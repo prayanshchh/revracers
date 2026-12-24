@@ -1,4 +1,4 @@
-import { Builder, type Part } from "./training-layout.ts";
+import { Builder } from "./training-layout.ts";
 import type { OasisSite } from "./oasis-site.ts";
 import { Kit, hash, type Vec, type Coat } from "./oasis-stands-kit.ts";
 import {
@@ -9,7 +9,6 @@ import {
   white,
   lamp,
 } from "./oasis-stands-paint.ts";
-import { pick } from "./oasis-surrounds-buildings.ts";
 
 const axis: Vec[] = [
   [1, 0, 0],
@@ -96,6 +95,15 @@ function silo(kit: Kit, p: Vec, profile: [number, number][], coat: Coat) {
     }
 }
 
+function weathered(coat: Coat, i: number): Coat {
+  const age = hash(i * 4.3 + 8);
+  const [r, g, b] = coat.colour;
+  return {
+    ...coat,
+    colour: [r * (1 - age * 0.14), g * (1 - age * 0.2), b * (1 - age * 0.3)],
+  };
+}
+
 function landmarks(kit: Kit, site: OasisSite) {
   const at = (x: number, z: number): Vec => [x, site.ground(x, z), z];
   for (let i = 0; i < 12; i++) {
@@ -110,7 +118,7 @@ function landmarks(kit: Kit, site: OasisSite) {
         [16.7, h + 0.5],
         [0.001, h + 1.41],
       ],
-      white,
+      weathered(white, i),
     );
     silo(
       kit,
@@ -228,105 +236,10 @@ function grasses(kit: Kit, site: OasisSite, rings: number[][]) {
     }
 }
 
-const paint: Vec[] = [
-  [0.23, 0.02, 0.015],
-  [0.038, 0.097, 0.167],
-  [0.192, 0.16, 0.11],
-  [0.088, 0.1, 0.094],
-  [0.67, 0.68, 0.66],
-  [0.049, 0.061, 0.095],
-  [0.59, 0.54, 0.48],
-];
-function coordAt(values: Float32Array, i: number) {
-  return values[i] ?? 0;
-}
-function mid(pos: Float32Array, j: number) {
-  return ((pos[j] ?? 0) + (pos[j + 12] ?? 0)) / 2;
-}
-function parking(kit: Kit, site: OasisSite, parts: Part[]) {
-  for (const part of parts) {
-    if (!part.name.startsWith("lot cars ")) continue;
-    const { position: pos, normal } = part;
-    for (let j = 0; j < pos.length; j += 72) {
-      const x = mid(pos, j),
-        z = mid(pos, j + 2);
-      const c = coordAt(normal, j),
-        s = coordAt(normal, j + 2);
-      const y = site.ground(x, z);
-      const roll = hash(17 * x + z * 0.07);
-      const colour =
-        part.name === "lot cars white" ? white.colour : pick(paint, roll);
-
-      kit.facing(
-        [
-          [-1, -1],
-          [-1, 1],
-          [1, 1],
-          [1, -1],
-        ].map(([a = 0, b = 0]): Vec => [
-          x + c * a * 1.19 - s * b * 0.811,
-          y + 1.394,
-          z + s * a * 1.19 + c * b * 0.811,
-        ]),
-        { colour, glow: 0.04 },
-        true,
-      );
-      const sidePanel = (sign: number) => {
-        const panel = (a: number, h: number): Vec => [
-          x + c * a - s * sign * 0.903,
-          y + h,
-          z + s * a + c * sign * 0.903,
-        ];
-        const points = [
-          panel(-2.14, 0.28),
-          panel(2.14, 0.28),
-          panel(2.14, 0.931),
-          panel(-2.14, 0.931),
-        ];
-        kit.face(sign === 1 ? points : points.reverse(), {
-          colour,
-          glow: 0.04,
-        });
-        const bottom = (a: number, h: number): Vec => [
-          x + c * a - s * sign * 0.777,
-          y + h,
-          z + s * a + c * sign * 0.777,
-        ];
-        const shade = [
-          bottom(-1.72, -0.09),
-          bottom(1.72, -0.09),
-          bottom(1.72, 0.36),
-          bottom(-1.72, 0.36),
-        ];
-        kit.face(sign === 1 ? shade : shade.reverse(), dark);
-      };
-      sidePanel(1);
-      sidePanel(-1);
-      for (const dir of [-1, 1]) {
-        const centre: Vec = [x + dir * 2.21 * c, y + 0.61, z + dir * 2.21 * s];
-        const point = (a: number, h: number): Vec => [
-          centre[0] - s * a,
-          y + h,
-          centre[2] + c * a,
-        ];
-        const insert = [
-          point(-0.69, 0.5),
-          point(-0.69, 0.71),
-          point(0.69, 0.71),
-          point(0.69, 0.5),
-        ];
-        kit.face(dir > 0 ? insert : insert.reverse(), dir > 0 ? white : rear);
-      }
-    }
-  }
-}
-
-const rear: Coat = { colour: [0.38, 0.027, 0.023], glow: 0.065 };
-export function services(site: OasisSite, rings: number[][], lots: Part[]) {
+export function services(site: OasisSite, rings: number[][]) {
   const kit = new Kit(new Builder(3));
   lines(kit, site);
   landmarks(kit, site);
   grasses(kit, site, rings);
-  parking(kit, site, lots);
   return kit.mesh.part("oasis services", "track oasis stands");
 }

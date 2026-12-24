@@ -72,7 +72,7 @@ function villa(face: Frame, span: number, h: number) {
   face.bar(0, h + 0.42, 2, width - 0.6, 0.94, 0.18, bronze);
 }
 
-function paddockSide(s: Station, a: Vector2, b: Vector2) {
+export function paddockSide(s: Station, a: Vector2, b: Vector2) {
   const x = (a.x + b.x) / 2 - s.x;
   const z = (a.y + b.y) / 2 - s.z;
   const along = z * s.lx - x * s.lz;

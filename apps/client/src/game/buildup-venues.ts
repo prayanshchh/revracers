@@ -276,11 +276,72 @@ const pearlOasis: BuildUpVenue = {
   },
 };
 
+const monzaCentre: [number, number, number] = [-57, 0, -12];
+const monzaTurns: [number, number, number] = [-57, 20, -12];
+
+const monza: BuildUpVenue = {
+  event: "Monza Race Weekend 2026",
+  place: "Monza - Italy",
+  city: "Monza",
+  turns: 11,
+  fact: "Most of the lap is flat out through the royal park, so the first chicane asks for the hardest stop of the lap, from top speed down to second gear.",
+  country: "IT",
+  temperatures: { spring: 18, summer: 28, autumn: 17, winter: 7 },
+  season: "summer",
+  title: {
+    eyeFrom: at(700, 34, 52),
+    eyeTo: at(664, 40, 44),
+    lookFrom: at(318, -8, 8),
+    lookTo: at(300, -9, 10),
+    fov: 40,
+  },
+  weather: {
+    eyeFrom: at(800, -24, 38),
+    eyeTo: at(832, -20, 33),
+    lookFrom: at(985, 8, 9),
+    lookTo: at(1020, 12, 8),
+    fov: 40,
+  },
+  feature: {
+    eyeFrom: at(322, -3, 0.8),
+    eyeTo: at(352, -3, 1),
+    lookFrom: at(760, 0, 4),
+    lookTo: at(760, 0, 6),
+    fov: 32,
+  },
+  featureSeconds: 6,
+  gridCards: false,
+  mapLook: {
+    centre: [monzaCentre[0], monzaCentre[2]],
+    top: [0.15, 0.27, 0.32],
+    lit: [0.055, 0.11, 0.14],
+    shadow: [0.055, 0.11, 0.14],
+    parking: [0.035, 0.07, 0.085],
+    water: [0.02, 0.05, 0.08],
+    ground: null,
+  },
+  maps: {
+    "map-sectors": [
+      orbit(monzaCentre, 1.42, 0.74, 4050, 34),
+      orbit(monzaCentre, 1.54, 0.68, 3900, 34),
+    ],
+    "map-zones": [
+      orbit(monzaCentre, 2.72, 0.58, 3300, 34),
+      orbit(monzaCentre, 2.6, 0.52, 3180, 34),
+    ],
+    "map-turns": [
+      orbit(monzaTurns, 0.36, 0.28, 4300, 30),
+      orbit(monzaTurns, 0.5, 0.22, 4150, 30),
+    ],
+  },
+};
+
 const venues: Record<string, BuildUpVenue> = {
   "hill-country": hillCountry,
   "neon-boulevard": neonBoulevard,
   "dune-bay": duneBay,
   "pearl-oasis": pearlOasis,
+  monza,
 };
 
 export function buildUpVenue(circuit: string): BuildUpVenue {

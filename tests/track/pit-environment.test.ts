@@ -146,6 +146,47 @@ test("Vegas lettering follows the available paved widths beyond the kerbs", () =
   expect(index).toBe(g.paint.position.length);
 });
 
+test("Vegas run-off art sits only where the real circuit paints it", () => {
+  const g = layout("neon-boulevard");
+  const real = [
+    { s: 350, side: -1, length: 160 },
+    { s: 2090, side: -1, length: 20 },
+  ];
+  expect(
+    fields.map(({ from, to, side }) => ({
+      s: Math.round((from + to) / 20) * 10,
+      side,
+      length: Math.round((to - from) / 10) * 10,
+    })),
+  ).toEqual(real);
+  for (const { s } of real) {
+    const middle = g.at(s);
+    expect(middle.wallRight).toBeGreaterThan(middle.half + 10);
+  }
+});
+
+test("the Vegas shield keeps the real proportions with straight sides", () => {
+  const g = layout("neon-boulevard");
+  runoffArt(g);
+  const shield = fields.at(-1);
+  if (!shield) throw new Error("no shield");
+  const rows = Math.ceil((shield.to - shield.from) / 0.65);
+  const corner = (row: number, j: number) => {
+    const k = g.paint.position.length - (rows + 1 - row) * 6 + j * 3;
+    return [g.paint.position[k] ?? 0, g.paint.position[k + 2] ?? 0] as const;
+  };
+  const apart = (a: readonly [number, number], b: readonly [number, number]) =>
+    Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const inner = apart(corner(0, 0), corner(rows, 0));
+  const outer = apart(corner(0, 1), corner(rows, 1));
+  const across = apart(corner(0, 0), corner(0, 1));
+  expect(inner).toBeCloseTo(outer, 3);
+  expect(inner / across).toBeCloseTo(1.3, 1);
+  expect(
+    apart(corner(0, 0), corner(9, 0)) + apart(corner(9, 0), corner(rows, 0)),
+  ).toBeCloseTo(inner, 3);
+});
+
 test("Vegas pit traffic follows the inside of Turn 1 before merging", () => {
   const g = layout("neon-boulevard");
   const { centerline, rejoin } = g.lane;

@@ -1,15 +1,10 @@
+import { bayWidth, fittings } from "./desert-fittings.ts";
 import { frontages } from "./desert-frontages.ts";
 import { ShapeUtils, Vector2, Vector3 } from "three";
 import { beam } from "./street-layout.ts";
-import { inside } from "./street-shell.ts";
 import { lampGains, type LampSpot } from "./desert-lamps.ts";
-import {
-  box,
-  Builder,
-  type Part,
-  type Station,
-  up,
-} from "./training-layout.ts";
+import { type LampKit, lampKit, lampParts, wallLamp } from "./lamp-kit.ts";
+import { Builder, type Part, type Station, up } from "./training-layout.ts";
 
 export interface Footprint {
   height: number;
@@ -19,12 +14,12 @@ export interface Footprint {
 
 interface BuildingParts {
   spots: LampSpot[];
+  lamps: LampKit;
   cloth: Builder;
   canvas: Builder;
   facade: Builder;
   trim: Builder;
   roof: Builder;
-  plant: Builder;
   shade: Builder;
   steel: Builder;
 }
@@ -48,19 +43,12 @@ const shadeHeight = 3.1;
 const shadeThick = 0.18;
 const postEvery = 6;
 const postSize = 0.16;
-const plantArea = 420;
-const plantMost = 9;
-const plantSize = [0.75, 0.55, 0.6];
 const ridgeShare = 0.2;
 const ridgeMost = 6;
 
 function seeded(index: number): number {
   const x = Math.sin(index * 127.1 + 311.7) * 43758.5453;
   return x - Math.floor(x);
-}
-
-function areaOf(ring: Vector2[]): number {
-  return Math.abs(ShapeUtils.area(ring));
 }
 
 function wall(
@@ -114,29 +102,40 @@ function cap(
     else builder.index.push(first + a, first + b, first + c);
 }
 
-function wallLights(
-  parts: BuildingParts,
+function betweenWindows(
+  start: number,
+  at: number,
+  span: number,
+  bay: number,
+): number {
+  const pier = Math.round((start + at) / bay) * bay - start;
+  return pier > 0.4 && pier < span - 0.4 ? pier : at;
+}
+
+export function wallLights(
+  parts: Pick<BuildingParts, "lamps" | "spots">,
   ring: Vector2[],
   base: number,
   height: number,
+  bay?: number,
 ): void {
   const mount = Math.min(height - 0.6, wallLightHeight);
+  let reached = 0;
   ring.forEach((a, i) => {
     const b = ring[(i + 1) % ring.length] ?? a;
     const span = a.distanceTo(b);
+    const start = reached;
+    reached += span;
     if (span < wallLightEdge) return;
     const out = new Vector2(b.y - a.y, -(b.x - a.x)).divideScalar(span);
     const count = Math.floor(span / wallLightEvery) + 1;
     for (let k = 0; k < count; k++) {
-      const p = a.clone().lerp(b, (k + 0.5) / count);
+      const middle = (span * (k + 0.5)) / count;
+      const at = bay ? betweenWindows(start, middle, span, bay) : middle;
+      const p = a.clone().lerp(b, at / span);
       const lamp = p.clone().addScaledVector(out, 0.25);
       const ground = p.clone().addScaledVector(out, wallLightThrow);
-      box(
-        parts.trim,
-        [lamp.x, base + mount, lamp.y],
-        [0.18, 0.1, 0.18],
-        [[out.x, 0, out.y], up, [-out.y, 0, out.x]],
-      );
+      wallLamp(parts.lamps, [p.x, base + mount, p.y], [out.x, out.y]);
       parts.spots.push({
         head: [lamp.x, base + mount, lamp.y],
         aim: [ground.x, base, ground.y],
@@ -180,31 +179,6 @@ function shade(parts: BuildingParts, ring: Vector2[], base: number): void {
   });
 }
 
-function plant(
-  parts: BuildingParts,
-  ring: Vector2[],
-  top: number,
-  seed: number,
-): void {
-  const count = Math.min(plantMost, Math.floor(areaOf(ring) / plantArea));
-  const xs = ring.map((p) => p.x);
-  const zs = ring.map((p) => p.y);
-  const [x0, x1] = [Math.min(...xs), Math.max(...xs)];
-  const [z0, z1] = [Math.min(...zs), Math.max(...zs)];
-  for (let k = 0, tries = 0; k < count && tries < count * 6; tries++) {
-    const x = x0 + (x1 - x0) * seeded(seed + tries * 2);
-    const z = z0 + (z1 - z0) * seeded(seed + tries * 2 + 1);
-    if (!inside(ring, new Vector2(x, z))) continue;
-    const turn = seeded(seed + tries * 3) * Math.PI;
-    box(parts.plant, [x, top + (plantSize[1] ?? 0.5), z], plantSize, [
-      [Math.cos(turn), 0, Math.sin(turn)],
-      up,
-      [-Math.sin(turn), 0, Math.cos(turn)],
-    ]);
-    k++;
-  }
-}
-
 function block(
   parts: BuildingParts,
   footprint: Footprint,
@@ -216,7 +190,17 @@ function block(
   wall(parts.facade, ring, -groundSink, height, base, seeded(seed));
   wall(parts.trim, ring, height, height + parapet, base);
   cap(parts.roof, ring, base + height, 1);
-  plant(parts, ring, base + height, seed);
+  wallLights(parts, ring, base, height, bayWidth);
+}
+
+function pavilion(
+  parts: BuildingParts,
+  height: number,
+  ring: Vector2[],
+  base: number,
+): void {
+  wall(parts.trim, ring, -groundSink, height + parapet, base);
+  cap(parts.roof, ring, base + height, 1);
   wallLights(parts, ring, base, height);
 }
 
@@ -283,22 +267,30 @@ export function buildingParts(
   const trim = new Builder(3);
   const parts: BuildingParts = {
     spots,
+    lamps: lampKit("sand"),
     cloth: new Builder(1),
     canvas: new Builder(1),
     facade: new Builder(2),
     trim: new Builder(1),
     roof: new Builder(1),
-    plant: new Builder(1),
     shade: new Builder(1),
     steel: new Builder(1),
   };
   buildings.forEach((footprint, index) => {
     const ring = ringOf(footprint.ring);
+    if (footprint.kind === "terrace") return;
+    if (footprint.kind === "pavilion") {
+      pavilion(parts, footprint.height, ring, base);
+      return;
+    }
     frontages(trim, ring, footprint, origin, index);
     if (footprint.kind === "carport") shade(parts, ring, base);
     else if (footprint.kind === "marquee")
       marquee(parts, footprint, ring, base);
-    else block(parts, footprint, ring, base, index * 17);
+    else {
+      block(parts, footprint, ring, base, index * 17);
+      fittings(trim, ring, footprint, origin, index);
+    }
   });
   return [
     trim.part("Dune Bay frontages", "track dune trim"),
@@ -307,8 +299,8 @@ export function buildingParts(
     parts.facade.part("scenery walls", "track scenery facade"),
     parts.trim.part("scenery parapets", "track stand concrete"),
     parts.roof.part("scenery roofs", "track stand concrete"),
-    parts.plant.part("scenery plant", "track pole steel"),
     parts.shade.part("scenery shades", "track stand canopy"),
     parts.steel.part("scenery posts", "track pole steel"),
+    ...lampParts(parts.lamps, "scenery lamp"),
   ];
 }
