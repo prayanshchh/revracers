@@ -222,12 +222,12 @@ test.describe("race event screens", () => {
       }).observe(node, { attributeFilter: ["data-track"] });
       return list;
     });
-    const centre = async (id: string) => {
-      await circuit(page, id).hover({ trial: true });
-      const box = await circuit(page, id).boundingBox();
-      if (!box) throw new Error(`${id} has no label on the map`);
-      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-    };
+    const centre = (id: string) =>
+      circuit(page, id).evaluate(async (label) => {
+        await Promise.all(label.getAnimations().map((each) => each.finished));
+        const { x, y, width, height } = label.getBoundingClientRect();
+        return { x: x + width / 2, y: y + height / 2 };
+      });
     const monza = await centre("monza");
     const qatar = await centre("dune-bay");
     await page.mouse.move(monza.x, 20);

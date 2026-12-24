@@ -20,6 +20,5 @@ content/tracks/**/*.webp filter=lfs diff=lfs merge=lfs -text
 content/scenery/**/*.webp filter=lfs diff=lfs merge=lfs -text
 content/tracks/**/show/*.mp4 filter=lfs diff=lfs merge=lfs -text
 apps/client/public/loading/*.mp4 filter=lfs diff=lfs merge=lfs -text
-apps/client/public/loading/*.webp filter=lfs diff=lfs merge=lfs -text
 tools/car/driver/*.npz filter=lfs diff=lfs merge=lfs -text
 content/scenery/**/*.bin filter=lfs diff=lfs merge=lfs -text
