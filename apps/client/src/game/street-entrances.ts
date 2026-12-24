@@ -26,6 +26,7 @@ export interface Entrance {
   width: number;
   depth: number;
   height: number;
+  pool: number;
   kind: "portico" | "canopy";
 }
 
@@ -47,7 +48,6 @@ const trim: Paint = { colour: [1, 0.8, 0.42], glow: 1.9 };
 const paving: Paint = { colour: [0.3, 0.29, 0.27], glow: 0.05 };
 const carpet: Paint = { colour: [0.42, 0.03, 0.05], glow: 0.35 };
 const poolGlow = 0.55;
-const poolReach = 7;
 const poolLift = 0.1;
 const slabDepth = 0.9;
 const columnSides = 12;
@@ -213,11 +213,11 @@ class Frame {
     }
   }
 
-  pool(width: number, depth: number, lift: number): void {
+  pool(width: number, depth: number, reach: number): void {
     const half = width / 2;
-    const far = depth + poolReach;
-    const wide = half + poolReach;
-    const at = (a: number, b: number) => this.at(a, b, lift);
+    const far = depth + reach;
+    const wide = half + reach;
+    const at = (a: number, b: number) => this.at(a, b, poolLift);
     this.fade(
       [at(-half, 0.3), at(half, 0.3), at(half, far), at(-half, far)],
       paving,
@@ -267,7 +267,7 @@ function glazing(frame: Frame, entrance: Entrance, floor: number): void {
 
 function canopy(frame: Frame, entrance: Entrance): void {
   const { width, depth, height } = entrance;
-  frame.pool(width, depth, poolLift);
+  frame.pool(width, depth, entrance.pool);
   frame.box([0, depth / 2, 0.06], [width / 2, depth / 2, 0.06], paving);
   frame.box([0, depth / 2, 0.13], [1.6, depth / 2, 0.01], carpet);
   frame.box(
@@ -351,7 +351,7 @@ function pediment(frame: Frame, entrance: Entrance, eave: number): void {
 function portico(frame: Frame, entrance: Entrance): void {
   const { width, depth, height } = entrance;
   const floor = stepRise * 3;
-  frame.pool(width + 3, depth + 1.5, poolLift);
+  frame.pool(width + 3, depth + 1.5, entrance.pool);
   for (let k = 0; k < 3; k++) {
     const grow = (2 - k) * 0.55;
     frame.box(

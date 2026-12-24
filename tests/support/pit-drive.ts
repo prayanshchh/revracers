@@ -8,6 +8,7 @@ import {
   type PitLayout,
   type PitPenalty,
 } from "../../apps/client/src/game/pitstop.ts";
+import { centrelineFrame } from "./centreline.ts";
 import { type RaceSystems, statusReader } from "./race-systems.ts";
 import { repoRoot } from "./repo.ts";
 
@@ -33,6 +34,14 @@ export interface PitOptions {
   settle?: number;
   driveOn?: number;
   chicaneSpeed?: number;
+  exitSpeed?: number;
+  crawl?: { from: number; to: number; speed: number };
+  downpour?: { from: number; water: number };
+}
+
+interface StopCar extends RaceSystems {
+  _sdAiPlayerGrip: () => number;
+  _sdWeatherSet: (rain: number, line: number, off: number) => void;
 }
 
 export interface Lap {
@@ -42,6 +51,7 @@ export interface Lap {
   parkedLateral: number;
   parkedAt: number;
   arrivalDrift: number;
+  deepest: number;
   parkedHeading: number;
   launch: { run: number; offset: number; turn: number }[];
   fuelBefore: number;
@@ -57,11 +67,47 @@ export interface Lap {
 const aheadOn = (pit: PitLayout, from: number, to: number) =>
   (((to - from) % pit.length) + pit.length) % pit.length;
 const crewReach = 6;
+const besideLane = new Set(["boxing", "release"]);
 
 const cruise = 22;
 const chicaneGap = 80;
 const chicaneLead = 70;
 const chicaneTail = 30;
+
+const mouthRun = 60;
+
+export interface PitMouth {
+  from: number;
+  lateral: (distance: number) => number;
+}
+
+export function pitMouth(track: string): PitMouth {
+  const pit = layoutOf(track);
+  const { pitLane } = JSON.parse(
+    readFileSync(
+      path.join(repoRoot, `content/tracks/${track}/track.json`),
+      "utf8",
+    ),
+  ) as { pitLane: { entryRoad?: { rows: number[][] } } };
+  const road = (pitLane.entryRoad?.rows ?? []).map((row): [number, number] => [
+    row[6] ?? 0,
+    row[7] ?? 0,
+  ]);
+  const [first] = road;
+  const from = first ? first[0] - mouthRun : pit.entry - 30;
+  return {
+    from,
+    lateral: (distance) => {
+      const into = aheadOn(pit, from, distance);
+      if (!first) return Math.min(pit.fastLane, into * 0.14);
+      const next = road.findIndex(([s]) => s > distance);
+      const [a, b] = [road[next - 1], road[next]];
+      if (into < mouthRun) return (first[1] * into) / mouthRun;
+      if (!a || !b) return pit.fastLane;
+      return a[1] + ((b[1] - a[1]) * (distance - a[0])) / (b[0] - a[0]);
+    },
+  };
+}
 
 function chicanesOf(track: string): [number, number][] {
   const { turns = [] } = JSON.parse(
@@ -80,20 +126,55 @@ function chicanesOf(track: string): [number, number][] {
   });
 }
 
+interface Point {
+  x: number;
+  z: number;
+}
+
+function exitRoad(options: PitOptions): (distance: number) => number | null {
+  if (options.exitSpeed === undefined) return () => null;
+  const plan = planOf(options);
+  const track = JSON.parse(
+    readFileSync(
+      path.join(
+        repoRoot,
+        `content/tracks/${options.track ?? "hill-country"}/track.json`,
+      ),
+      "utf8",
+    ),
+  ) as {
+    length: number;
+    centerline: Point[];
+    pitLane: { centerline: Point[] };
+  };
+  const { lateralOf } = centrelineFrame(track);
+  const road = track.pitLane.centerline
+    .map(({ x, z }) => lateralOf(x, z))
+    .filter(({ s }) => aheadOn(plan, plan.wallEnd, s) < plan.length / 2);
+  return (distance) =>
+    aheadOn(plan, plan.wallEnd, distance) <
+    aheadOn(plan, plan.wallEnd, plan.exit)
+      ? (road.find(({ s }) => s >= distance)?.lateral ?? null)
+      : null;
+}
+
 function approach(
   pit: PitLayout,
+  mouth: PitMouth,
   armed: boolean,
   distance: number,
   look: number,
   slow: (distance: number) => number,
+  leaving: (distance: number) => number | null,
 ): PitDrive {
-  const fromEntry = aheadOn(pit, pit.entry - 30, distance + look);
   const entering =
-    armed && fromEntry < aheadOn(pit, pit.entry - 30, pit.wallEnd);
+    armed &&
+    aheadOn(pit, mouth.from, distance + look) <
+      aheadOn(pit, mouth.from, pit.wallEnd);
   return {
     lateral: entering
-      ? (pit.side ?? 1) * Math.min(pit.fastLane, fromEntry * 0.14)
-      : 0,
+      ? (pit.side ?? 1) * mouth.lateral(distance + look)
+      : ((armed ? leaving(distance + look) : null) ?? 0),
     lookahead: look,
     speed: slow(distance),
   };
@@ -149,6 +230,8 @@ function record(
         Math.cos(lap.parkedHeading - car.heading),
       ),
     });
+  if (besideLane.has(control.phase))
+    lap.deepest = Math.max(lap.deepest, lateral - pit.boxLateral);
   lap.phases.add(control.phase);
   if (control.limit > 0 && control.phase === "lane")
     lap.fastestInLane = Math.max(lap.fastestInLane, car.speed * 3.6);
@@ -163,7 +246,8 @@ function service(m: RaceSystems, lap: Lap, control: PitControl): void {
 
 interface StopRun {
   layout: PitLayout;
-  m: RaceSystems;
+  mouth: PitMouth;
+  m: StopCar;
   pit: PitStop;
   lap: Lap;
   point: (d: number, l: number) => number[];
@@ -171,15 +255,25 @@ interface StopRun {
   status: ReturnType<typeof statusReader>;
   armed: boolean;
   slow: (distance: number) => number;
+  leaving: (distance: number) => number | null;
+  downpour: PitOptions["downpour"];
+}
+
+function soak(run: StopRun, distance: number): void {
+  if (!run.downpour || !run.armed || distance < run.downpour.from) return;
+  const { water } = run.downpour;
+  run.m._sdWeatherSet(1, water, water);
+  run.downpour = undefined;
 }
 
 function stepStop(run: StopRun): void {
   const { m, pit, lap, layout: plan } = run;
   const car = sample(m);
   run.armed ||= car.distance > 1000 && car.distance < 5000;
+  soak(run, car.distance);
   const toTurn = aheadOn(plan, car.distance, plan.boxDistance - 34);
   const control = pit.update(
-    car,
+    { ...car, grip: m._sdAiPlayerGrip() },
     car.time,
     run.armed && toTurn / Math.max(car.speed, 1) < 0.04,
   );
@@ -189,10 +283,12 @@ function stepStop(run: StopRun): void {
     control.drive ??
     approach(
       plan,
+      run.mouth,
       run.armed,
       car.distance,
       Math.max(8, car.speed * 0.45),
       run.slow,
+      run.leaving,
     );
   const reach = car.distance + target.lookahead;
   const command = steerCommand(
@@ -226,6 +322,7 @@ function freshLap(startFuel: number): Lap {
     parkedLateral: 0,
     parkedAt: 0,
     arrivalDrift: 0,
+    deepest: 0,
     parkedHeading: 0,
     launch: [],
     fuelBefore: 0,
@@ -241,6 +338,10 @@ function freshLap(startFuel: number): Lap {
 
 function planOf(options: PitOptions): PitLayout {
   return layoutOf(options.track ?? "hill-country");
+}
+
+function mouthOf(options: PitOptions): PitMouth {
+  return pitMouth(options.track ?? "hill-country");
 }
 
 const tailBehind = 1.56;
@@ -279,7 +380,18 @@ export function launchClearance(lap: Lap) {
 }
 
 function slowFor(options: PitOptions): (distance: number) => number {
-  const speed = options.chicaneSpeed;
+  const { chicaneSpeed: speed, exitSpeed, crawl } = options;
+  if (exitSpeed !== undefined) {
+    const { wallEnd, exit, length } = planOf(options);
+    const [from, to] = [wallEnd - 20, exit + 20];
+    return (distance) =>
+      (((distance - from) % length) + length) % length < to - from
+        ? exitSpeed
+        : cruise;
+  }
+  if (crawl)
+    return (distance) =>
+      distance >= crawl.from && distance <= crawl.to ? crawl.speed : cruise;
   if (speed === undefined) return () => cruise;
   const spans = chicanesOf(options.track ?? "hill-country");
   return (distance) =>
@@ -288,7 +400,8 @@ function slowFor(options: PitOptions): (distance: number) => number {
       : cruise;
 }
 
-export function driveStop(m: RaceSystems, options: PitOptions = {}): Lap {
+export function driveStop(car: RaceSystems, options: PitOptions = {}): Lap {
+  const m = car as StopCar;
   const out = m._malloc(12);
   const hud = m._malloc(8 * 32);
   const point = (d: number, l: number) => {
@@ -309,6 +422,7 @@ export function driveStop(m: RaceSystems, options: PitOptions = {}): Lap {
   m._sdCarDamageSet(4, 0.5);
   const run: StopRun = {
     layout: plan,
+    mouth: mouthOf(options),
     m,
     pit,
     lap,
@@ -317,6 +431,8 @@ export function driveStop(m: RaceSystems, options: PitOptions = {}): Lap {
     status: statusReader(m),
     armed: false,
     slow: slowFor(options),
+    leaving: exitRoad(options),
+    downpour: options.downpour,
   };
   const driveOn = options.driveOn ?? 0;
   const penalty = options.penalty ?? (() => noPenalty);

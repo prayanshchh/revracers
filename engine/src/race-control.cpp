@@ -7,6 +7,7 @@
 #include <robottools.h>
 
 #include "ai.h"
+#include "entry-road.h"
 #include "game.h"
 #include "session.h"
 #include "stewards.h"
@@ -176,7 +177,7 @@ bool racingCar(tSituation *s, int i)
 
 bool inLane(tCarElt *car)
 {
-    return sdAiInPitLaneAt(car->_distFromStartLine, car->_trkPos.toMiddle);
+    return sdAiInPitLaneAt(car);
 }
 
 bool aiDriven(int i)
@@ -198,6 +199,11 @@ double lapOnLine()
     for (double d = 0; d < length; d += lineStep)
         total += lineStep / std::max(1.0, sdAiLineSpeed(d));
     return total;
+}
+
+bool leavesByRoad()
+{
+    return sdEntryRoadSpans(sdAiPitEntry()) && (state == RC_SC_IN || scPitDistance >= 0);
 }
 
 double safetyCarPace(double distance)
@@ -398,7 +404,7 @@ bool moveSafetyCar(double dt)
     double ahead = safetyCarPace(scProgress + scSpeed * brakingLook);
     wanted = std::min(wanted, ahead + scBraking * brakingLook);
     scSpeed = std::max(scSpeed - scBraking * dt, std::min(wanted, scSpeed + scAccel * dt));
-    double travelled = scSpeed * dt;
+    double travelled = scSpeed * dt * (leavesByRoad() ? sdEntryRoadScale(before, sdAiPitPath(before)) : 1.0);
     scProgress += travelled;
     if (scPitDistance >= 0)
     {
@@ -1024,7 +1030,9 @@ EMSCRIPTEN_KEEPALIVE int sdSafetyCarPose(double *out)
     double distance = wrap(scProgress);
     double race = sdAiRacingLine(distance);
     double lateral = race;
-    if (scPitDistance >= 0)
+    if (leavesByRoad())
+        lateral = sdAiPitPath(distance);
+    else if (scPitDistance >= 0)
     {
         double t = std::min(1.0, scPitDistance / pitBlend);
         lateral = race + (sdAiFastLane(distance) - race) * t * t * (3 - 2 * t);

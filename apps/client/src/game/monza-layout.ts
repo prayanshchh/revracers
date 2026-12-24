@@ -7,14 +7,8 @@ import { refined } from "./refined.ts";
 import { serviceParts } from "./desert-service.ts";
 import { pavingParts } from "./desert-paving.ts";
 import { type LampSpot, lampGains } from "./desert-lamps.ts";
-import { laneEdges, pitLaneParts } from "./desert-pitlane.ts";
-import {
-  type StreetTrack,
-  pitMarkings,
-  pitSign,
-  spanRows,
-} from "./street-layout.ts";
-import { crewSpots, garageCars } from "./street-pit.ts";
+import { type StreetTrack, pitSign, spanRows } from "./street-layout.ts";
+import { crewSpots, garageCars, pitKit } from "./street-pit.ts";
 import { dressed, venueParts } from "./street-venue.ts";
 import {
   type LinePath,
@@ -22,7 +16,6 @@ import {
   type Station,
   Builder,
   edgeLines,
-  kerbParts,
   markings,
   place,
   rectangle,
@@ -39,11 +32,18 @@ import {
   type Screen,
 } from "./monza-grandstands.ts";
 import { parkBuildings } from "./monza-houses.ts";
+import {
+  dashedMouths,
+  monzaPitLane,
+  pitPaving,
+  signEnds,
+} from "./monza-pit-lane.ts";
+import { monzaPitWall, pitWallCrew } from "./monza-pit-wall.ts";
 import { monzaPits } from "./monza-pits.ts";
 import { clearUnderDeck } from "./monza-crossing.ts";
 import { sopraelevata } from "./monza-oval.ts";
-import { parkField, verges } from "./monza-park.ts";
-import { clearGore, runoffPaint } from "./monza-runoff-paint.ts";
+import { backedKerbs, parkField, verges } from "./monza-park.ts";
+import { runoffPaint } from "./monza-runoff-paint.ts";
 import { type Tent, tentParts } from "./monza-tents.ts";
 import { trackside } from "./monza-trackside.ts";
 import type { Yard } from "./monza-village.ts";
@@ -103,45 +103,9 @@ function racingSurface(kit: MonzaKit) {
   return surface;
 }
 
-function pitStripes({ list, track }: MonzaKit) {
-  const stripes = pitMarkings(list, track, false);
-  for (let k = 1; k < stripes.position.length; k += 3)
-    stripes.position[k] = (stripes.position[k] ?? 0) + 0.013;
-  return stripes;
-}
-
-function mergeLine({ list, track }: MonzaKit, paint: Builder) {
-  const pit = track.pitLane as StreetTrack["pitLane"] & {
-    rejoin?: number;
-    centerline?: { x: number; z: number }[];
-  };
-  if (!pit.rejoin || !pit.centerline) return;
-  const rows = spanRows(
-    list,
-    track.length,
-    pit.wallEnd,
-    pit.rejoin - pit.wallEnd,
-    2,
-  );
-  const first = paint.count;
-  const step = track.length / track.centerline.length;
-  for (const row of rows) {
-    const index = Math.floor(pit.rejoin / step) - Math.round(row.s / step);
-    const point = pit.centerline.at(-1 - Math.max(0, index));
-    if (!point) continue;
-    const lateral = (point.x - row.x) * row.lx + (point.z - row.z) * row.lz;
-    const offset = lateral + 2.35;
-    if (offset < -row.half) continue;
-    for (const l of [offset - 0.1, offset + 0.1])
-      paint.vertex(place(row, l, 0.018), up, [[row.s / 2, l / 2]]);
-  }
-  paint.grid((paint.count - first) / 2, 2, first);
-}
-
 function controlLine(kit: MonzaKit) {
   const { list, track } = kit;
   const paint = new Builder(1);
-  mergeLine(kit, paint);
   const half = kit.at(0).half - 0.14;
   const span = (2 * half) / 32;
   for (let i = 0; i < 32; i++) {
@@ -256,26 +220,32 @@ export function monzaParts(
     track.pitLane,
     (st, d) => field.height(st.x + st.lx * d, st.z + st.lz * d),
     "damp",
-  );
+  ).filter((part) => !/^pit (kit|signs)$/.test(part.name));
   for (const part of structures)
     if (part.name === "stand banner") part.material = "monza signs";
   const parts: Part[] = [
     racingSurface(kit),
-    edgeLines(list, track),
+    dashedMouths(edgeLines(list, track), list, track),
     markings(list, {
       ...track,
       startLine:
         Math.max(...track.grid.map((slot) => slot.distance)) + 2.6 + 2.3,
     }),
     controlLine(kit),
-    ...kerbParts(list, track),
-    verges(kit, paving),
+    ...backedKerbs(list, track),
+    verges(kit, [...paving, ...pitPaving(list, track)]),
     runoffPaint(list, track),
-    ...pitLaneParts(list, track, laneEdges(list, track)).map((part) =>
-      part.name === "pit lane lines" ? clearGore(part, list, track) : part,
-    ),
-    pitStripes(kit),
-    ...(pit ? [pitApron(kit, pit, lights)] : []),
+    ...monzaPitLane(list, track),
+    ...(pit
+      ? [
+          pitApron(kit, pit, lights),
+          monzaPitWall(kit, lights),
+          ...pitKit(list, track.length, pit, signEnds(track), {
+            stands: true,
+            booms: false,
+          }),
+        ]
+      : []),
     ...clearUnderDeck(
       kit,
       crossingAt(venue),
@@ -290,7 +260,12 @@ export function monzaParts(
   for (const part of parts) orientFaces(part);
   return {
     parts: parts.filter((p) => p.index.length > 0),
-    crew: pit ? crewSpots(list, track.length, pit) : [],
+    crew: pit
+      ? [
+          ...crewSpots(list, track.length, pit).filter((spot) => spot.garage),
+          ...pitWallCrew(list, track),
+        ]
+      : [],
     cars: pit ? garageCars(pit, track.length) : [],
     lamps: lights,
   };

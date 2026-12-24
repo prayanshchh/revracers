@@ -601,7 +601,7 @@ bool wheelsTouch(const tCar *a, const tCar *b, int &wheel, double &closing)
 bool sheltered(int index)
 {
     tCarElt *elt = ReInfo->s->cars[index];
-    return sdAiInPitLaneAt(elt->_distFromStartLine, elt->_trkPos.toMiddle);
+    return sdAiInPitLaneAt(elt);
 }
 
 void checkWheelLaunch(int i, int j)

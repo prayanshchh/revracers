@@ -56,13 +56,13 @@ function aiEnergyReader(m: RaceSystems) {
   };
 }
 
-async function soloRaceEnergy(): Promise<LapEnergy[]> {
+async function soloRaceEnergy(seed: number): Promise<LapEnergy[]> {
   const [driver] = planWeekend("corvus", 0, null).entrants;
   if (!driver) throw new Error("season data has no field");
   const m = (await startField({
     kind: sessionKind.race,
     laps: raceLaps,
-    seed: 1,
+    seed,
     plan: { entrants: [driver], slots: [0] },
     difficulty: difficultyScale(75),
   })) as unknown as Weekend & RaceSystems;
@@ -214,18 +214,25 @@ describe.runIf(existsSync(wasm))("ERS and fuel from the engine", () => {
 });
 
 describe.runIf(existsSync(wasm))("AI energy management", () => {
-  test("a racing AI car Boosts every lap and lives on what it harvests without running flat or sitting full", async () => {
-    const laps = await soloRaceEnergy();
-    expect(laps).toHaveLength(raceLaps);
-    for (const lap of laps) {
-      expect(lap.boost).toBeGreaterThan(8);
-      expect(lap.lowest).toBeGreaterThan(0.25e6);
-      expect(lap.topped).toBeLessThan(1);
-      expect(lap.harvested).toBeGreaterThan(6.5e6);
-    }
-    for (const lap of laps.slice(1))
-      expect(Math.abs(lap.deployed - lap.harvested)).toBeLessThan(0.8e6);
-  });
+  test.each([1, 2, 3, 4, 5])(
+    "a racing AI car Boosts every lap and lives on what it harvests without running flat or sitting full, start %i",
+    async (seed) => {
+      const laps = await soloRaceEnergy(seed);
+      expect(laps).toHaveLength(raceLaps);
+      for (const lap of laps) {
+        expect(lap.boost).toBeGreaterThan(8);
+        expect(lap.lowest).toBeGreaterThan(0.25e6);
+        expect(lap.topped).toBeLessThan(1);
+        expect(lap.harvested).toBeGreaterThan(6.5e6);
+      }
+      const flying = laps.slice(1);
+      const drained = flying.reduce(
+        (sum, lap) => sum + lap.deployed - lap.harvested,
+        0,
+      );
+      expect(Math.abs(drained / flying.length)).toBeLessThan(0.35e6);
+    },
+  );
 });
 
 describe.runIf(existsSync(wasm))("car status beyond Speed Dreams", () => {

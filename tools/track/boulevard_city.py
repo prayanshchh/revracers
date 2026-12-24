@@ -12,6 +12,8 @@ from shapely.strtree import STRtree
 
 from boulevard_geo import Osm, Terrain
 from boulevard_hotels import PROPERTY_OF, SHAFT_HEIGHT
+from boulevard_survey import STREET_LENGTH, lap_metre
+from open_corner import wall_free
 
 LANDMARKS = frozenset((
     8086330, 27831699, 27858544, 29709970, 114697074, 114977810, 115647489,
@@ -48,6 +50,9 @@ BRIDGE_REACH = 30.0
 ROUND = 1
 GROUND_STEP = 25.0
 GROUND_MARGIN = 1500.0
+GROUND_LOW = (-955.9288, -79.895)
+GROUND_HIGH = (220.9268, 1880.0143)
+MIDDLE = (-390.44868037, 809.93464329)
 GROUND_SINK = 0.35
 GROUND_SAMPLE = 0.5
 GLOBE = (976405284, 78.5, 112.0)
@@ -57,33 +62,34 @@ TOWER = (27831699, 165.0)
 BALLOON = (364846544, 46.0)
 WHEEL = ("big_wheel", 158.5, 167.6)
 STANDS = (
-    (6110, 285, -1, 24),
+    (6120, 285, -1, 24),
     (300, 470, -1, 14),
-    (1440, 1590, -1, 12),
-    (1880, 2010, 1, 12),
-    (2400, 2560, 1, 14),
-    (3720, 3900, -1, 16),
-    (4330, 4560, -1, 18),
-    (5340, 5500, 1, 14),
-    (5880, 6040, -1, 16),
+    (1866, 1995, 1, 12),
+    (2410, 2571, 1, 14),
+    (3733, 3913, -1, 16),
+    (4344, 4575, -1, 18),
+    (5349, 5509, 1, 14),
+    (5890, 6050, -1, 16),
 )
+CLEAR = ((1442, 1590, -1),)
 TREE_ZONES = (
-    (3330, 3790, 0.94, 18.0),
-    (3790, 4250, 0.85, 24.0),
-    (4310, 4490, 0.95, 28.0),
-    (4890, 5120, 0.95, 18.0),
-    (2640, 3250, 0.9, 18.0),
-    (780, 1550, 0.96, 18.0),
-    (2290, 2590, 0.7, 12.0),
-    (5330, 5990, 0.92, 18.0),
-    (430, 760, 0.9, 12.0),
+    (3342, 3803, 0.94, 18.0, 0),
+    (3803, 4264, 0.85, 24.0, 153),
+    (4324, 4505, 0.95, 28.0, 258),
+    (4906, 5135, 0.95, 18.0, 293),
+    (2651, 3254, 0.9, 18.0, 367),
+    (780, 1552, 0.96, 18.0, 573),
+    (2300, 2601, 0.7, 12.0, 818),
+    (5340, 6000, 0.92, 18.0, 957),
+    (430, 760, 0.9, 12.0, 1166),
 )
 TREE_SETBACK = (3.2, 7.5)
-SIGN_ZONE = (3330, 5100)
+DETAIL_DRAWS = {33974140: 8, 111322067: 38, 180584269: 77, 385356644: 87, 397861154: 90, 762169780: 97}
+SIGN_ZONE = (3342, 5115)
 SIGN_SPACING = 82.0
 SIGN_SETBACK = (9.0, 14.0)
 SIGN_TURN = 0.96
-FRONTAGE_ZONES = ((3330, 5120),)
+FRONTAGE_ZONES = ((3342, 5135),)
 FRONTAGE_LENGTH = (35.0, 90.0)
 FRONTAGE_SETBACK = (13.0, 22.0)
 FRONTAGE_DEPTH = (18.0, 34.0)
@@ -157,6 +163,9 @@ ENTRANCE_SHARE = 0.42
 ENTRANCE_DEPTH = (6.0, 13.0)
 ENTRANCE_HEIGHT = (6.5, 9.0)
 ENTRANCE_CLEAR = 1.5
+ENTRANCE_POOL = np.arange(7.0, 0.0, -0.5)
+PORTICO_STEPS = 1.5
+POOL_CLEAR = 0.6
 ENTRANCE_CLASSICAL = frozenset((
     "cream", "ivory", "sand", "white", "terracotta", "arcade", "casino",
     "forum", "palazzo", "chateau", "lagoon", "lake", "versailles",
@@ -448,6 +457,22 @@ def entrance_of(polygon, style, base, toward, blocked, rng):
     }
 
 
+def light_pool(entrance, track):
+    _, _, walls, near = track_lookup(track)
+    out = np.array([np.cos(entrance["facing"]), np.sin(entrance["facing"])])
+    front = np.array([entrance["x"], -entrance["z"]])
+    steps = PORTICO_STEPS if entrance["kind"] == "portico" else 0.0
+    for reach in ENTRANCE_POOL:
+        half = entrance["width"] / 2 + steps + reach
+        a, b = np.meshgrid(np.arange(-half, half + 1), np.arange(0, entrance["depth"] + steps + reach + 1))
+        points = front + a.reshape(-1, 1) * np.array([-out[1], out[0]]) + b.reshape(-1, 1) * out
+        index, lateral = near(points)
+        wall = np.where(lateral >= 0, walls[index, 0], walls[index, 1])
+        if (np.abs(lateral) > wall + POOL_CLEAR).all():
+            return float(reach)
+    return 0.0
+
+
 def crown(sign, entrance):
     facing = entrance["facing"]
     if entrance["kind"] == "canopy":
@@ -478,17 +503,18 @@ def spectators(track, footprints_tree, polygons, paddock, terrain_at):
     count = len(centre)
     people = []
     for side in (1, -1):
+        opened = wall_free(track, side)
         d = rng.uniform(*SPECTATOR_GAP)
-        while d < length:
+        while d < STREET_LENGTH:
             size = int(rng.integers(*SPECTATOR_GROUP))
             for _ in range(size):
-                s = d + rng.uniform(0, size * SPECTATOR_PITCH)
+                s = lap_metre(d + rng.uniform(0, size * SPECTATOR_PITCH), length)
                 i = int(s / length * count) % count
                 lateral = walls[i, 0 if side > 0 else 1] + rng.uniform(*SPECTATOR_SETBACK)
                 point = centre[i] + left[i] * lateral * side
                 spot = Point(point)
                 gap, _ = tree.query(point)
-                if gap < lateral - 0.5 or in_stand(s, side, length) or paddock.contains(spot):
+                if opened[i] or gap < lateral - 0.5 or in_stand(s, side, length) or paddock.contains(spot):
                     continue
                 if any(polygons[k].distance(spot) < SPECTATOR_CLEAR for k in footprints_tree.query(spot.buffer(SPECTATOR_CLEAR))):
                     continue
@@ -636,7 +662,8 @@ def monorail_columns(lines, track, terrain_at):
                 centre = np.mean(ends, 0)
                 if not free(centre[None]).all():
                     continue
-                if any(np.linalg.norm(c[0] - centre) < MONORAIL_SPACING * 0.5 for c in columns):
+                near_columns = [c for c in columns if np.linalg.norm(c[0] - centre) < MONORAIL_SPACING * 0.5]
+                if any(trees[k].query(at)[0] < arm / 2 for at, _, arm in near_columns):
                     choice = option
                     centre = None
                     break
@@ -714,7 +741,7 @@ def landmarks(osm, track, terrain_at):
 
 
 def in_stand(distance, side, length):
-    for a, b, stand_side, _ in STANDS:
+    for a, b, stand_side in (*(stand[:3] for stand in STANDS), *CLEAR):
         if stand_side != side:
             continue
         span = (b - a) % length
@@ -723,13 +750,17 @@ def in_stand(distance, side, length):
     return False
 
 
+def stream(seed, drawn):
+    return np.random.Generator(np.random.PCG64(seed).advance(drawn))
+
+
 def street_trees(track, footprints_tree, polygons, terrain_at):
-    rng = np.random.default_rng(SEED)
     centre, left, walls = side_frame(track)
     length = track["length"]
     count = len(centre)
     out = []
-    for begin, end, palm_share, spacing in TREE_ZONES:
+    for begin, end, palm_share, spacing, drawn in TREE_ZONES:
+        rng = stream(SEED, drawn)
         for side in (1, -1):
             d = begin + rng.random() * spacing
             while d < end:
@@ -813,7 +844,7 @@ def fitted_stands(track, footprints_tree, polygons):
     out = []
     for a, b, side, rows in STANDS:
         offsets = np.arange(0, (b - a) % length + 1e-6, STAND_STEP)
-        room = np.array([stand_room(int(((a + d) % length) / length * count) % count, side, rows, frame, footprints_tree, polygons) for d in offsets])
+        room = np.array([stand_room(round(((a + d) % length) / length * count) % count, side, rows, frame, footprints_tree, polygons) for d in offsets])
         fits = np.concatenate([[False], room >= round(rows * STAND_ROWS_KEPT), [False]])
         starts = np.nonzero(fits[1:] & ~fits[:-1])[0]
         ends = np.nonzero(~fits[1:] & fits[:-1])[0]
@@ -888,7 +919,7 @@ def street_signs(track, terrain_at):
     side = -1
     while d < SIGN_ZONE[1]:
         # Keep the lake, tower and balloon visible from the southbound lanes.
-        if not in_stand(d, side, length) and not (4410 < d < 4830):
+        if not in_stand(d, side, length) and not (4425 < d < 4846):
             i = int(d / length * count) % count
             wall = walls[i, 0 if side > 0 else 1]
             lateral = wall + rng.uniform(*SIGN_SETBACK)
@@ -924,7 +955,7 @@ def build(root):
     corridor = unary_union(
         [Point(c).buffer(w + TRACK_CLEARANCE, 8) for c, w in zip(centre[::3], walls[::3])] + [paddock]
     )
-    middle = centre.mean(0)
+    middle = np.array(MIDDLE)
     spots = [(osm.local([(lat, lon)])[0], reach, style) for lat, lon, reach, style in STYLE_SPOTS]
     near_track = cKDTree(centre)
     buildings = []
@@ -966,7 +997,7 @@ def build(root):
             "ring": [round(float(v), ROUND) for v in frame(ring).ravel()],
         })
         gap, nearest = near_track.query(np.array(polygon.centroid.coords[0]))
-        nearest_of.append((polygon.distance(Point(centre[nearest])), centre[nearest], spot))
+        nearest_of.append((polygon.distance(Point(centre[nearest])), centre[nearest], spot, item["id"]))
         if kind == "tower" and style in BALCONY_STYLES and gap < BALCONY_REACH:
             buildings[-1]["balcony"] = True
         named = spot is not None and kind == "tower" and item["height"] >= MARQUEE_HEIGHT and gap < MARQUEE_REACH and polygon.area > 900
@@ -1048,7 +1079,9 @@ def build(root):
         if building["kind"] == "parking":
             continue
         if index < len(nearest_of):
-            gap, toward, spot = nearest_of[index]
+            gap, toward, spot, name = nearest_of[index]
+            if name in DETAIL_DRAWS:
+                detail = stream(SEED + 7, DETAIL_DRAWS[name])
         else:
             gap, at = near_track.query(np.array(polygon.centroid.coords[0]))
             toward, spot = centre[at], None
@@ -1067,12 +1100,13 @@ def build(root):
             others = unary_union([blocked] + [polygons[k].buffer(-0.5) for k in footprints_tree.query(polygon.buffer(20)) if k != index])
             entrance = entrance_of(polygon, building["style"], building["base"], toward, others, detail)
             if entrance is not None:
+                entrance["pool"] = light_pool(entrance, track)
                 entrances.append(entrance)
                 if sign is not None:
                     crown(sign, entrance)
     watchers = spectators(track, footprints_tree, polygons, paddock, terrain_at)
-    low = centre.min(0) - GROUND_MARGIN
-    high = centre.max(0) + GROUND_MARGIN
+    low = np.array(GROUND_LOW) - GROUND_MARGIN
+    high = np.array(GROUND_HIGH) + GROUND_MARGIN
     columns = int(np.ceil((high[0] - low[0]) / GROUND_STEP)) + 1
     rows = int(np.ceil((high[1] - low[1]) / GROUND_STEP)) + 1
     gx, gy = np.meshgrid(low[0] + np.arange(columns) * GROUND_STEP, low[1] + np.arange(rows) * GROUND_STEP)
@@ -1136,7 +1170,7 @@ def circuit_map(root):
     osm = Osm(root / "source" / "osm.json")
     track = json.loads((root / "track.json").read_text())
     centre = np.array([[p["x"], -p["z"]] for p in track["centerline"]])
-    middle = Point(centre.mean(0))
+    middle = Point(MIDDLE)
     layers = {"roads": [], "lanes": [], "aisles": [], "parking": [], "water": [], "buildings": []}
     flat = lambda points: [round(float(v), ROUND) for p in frame(points) for v in p]
     for way in osm.shapes.values():

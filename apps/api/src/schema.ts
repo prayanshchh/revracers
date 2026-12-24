@@ -87,4 +87,14 @@ export const migrations = [
   CREATE INDEX IF NOT EXISTS laps_leaderboard
     ON laps (track, car, driver_id, time_ms) WHERE valid AND NOT flashback;
   `,
+  `
+  ALTER TABLE sessions ADD COLUMN IF NOT EXISTS old_road boolean NOT NULL DEFAULT false;
+  ALTER TABLE laps ADD COLUMN IF NOT EXISTS old_road boolean NOT NULL DEFAULT false;
+  UPDATE sessions SET old_road = true WHERE track = 'neon-boulevard';
+  UPDATE laps SET old_road = true WHERE track = 'neon-boulevard';
+  UPDATE lap_references SET track = 'neon-boulevard@1' WHERE track = 'neon-boulevard';
+  DROP INDEX IF EXISTS laps_leaderboard;
+  CREATE INDEX laps_leaderboard ON laps (track, car, driver_id, time_ms)
+    WHERE valid AND NOT flashback AND NOT old_road;
+  `,
 ];

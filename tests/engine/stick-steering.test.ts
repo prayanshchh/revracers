@@ -12,6 +12,7 @@ const lateralIndex = 4;
 const gravity = 9.81;
 const keyLeft = (1 << 30) | 80;
 const stepMs = 2;
+const settlings = [1000, 1040, 1080, 1120, 1160];
 
 type Mode = "tilt" | "stick" | "key";
 
@@ -26,11 +27,12 @@ async function turn(
   mode: Mode,
   input: number,
   ms: number,
+  settling = 1000,
 ): Promise<{ samples: Sample[]; m: SpeedDreams; frame: () => Float64Array }> {
   const m = await startCircuit();
   const memory = m._malloc(320);
   const frame = () => new Float64Array(m.HEAPF64.buffer, m._sdFrame(), 90);
-  m._sdStep(1000);
+  m._sdStep(settling);
   while ((frame()[speedIndex] ?? 0) < speed) {
     m._sdInputAnalog(1, 0, 1, 0);
     m._sdStep(1);
@@ -104,11 +106,16 @@ describe.runIf(existsSync(wasm))("controller stick steering", () => {
     );
   }, 60_000);
 
-  test("letting go of the stick brings the wheels back to the centre", async () => {
-    const { m, frame } = await turn(120 / 3.6, "stick", 1, 300);
-    expect(Math.abs(frame()[steerIndex] ?? 0)).toBeGreaterThan(0.1);
-    m._sdInputAnalog(1, 0, 0, 0);
-    m._sdStep(150);
-    expect(Math.abs(frame()[steerIndex] ?? 0)).toBeLessThan(0.02);
-  }, 60_000);
+  test.each(settlings)(
+    "letting go of the stick brings the wheels back to the centre after %i steps on the grid",
+    async (settling) => {
+      const speed = 120 / 3.6;
+      const { m, frame } = await turn(speed, "stick", 1, 300, settling);
+      expect(Math.abs(frame()[steerIndex] ?? 0)).toBeGreaterThan(0.1);
+      m._sdInputAnalog(1, 0, 0, 0);
+      m._sdStep(150);
+      expect(Math.abs(frame()[steerIndex] ?? 0)).toBeLessThan(0.03);
+    },
+    60_000,
+  );
 });

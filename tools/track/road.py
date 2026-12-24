@@ -8,8 +8,10 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import billboards
+from edge_curve import dense_edges
+from kerb_spans import beside_road
 from materials import flat_material, material
-from palette import BRAND_ROWS, word_key
+from palette import BRAND_ASPECT, BRAND_ROWS, word_key
 import pitlane
 import props
 import trackside
@@ -32,7 +34,8 @@ MARK_SEED = 17
 MARK_LIFT = 0.006
 MARK_TILE = 8.0
 MARK_EDGE = 0.1
-MARK_KERB_REACH = 1.1
+MARK_KERB_SHARE = 1.1 / 1.5
+MARK_JUMP = 0.05
 MARK_TRACK = 1.48
 MARK_PAIRED = 0.6
 MARK_CORNER = 1 / 200
@@ -58,9 +61,18 @@ PIT_DECK_RAMP = 20.0
 PIT_LIFT = 0.012
 PIT_FLARE = 0.3
 PIT_LINE_LIFT = 0.018
-PIT_FAST_LANE = 17.0
-PIT_STRIP_WIDTH = 3.0
-PIT_STRIP_TILE = 24.0
+PIT_BAND_LIFT = 0.015
+PIT_WORK_LINE = 19.0
+PIT_STRIP_WIDTH = 1.35
+PIT_STRIP_TILE = PIT_STRIP_WIDTH * BRAND_ASPECT
+PIT_RED_BAND = 3.0
+PIT_ENTRY_BAND = (-20.0, 42.0)
+PIT_BAND_JOINTS = (480.0, 532.0, 577.0)
+PLATFORM_BURY = 0.3
+PLATFORM_FACE = (0.03, 0.39)
+PIT_BOARD_PROUD = 0.012
+PIT_ENTRY_BOARD = (0.0, trackside.WALL_HEIGHT)
+PLATFORM_BRAND = 3
 PIT_STRIP_BRANDS = (4, 10, 6, 7)
 PIT_RED_LINE = 0.4
 BOX_LINE = 0.1
@@ -75,8 +87,8 @@ PIT_DASH = 3.0
 PIT_GORE = 34.0
 PIT_CHEVRON_STEP = 4.0
 PIT_CHEVRON_WIDTH = 0.5
-PIT_DECAL_LENGTH = 6.0
-PIT_DECAL_WIDTH = 4.0
+PIT_DECAL_LENGTH = 4.5
+PIT_DECAL_WIDTH = 3.0
 PIT_BOX_START = 5.0
 PIT_BOX_LENGTH = 7.0
 PIT_BOX_SPACING = 28.0
@@ -152,8 +164,12 @@ class Track:
         heading = np.unwrap(np.arctan2(tangent[:, 1], tangent[:, 0]))
         self.curvature = np.gradient(heading) / (self.length / self.count)
         self.main_half = data["width"] / 2
-        self.half = self.width / 2
+        sides = ("left", "right")
+        edges = np.array([[p.get(side, p["width"] / 2) for side in sides] for p in points])
+        self.edges = dense_edges(edges, np.array([[side in p for side in sides] for p in points]), factor)
+        self.half = self.edges.max(axis=1)
         pit = data["pitLane"]
+        pit = {**pit, "entry": pit.get("roadStart", pit["entry"])}
         self.pit = pit
         self.pit_wall = pit["pitWall"]
         self.pit_zone = self.arc_mask(pit["entry"], pit["exit"])
@@ -162,10 +178,15 @@ class Track:
         inside = np.minimum((self.s - pit["garageStart"]) % self.length, (pit["garageEnd"] - self.s) % self.length)
         ramp = np.clip(inside / PIT_DECK_RAMP, 0, 1)
         deck = pit["pitWallDeck"]
-        self.pit_wall_width = np.where(self.garage_front, PIT_WALL_THIN + (deck - PIT_WALL_THIN) * ramp * ramp * (3 - 2 * ramp), PIT_WALL_THIN)
+        self.pit_wall_width = np.full(self.count, PIT_WALL_THIN)
+        self.pit_deck_width = np.where(self.garage_front, PIT_WALL_THIN + (deck - PIT_WALL_THIN) * ramp * ramp * (3 - 2 * ramp), PIT_WALL_THIN)
+        self.barriers = [corner for corner in data["openCorners"] if corner["from"] != data["pitLane"]["entry"]]
+        self.exit_lane = np.array(pit["exitLane"]).T
+        mouth = self.rows_between(pit["exitLine"], pit["exit"])
+        self.exit_joined = float(self.s[mouth[np.argmax(self.edges[mouth, 0] >= self.exit_lane[2][-1])]] - self.length / self.count / 2)
         for side in range(2):
             sign = 1 if side == 0 else -1
-            edge = self.road_height(np.arange(self.count), sign * self.half)
+            edge = self.road_height(np.arange(self.count), sign * self.edges[:, side])
             self.verge_heights[:, side] += (edge - self.verge_heights[:, side, 0])[:, None]
 
     def space_uv(self, rows, lateral):
@@ -193,10 +214,12 @@ class Track:
         heights = self.verge_heights[rows, side]
         return np.array([np.interp(d, o, h) for d, o, h in zip(np.broadcast_to(distance, rows.shape), offsets, heights)])
 
+    def edge(self, rows, lateral):
+        return np.where(np.asarray(lateral) >= 0, self.edges[rows, 0], self.edges[rows, 1])
+
     def surface_height(self, rows, lateral):
         lateral = np.asarray(lateral, float)
-        half = self.half[rows]
-        on_road = np.abs(lateral) <= half + 1e-6
+        on_road = np.abs(lateral) <= self.edge(rows, lateral) + 1e-6
         out = np.empty_like(lateral)
         out[on_road] = self.road_height(rows[on_road], lateral[on_road])
         left = (~on_road) & (lateral > 0)
@@ -235,7 +258,7 @@ class Track:
         a = np.tanh(80.0 * k)
         around = (np.roll(a, -shift) + np.roll(a, shift)) / 2
         line = gaussian(np.clip(a - 0.7 * around, -1, 1), 10.0 / (self.length / self.count))
-        offset = line * np.maximum(self.half - RACING_LINE_MARGIN, 0)
+        offset = line * np.maximum(self.edge(np.arange(self.count), line) - RACING_LINE_MARGIN, 0)
         rubber = 0.45 + 0.55 * np.clip(np.abs(k) * 60.0, 0, 1)
         return offset, rubber
 
@@ -270,11 +293,11 @@ def mesh(name, vertices, faces, uvs, mat, smooth=True):
 def road(track, mat):
     rows = np.arange(track.count)
     columns = []
-    for half in track.half:
-        main = min(track.main_half, half)
-        inner = np.linspace(-main, main, MAIN_COLUMNS)
-        outer = np.linspace(main, half, OUTER_COLUMNS + 1)[1:]
-        columns.append(np.concatenate([-outer[::-1], inner, outer]))
+    for edges in track.edges:
+        left, right = np.minimum(track.main_half, edges)
+        inner = np.linspace(-right, left, MAIN_COLUMNS)
+        outer = [np.linspace(main, edge, OUTER_COLUMNS + 1)[1:] for main, edge in zip((left, right), edges)]
+        columns.append(np.concatenate([-outer[1][::-1], inner, outer[0]]))
     lateral = np.array(columns)
     vertices = track.place(rows[:, None].repeat(lateral.shape[1], 1), lateral)
     along = np.broadcast_to(track.s[:, None], lateral.shape)
@@ -310,9 +333,9 @@ def edge_lines(track, mat):
     parts = []
     mouth = track.arc_mask(track.pit["entry"], track.pit["wallStart"])
     gap = mouth & ((track.s % (2 * PIT_DASH)) >= PIT_DASH)
-    kerbed = kerb_mask(track)
+    kerbed = kerb_reach(track) > 0
     for side, sign in ((0, 1), (1, -1)):
-        vertices, faces, uv = strip(track, rows, sign * (track.half - LINE_WIDTH), sign * track.half, PAINT_LIFT, True)
+        vertices, faces, uv = strip(track, rows, sign * (track.edges[:, side] - LINE_WIDTH), sign * track.edges[:, side], PAINT_LIFT, True)
         hidden = kerbed[:, side] & np.roll(kerbed[:, side], -1)
         if sign > 0:
             hidden = hidden | gap
@@ -345,8 +368,8 @@ def markings(track, mat, yellow):
     parts = []
     slots = []
     for line in (0.0, track.data["startLine"]):
-        span = track.half[int(line / track.length * track.count) % track.count] - LINE_WIDTH
-        parts.append(rectangle(track, line - START_LINE_WIDTH / 2, line + START_LINE_WIDTH / 2, -span, span, PAINT_LIFT))
+        left, right = track.edges[int(line / track.length * track.count) % track.count] - LINE_WIDTH
+        parts.append(rectangle(track, line - START_LINE_WIDTH / 2, line + START_LINE_WIDTH / 2, -right, left, PAINT_LIFT))
     for slot in track.data["grid"]:
         d, o = slot["distance"], slot["offset"]
         parts.append(rectangle(track, d - GRID_BAR, d, o - GRID_HALF_WIDTH, o + GRID_HALF_WIDTH, PAINT_LIFT))
@@ -372,7 +395,7 @@ def kerbs(track, kerb_mat):
         lift = np.array([h for _, h in KERB_PROFILE])
         distance = np.arange(len(rows)) * track.length / track.count
         taper = np.clip(np.minimum(distance, distance[-1] - distance) / KERB_TAPER, 0, 1)
-        half = track.half[rows][:, None]
+        half = track.edge(rows, np.full(len(rows), sign))[:, None]
         lateral = sign * (half + profile[None, :])
         base = track.place(rows[:, None].repeat(len(profile), 1), lateral)
         base[..., 2] += KERB_LIFT + lift[None, :] * taper[:, None]
@@ -388,9 +411,7 @@ def kerbs(track, kerb_mat):
 
 def kerb_lift(track):
     taper = np.zeros((track.count, 2))
-    for span in track.data["surfaces"]:
-        if span["kind"] != "kerb":
-            continue
+    for span in beside_road(track.data):
         rows = track.rows_between(span["from"], span["to"])
         distance = np.arange(len(rows)) * track.length / track.count
         side = 0 if span["side"] == "left" else 1
@@ -403,31 +424,38 @@ def track_marks(track, mat):
     step = track.length / track.count
     line, _ = track.racing_line()
     k = gaussian(track.curvature, 10.0 / step)
-    mask = kerb_mask(track)
+    reach = kerb_reach(track)
     taper = kerb_lift(track)
     profile_x = np.array([p for p, _ in KERB_PROFILE])
     profile_h = np.array([h for _, h in KERB_PROFILE])
     parts = []
 
-    def stroke(start, metres, lateral, slope, bend, width, row):
+    def stroke(start, metres, lateral, slope, bend, width, row, rng=rng):
         count = max(4, int(metres / step))
         rows = (int(start) + np.arange(count)) % track.count
         t = np.linspace(0, 1, count)
-        centre = lateral + (slope * t + bend * t * t) * metres
-        limit = np.where(centre > 0, mask[rows, 0], mask[rows, 1]) * (MARK_KERB_REACH + MARK_EDGE) - MARK_EDGE + track.half[rows]
-        centre = np.clip(centre, -limit, limit)
+        wanted = lateral + (slope * t + bend * t * t) * metres
+        beyond = np.where(wanted > 0, reach[rows, 0], reach[rows, 1])
+        limit = np.where(beyond > 0, beyond, -MARK_EDGE) + track.edge(rows, wanted)
+        centre = np.clip(wanted, -limit, limit)
+        shift = rng.random()
+        whole = longest_piece(centre, wanted)
+        rows, centre, count = rows[whole], centre[whole], len(rows[whole])
+        if count < 4:
+            return
+        t = np.linspace(0, 1, count)
         half = width / 2 * np.minimum(1, np.minimum(t / 0.1, (1 - t) / 0.15))
         columns = np.stack([centre - half, centre + half], 1)
         vertices = track.place(rows[:, None].repeat(2, 1), columns, MARK_LIFT)
         for column in range(2):
             lat = columns[:, column]
-            outside = np.abs(lat) - track.half[rows]
+            outside = np.abs(lat) - track.edge(rows, lat)
             side = np.where(lat > 0, 0, 1)
-            on_kerb = (outside > 0) & mask[rows, side]
-            scaled = np.clip(outside, 0, None) / MARK_KERB_REACH * KERB_PROFILE[-1][0]
+            on_kerb = (outside > 0) & (reach[rows, side] > 0)
+            scaled = np.clip(outside, 0, None) / np.where(on_kerb, reach[rows, side], 1) * KERB_PROFILE[-1][0]
             extra = np.interp(scaled, profile_x, profile_h) * taper[rows, side] + KERB_LIFT
             vertices[:, column, 2] += np.where(on_kerb, extra, 0.0)
-        along = np.arange(count) * step / MARK_TILE + rng.random()
+        along = np.arange(count) * step / MARK_TILE + shift
         rows_v = np.array([[row + 0.04, row + 0.96]]) / len(MARK_ROW_NAMES)
         uv = np.stack([np.stack([along, along], 1), np.broadcast_to(1 - rows_v, (count, 2))], -1)
         parts.append((vertices, grid_faces(count, 2, False), uv))
@@ -451,18 +479,18 @@ def track_marks(track, mat):
             metres = rng.uniform(14, 55)
             row = int(start) % track.count
             pair(start, metres, line[row] + rng.normal(0, 1.4), rng.uniform(-0.06, 0.06), rng.uniform(-0.05, 0.05), rng.uniform(0.1, 0.18), rng.integers(0, 2))
-    for span in track.data["surfaces"]:
-        if span["kind"] != "kerb":
-            continue
+    for span in beside_road(track.data):
         rows = track.rows_between(span["from"], span["to"])
         sign = 1 if span["side"] == "left" else -1
-        for _ in range(rng.integers(3, 7)):
-            start = rows[rng.integers(0, len(rows))]
-            lateral = sign * (track.half[start] + rng.uniform(0.1, MARK_KERB_REACH - 0.1))
-            stroke(start, rng.uniform(5, 22), lateral, rng.uniform(-0.012, 0.012), 0.0, rng.uniform(0.1, 0.16), 2)
+        own = np.random.default_rng([MARK_SEED, sign + 1, int(span["from"] * 10)])
+        for _ in range(own.integers(3, 7)):
+            start = rows[own.integers(0, len(rows))]
+            lateral = sign * (track.edge(start, sign) + own.uniform(0.1, span["width"] * MARK_KERB_SHARE - 0.1))
+            stroke(start, own.uniform(5, 22), lateral, own.uniform(-0.012, 0.012), 0.0, own.uniform(0.1, 0.16), 2, own)
     for _ in range(MARK_RANDOM):
         row = rng.integers(0, track.count)
-        lateral = rng.uniform(-1, 1) * track.half[row]
+        across = rng.uniform(-1, 1)
+        lateral = across * track.edge(row, across)
         stroke(row, rng.uniform(7, 24), lateral, rng.uniform(-0.3, 0.3), rng.uniform(-0.12, 0.12), rng.uniform(0.09, 0.15), 0)
     for slot in track.data["grid"]:
         row = int(slot["distance"] / step)
@@ -486,12 +514,18 @@ def track_marks(track, mat):
     return combine("track marks", parts, mat)
 
 
-def kerb_mask(track):
-    mask = np.zeros((track.count, 2), bool)
-    for span in track.data["surfaces"]:
-        if span["kind"] == "kerb":
-            mask[track.rows_between(span["from"], span["to"]), 0 if span["side"] == "left" else 1] = True
-    return mask
+def longest_piece(centre, wanted):
+    cuts = np.flatnonzero(np.abs(np.diff(centre)) > np.abs(np.diff(wanted)) + MARK_JUMP) + 1
+    bounds = [0, *cuts, len(centre)]
+    first, last = max(zip(bounds, bounds[1:]), key=lambda piece: piece[1] - piece[0])
+    return slice(first, last)
+
+
+def kerb_reach(track):
+    reach = np.zeros((track.count, 2))
+    for span in beside_road(track.data):
+        reach[track.rows_between(span["from"], span["to"]), 0 if span["side"] == "left" else 1] = span["width"] * MARK_KERB_SHARE
+    return reach
 
 
 def verges(track, mat):
@@ -531,16 +565,26 @@ def pit_edges(track, rows):
     distance = (track.s[rows] - track.pit["entry"]) % track.length
     remaining = (track.pit["exit"] - track.s[rows]) % track.length
     walled = track.pit_wall_rows[rows]
-    near = np.where(walled, track.pit_wall + track.pit_wall_width[rows], track.half[rows])
+    near = np.where(walled, track.pit_wall + track.pit_deck_width[rows], track.edges[rows, 0])
     flare = np.minimum(distance, remaining) * PIT_FLARE
-    far = np.minimum(track.half[rows] + flare, track.walls[rows, 0] - 0.05)
+    far = np.minimum(track.edges[rows, 0] + flare, track.walls[rows, 0] - 0.05)
+    beyond = track.arc_mask(track.pit["garageEnd"], track.pit["exit"])[rows]
+    far = np.where(beyond, np.minimum(far, leaving(track, rows)[1] + PIT_RED_BAND), far)
     return near, np.maximum(far, near + 0.05)
 
 
+def leaving(track, rows):
+    s, near, far = track.exit_lane
+    return np.interp(track.s[rows], s, near), np.maximum(np.interp(track.s[rows], s, far), track.edges[rows, 0])
+
+
+def exit_band(track, rows):
+    near = leaving(track, rows)[1]
+    return near, np.maximum(np.minimum(near + PIT_RED_BAND, pit_edges(track, rows)[1]), near)
+
+
 def pit_lane(track, asphalt):
-    rows = np.flatnonzero(track.pit_zone)
-    start = np.searchsorted(rows, track.rows_between(track.pit["entry"], track.pit["exit"])[0])
-    rows = np.roll(rows, -start)
+    rows = track.rows_between(track.pit["entry"], track.exit_joined)
     near, far = pit_edges(track, rows)
     lateral = near[:, None] + (far - near)[:, None] * np.linspace(0, 1, PIT_COLUMNS)[None, :]
     vertices = track.place(rows[:, None].repeat(PIT_COLUMNS, 1), lateral, PIT_LIFT)
@@ -574,25 +618,41 @@ def pit_markings(track, paint, yellow):
     begin, end = pit["wallStart"], pit["wallEnd"]
     rows = track.rows_between(begin, end)
     far = lambda r: track.walls[r, 0] - LINE_WIDTH
-    fast = PIT_FAST_LANE
+    inner, outer = pit["fastLane"] - pit["fastLaneWidth"] / 2, pit["fastLane"] + pit["fastLaneWidth"] / 2
     garage_start, garage_end, front = pit["garageStart"], pit["garageEnd"], pit["garageFront"]
+    s, _, side = track.exit_lane
+    closing = np.argmin(side) + 1
+    joined = float(np.interp(-outer, -side[:closing], s[:closing]))
+    merged = float(s[np.argmax(track.exit_lane[1] <= track.main_half)])
+    exit_line = pit["exitLine"]
+    stop = track.rows_between(end - 2, end - 1)[:1]
+    open_near, open_far = (float(edge[0]) for edge in leaving(track, stop))
+    across = track.rows_between(exit_line, exit_line + 1)[:1]
+    meets = track.exit_joined
     parts = [
-        along_line(track, begin + 10, end - 10, fast, LINE_WIDTH, lift),
+        along_line(track, begin, joined, outer, LINE_WIDTH, lift),
+        along_line(track, begin, garage_end, lambda r: inner - pit["pitWallDeck"] + track.pit_deck_width[r], LINE_WIDTH, lift),
+        along_line(track, garage_end, merged, lambda r: leaving(track, r)[0], LINE_WIDTH, lift),
+        along_line(track, garage_end, meets, lambda r: leaving(track, r)[1], LINE_WIDTH, lift),
+        along_line(track, end, meets, lambda r: exit_band(track, r)[1] - LINE_WIDTH, LINE_WIDTH, lift),
         across_line(track, (begin + 2) % length, wall + 0.6, far(rows[1:2])[0], PIT_CROSS_LINE, lift),
-        across_line(track, (end - 2) % length, wall + 0.6, far(rows[-2:-1])[0], PIT_CROSS_LINE, lift),
-        across_line(track, pit["exit"], track.half[track.rows_between(pit["exit"], pit["exit"] + 1)[0]] - 7.0, track.half[track.rows_between(pit["exit"], pit["exit"] + 1)[0]], PIT_CROSS_LINE, lift),
-        along_line(track, garage_start, garage_end, fast + PIT_STRIP_WIDTH + 0.15, LINE_WIDTH, lift),
-        along_line(track, garage_start, garage_end, fast + PIT_STRIP_WIDTH + 0.7, LINE_WIDTH / 2, lift),
+        across_line(track, (end - 2) % length, open_near, open_far, PIT_CROSS_LINE, lift),
+        across_line(track, exit_line, -float(track.edges[across, 1][0]), float(leaving(track, across)[1][0]), PIT_CROSS_LINE / 2, lift),
+        along_line(track, garage_start, garage_end, PIT_WORK_LINE, LINE_WIDTH, lift),
+        along_line(track, garage_start, garage_end, PIT_WORK_LINE + PIT_STRIP_WIDTH, LINE_WIDTH, lift),
     ]
+    for joint in PIT_BAND_JOINTS:
+        edge = float(leaving(track, track.rows_between(joint, joint + 1)[:1])[1][0])
+        parts.append(across_line(track, joint, edge, edge + PIT_RED_BAND, PIT_CROSS_LINE, lift + 0.004))
     start_gore = (begin - PIT_GORE) % length
-    edge = float(track.half[track.rows_between(start_gore, start_gore + 1)[0]])
+    edge = float(track.edges[track.rows_between(start_gore, start_gore + 1)[0], 0])
     parts.append(skew(track, start_gore, edge, begin, wall + LINE_WIDTH, LINE_WIDTH / 2 * 2, lift))
     for k in range(1, int(PIT_GORE / PIT_CHEVRON_STEP)):
         s0 = start_gore + k * PIT_CHEVRON_STEP
         top = edge + (wall - edge) * k * PIT_CHEVRON_STEP / PIT_GORE
         parts.append(skew(track, s0, edge, s0 + 2.0, top, PIT_CHEVRON_WIDTH, lift))
     combine("pit lines", parts, paint)
-    work_near = fast + PIT_STRIP_WIDTH + 1.0
+    work_near = PIT_WORK_LINE + PIT_STRIP_WIDTH + 0.4
     box = pit["boxLateral"]
     marks = []
     all_bays = pitlane.bays(track)
@@ -621,15 +681,15 @@ def pit_apron(track, asphalt, boards, red):
     pit = track.pit
     rows = track.rows_between(pit["garageStart"], pit["garageEnd"])
     front = pit["garageFront"]
-    fast = PIT_FAST_LANE
-    lateral = np.broadcast_to(np.array([fast + PIT_STRIP_WIDTH, front])[None, :], (len(rows), 2))
+    edge = PIT_WORK_LINE
+    lateral = np.broadcast_to(np.array([edge + PIT_STRIP_WIDTH, front])[None, :], (len(rows), 2))
     vertices = track.place(rows[:, None].repeat(2, 1), lateral, PIT_LIFT + 0.001)
     along = np.broadcast_to(track.s[rows][:, None], lateral.shape)
     uv0 = np.stack([lateral / ASPHALT_TILE, along / ASPHALT_TILE], -1)
     uv1 = np.stack([np.full(lateral.shape, 100.0), np.zeros(lateral.shape)], -1)
     mesh("pit apron", vertices, grid_faces(len(rows), 2, False), {"UVMap": uv0, "line": uv1}, asphalt)
     strip_rows = track.rows_between(pit["garageStart"] + 2, pit["garageEnd"] - 2)
-    lateral = np.broadcast_to(np.array([fast, fast + PIT_STRIP_WIDTH])[None, :], (len(strip_rows), 2))
+    lateral = np.broadcast_to(np.array([edge, edge + PIT_STRIP_WIDTH])[None, :], (len(strip_rows), 2))
     vertices = track.place(strip_rows[:, None].repeat(2, 1), lateral, PIT_LINE_LIFT)
     travelled = (track.s[strip_rows] - track.s[strip_rows[0]]) % track.length
     tile = np.floor(travelled / PIT_STRIP_TILE).astype(int)
@@ -643,21 +703,32 @@ def pit_apron(track, asphalt, boards, red):
             [vertices[i, 1], vertices[i + 1, 1], vertices[i + 1, 0], vertices[i, 0]],
             [(u0, v1), (u1, v1), (u1, v0), (u0, v0)],
         )
+    raised = track.rows_between(pit["garageStart"] + PIT_DECK_RAMP, pit["garageEnd"] - PIT_DECK_RAMP)
+    lane_boards(track, batch, raised, track.pit_wall + track.pit_deck_width[raised], PLATFORM_FACE, PLATFORM_BRAND)
     vertices, faces, uv = batch.arrays()
     mesh("pit strip", vertices, faces, {"UVMap": uv}, boards, smooth=False)
-    return combine("pit red line", [along_line(track, pit["garageStart"], pit["garageEnd"], front - PIT_RED_LINE, PIT_RED_LINE / 2, PIT_LINE_LIFT)], red)
+    entry = track.rows_between((pit["wallStart"] + PIT_ENTRY_BAND[0]) % track.length, (pit["wallStart"] + PIT_ENTRY_BAND[1]) % track.length)
+    lane = pit["fastLane"] + pit["fastLaneWidth"] / 2 + LINE_WIDTH / 2
+    after = track.rows_between(track.exit_lane[0][3], track.exit_joined)
+    nose = track.rows_between(pit["wallEnd"], track.exit_lane[0][np.argmax(track.exit_lane[1] <= track.main_half)])
+    return combine(
+        "pit red line",
+        [
+            along_line(track, pit["garageStart"], pit["garageEnd"], front - PIT_RED_LINE, PIT_RED_LINE / 2, PIT_LINE_LIFT),
+            strip(track, entry, np.full(len(entry), lane), pit_edges(track, entry)[1], PIT_BAND_LIFT, False),
+            strip(track, after, *exit_band(track, after), PIT_BAND_LIFT, False),
+            strip(track, nose, track.edges[nose, 0], leaving(track, nose)[0], PIT_BAND_LIFT, False),
+        ],
+        red,
+    )
 
 
 def pit_decals(track, mat):
     batch = trackside.Batch()
-    wall, lift = track.pit_wall + 1.0, PIT_LINE_LIFT
-    panels = [
-        (track.pit["wallStart"] + 6.0, 0),
-        (track.pit["wallStart"] + 16.0, 1),
-        (track.pit["wallEnd"] - 16.0, 1),
-    ]
+    lift = PIT_LINE_LIFT
+    panels = [(track.pit["wallStart"] + 6.0, 0), (track.pit["wallStart"] + 16.0, 1)]
     for distance, index in panels:
-        l0 = wall + 1.0
+        l0 = track.pit["fastLane"] - PIT_DECAL_WIDTH / 2
         l1 = l0 + PIT_DECAL_WIDTH
         s0, s1 = distance % track.length, (distance + PIT_DECAL_LENGTH) % track.length
         v0, v1 = 1 - (index + 1) / 2, 1 - index / 2
@@ -701,7 +772,7 @@ def runoff_words(track, root, derived, mat):
             else:
                 sign = 1 if lane[0] == "left" else -1
                 row = int(round((start % track.length) / track.length * track.count)) % track.count
-                lateral = sign * (track.half[row] + lane[1])
+                lateral = sign * (track.edge(row, sign) + lane[1])
             centre = np.array([start, lateral], float)
             u = np.linspace(0, 1, WORD_COLUMNS + 1)
             for k in range(WORD_COLUMNS):
@@ -726,8 +797,36 @@ def distance_meshes(track, derived):
     ]
 
 
+def platform_line(track, rows, lateral, lift):
+    return track.place(rows, np.broadcast_to(lateral, rows.shape), lift)
+
+
+def pit_platform(track, concrete):
+    wall, step = track.pit_wall + PIT_WALL_THIN, track.pit["pitWallStep"]
+    rows = track.rows_between(track.pit["garageStart"], track.pit["garageEnd"])
+    reach = track.pit_wall + track.pit_deck_width[rows]
+    travelled = (track.s[rows] - track.s[rows[0]]) % track.length
+    inner, edge, foot = (platform_line(track, rows, *at) for at in ((wall, step), (reach, step), (reach, -PLATFORM_BURY)))
+    for i in range(len(rows) - 1):
+        a, b = travelled[i], travelled[i + 1]
+        concrete.add([inner[i], inner[i + 1], edge[i + 1], edge[i]], [(a, 0), (b, 0), (b, 1), (a, 1)])
+        concrete.add([foot[i], edge[i], edge[i + 1], foot[i + 1]], [(a, 0), (a, 1), (b, 1), (b, 0)])
+
+
+def lane_boards(track, boards, rows, wall, heights, brand):
+    travelled = (track.s[rows] - track.s[rows[0]]) % track.length
+    v0, v1 = 1 - (brand + 1) / BRAND_ROWS, 1 - brand / BRAND_ROWS
+    along = travelled / ((heights[1] - heights[0]) * BRAND_ASPECT)
+    base, top = (platform_line(track, rows, wall + PIT_BOARD_PROUD, lift) for lift in heights)
+    for i in range(len(rows) - 1):
+        u0, u1 = -along[i], -along[i + 1]
+        boards.add([base[i], base[i + 1], top[i + 1], top[i]], [(u0, v0), (u1, v0), (u1, v1), (u0, v1)])
+
+
 def trackside_meshes(track, source, derived):
     boards, tecpro, concrete, fence = trackside.walls(track, gaussian)
+    pit_platform(track, concrete)
+    lane_boards(track, boards, track.rows_between(track.pit["wallStart"], track.pit["garageStart"]), track.pit_wall + PIT_WALL_THIN, PIT_ENTRY_BOARD, trackside.BRAND_SEQUENCE[0])
     concrete_mat = material("track wall concrete", source / "rough_concrete_base_color.jpg", normal=source / "rough_concrete_normal.jpg")
     for name, batch, mat in (
         ("wall boards", boards, material("track wall boards", derived / "boards_base_color.png")),
@@ -799,6 +898,9 @@ def paddock_meshes(track, source, derived, build):
         if name in people:
             if batch.faces:
                 decimate(smoothed_mesh(f"paddock {name}", batch, people[name]), PEOPLE_RATIO)
+            continue
+        if name == "headsets":
+            smoothed_mesh(f"paddock {name}", batch, palette)
             continue
         if batch.faces:
             vertices, faces, uv = batch.arrays()

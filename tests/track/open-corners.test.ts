@@ -5,17 +5,27 @@ import type { DesertVenue } from "../../apps/client/src/game/desert-layout.ts";
 import { monzaParts } from "../../apps/client/src/game/monza-layout.ts";
 import { oasisParts } from "../../apps/client/src/game/oasis-layout.ts";
 import type { OasisVenue } from "../../apps/client/src/game/oasis-site.ts";
-import type { StreetTrack } from "../../apps/client/src/game/street-layout.ts";
+import {
+  streetParts,
+  type StreetTrack,
+} from "../../apps/client/src/game/street-layout.ts";
+import type { Venue } from "../../apps/client/src/game/street-venue.ts";
 import type { Part } from "../../apps/client/src/game/training-layout.ts";
 import "../support/oasis-terrain.ts";
 import { openCorner, type Point, readTrack } from "../support/open-corner.ts";
+import { corners, drawnHeights } from "../support/part-ground.ts";
 import { repoRoot } from "../support/repo.ts";
 
 const read = (id: string, name: string) =>
   readFileSync(path.join(repoRoot, "content/tracks", id, name));
 
-const venueOf = (id: string): unknown =>
-  JSON.parse(read(id, "venue.json").toString());
+const jsonOf = (id: string, name: string): unknown =>
+  JSON.parse(read(id, name).toString());
+
+const venueOf = (id: string) => jsonOf(id, "venue.json");
+
+const neonVenue = () =>
+  (jsonOf("neon-boulevard", "city.json") as { venue: Venue }).venue;
 
 const circuits = [
   {
@@ -23,93 +33,68 @@ const circuits = [
     parts: (track: StreetTrack) =>
       monzaParts(track, null, venueOf("monza") as DesertVenue).parts,
     barrier: "wall concrete",
+    floor: "verge",
+    points: [1500],
+    real: [],
   },
   {
     id: "pearl-oasis",
     parts: (track: StreetTrack) =>
       oasisParts(track, null, venueOf("pearl-oasis") as OasisVenue).parts,
     barrier: "oasis armco",
+    floor: "verge",
+    points: [],
+    real: ["oasis distance boards", "oasis apex posts"],
+  },
+  {
+    id: "neon-boulevard",
+    parts: (track: StreetTrack) =>
+      streetParts(track, null, [], neonVenue()).parts,
+    barrier: "wall concrete",
+    floor: "runoff",
+    points: [1500, 250],
+    real: ["track props"],
   },
 ];
+
+const opened = circuits.flatMap(({ points, ...circuit }) =>
+  (readTrack(circuit.id).openCorners ?? []).map((_, index) => ({
+    ...circuit,
+    index,
+    least: points[index] ?? 1000,
+  })),
+);
 
 const treeStride = 8;
 const wallThick = 0.7;
 const pastKerb = 1.9;
 const standing = 0.12;
-
-function* corners({ position, index }: Part): Generator<[Point, number][]> {
-  for (let k = 0; k < index.length; k += 3)
-    yield [0, 1, 2].map((n) => {
-      const at = (index[k + n] ?? 0) * 3;
-      return [
-        [position[at] ?? 0, position[at + 2] ?? 0],
-        position[at + 1] ?? 0,
-      ];
-    });
-}
-
-const cell = 4;
-
-function* cellsUnder(xs: number[], zs: number[]): Generator<string> {
-  const at = (v: number) => Math.floor(v / cell);
-  for (let i = at(Math.min(...xs)); i <= at(Math.max(...xs)); i++)
-    for (let j = at(Math.min(...zs)); j <= at(Math.max(...zs)); j++)
-      yield `${String(i)} ${String(j)}`;
-}
-
-function heightOn(triangle: [Point, number][], [x, z]: Point): number {
-  const [a, b, c] = triangle;
-  if (!a || !b || !c) return -Infinity;
-  const [ux, uz] = [b[0][0] - a[0][0], b[0][1] - a[0][1]];
-  const [vx, vz] = [c[0][0] - a[0][0], c[0][1] - a[0][1]];
-  const whole = ux * vz - uz * vx;
-  const [dx, dz] = [x - a[0][0], z - a[0][1]];
-  const s = (dx * vz - dz * vx) / whole;
-  const t = (ux * dz - uz * dx) / whole;
-  const within = Math.min(s, t, 1 - s - t) >= -1e-6;
-  return within ? a[1] + s * (b[1] - a[1]) + t * (c[1] - a[1]) : -Infinity;
-}
-
-function drawnHeights(part: Part, points: Point[]) {
-  const cells = new Map<string, number[]>();
-  points.forEach(([x, z], i) => {
-    for (const key of cellsUnder([x], [z]))
-      cells.set(key, [...(cells.get(key) ?? []), i]);
-  });
-  const heights = points.map(() => -Infinity);
-  for (const triangle of corners(part)) {
-    const xs = triangle.map(([[x]]) => x);
-    const zs = triangle.map(([[, z]]) => z);
-    for (const key of cellsUnder(xs, zs))
-      for (const n of cells.get(key) ?? [])
-        heights[n] = Math.max(
-          heights[n] ?? -Infinity,
-          heightOn(triangle, points[n] ?? [0, 0]),
-        );
-  }
-  return heights;
-}
+const overhead = 3;
 
 function* standingIn(corner: ReturnType<typeof openCorner>, part: Part) {
   for (let k = 0; k < part.position.length; k += 3) {
     const [x = 0, y = 0, z = 0] = part.position.slice(k, k + 3);
     if (!corner.inside([x, z]) || corner.toWall([x, z]) < wallThick) continue;
     const { height, past } = corner.ground([x, z]);
-    if (past > pastKerb && y > height + standing)
+    const up = y - height;
+    if (past > pastKerb && up > standing && up < overhead)
       yield `${part.name} at ${[x, z].map(Math.round).join(", ")}`;
   }
 }
 
-describe.each(circuits)(
-  "the opened corner at $id",
-  ({ id, parts, barrier }) => {
+describe.each(opened)(
+  "the opened corner $index at $id",
+  ({ id, index, parts, barrier, floor, least, real }) => {
     const track = readTrack(id);
-    const corner = openCorner(track);
+    const corner = openCorner(track, index);
     const drawn = parts(track);
 
     test("holds nothing but flat ground between the road and the real barrier", () => {
-      const found = drawn.flatMap((part) => [...standingIn(corner, part)]);
+      const found = drawn
+        .filter(({ name }) => !real.includes(name))
+        .flatMap((part) => [...standingIn(corner, part)]);
       expect(found.slice(0, 5)).toEqual([]);
+      if (id === "neon-boulevard") return;
       const bytes = read(id, "trees.bin");
       const trees = new Float32Array(
         bytes.buffer,
@@ -126,10 +111,11 @@ describe.each(circuits)(
     test("has one unbroken floor that meets the road's own level", () => {
       const points = corner
         .grid(0.7)
-        .filter((p) => corner.ground(p).past > pastKerb);
-      const verge = drawn.find((part) => part.name === "verge");
-      if (!verge) throw new Error(`${id} has no verge`);
-      expect(points.length).toBeGreaterThan(1500);
+        .filter((p) => corner.ground(p).past > pastKerb)
+        .filter((p) => corner.toWall(p) > wallThick);
+      const verge = drawn.find((part) => part.name === floor);
+      if (!verge) throw new Error(`${id} has no ${floor}`);
+      expect(points.length).toBeGreaterThan(least);
       drawnHeights(verge, points).forEach((height, i) => {
         const p = points[i] ?? [0, 0];
         const where = p.map((v) => v.toFixed(1)).join(", ");

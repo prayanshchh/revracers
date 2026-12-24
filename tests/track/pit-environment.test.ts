@@ -13,9 +13,13 @@ import {
   runoffArt,
 } from "../../apps/client/src/game/pit-marks.ts";
 import { signals, workshop } from "../../apps/client/src/game/pit-workshop.ts";
+import { streetParts } from "../../apps/client/src/game/street-layout.ts";
 import { teamOfBay } from "../../apps/client/src/game/street-pit.ts";
+import type { Venue } from "../../apps/client/src/game/street-venue.ts";
 import { stations } from "../../apps/client/src/game/training-layout.ts";
 import { teams } from "../../apps/client/src/game/weekend.ts";
+import { openCorner, type Point, readTrack } from "../support/open-corner.ts";
+import { corners, drawnHeights } from "../support/part-ground.ts";
 import { repoRoot } from "../support/repo.ts";
 import {
   sessionKind,
@@ -28,6 +32,14 @@ function layout(id: string) {
   const file = path.join(repoRoot, "content/tracks", id, "track.json");
   const track = JSON.parse(readFileSync(file, "utf8")) as PitTrack;
   return new PitLayout(stations(track, null), track);
+}
+
+function vegasPlate() {
+  const g = layout("neon-boulevard");
+  const field = fields.find(({ plate }) => plate);
+  if (!field?.plate) throw new Error("no plate");
+  g.plate(field.tile, field.from, field.to, field.plate);
+  return g;
 }
 
 describe.each(["neon-boulevard", "hill-country"])("%s pit lane", (id) => {
@@ -115,7 +127,8 @@ test("Vegas lettering follows the available paved widths beyond the kerbs", () =
   const g = layout("neon-boulevard");
   runoffArt(g);
   let index = 0;
-  for (const { side, from, to } of fields) {
+  for (const { side, from, to, plate } of fields) {
+    if (plate) continue;
     const rows = Math.ceil((to - from) / 0.65);
     for (let i = 0; i <= rows; i++) {
       const at = g.at(from + ((to - from) * i) / rows);
@@ -143,6 +156,7 @@ test("Vegas lettering follows the available paved widths beyond the kerbs", () =
       }
     }
   }
+  index += vegasPlate().paint.position.length;
   expect(index).toBe(g.paint.position.length);
 });
 
@@ -150,7 +164,7 @@ test("Vegas run-off art sits only where the real circuit paints it", () => {
   const g = layout("neon-boulevard");
   const real = [
     { s: 350, side: -1, length: 160 },
-    { s: 2090, side: -1, length: 20 },
+    { s: 2120, side: -1, length: 10 },
   ];
   expect(
     fields.map(({ from, to, side }) => ({
@@ -165,42 +179,57 @@ test("Vegas run-off art sits only where the real circuit paints it", () => {
   }
 });
 
-test("the Vegas shield keeps the real proportions with straight sides", () => {
-  const g = layout("neon-boulevard");
-  runoffArt(g);
-  const shield = fields.at(-1);
-  if (!shield) throw new Error("no shield");
-  const rows = Math.ceil((shield.to - shield.from) / 0.65);
-  const corner = (row: number, j: number) => {
-    const k = g.paint.position.length - (rows + 1 - row) * 6 + j * 3;
-    return [g.paint.position[k] ?? 0, g.paint.position[k + 2] ?? 0] as const;
-  };
-  const apart = (a: readonly [number, number], b: readonly [number, number]) =>
-    Math.hypot(a[0] - b[0], a[1] - b[1]);
-  const inner = apart(corner(0, 0), corner(rows, 0));
-  const outer = apart(corner(0, 1), corner(rows, 1));
-  const across = apart(corner(0, 0), corner(0, 1));
-  expect(inner).toBeCloseTo(outer, 3);
-  expect(inner / across).toBeCloseTo(1.3, 1);
-  expect(
-    apart(corner(0, 0), corner(9, 0)) + apart(corner(9, 0), corner(rows, 0)),
-  ).toBeCloseTo(inner, 3);
-});
-
-test("Vegas pit traffic follows the inside of Turn 1 before merging", () => {
-  const g = layout("neon-boulevard");
-  const { centerline, rejoin } = g.lane;
-  expect(rejoin).toBeGreaterThan(365);
-  for (let s = 275; s <= 375; s += 5) {
-    const at = g.at(s);
-    const target = g.point(at, at.half - 2, 0);
-    const gap = Math.min(
-      ...centerline.map(({ x, z }) =>
-        Math.hypot(x - (target[0] ?? 0), z - (target[2] ?? 0)),
-      ),
-    );
-    expect(gap).toBeLessThan(1.05);
-  }
+test("the Vegas plate has the real size and lies on the drawn floor inside turn 8", () => {
+  const { paint } = vegasPlate();
+  const track = readTrack("neon-boulevard");
+  const { venue } = JSON.parse(
+    readFileSync(
+      path.join(repoRoot, "content/tracks/neon-boulevard/city.json"),
+      "utf8",
+    ),
+  ) as { venue: Venue };
+  const floor = streetParts(track, null, [], venue).parts.find(
+    ({ name }) => name === "runoff",
+  );
+  if (!floor) throw new Error("no floor");
+  const corner = openCorner(track);
+  const plate = [...corners(paint)];
+  const ends = plate.flat().map(([p]) => p);
+  const across = Math.max(
+    ...ends.map(([x, z]) =>
+      Math.hypot(x - (ends[0]?.[0] ?? 0), z - (ends[0]?.[1] ?? 0)),
+    ),
+  );
+  let area = 0;
+  const spots = plate.map((triangle): [Point, number] => {
+    const [[a, ya], [b, yb], [c, yc]] = triangle as [
+      [Point, number],
+      [Point, number],
+      [Point, number],
+    ];
+    const turned =
+      (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    area += Math.abs(turned) / 2;
+    return [
+      [(a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3],
+      (ya + yb + yc) / 3,
+    ];
+  });
+  expect(area).toBeCloseTo(12.4 * 18.5, 0);
+  expect(across).toBeCloseTo(Math.hypot(12.4, 18.5), 1);
+  const drawn = drawnHeights(
+    floor,
+    spots.map(([p]) => p),
+  );
+  spots.forEach(([p, height], k) => {
+    const where = p.map((v) => v.toFixed(1)).join(", ");
+    const above = height - (drawn[k] ?? -Infinity);
+    expect(above, `plate at ${where}`).toBeGreaterThan(0.004);
+    expect(above, `plate at ${where}`).toBeLessThan(0.02);
+    expect(corner.inside(p), `plate at ${where}`).toBe(true);
+    expect(corner.toWall(p), `plate at ${where}`).toBeGreaterThan(1);
+    expect(corner.ground(p).past, `plate at ${where}`).toBeGreaterThan(2);
+  });
 });
 
 test("Hill Country leaves the uphill merge line in the road model clear of extra paint", () => {

@@ -3,11 +3,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, test } from "vitest";
 import type { DesertVenue } from "../../apps/client/src/game/desert-layout.ts";
-import { laneEdges } from "../../apps/client/src/game/desert-pitlane.ts";
 import { standSeats } from "../../apps/client/src/game/grandstand.ts";
 import { monzaParts } from "../../apps/client/src/game/monza-layout.ts";
 import { monzaPoles } from "../../apps/client/src/game/monza-lights.ts";
 import { parkField } from "../../apps/client/src/game/monza-park.ts";
+import { floorEdges } from "../../apps/client/src/game/monza-pit-lane.ts";
 import { tracks } from "../../apps/client/src/game/settings.ts";
 import type { StreetTrack } from "../../apps/client/src/game/street-layout.ts";
 import { dressed } from "../../apps/client/src/game/street-venue.ts";
@@ -57,6 +57,10 @@ const pit = track.pitLane as unknown as {
   wallStart: number;
   wallEnd: number;
   pitWall: number;
+  pitWallDeck: number;
+  fastLane: number;
+  innerLine: [number, number][];
+  outerLine: [number, number][];
   garageStart: number;
   garageEnd: number;
   garageFront: number;
@@ -603,7 +607,7 @@ describe("monza circuit", () => {
 
   test("nothing but paint and kerbs stands on the asphalt: every bridge, gantry and banner clears the cars by 4.5 m", () => {
     const flatOnGround =
-      /^(road|edge lines|markings|finish line|kerbs|verge|terrain|Brianza hills)$/;
+      /^(road|edge lines|pit merge line|markings|finish line|kerbs|verge|terrain|Brianza hills)$/;
     const low: string[] = [];
     const overhead = new Set<string>();
     for (const part of built()) {
@@ -657,11 +661,11 @@ describe("monza circuit", () => {
     ).toEqual([]);
   });
 
-  test("the pit lane, its cushions, bollards and markings stay off the racing surface on the right", () => {
+  test("the pit lane, its lines and its cushions stay off the racing surface on the right", () => {
     const pitParts = named(
-      /^(pit lane|pit lane lines|pit cushions red|pit cushions white|pit bollards|pit markings|paddock floor)$/,
+      /^(pit lane|pit lane lines|pit cushions red|pit cushions white|paddock floor)$/,
     );
-    expect(new Set(pitParts.map((part) => part.name)).size).toBe(7);
+    expect(new Set(pitParts.map((part) => part.name)).size).toBe(5);
     for (const part of pitParts)
       for (let i = 0; i < part.position.length; i += 3 * 5) {
         const { s, lateral } = lateralOf(
@@ -674,9 +678,117 @@ describe("monza circuit", () => {
       }
   });
 
+  test("the pit wall's platform, stands and people fill the solid strip a car hits and never lean out of it", () => {
+    const bareWall = 0.6;
+    const rampSag = 0.1;
+    const besideLane = 9;
+    const widths = readFileSync(path.join(directory, "monza.xml"), "utf8")
+      .split("\n")
+      .filter((line) => line.startsWith('<section name="s'))
+      .map((line) =>
+        Number(
+          /"Right Border"><attnum name="width" unit="m" val="([\d.]+)"\/>(?:(?!<\/section>).)*val="wall"/.exec(
+            line,
+          )?.[1] ?? 0,
+        ),
+      );
+    const segmentAt = (s: number) => (s * widths.length) / track.length;
+    const solidTo = (s: number) =>
+      Math.max(
+        ...[Math.floor, Math.ceil].map(
+          (round) => widths[round(segmentAt(s)) % widths.length] ?? 0,
+        ),
+      );
+    const lane = pit.centerline.filter(
+      (p) => solidTo(lateralOf(p.x, p.z).s) > bareWall,
+    );
+    const range = (values: number[]) =>
+      [
+        Math.min(...values) - besideLane,
+        Math.max(...values) + besideLane,
+      ] as const;
+    const [west, east] = range(lane.map((p) => p.x));
+    const [north, south] = range(lane.map((p) => p.z));
+    const beside = (x: number, z: number) =>
+      x > west && x < east && z > north && z < south;
+    const { parts, crew } = monzaParts(track, null, venueOf());
+    const onWall = crew.filter((person) => !person.garage);
+    expect(onWall.length).toBeGreaterThan(40);
+    const things = [
+      ...parts.flatMap(({ name, position }) =>
+        Array.from({ length: position.length / 3 }, (_, i) => i * 3)
+          .filter((i) => beside(position[i] ?? 0, position[i + 2] ?? 0))
+          .map((i) => ({
+            name,
+            at: Array.from(position.slice(i, i + 3)),
+            body: 0,
+          })),
+      ),
+      ...onWall.map((person) => ({
+        name: "crew",
+        at: person.position,
+        body: 0.25,
+      })),
+    ]
+      .map(({ name, at: [x = 0, y = 0, z = 0], body }) => {
+        const { s: row, lateral } = lateralOf(x, z);
+        const { point, lx, lz } = frameAt(row + step / 4);
+        const s = lap(row + (z - point.z) * lx - (x - point.x) * lz);
+        return { name, s, right: body - lateral, lift: y - point.y };
+      })
+      .filter(
+        ({ s, lift }) => solidTo(s) > bareWall && lift > 0.3 && lift < 4.4,
+      )
+      .filter(({ right }) => right > pit.pitWall && right < pit.fastLane + 1);
+    const outside = things.filter(
+      ({ s, right }) => right > pit.pitWall + solidTo(s) + rampSag,
+    );
+    expect(
+      outside.map(
+        ({ name, s, right }) =>
+          `${name} at s ${s.toFixed(1)}: ${right.toFixed(2)}`,
+      ),
+    ).toEqual([]);
+    const reach = new Map<number, number>();
+    for (const { s, right } of things) {
+      const segment = Math.floor(segmentAt(s));
+      reach.set(segment, Math.max(reach.get(segment) ?? 0, right));
+    }
+    const bare = [...widths.entries()].filter(
+      ([segment, width]) =>
+        width > bareWall &&
+        (reach.get(segment) ?? 0) < pit.pitWall + width - 0.2,
+    );
+    expect(bare).toEqual([]);
+  });
+
+  test("a car on the fast lane fits between the painted lines and passes the pit wall with room to spare", () => {
+    const halfCar = 1;
+    const lineAt = (marks: [number, number][], s: number) =>
+      marks.reduce((best, mark) =>
+        Math.abs(mark[0] - s) < Math.abs(best[0] - s) ? mark : best,
+      )[1];
+    const lane = pit.centerline
+      .map((p) => lateralOf(p.x, p.z))
+      .filter(
+        ({ s }) => ahead(pit.wallStart, s) < ahead(pit.wallStart, pit.exit),
+      );
+    expect(lane.length).toBeGreaterThan(200);
+    for (const { s, lateral } of lane) {
+      const where = `s ${s.toFixed(0)}`;
+      expect(-lateral - halfCar, where).toBeGreaterThan(
+        lineAt(pit.innerLine, s),
+      );
+      expect(-lateral + halfCar, where).toBeLessThan(lineAt(pit.outerLine, s));
+    }
+    expect(
+      pit.fastLane - halfCar - pit.pitWall - pit.pitWallDeck,
+    ).toBeGreaterThan(0.7);
+  });
+
   test("the middle of the pit lane runs on the lane, the road or sealed ground all the way through its entry and exit tapers", () => {
     const list = stations(track, null);
-    const lane = laneEdges(list, track);
+    const lane = floorEdges(list, track);
     const sealedAt = new Map<number, Strip[]>();
     for (const row of track.sealed)
       sealedAt.set(row[0], [...(sealedAt.get(row[0]) ?? []), row]);

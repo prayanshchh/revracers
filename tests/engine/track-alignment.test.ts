@@ -19,6 +19,7 @@ interface Centre {
 interface Pit {
   wallStart: number;
   wallEnd: number;
+  shiftEnd?: number;
   shift: number;
   ramp: number;
 }
@@ -48,11 +49,12 @@ function read(file: string): unknown {
 function pitShift(pit: Pit | null, length: number, distance: number): number {
   if (!pit) return 0;
   const lap = (value: number) => ((value % length) + length) % length;
-  if (lap(distance - pit.wallStart) <= lap(pit.wallEnd - pit.wallStart))
+  const shiftEnd = pit.shiftEnd ?? pit.wallEnd;
+  if (lap(distance - pit.wallStart) <= lap(shiftEnd - pit.wallStart))
     return pit.shift;
   const ramp = Math.max(
     1 - lap(pit.wallStart - distance) / pit.ramp,
-    1 - lap(distance - pit.wallEnd) / pit.ramp,
+    1 - lap(distance - shiftEnd) / pit.ramp,
     0,
   );
   return pit.shift * ramp * ramp * (3 - 2 * ramp);

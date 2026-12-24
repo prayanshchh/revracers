@@ -12,7 +12,10 @@ from shapely.geometry import LinearRing, LineString, Point, Polygon
 from shapely.ops import unary_union
 
 import aerial
+import entry_road
+import open_corner
 import standshape
+from edge_curve import dense_edges
 from geo import Osm, Terrain
 from noise import value_noise
 from pitlane import BALCONIES
@@ -37,12 +40,33 @@ PIT_MIN_REACH = 18.0
 PIT_GARAGE_SEARCH = 40.0
 PIT_GARAGE_GAP = 0.2
 PIT_WALL_DECK = 2.6
-PIT_LANE_SIGN = 16.0
-PIT_BARRIER = 23.5
+PIT_WALL_STEP = 0.42
+PIT_STAND = {"width": 5.3, "seats": 6, "seatHeight": 1.07, "seatLateral": 1.45}
+PIT_WALL_END = 425.4
+PIT_EXIT_LINE = 559.6
+PIT_FAST_LANE = (12.1, 15.6)
+PIT_EXIT_LANE = (
+    (357.992, 12.1, 18.55),
+    (364.0, 12.1, 18.45),
+    (384.0, 12.0, 17.35),
+    (389.0, 11.95, 16.85),
+    (397.0, 11.85, 16.25),
+    (407.0, 11.65, 15.65),
+    (417.0, 11.2, 14.95),
+    (427.0, 10.45, 14.25),
+    (442.0, 8.65, 13.05),
+    (452.0, 7.85, 12.85),
+    (460.0, 7.0, 12.7),
+    (482.0, 7.0, 12.55),
+    (512.0, 7.0, 12.55),
+    (559.6, 7.0, 13.15),
+    (623.486, 7.0, 13.15),
+)
+PIT_LANE_SIGN = 18.2
+PIT_BARRIER = 24.1
 PLAYER_BAY = 7
 BAY_SPACING = 14.0
 BOX_LATERAL = 22.0
-FAST_LANE_CENTRE = 14.5
 GARAGE_CARVE = 14.0
 GARAGE_FLOOR_SINK = 0.3
 PIT_ENTRY_MOUTH = 65.0
@@ -51,7 +75,9 @@ PIT_KERB_GAP = 4.0
 WALL_SMOOTHING = 3
 WALL_INNER_RATIO = 0.2
 KERB_WIDTH = 1.2
+EDGE_BLEND = 14.0
 RUNOFF_WIDTH = 3.0
+LANE_CLOSING = 0.15
 KERB_RADIUS = 220.0
 EXIT_KERB_RADIUS = 120.0
 WALL_REACH = 120.0
@@ -309,7 +335,7 @@ def pit_layout(surfaces, length):
     left = [s for s in surfaces if s["side"] == "left"]
     entry = max(s["to"] for s in left if s["to"] > length - 400) + PIT_KERB_GAP
     exit_line = min(s["from"] for s in left if 400 < s["from"] < 800) - PIT_KERB_GAP
-    return {"entry": entry, "wallStart": entry + PIT_ENTRY_MOUTH, "wallEnd": exit_line - PIT_EXIT_MOUTH, "exit": exit_line}
+    return {"entry": entry, "wallStart": entry + PIT_ENTRY_MOUTH, "wallEnd": PIT_WALL_END, "shiftEnd": exit_line - PIT_EXIT_MOUTH, "exit": exit_line}
 
 
 def pit_reach(osm, points, tangents, zone):
@@ -366,35 +392,42 @@ def envelope(values, rise):
     return out
 
 
-def pit_lane(layout, zone, points, n, centre, camber, reach, origin_height):
-    lateral = (PIT_WALL + reach[zone]) / 2
+def pit_middle(zone, reach):
+    return (PIT_WALL + reach[zone]) / 2
+
+
+def pit_path(layout, zone, step, reach):
+    lateral = pit_middle(zone, reach)
+    s, near, far = np.array(PIT_EXIT_LANE).T
+    leaving = zone * step
+    after = (leaving > s[0]) & (leaving <= layout["exit"])
+    lateral[after] = np.interp(leaving[after], s, (near + np.minimum(far, PIT_FAST_LANE[1])) / 2)
+    return lateral
+
+
+def pit_centreline(lateral, zone, points, n, centre, camber, origin_height):
     world = points[zone] + n[zone] * lateral[:, None]
     heights = centre[zone] + camber[zone] * lateral - origin_height
-    return {
-        "side": "left",
-        **{key: round(value, 3) for key, value in layout.items()},
-        "pitWall": PIT_WALL,
-        "speedLimit": 80,
-        "centerline": [{"x": round(p[0], 4), "y": round(h, 4), "z": round(-p[1], 4)} for p, h in zip(world, heights)],
-    }
+    return [{"x": round(p[0], 4), "y": round(h, 4), "z": round(-p[1], 4)} for p, h in zip(world, heights)]
 
 
 class Ground:
-    def __init__(self, terrain, points, n, width, camber, centre, extents):
+    def __init__(self, terrain, points, n, edge, camber, centre, extents, rise):
         self.terrain = terrain
         self.points = points
         self.n = n
-        self.width = width
+        self.edge = edge
         self.camber = camber
         self.centre = centre
         self.extents = extents
+        self.rise = rise
         self.rows = cKDTree(points)
         boundary, delta = [], []
         for side, sign in ((0, 1), (1, -1)):
-            lateral = sign * (width / 2 + extents[:, side])
-            edge = points + n * lateral[:, None]
-            boundary.append(edge)
-            delta.append(centre + camber * lateral - terrain(edge))
+            lateral = sign * (edge[:, side] + extents[:, side])
+            reached = points + n * lateral[:, None]
+            boundary.append(reached)
+            delta.append(centre + camber * lateral + rise(np.arange(len(points)), lateral) - terrain(reached))
         self.boundary = cKDTree(np.vstack(boundary))
         self.delta = np.concatenate(delta)
 
@@ -402,12 +435,12 @@ class Ground:
         _, index = self.rows.query(xy)
         lateral = np.einsum("ij,ij->i", xy - self.points[index], self.n[index])
         side = np.where(lateral >= 0, 0, 1)
-        reach = self.width[index] / 2 + self.extents[index, side]
+        reach = self.edge[index, side] + self.extents[index, side]
         return index, lateral, reach
 
     def plane(self, xy):
         index, lateral, reach = self.lateral(xy)
-        return self.centre[index] + self.camber[index] * lateral, np.abs(lateral) <= reach, np.abs(lateral) - reach
+        return self.centre[index] + self.camber[index] * lateral + self.rise(index, lateral), np.abs(lateral) <= reach, np.abs(lateral) - reach
 
     def __call__(self, xy):
         plane, covered, _ = self.plane(xy)
@@ -420,22 +453,26 @@ class Ground:
         return np.where(covered, plane, self.terrain(xy) + fade * correction)
 
 
-def verge_extents(width, wall_left, wall_right):
-    return np.stack([np.maximum(wall - width / 2, VERGE_MIN) for wall in (wall_left, wall_right)], 1)
+def verge_extents(edge, wall_left, wall_right):
+    return np.maximum(np.stack([wall_left, wall_right], 1) - edge, VERGE_MIN)
 
 
-def verge(points, n, width, camber, centre, extents, ground_height):
+def verge(points, n, edge, camber, centre, extents, ground_height, free):
     fractions = np.array(VERGE_FRACTIONS)
     extension = np.array(VERGE_EXTENSION)
-    flat = width[:, None, None] / 2 + extents[:, :, None] * fractions[None, None, :]
-    beyond = width[:, None, None] / 2 + extents[:, :, None] + extension[None, None, :]
+    flat = edge[:, :, None] + extents[:, :, None] * fractions[None, None, :]
+    risen = np.isfinite(ground_height.rise.near)
+    flat[risen, 1] = np.minimum(ground_height.rise.near, edge + extents * fractions[2])[risen]
+    beyond = edge[:, :, None] + extents[:, :, None] + extension[None, None, :] * ~free[:, :, None]
     offsets = np.concatenate([flat, beyond], axis=2)
     signs = np.array([1.0, -1.0])[None, :, None]
     heights = centre[:, None, None] + signs * camber[:, None, None] * offsets
+    rows = np.arange(len(points))[:, None, None]
+    heights += ground_height.rise(np.broadcast_to(rows, offsets.shape), signs * offsets)
     for side, sign in ((0, 1), (1, -1)):
         world = points[:, None, :] + sign * n[:, None, :] * beyond[:, side, :, None]
         outer = ground_height(world.reshape(-1, 2)).reshape(len(points), len(extension))
-        heights[:, side, len(fractions) :] = outer
+        heights[:, side, len(fractions) :] = np.where(free[:, side, None], heights[:, side, len(fractions) - 1 : len(fractions)], outer)
     return offsets, heights
 
 
@@ -449,7 +486,7 @@ def ground(ground_height, points, origin_height, pit, garage_rows):
     heights = ground_height(grid) - origin_height
     _, lateral, reach = ground_height.lateral(grid)
     index = ground_height.rows.query(grid)[1]
-    on_road = np.abs(lateral) < ground_height.width[index] / 2 + RUNOFF_WIDTH + KERB_WIDTH
+    on_road = np.abs(lateral) < ground_height.edge[index, np.where(lateral >= 0, 0, 1)] + RUNOFF_WIDTH + KERB_WIDTH
     under_verge = np.abs(lateral) < reach + VERGE_EXTENSION[-1] - TERRAIN_SPACING
     heights = heights - np.where(on_road, TERRAIN_ROAD_SINK, np.where(under_verge, TERRAIN_SINK, 0))
     lane = np.array([[q["x"], -q["z"]] for q in pit["centerline"]])
@@ -576,7 +613,7 @@ def write_horizon(root, build, osm, origin_height, xs, ys):
     np.savez(build / "horizon.npz", x=local[..., 0], y=local[..., 1], z=field, u=u, v=v, hole=inside)
 
 
-def dense_centreline(points, n, width, step):
+def dense_centreline(points, n, edge, own, step):
     factor = int(round(step / AERIAL_ROW))
     count = len(points)
     t = (np.arange(factor) / factor)[:, None]
@@ -587,19 +624,43 @@ def dense_centreline(points, n, width, step):
     dense = np.concatenate(dense)
     delta = np.roll(dense, -1, 0) - np.roll(dense, 1, 0)
     tangent = delta / np.linalg.norm(delta, axis=1, keepdims=True)
-    half = np.interp(np.arange(len(dense)) / factor, np.arange(count + 1), np.append(width, width[0]) / 2)
-    return dense, np.stack([-tangent[:, 1], tangent[:, 0]], 1), half
+    return dense, np.stack([-tangent[:, 1], tangent[:, 0]], 1), dense_edges(edge, own, factor)
 
 
-def dense_kerbs(root, build, dense, normal, half, walls, length, pit_rows, surfaces):
+def measured_sides(root, names, sides, step):
+    out = np.stack(sides, 1)
+    own = np.zeros(out.shape, bool)
+    for corner in json.loads((root / "source" / "road-edges.json").read_text())["corners"]:
+        for side, name in enumerate(names):
+            if name not in corner:
+                continue
+            at, real = np.array(corner[name]).T
+            rows = np.arange(int(at[0] / step), int(np.ceil(at[-1] / step)) + 1)
+            s = rows * step
+            t = np.clip(np.minimum(s - at[0], at[-1] - s) / EDGE_BLEND, 0, 1)
+            out[rows, side] += (np.interp(s, at, real) - out[rows, side]) * t * t * (3 - 2 * t)
+            own[rows, side] = True
+    return out, own
+
+
+def measured_kerbs(root):
+    kerbs = json.loads((root / "source" / "kerbs.json").read_text())
+    return [
+        {"kind": "kerb", "side": side, "from": start, "to": end, "width": kerbs["width"], **dict(*own)}
+        for side in ("left", "right")
+        for start, end, *own in kerbs[side]
+    ]
+
+
+def dense_runoff(root, build, dense, normal, half, walls, length, pit_rows):
     factor = len(dense) // len(pit_rows)
     blocked = np.repeat(pit_rows, factor)
     step = length / len(dense)
     position = np.arange(len(dense)) / factor
     count = len(pit_rows)
     dense_walls = np.stack([np.interp(position, np.arange(count + 1), np.append(w, w[0])) for w in walls], 1)
-    spans, gravel, sealed = aerial.bake(root / "source", dense, normal, half, dense_walls, step, blocked, root / "textures" / "baked", build)
-    return spans or surfaces, gravel, sealed
+    _, gravel, sealed = aerial.bake(root / "source", dense, normal, half, dense_walls, step, blocked, root / "textures" / "baked", build)
+    return gravel, sealed
 
 
 def main():
@@ -621,11 +682,11 @@ def main():
     width = gaussian_filter1d(left + right, 2, mode="wrap")
     k = gaussian_filter1d(curvature(points, tangents), 2, mode="wrap")
     limit = 2 * np.maximum(1 / np.maximum(np.abs(k), 1e-9) - MIN_EDGE_RADIUS, 0)
-    surfaces = kerbs(k, step)
-    layout = pit_layout(surfaces, length)
+    layout = pit_layout(kerbs(k, step), length)
     zone = arc_rows(len(points), step, layout["entry"] % length, layout["exit"])
-    width[arc_rows(len(points), step, layout["wallStart"] % length, layout["wallEnd"])] = NOMINAL_WIDTH
-    limit[arc_rows(len(points), step, layout["wallStart"] % length, layout["wallEnd"])] = NOMINAL_WIDTH
+    beside_pits = arc_rows(len(points), step, layout["wallStart"] % length, layout["shiftEnd"])
+    width[beside_pits] = NOMINAL_WIDTH
+    limit[beside_pits] = NOMINAL_WIDTH
     width = gaussian_filter1d(envelope(np.minimum(width, limit), np.full(len(width), MAX_WIDENING * step)), 3, mode="wrap")
     width = np.minimum(width, limit)
     n = normals(tangents)
@@ -637,46 +698,62 @@ def main():
     reach, garage_rows, garage_front = pit_reach(osm, points, tangents, zone)
     wall_left, wall_right = walls(osm, points, tangents, width, unary_union([left_ring, right_ring]), k, STEP, reach)
     sectors = list(SECTOR_BEAMS)
-    extents = verge_extents(width, wall_left, wall_right)
+    edge, own_edge = measured_sides(root, ("left", "right"), (width / 2, width / 2), step)
+    wall_left, wall_right = measured_sides(root, ("wallLeft", "wallRight"), (wall_left, wall_right), step)[0].T
+    barrier = wall_left.copy()
+    values = {"left": wall_left, "right": wall_right, "level": centre, "width": width, "edge": edge}
+    corners, free = open_corner.opened(open_corner.loaded(root), points, values, length)
+    extents = verge_extents(edge, wall_left, wall_right)
     pit_rows = np.zeros(len(points), bool)
     pit_rows[zone] = True
     build = Path(sys.argv[2] if len(sys.argv) > 2 else "build/hill-country")
-    dense, dense_n, dense_half = dense_centreline(points, n, width, step)
-    surfaces, gravel, sealed = dense_kerbs(root, build, dense, dense_n, dense_half, (wall_left, wall_right), length, pit_rows, surfaces)
-    ground_height = Ground(Terrain(root / "source" / "dem.png", osm, GROUND_SMOOTHING), points, n, width, camber, centre, extents)
+    dense, dense_n, dense_half = dense_centreline(points, n, edge, own_edge, step)
+    gravel, sealed = dense_runoff(root, build, dense, dense_n, dense_half, (wall_left, wall_right), length, pit_rows)
+    ground_height = Ground(Terrain(root / "source" / "dem.png", osm, GROUND_SMOOTHING), points, n, edge, camber, centre, extents, open_corner.Rise(corners, len(points), step))
     track = {
         "id": "hill-country",
         "name": "Austin Circuit",
         "length": round(length, 3),
         "width": NOMINAL_WIDTH,
         "runoff": RUNOFF_WIDTH,
+        "laneClosing": LANE_CLOSING,
         "centerline": [
             {
                 "x": round(p[0], 4),
                 "y": round(h - origin_height, 4),
                 "z": round(-p[1], 4),
                 "width": round(w, 3),
+                **{side: round(e, 3) for side, e, own in zip(("left", "right"), sides, owns) if own},
                 "camber": round(c, 4),
                 "wallLeft": round(wl, 2),
                 "wallRight": round(wr, 2),
             }
-            for p, h, w, c, wl, wr in zip(points, centre, width, camber, wall_left, wall_right)
+            for p, h, w, sides, owns, c, wl, wr in zip(points, centre, width, edge, own_edge, camber, wall_left, wall_right)
         ],
-        "surfaces": surfaces,
+        "surfaces": measured_kerbs(root),
         "gravel": gravel,
         "sealed": sealed,
         "pitLane": {
-            **pit_lane(layout, zone, points, n, centre, camber, wall_left, origin_height),
+            "side": "left",
+            **{key: round(value, 3) for key, value in layout.items()},
+            "pitWall": PIT_WALL,
+            "speedLimit": 80,
+            "centerline": pit_centreline(pit_path(layout, zone, step, barrier), zone, points, n, centre, camber, origin_height),
             "garageStart": round(float(garage_rows[0]) * step, 3),
             "garageEnd": round(float(garage_rows[-1]) * step, 3),
             "garageFront": round(garage_front, 3),
             "pitWallDeck": PIT_WALL_DECK,
+            "pitWallStep": PIT_WALL_STEP,
+            "stand": PIT_STAND,
             "pitLaneSign": PIT_LANE_SIGN,
             "pitBarrier": PIT_BARRIER,
             "playerBay": PLAYER_BAY,
             "boxDistance": round(player_box(garage_rows, step, length), 3),
             "boxLateral": BOX_LATERAL,
-            "fastLane": FAST_LANE_CENTRE,
+            "fastLane": round(sum(PIT_FAST_LANE) / 2, 3),
+            "fastLaneWidth": round(PIT_FAST_LANE[1] - PIT_FAST_LANE[0], 3),
+            "exitLane": [list(row) for row in PIT_EXIT_LANE],
+            "exitLine": PIT_EXIT_LINE,
         },
         "sectors": sorted(sectors),
         "startLine": START_LINE,
@@ -685,14 +762,17 @@ def main():
             for i in range(GRID_SLOTS)
         ],
     }
+    track["openCorners"] = corners
     pit = track["pitLane"]
     for key in layout:
         pit[key] = round(pit[key] % length, 3)
-    (root / "track.json").write_text(json.dumps(track, separators=(",", ":")) + "\n")
+    written = entry_road.applied(json.loads(json.dumps(track)), root)
+    (root / "track.json").write_text(json.dumps(written, separators=(",", ":")) + "\n")
     build.mkdir(parents=True, exist_ok=True)
-    offsets, heights = verge(points, n, width, camber, centre, extents, ground_height)
+    offsets, heights = verge(points, n, edge, camber, centre, extents, ground_height, np.stack([free["left"], free["right"]], 1))
     np.savez(build / "verge.npz", offsets=offsets, heights=heights - origin_height)
-    xs, ys, field = ground(ground_height, points, origin_height, track["pitLane"], garage_rows)
+    cleared = pit_centreline(pit_middle(zone, barrier), zone, points, n, centre, camber, origin_height)
+    xs, ys, field = ground(ground_height, points, origin_height, {**track["pitLane"], "centerline": cleared}, garage_rows)
     np.savez(build / "terrain.npz", x=xs, y=ys, heights=field)
     write_horizon(root, build, osm, origin_height, xs, ys)
     layout_data = venue(osm, ground_height, points, origin_height)

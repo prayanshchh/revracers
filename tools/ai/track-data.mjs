@@ -1,5 +1,6 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { pitDeck } from "../pit-deck.mjs";
 
 const bayRows = 14;
 const garageBays = 25;
@@ -47,6 +48,32 @@ function kerbMask(track, side, count) {
   return mask;
 }
 
+function pitPath(track) {
+  const { centerline, entryRoad: road, roadStart } = track.pitLane;
+  if (!road) return centerline;
+  const step = track.length / track.centerline.length;
+  const joined = road.rows.at(-1)[6];
+  const after = centerline.findIndex((_, i) => roadStart + i * step > joined);
+  return [...road.path.map(([x, z]) => ({ x, z })), ...centerline.slice(after)];
+}
+
+function approach({ entry, entryRoad: road }, { limitStart }) {
+  if (!road) return [];
+  const [from, to] = road.approach;
+  return [limitStart, entry - from, to - entry, road.laneFrom - entry];
+}
+
+function roadEdges(centre) {
+  if (!centre.some((c) => c.left !== undefined || c.right !== undefined))
+    return [];
+  return ["left", "right"].map((side) =>
+    section(
+      `edge_${side}`,
+      centre.map((c) => c[side] ?? c.width / 2),
+    ),
+  );
+}
+
 export function writeTrackData(root, id, target) {
   const directory = path.join(root, "content/tracks", id);
   const read = (file) =>
@@ -72,6 +99,8 @@ export function writeTrackData(root, id, target) {
   const wrapped = span % track.length;
   const bays = Math.max(garageBays, Math.floor(wrapped / bayRows));
   const spacing = wrapped / bays;
+  const deck = pitDeck(pit);
+  const lane = pitPath(track);
   const body = [
     section("frame", [...frame.origin, frame.heading]),
     section("line_x", aiLine.x),
@@ -91,6 +120,7 @@ export function writeTrackData(root, id, target) {
       "centre_width",
       centre.map((c) => c.width),
     ),
+    ...roadEdges(centre),
     section(
       "kerb_left",
       aiLine.kerbLeft ?? kerbMask(kerbs, "left", centre.length),
@@ -101,11 +131,11 @@ export function writeTrackData(root, id, target) {
     ),
     section(
       "pit_x",
-      pit.centerline.map((c) => c.x),
+      lane.map((c) => c.x),
     ),
     section(
       "pit_z",
-      pit.centerline.map((c) => c.z),
+      lane.map((c) => c.z),
     ),
     section("pit", [
       frame.pit.entry,
@@ -122,6 +152,12 @@ export function writeTrackData(root, id, target) {
       spacing,
       firstFreeBay,
       frame.pit.side ?? 1,
+      deck.depth,
+      deck.start,
+      deck.end,
+      deck.ramp,
+      frame.pit.shiftEnd ?? frame.pit.wallEnd,
+      ...approach(pit, frame.pit),
     ]),
     section("garage_distances", frame.pit.garageDistances ?? []),
     section(

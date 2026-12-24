@@ -1,5 +1,6 @@
 import * as THREE from "three/webgpu";
-import { band, pads } from "./oasis-aprons.ts";
+import { pads } from "./oasis-aprons.ts";
+import { lane } from "./oasis-pit-kit.ts";
 
 const width = 4096;
 const ink = "#f3f710";
@@ -7,6 +8,7 @@ const tar = "#363a3a";
 const blue = "#02839d";
 const green = "#029d5a";
 const white = "#e9ece8";
+const rim = "#1f3a38";
 
 function letters(
   context: CanvasRenderingContext2D,
@@ -78,28 +80,42 @@ export function padMaterial(): THREE.MeshStandardMaterial {
 }
 
 export function bandMaterial(): THREE.MeshStandardMaterial {
-  const block = 1024;
-  const tall = Math.round((block * band.width) / band.block);
+  const { carpet } = lane;
+  const block = 2048;
+  const scale = block / carpet.block;
+  const tall = Math.round(scale * carpet.width);
   const canvas = document.createElement("canvas");
   canvas.width = block * 2;
   canvas.height = tall;
   const context = canvas.getContext("2d");
+  const [inner = 0, outer = 0] = carpet.lines.map((line) => line * scale);
+  const paint = tall - inner - outer;
   if (context) {
-    [blue, green].forEach((colour, k) => {
+    context.font = "700 200px Arial Rounded MT Bold, Arial, sans-serif";
+    context.textAlign = "center";
+    context.lineJoin = "round";
+    const metrics = context.measureText(carpet.text);
+    const rise =
+      metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent;
+    const size =
+      (paint * carpet.letters) /
+      (metrics.actualBoundingBoxAscent + metrics.actualBoundingBoxDescent);
+    [green, blue].forEach((colour, k) => {
       context.fillStyle = colour;
       context.fillRect(k * block, 0, block, tall);
+      context.save();
+      context.translate((k + 0.5) * block, outer + paint / 2);
+      context.scale(size, size);
+      context.lineWidth = (0.035 * scale) / size;
+      context.strokeStyle = rim;
+      context.strokeText(carpet.text, 0, rise / 2);
       context.fillStyle = white;
-      letters(
-        context,
-        band.text,
-        `700 200px Arial Rounded MT Bold, Arial, sans-serif`,
-        [k * block + block / 2, tall * 0.5],
-        [block * 0.72, tall * 0.42],
-      );
+      context.fillText(carpet.text, 0, rise / 2);
+      context.restore();
     });
     context.fillStyle = white;
-    const line = Math.round(tall * 0.05);
-    context.fillRect(0, 0, block * 2, line);
+    context.fillRect(0, 0, block * 2, outer);
+    context.fillRect(0, tall - inner, block * 2, inner);
   }
   return finish(canvas, "track oasis band paint");
 }

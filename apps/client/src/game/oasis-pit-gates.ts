@@ -188,6 +188,6 @@ export function pitGates(
     arch(kit, print, s, [edge[0] + 0.2, edge[1] - 0.4], sign);
   }
   speedZone(kit, print, pit.wallStart, pit.fastLane);
-  signal(kit, pit.wallEnd - 2, pit.pitWall + 1);
+  signal(kit, pit.wallEnd - 2, pit.pitWall + 0.3);
   return kit.out.part("pit gantries", "track oasis pit paint");
 }

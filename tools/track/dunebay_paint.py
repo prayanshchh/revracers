@@ -15,9 +15,9 @@ ACROSS = 4
 ALONG = 2
 FINE_ACROSS = 6
 FINE_ALONG = 12
-KERB_STRIP = 1.75
+KERB_STRIP = 0.25
 KERB_AHEAD = 8
-CARRY_FROM = 1.9
+CARRY_FROM = 0.4
 LINE = 0.9
 SURVEYED_WHITE = 3
 BIG = 8
@@ -201,8 +201,8 @@ def keep_kerbs(track, a, b, first, second, own):
         for step in np.arange(-KERB_AHEAD, span + KERB_AHEAD, 1 / ALONG):
             r = int(((kerb["from"] + step) % length) * ALONG) % len(a)
             beyond = sign * lateral - half[r]
-            strip = (beyond > -1) & (beyond < KERB_STRIP) & ~own[r]
-            edge = np.argmin(np.abs(beyond - CARRY_FROM))
+            strip = (beyond > -1) & (beyond < kerb["width"] + KERB_STRIP) & ~own[r]
+            edge = np.argmin(np.abs(beyond - kerb["width"] - CARRY_FROM))
             first[r, strip, :3] = a[r, strip, :3]
             first[r, strip, 1] = 0
             first[r, strip, 3] = first[r, edge, 3]

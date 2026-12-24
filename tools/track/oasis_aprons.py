@@ -5,7 +5,16 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw
-from scipy.ndimage import binary_closing, distance_transform_edt, gaussian_filter, gaussian_filter1d, map_coordinates
+from scipy.ndimage import (
+    binary_closing,
+    binary_dilation,
+    distance_transform_edt,
+    find_objects,
+    gaussian_filter,
+    gaussian_filter1d,
+    label,
+    map_coordinates,
+)
 
 import open_corner
 
@@ -94,31 +103,98 @@ def corner_rubber(track, s):
     return np.clip(np.abs(bending[index]) * 40, 0, 1), np.sign(bending[index])
 
 
-BAND = 2.4
-LINE = 0.3
-BAND_RED = (172, 36, 52)
-BAND_BLUE = (46, 84, 160)
+KERB_BACK = 2.4
 LONG_KERB = 50
+BACK_TAPER = 8
+STRIP_TAPER = 2
+FIELD_SPAN = 0.54
+UNDER_ROAD = 1
+WHITE = 200
+PAINT_NEARER = 3
+GROUNDS = ("asphalt", "cream", "turf")
 
 
-def exit_bands(track, rows, lateral, beyond, b, c):
+def inside(track, rows, start, end):
+    length = (end - start) % track["length"]
+    along = (rows - start) % track["length"]
+    return np.minimum(along, length - along)
+
+
+def beside(span, lateral, beyond, width):
+    on_side = (lateral if span["side"] == "left" else -lateral)[None] > 0
+    cover = np.clip(0.5 + (width[:, None] - beyond) / FIELD_SPAN, 0, 1)
+    return (cover * on_side * (width[:, None] > 0) * (beyond > -UNDER_ROAD) * 255).astype(np.uint8)
+
+
+def kerb_grounds(track, rows, lateral, beyond, a, c):
+    sealed = np.maximum(a.max(axis=2), c[..., 0]) > 127
     for kerb in track["surfaces"]:
         if kerb["kind"] != "kerb":
             continue
-        length = (kerb["to"] - kerb["from"]) % track["length"]
-        if length < LONG_KERB:
+        run = inside(track, rows, kerb["from"] - BACK_TAPER, kerb["to"] + BACK_TAPER) / BACK_TAPER
+        width = kerb["width"] * np.clip(run, 0, 1)
+        if (kerb["to"] - kerb["from"]) % track["length"] >= LONG_KERB:
+            width += KERB_BACK * np.clip(run - 1, 0, 1)
+        cover = beside(kerb, lateral, beyond, width)
+        a[..., 1] = np.where(sealed, a[..., 1], np.maximum(a[..., 1], cover))
+
+
+def beside_kerbs(track, rows, lateral):
+    along = np.zeros((len(rows), len(lateral)), bool)
+    for kerb in track["surfaces"]:
+        if kerb["kind"] == "kerb":
+            near = inside(track, rows, kerb["from"] - BACK_TAPER, kerb["to"] + BACK_TAPER) > 0
+            along |= near[:, None] & ((lateral > 0) == (kerb["side"] == "left"))[None]
+    return along
+
+
+def islands(cells, along, beyond, limit):
+    parts, _ = label(cells)
+    found = np.zeros_like(cells)
+    for k, box in enumerate(find_objects(parts)):
+        part = parts[box] == k + 1
+        if beyond[box][part].max() < limit and along[box][part].any():
+            found[box] |= part
+    return found
+
+
+def nearest(cells):
+    return distance_transform_edt(~cells, sampling=(0.5, CELL), return_indices=True)
+
+
+def clear_seen_kerbs(track, rows, lateral, beyond, a, b, c):
+    width = track["surfaces"][0]["width"]
+    along = beside_kerbs(track, rows, lateral)
+    paint, ground = c[..., 0], a.max(axis=2)
+    white = (paint > 127) & (b.min(axis=2) > WHITE)
+    limit = width + KERB_BACK
+    blocks = islands(white, along, beyond, limit) | islands((paint < 128) & (a[..., 1] > 127), along, beyond, limit)
+    holes = along & (beyond > 0) & (beyond < limit) & (paint < 128) & (ground < 128)
+    stale = binary_dilation(blocks | holes, iterations=2) & (blocks | (paint < 128)) & (beyond > 0)
+    behind = ~stale & (beyond > width + CELL)
+    bare = behind & (paint < 30) & ((ground > 200) | (ground < 30))
+    far, near = nearest(bare)
+    painted = nearest(behind & (paint > 200))[1]
+    row, column = np.where(far > PAINT_NEARER, painted, near)[:, stale]
+    for pixels in (a, b, paint):
+        pixels[stale] = pixels[row, column]
+
+
+def kerb_strips(track, strips, rows, lateral, beyond, a, b, c):
+    kerb = max(span["width"] for span in track["surfaces"] if span["kind"] == "kerb")
+    for strip in strips:
+        run = inside(track, rows, strip["from"], strip["to"]) / STRIP_TAPER
+        width = (kerb + strip["width"]) * np.clip(run, 0, 1)
+        cover = beside(strip, lateral, beyond, width)
+        if "ground" in strip:
+            laid = GROUNDS.index(strip["ground"])
+            c[..., 0] = np.minimum(c[..., 0], 255 - cover)
+            for k in range(3):
+                a[..., k] = np.maximum(a[..., k], cover) if k == laid else np.minimum(a[..., k], 255 - cover)
             continue
-        along = (rows - kerb["from"]) % track["length"]
-        taper = np.clip(np.minimum(along, length - along) / 8, 0, 1) * (along <= length)
-        side = 1 if kerb["side"] == "left" else -1
-        out = beyond - kerb["width"]
-        reach = BAND * taper[:, None]
-        on_side = side * lateral[None] > 0
-        red = on_side & (out >= 0) & (out < reach)
-        blue = on_side & (out >= reach) & (out < reach + LINE) & (taper[:, None] > 0)
-        b[red] = BAND_RED
-        b[blue] = BAND_BLUE
-        c[..., 0][red | blue] = 255
+        fringe = beside(strip, lateral, beyond - 2 * CELL, width)
+        b[(cover > 127) | ((fringe > 0) & (c[..., 0] < 128))] = strip["colour"]
+        c[..., 0] = np.maximum(c[..., 0], cover)
 
 
 WORLD_CELL = 0.2
@@ -176,7 +252,7 @@ def build(root):
     for start in range(0, 2 * FOLD, 1000):
         s = rows[start : start + 1000]
         x, z = world(track, s, lateral)
-        for channel, name in enumerate(("asphalt", "cream", "turf")):
+        for channel, name in enumerate(GROUNDS):
             a[start : start + len(s), :, channel] = np.clip(canvas.sample(areas[name], x, z) * 255, 0, 255)
         c[start : start + len(s), :, 0] = np.clip(canvas.sample(cover, x, z) * 255, 0, 255)
         b[start : start + len(s)] = palette[canvas.sample(painted, x, z, order=0).astype(int)]
@@ -189,9 +265,15 @@ def build(root):
         lawn = (side * lateral[None] > 0) & (across >= start[:, None]) & (across < end[:, None])
         a[..., 2][lawn] = 255
     bend, turning = corner_rubber(track, rows)
-    half = np.interp(rows, np.arange(len(track["centerline"])) * 2.0, [p["width"] / 2 for p in track["centerline"]], period=FOLD)
-    beyond = across - half[:, None]
-    exit_bands(track, rows, lateral, beyond, b, c)
+    edges = {
+        side: np.interp(rows, np.arange(len(track["centerline"])) * 2.0, [p.get(side, p["width"] / 2) for p in track["centerline"]], period=FOLD)
+        for side in ("left", "right")
+    }
+    beyond = across - np.where(lateral[None] > 0, edges["left"][:, None], edges["right"][:, None])
+    clear_seen_kerbs(track, rows, lateral, beyond, a, b, c)
+    kerb_grounds(track, rows, lateral, beyond, a, c)
+    strips = json.loads((root / "source" / "kerb-strips.json").read_text())
+    kerb_strips(track, strips, rows, lateral, beyond, a, b, c)
     outside = (np.sign(lateral)[None] == -turning[:, None]) | (bend[:, None] < 0.15)
     reach = np.where(outside, 5.5, 2.5)
     wear = np.exp(-np.maximum(beyond, 0) / reach) * (beyond > 0) * (0.35 + 0.65 * bend[:, None])

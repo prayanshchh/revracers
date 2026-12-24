@@ -24,10 +24,10 @@ def grass_rows():
     s = np.arange(0, rows, 2)
     centre = track["centerline"]
     sample = [centre[round(i / rows * len(centre)) % len(centre)] for i in s]
-    half = np.array([p["width"] * 0.5 for p in sample])
     reach = 7.75 + 0.5 * np.arange(24)
     sides = []
-    for sign, wall in [(1, "wallLeft"), (-1, "wallRight")]:
+    for sign, wall, side in [(1, "wallLeft", "left"), (-1, "wallRight", "right")]:
+        half = np.array([p.get(side, p["width"] * 0.5) for p in sample])
         lateral = np.rint((reach*sign + 60) / 120 * (columns - 1)).astype(int)
         plants = ~blocked[s[:, None], lateral]
         plants &= reach > half[:, None] + 1.65
@@ -35,7 +35,7 @@ def grass_rows():
         if sign == 1:
             distance = s / rows * track["length"]
             pit = track["pitLane"]
-            plants[(distance > pit["entry"]-5) | (distance < pit["exit"]+5)] = False
+            plants[(distance > pit.get("roadStart", pit["entry"])-5) | (distance < pit["exit"]+5)] = False
         sides.append(plants @ (1 << np.arange(reach.size)))
     return np.column_stack(sides).ravel().tolist()
 

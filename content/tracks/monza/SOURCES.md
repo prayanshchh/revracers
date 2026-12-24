@@ -36,6 +36,10 @@ Speed Dreams physics track stay aligned. The lap is 5,793 m, clockwise, with
   `source/runoff.json`, the paved and gravel outlines. The generator moves the
   centreline onto the middle of the measured edges and keeps the lap at
   5,793 m. The file's own notes describe how the two sources were registered.
+- Pit lane cross-section, painted lines and pit wall platform: measured on Esri
+  World Imagery of July 2025 and on two stills of the 2026 race broadcast, used
+  as references only and not included. The numbers are constants in
+  `tools/track/monza_pit.py`.
 - Height along the lap and land around the circuit: Regione Lombardia, DTM
   5X5 - Modello digitale del terreno (ed. 2015), CC BY 4.0, read by
   `tools/track/monza_elevation.py`. `source/elevation.json` holds the road

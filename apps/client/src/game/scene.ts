@@ -84,6 +84,8 @@ import {
   Sunlight,
 } from "./road.ts";
 import { Rumble, type RumbleWheel, type Shake } from "./rumble.ts";
+import type { EntryTrack } from "./entry-road-site.ts";
+import type { BankedTrack } from "./kerb-relief.ts";
 import { KerbRide, kerbField } from "./kerb-ride.ts";
 import type { AtmosphereState } from "./atmosphere.ts";
 import type { CameraPose } from "./buildup-shots.ts";
@@ -130,6 +132,7 @@ import {
   type TrackPoint,
 } from "./floodlights.ts";
 import type { LampSpot } from "./desert-lamps.ts";
+import { type OpenCorner, rowsToBarriers } from "./open-corner.ts";
 import { useFloodAmbient } from "./sky-ambient.ts";
 import {
   Crowd,
@@ -266,6 +269,7 @@ interface TrackData {
   grid: GridSlot[];
   centerline: TrackPoint[];
   pitLane: { entry: number; exit: number; side?: string } | null;
+  openCorners?: OpenCorner[];
 }
 
 function venueLamps(road: THREE.Object3D): Pole[] {
@@ -420,8 +424,9 @@ function circuitLights(
       oasisMasts,
       venueLamps(road),
     );
+  const centerline = rowsToBarriers(data);
   return buildFloodlights(
-    data,
+    { ...data, centerline },
     frame,
     start,
     night,
@@ -640,6 +645,7 @@ function groundOf(
       textureLimit(renderer),
       loads.radiance,
       framesOf(loads),
+      loads.track as unknown as Promise<BankedTrack & EntryTrack>,
       Promise.all([framesOf(loads), loads.track, loads.line]).then(
         ([{ list }, data, line]) =>
           roadHistory(

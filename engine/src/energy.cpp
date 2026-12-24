@@ -279,7 +279,7 @@ bool straightEnabled(CarEnergy &e, tCarElt *elt, bool driving)
         e.startLocked = false;
     double closing = fabs(elt->_speed_x) / straightCloseRate;
     return driving && !e.startLocked && room > closing && !sdRaceControlNeutralised() &&
-           !sdAiInPitLaneAt(elt->_distFromStartLine, elt->_trkPos.toMiddle) && sdDamageStraightAllowed(elt->index);
+           !sdAiInPitLaneAt(elt) && sdDamageStraightAllowed(elt->index);
 }
 
 double stepFlap(double open, bool target, double dt)

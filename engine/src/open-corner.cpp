@@ -1,7 +1,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <vector>
 
 #include <tgf.h>
@@ -38,27 +37,9 @@ std::vector<tTrackSeg *> mains;
 std::vector<Row> readRows(tTrack *track, const char *section)
 {
     std::vector<Row> rows;
-    char name[32];
-    for (int entry = 0;; entry++)
-    {
-        snprintf(name, sizeof(name), "rows %03d", entry);
-        const char *cursor = GfParmGetStr(track->params, section, name, nullptr);
-        if (!cursor)
-            return rows;
-        while (*cursor)
-        {
-            double value[5];
-            char *end = nullptr;
-            for (double &v : value)
-            {
-                v = strtod(cursor, &end);
-                if (end == cursor)
-                    return rows;
-                cursor = *end ? end + 1 : end;
-            }
-            rows.push_back({value[0], value[1], value[2], value[3], value[4]});
-        }
-    }
+    for (const auto &v : sdTrackRows(track, section, 5))
+        rows.push_back({v[0], v[1], v[2], v[3], v[4]});
+    return rows;
 }
 
 void readCorners(tTrack *track)

@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstring>
+#include <vector>
 #include <car.h>
 #include <raceman.h>
 
@@ -110,10 +111,17 @@ double sdCarStatusReplaceWing(int index);
 void sdCarStatusDriveLimit(tCarElt *car);
 void sdCarStatusPrepare(tCarElt *car);
 void sdObstaclesStep(tSituation *s);
+void sdObstacleFixed(double x, double y, double radius);
 int sdSurfaceClass(const tTrackSeg *seg);
 void sdGravelInit(tTrack *track);
 void sdKerbInit(tTrack *track);
 tTrackSeg *sdKerbSeg(tTrackSeg *seg, tdble toRight);
+tdble sdKerbRise(const tTrackSurface *surface, tdble along, tdble across, tdble width, tdble height);
+std::vector<std::vector<double>> sdTrackRows(tTrack *track, const char *section, int fields);
+void sdRoadEdgeInit(tTrack *track);
+bool sdRoadEdgeSurface(tTrkLocPos *p, bool (*gravelAt)(double distance, double lateral));
+double sdRoadEdgeRise(const tTrkLocPos *p);
+bool sdRoadEdgeAt(const tTrkLocPos &p, double *distance, double *lateral, double *room);
 void sdOpenCornerInit(tTrack *track);
 tTrackSeg *sdOpenCornerFrom(tTrackSeg *seg, tdble x, tdble y, tTrkLocPos *p, int type);
 double sdOpenCornerRise(tTrkLocPos *p);

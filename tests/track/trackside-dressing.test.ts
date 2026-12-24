@@ -62,6 +62,8 @@ import {
   type Structure,
   structureParts,
 } from "../../apps/client/src/game/venue-gantry.ts";
+import { besideEntryWall } from "../support/hill-entry.ts";
+import { openCorner, readTrack } from "../support/open-corner.ts";
 import { repoRoot } from "../support/repo.ts";
 
 interface Venue extends Dressing {
@@ -143,10 +145,12 @@ function overheads(
 
 const circuits = ["hill-country", "neon-boulevard"].map((name) => {
   const track = read(name, "track.json") as TrainingTrack;
+  const list = stations(track, null);
   return {
     name,
     track,
-    list: stations(track, null),
+    list,
+    walled: name === "hill-country" ? list.map(besideEntryWall) : list,
     plan: planOf(read(name, "dressing.json") as Partial<Venue> & Dressing),
   };
 });
@@ -184,6 +188,8 @@ function straight(length: number): Station[] {
     lx: 0,
     lz: -1,
     half: 7,
+    left: 7,
+    right: 7,
     wallLeft: 12,
     wallRight: 12,
     line: 0,
@@ -278,7 +284,7 @@ describe.each(circuits)("trackside dressing at $name", (circuit) => {
 });
 
 describe.each(circuits)("trackside objects at $name", (circuit) => {
-  const { list, track, plan } = circuit;
+  const { list, walled, track, plan } = circuit;
   const flat = () => 0;
 
   test("distance boards stand beside the asphalt, never on it or behind the wall", () => {
@@ -374,10 +380,29 @@ describe.each(circuits)("trackside objects at $name", (circuit) => {
       ...triples(posts.plate.position),
       ...triples(posts.marshals),
     ].filter(([x, , z]) => {
-      const { lateral, wall } = seen(list, x, z);
+      const { lateral, wall } = seen(walled, x, z);
       return Math.abs(lateral) < wall + 0.2;
     });
     expect(inside).toEqual([]);
+  });
+});
+
+describe("the opened corner at Austin's Turn 1", () => {
+  test("no marshal post stands on the grass in front of the real barrier", () => {
+    const corner = openCorner(readTrack("hill-country"), 1);
+    const circuit = circuits.find(({ name }) => name === "hill-country");
+    if (!circuit) throw new Error("no Austin plan");
+    const { list, track, plan } = circuit;
+    const parts = postParts(list, track.length, plan.posts, () => 0);
+    const alone = [
+      ...triples(parts.dark.position),
+      ...triples(parts.housing.position),
+      ...triples(parts.marshals),
+    ].filter(
+      ([x, , z]) => corner.inside([x, z]) && corner.toWall([x, z]) > 0.9,
+    );
+    expect(parts.marshals.length).toBeGreaterThan(30);
+    expect(alone).toEqual([]);
   });
 });
 

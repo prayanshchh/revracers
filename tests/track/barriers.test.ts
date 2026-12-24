@@ -12,11 +12,14 @@ import {
   barrierFaces,
   cageParts,
   runPath,
+  streetClimate,
   type StreetTrack,
   wallRuns,
 } from "../../apps/client/src/game/street-layout.ts";
 import {
   type Part,
+  place,
+  roadEdge,
   type Station,
   stationAt,
   stations,
@@ -35,7 +38,7 @@ const boardFiles: Record<string, string> = {
   monza: "venue.json",
 };
 const circuits = ["neon-boulevard", "dune-bay", "monza"];
-const climate = { rust: 0.3, damp: 0.5, drift: drifts.leaves };
+const leafy = { rust: 0.3, damp: 0.5, drift: drifts.leaves };
 const wallTop = 1.1;
 
 function content(id: string, file: string): unknown {
@@ -254,6 +257,7 @@ function pinchedLoops(foot: WallSpot[]): [number, number][] {
 }
 
 describe.each(circuits)("%s barriers", (id) => {
+  const climate = id === "neon-boulevard" ? streetClimate : leafy;
   const { track, list, runs, every, boards, frame } = circuit(id);
   const body = barrierBody(list, track, runs, climate, boards);
   const cage = cageParts(list, track, runs, climate.rust, boards);
@@ -267,9 +271,20 @@ describe.each(circuits)("%s barriers", (id) => {
         tight.every(([px, pz]) => Math.hypot(x - px, z - pz) > 5),
       )
       .map((at) => ({ ...fromWall(foot, at), onTrack: offTrack(at) < 0 }));
-  const offTrack = ([x, , z]: [number, number, number]) => {
-    const { s, lateral } = frame.lateralOf(x, z);
-    return Math.abs(lateral) - stationAt(list, track.length, s).half;
+  const near = 8;
+  const edges = [1, -1].map((sign) => {
+    const edge = list.map((station) => ({
+      foot: place(station, roadEdge(station, sign) * sign),
+      out: [station.lx * sign, 0, station.lz * sign],
+      drop: 0,
+    }));
+    return [...edge.slice(-near), ...edge, ...edge.slice(0, near + 1)];
+  });
+  const offTrack = (at: [number, number, number]) => {
+    const { s, lateral } = frame.lateralOf(at[0], at[2]);
+    const row = Math.round((s / track.length) * list.length);
+    const edge = edges[lateral > 0 ? 0 : 1] ?? [];
+    return fromWall(edge.slice(row, row + 2 * near + 1), at).out;
   };
 
   test("settled wall blocks stay behind the wall the car hits and reach the ground", () => {
@@ -304,8 +319,9 @@ describe.each(circuits)("%s barriers", (id) => {
   });
 
   test("dirt at the wall foot never reaches the driven surface", () => {
-    const soil = seen(named(body, "barrier soil"), 5);
-    expect(soil.filter(({ onTrack }) => onTrack)).toEqual([]);
+    const part = named(body, "barrier soil");
+    const soil = seen(part, 5);
+    expect(points(part).filter((at) => offTrack(at) < 0)).toEqual([]);
     expect(Math.max(...soil.map(({ rise }) => rise))).toBeLessThan(0.4);
   });
 

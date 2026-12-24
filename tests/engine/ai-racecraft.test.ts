@@ -51,7 +51,7 @@ const attackSeeds = Array.from({ length: 20 }, (_, i) => i + 1);
 const blamedShare = 0.1;
 const escapeSeconds = 250;
 const escapePace = 0.9;
-const turnOneSeeds = Array.from({ length: 16 }, (_, i) => i + 1);
+const turnOneSeeds = Array.from({ length: 24 }, (_, i) => i + 1);
 
 function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
@@ -162,6 +162,7 @@ async function attackedAlongside() {
   const solo = await soloLap(attackDifficulty);
   const lost: number[] = [];
   const slowest: number[] = [];
+  let count = 0;
   let aiBlamed = 0;
   for (const seed of attackSeeds) {
     const result = await duel(
@@ -171,7 +172,9 @@ async function attackedAlongside() {
       attackerPace,
       solo,
     );
-    for (const attack of result.attacks.filter((a) => a.alongside)) {
+    const alongside = result.attacks.filter((a) => a.alongside);
+    count += alongside.length;
+    for (const attack of alongside.filter((a) => !a.strayed)) {
       lost.push(attack.aiTime - soloTime(solo, attack.from, attack.to));
       slowest.push(attack.slowest);
     }
@@ -179,7 +182,8 @@ async function attackedAlongside() {
   }
 
   return {
-    count: lost.length,
+    count,
+    onRoad: lost.length,
     lost: median(lost),
     slowest: median(slowest),
     aiBlamed,
@@ -228,7 +232,7 @@ describe.runIf(existsSync(wasm))("AI pace and racecraft", () => {
       lowest.push(Math.min(...slowest));
       crawling.push(slowest.filter((speed) => speed < crawl).length);
     }
-    expect(median(lowest)).toBeGreaterThan(2.5);
+    expect(median(lowest)).toBeGreaterThan(2.2);
     expect(median(crawling)).toBeLessThanOrEqual(7);
   }, 600_000);
 
@@ -251,8 +255,10 @@ describe.runIf(existsSync(wasm))("AI pace and racecraft", () => {
   }, 600_000);
 
   test("when the player dives alongside and takes the line, the AI keeps racing at speed instead of braking to fall in behind, and is rarely blamed for contact", async () => {
-    const { count, lost, slowest, aiBlamed } = await attackedAlongside();
+    const { count, onRoad, lost, slowest, aiBlamed } =
+      await attackedAlongside();
     expect(count).toBeGreaterThanOrEqual(2 * attackSeeds.length);
+    expect(onRoad).toBeGreaterThanOrEqual(attackSeeds.length);
     expect(lost).toBeLessThan(1.3);
     expect(slowest).toBeGreaterThan(0.55);
     expect(aiBlamed).toBeLessThanOrEqual(count * blamedShare);

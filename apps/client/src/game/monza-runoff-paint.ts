@@ -1,5 +1,5 @@
-import { laneEdges } from "./desert-pitlane.ts";
 import { cornerPaint } from "./monza-corner-paint.ts";
+import { monzaPit, paintedLines } from "./monza-pit-lane.ts";
 import { type StreetTrack, wallAt } from "./street-layout.ts";
 import {
   Builder,
@@ -54,22 +54,22 @@ export const monzaRunoffAds: RunoffAd[] = [
   },
   {
     art: "parabolica bands",
-    from: 5232,
-    to: 5420,
+    from: 5230,
+    to: 5318,
     side: 1,
     near: 0.3,
-    far: 5.6,
+    far: 7.3,
     lift: 0.016,
     angle: 0,
     fitted: false,
   },
   {
     art: "parabolica badge",
-    from: 5265,
-    to: 5290,
+    from: 5237,
+    to: 5249,
     side: 1,
-    near: 1.7,
-    far: 5.1,
+    near: 2.6,
+    far: 7.1,
     lift: 0.024,
     angle: 0,
     fitted: false,
@@ -102,21 +102,28 @@ function gravelInner(track: StreetTrack, side: number) {
     );
 }
 
+const lineGap = 0.1;
+
 function runoffReach(
   list: Station[],
   track: StreetTrack,
 ): (ad: RunoffAd, s: number) => [number, number] {
-  const lane = laneEdges(list, track);
+  const { inner } = paintedLines(track);
+  const { pitWall, wallStart } = monzaPit(track);
   const pitSide = track.pitLane.side === "right" ? -1 : 1;
+  const laneSide = (s: number) =>
+    Math.min(
+      (inner(s) ?? Infinity) - lineGap,
+      s > wallStart - 1 ? pitWall - lineGap : Infinity,
+    );
   const gravel = { [1]: gravelInner(track, 1), [-1]: gravelInner(track, -1) };
   return (ad, s) => {
     const station = stationAt(list, track.length, s);
-    const edge = lane(s);
     const limits = [
       ad.far,
       wallAt(station, ad.side) - 0.5 - station.half,
       gravel[ad.side](s) - 0.3 - station.half,
-      edge && ad.side === pitSide ? edge[0] + 0.05 - station.half : Infinity,
+      ad.side === pitSide ? laneSide(s) - station.half : Infinity,
     ];
     const far = Math.min(...limits);
     return [ad.near, Math.max(ad.near, far)];
@@ -153,43 +160,4 @@ export function runoffPaint(list: Station[], track: StreetTrack): Part {
     (corner + v) / runoffArts.length,
   ]);
   return mesh.part("runoff paint", "monza runoff paint");
-}
-
-export function clearGore(
-  lines: Part,
-  list: Station[],
-  track: StreetTrack,
-): Part {
-  const lane = laneEdges(list, track);
-  const gore = monzaRunoffAds.filter((ad) => ad.fitted);
-  const from = Math.min(...gore.map((ad) => ad.from));
-  const rows = list.filter(
-    (station) => station.s >= from && station.s <= track.pitLane.wallStart + 2,
-  );
-  const { position, index } = lines;
-  const inside = (vertex: number) => {
-    const x = position[vertex * 3] ?? 0,
-      z = position[vertex * 3 + 2] ?? 0;
-    let station: Station | undefined;
-    let gap = 2;
-    for (const row of rows) {
-      const away = Math.hypot(x - row.x, z - row.z);
-      const along = Math.abs((x - row.x) * -row.lz + (z - row.z) * row.lx);
-      if (away > 25 || along >= gap) continue;
-      gap = along;
-      station = row;
-    }
-    const edge = station && lane(station.s);
-    if (!station || !edge) return false;
-    const out = Math.abs(
-      (x - station.x) * station.lx + (z - station.z) * station.lz,
-    );
-    return out > station.half + 0.4 && out < edge[0] - 0.2;
-  };
-  const kept: number[] = [];
-  for (let k = 0; k < index.length; k += 3) {
-    const face = Array.from(index.slice(k, k + 3));
-    if (!face.some(inside)) kept.push(...face);
-  }
-  return { ...lines, index: new Uint32Array(kept) };
 }

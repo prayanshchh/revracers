@@ -10,9 +10,9 @@ export interface KerbStyle {
 }
 
 export const fieldKerbs: KerbStyle = { ribbed: true, skirt: 0.45 };
-export const pavedKerbs: KerbStyle = { ribbed: true, skirt: 0.08 };
 export const streetKerbs: KerbStyle = { ribbed: false, skirt: 0 };
 export const blockKerbs: KerbStyle = { ribbed: false, skirt: 0.1 };
+export const coatedKerbs: KerbStyle = { ribbed: true, skirt: 0.1 };
 
 const kerbBlockLength = 2.5;
 export const ribPitch = kerbBlockLength / 11;
@@ -54,6 +54,7 @@ const skirtProfile: [number, number][] = [
 const skirtRough = [0, 0.001, 0.003, 0.004, 0];
 const skirtStep = 0.3;
 const skirtGrown = 0.06;
+const skirtLeast = 0.01;
 const ribPhases = [0, grooveShare, grooveShare + faceShare, 1 - faceShare];
 
 export interface KerbRow {
@@ -61,6 +62,10 @@ export interface KerbRow {
   outer: THREE.Vector3;
   taper: number;
   along: number;
+  past?: number;
+  block?: number;
+  lined?: number;
+  pattern?: number;
 }
 
 export interface KerbTrace {
@@ -74,6 +79,8 @@ export interface KerbMesh {
   normal: Float32Array;
   uv: Float32Array;
   shape: Float32Array;
+  end: Float32Array;
+  design: Float32Array;
   index: Uint32Array;
 }
 
@@ -149,8 +156,27 @@ function turnOf(rows: KerbRow[]): number {
   return turn;
 }
 
-export function kerbKindOf(rows: KerbRow[], style = fieldKerbs): KerbKind {
-  return style.ribbed && turnOf(rows) < -ribbedTurn ? ribbedKerb : flatKerb;
+export function kerbKindOf(
+  rows: KerbRow[],
+  style = fieldKerbs,
+  known: boolean | null = null,
+): KerbKind {
+  const ribbed = known ?? turnOf(rows) < -ribbedTurn;
+  return style.ribbed && ribbed ? ribbedKerb : flatKerb;
+}
+
+function rowBetween(a: KerbRow, b: KerbRow, t: number): KerbRow {
+  const mix = (p: number, q: number) => p + (q - p) * t;
+  return {
+    inner: a.inner.clone().lerp(b.inner, t),
+    outer: a.outer.clone().lerp(b.outer, t),
+    taper: mix(a.taper, b.taper),
+    along: mix(a.along, b.along),
+    past: mix(a.past ?? -1, b.past ?? -1),
+    block: mix(a.block ?? 0, b.block ?? 0),
+    lined: mix(a.lined ?? 0, b.lined ?? 0),
+    pattern: mix(a.pattern ?? 0, b.pattern ?? 0),
+  };
 }
 
 function ribRows(a: KerbRow, b: KerbRow): KerbRow[] {
@@ -163,13 +189,7 @@ function ribRows(a: KerbRow, b: KerbRow): KerbRow[] {
     for (const phase of ribPhases) {
       const s = (k + phase) * ribPitch;
       if (s <= a.along + 1e-4 || s >= b.along - 1e-4) continue;
-      const t = (s - a.along) / span;
-      out.push({
-        inner: a.inner.clone().lerp(b.inner, t),
-        outer: a.outer.clone().lerp(b.outer, t),
-        taper: a.taper + (b.taper - a.taper) * t,
-        along: s,
-      });
+      out.push(rowBetween(a, b, (s - a.along) / span));
     }
   return out;
 }
@@ -200,7 +220,8 @@ export function skirtReach(row: KerbRow, skirt: number): number {
   const wave =
     (0.8 + 0.2 * wobble(row.along * 0.55 + 3)) *
     (0.86 + 0.14 * wobble(row.along * 0.17 + 9));
-  return skirt * wave * Math.sqrt(taper);
+  const reach = skirt * wave * taper ** 1.5;
+  return reach < skirtLeast ? 0 : reach;
 }
 
 function skirtHeight(
@@ -224,15 +245,8 @@ function fineRows(rows: KerbRow[], step: number): KerbRow[] {
     const next = rows[i + 1];
     if (!next) return;
     const pieces = Math.ceil(Math.abs(next.along - row.along) / step);
-    for (let k = 1; k < pieces; k++) {
-      const t = k / pieces;
-      out.push({
-        inner: row.inner.clone().lerp(next.inner, t),
-        outer: row.outer.clone().lerp(next.outer, t),
-        taper: row.taper + (next.taper - row.taper) * t,
-        along: row.along + (next.along - row.along) * t,
-      });
-    }
+    for (let k = 1; k < pieces; k++)
+      out.push(rowBetween(row, next, k / pieces));
   });
   return out;
 }
@@ -247,6 +261,8 @@ class Strips {
   readonly position: number[] = [];
   readonly uv: number[] = [];
   readonly shape: number[] = [];
+  readonly end: number[] = [];
+  readonly design: number[] = [];
   readonly index: number[] = [];
   private readonly at = new THREE.Vector3();
 
@@ -258,6 +274,8 @@ class Strips {
     this.position.push(this.at.x, this.at.y, this.at.z);
     this.uv.push(across, row.along / (kerbBlockLength * 2));
     this.shape.push(kind, row.along);
+    this.end.push(row.past ?? -1, row.block ?? 0);
+    this.design.push(row.lined ?? 0, row.pattern ?? 0);
   }
 
   grid(first: number, rows: number, width: number, flip: boolean): void {
@@ -336,6 +354,8 @@ export function kerbStrip(
     normal: Float32Array.from(normal.array as Float32Array),
     uv: new Float32Array(strips.uv),
     shape: new Float32Array(strips.shape),
+    end: new Float32Array(strips.end),
+    design: new Float32Array(strips.design),
     index: new Uint32Array(strips.index),
   };
 }
@@ -349,6 +369,7 @@ export function kerbGeometry(mesh: KerbMesh): THREE.BufferGeometry {
   geometry.setAttribute("normal", new THREE.BufferAttribute(mesh.normal, 3));
   geometry.setAttribute("uv", new THREE.BufferAttribute(mesh.uv, 2));
   geometry.setAttribute("uv1", new THREE.BufferAttribute(mesh.shape, 2));
+  geometry.setAttribute("uv2", new THREE.BufferAttribute(mesh.end, 2));
   geometry.setIndex(new THREE.BufferAttribute(mesh.index, 1));
   geometry.computeBoundingSphere();
   geometry.userData["kerb"] = mesh.trace;

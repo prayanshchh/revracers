@@ -94,6 +94,9 @@ const sources = [
   path.join(glue, "gravel.cpp"),
   path.join(glue, "kerb.cpp"),
   path.join(glue, "open-corner.cpp"),
+  path.join(glue, "road-edge.cpp"),
+  path.join(glue, "track-rows.cpp"),
+  path.join(glue, "entry-road.cpp"),
   path.join(glue, "car-state.cpp"),
   path.join(glue, "netcar.cpp"),
   path.join(glue, "wake.cpp"),
@@ -380,6 +383,7 @@ const exported = [
   "_sdAiPlayerLaneClear",
   "_sdAiPlayerBoxTaken",
   "_sdAiPlayerSideBlocked",
+  "_sdAiPlayerGrip",
   "_sdAiPlayerPit",
   "_sdAiLine",
   "_sdAiLineCount",
@@ -493,6 +497,7 @@ const exported = [
 const trackLookup = "_Z19RtTrackGlobal2LocalP8trackSegffP9TrkLocPosi";
 const wraps = [
   `-Wl,--wrap=${trackLookup}`,
+  "-Wl,--wrap=_Z19RtTrackLocal2GlobalPK9TrkLocPosPfS2_i",
   "-Wl,--wrap=_Z14RtTrackHeightLP9TrkLocPos",
   "-Wl,--wrap=gmtime",
   "-Wl,--wrap=gmtime_r",

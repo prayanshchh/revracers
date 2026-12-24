@@ -56,7 +56,7 @@ def bounds(lap_, name):
     track = lap_.track
     if name == "ai-line.json":
         surfaces = ai_line.bridged_kerbs(track)
-        return {side: ai_line.edge(track, surfaces, side, lap_.half) for side in ("left", "right")}
+        return {side: ai_line.edge(track, surfaces, side) for side in ("left", "right")}
     return {side: lap_.half - EDGE_MARGIN + racing_line.kerb_mask(track, side, lap_.count) for side in ("left", "right")}
 
 

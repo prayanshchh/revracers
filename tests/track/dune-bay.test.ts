@@ -12,7 +12,6 @@ import { afterAll, describe, expect, test, vi } from "vitest";
 import {
   type DesertVenue,
   desertParts,
-  exitKerb,
 } from "../../apps/client/src/game/desert-layout.ts";
 import {
   bollards,
@@ -86,18 +85,6 @@ describe("dune bay circuit", () => {
       step;
     expect(right).toBeGreaterThan(span * 0.95);
     expect(left).toBe(0);
-  });
-
-  test("the pit lane runs on the right between the track edge and the garages", () => {
-    const lane = (
-      track.pitLane as unknown as { centerline: { x: number; z: number }[] }
-    ).centerline;
-    for (const p of lane.filter((_, i) => i % 5 === 0)) {
-      const { s, lateral } = lateralOf(p.x, p.z);
-      const station = frameAt(s).point;
-      expect(lateral).toBeLessThan(-station.width / 2 - 1);
-      expect(-lateral).toBeLessThan(station.wallRight);
-    }
   });
 
   function expectOutsideWalls(
@@ -225,13 +212,6 @@ describe("dune bay circuit", () => {
     expect(found).toEqual([]);
   });
 
-  test("every exit kerb named in venue.json is painted as one", () => {
-    const painted = desertParts(track, null, venue).parts.filter(
-      (part) => part.material === exitKerb,
-    );
-    expect(painted).toHaveLength(venue.exitKerbs.length);
-  });
-
   test("hospitality guests stand on both decks behind the pit railings", () => {
     const pad = venue.paddock;
     if (!pad) throw new Error("missing paddock");
@@ -263,18 +243,19 @@ describe("dune bay circuit", () => {
     expect(floating(parts, () => 0)).toEqual([]);
   });
 
-  test("the pit lane, its cushions and bollards stay off the racing surface on the right", () => {
+  test("the pit lane, its working lane and cushions stay off the racing surface on the right", () => {
     const { parts } = desertParts(track, null, venue);
     const pit = parts.filter((part) =>
-      /^(pit lane|pit cushions red|pit cushions white|pit bollards)$/.test(
+      /^(pit lane|pit lane band|pit working lane|pit cushions red|pit cushions white)$/.test(
         part.name,
       ),
     );
     expect(pit.map((part) => part.name).sort()).toEqual([
-      "pit bollards",
       "pit cushions red",
       "pit cushions white",
       "pit lane",
+      "pit lane band",
+      "pit working lane",
     ]);
     for (const part of pit) {
       expect(part.position.length, part.name).toBeGreaterThan(0);

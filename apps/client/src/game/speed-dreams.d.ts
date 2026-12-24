@@ -120,6 +120,7 @@ declare module "*/wasm/speed-dreams.js" {
     _sdAiPlayerLaneClear: () => number;
     _sdAiPlayerBoxTaken: () => number;
     _sdAiPlayerSideBlocked: () => number;
+    _sdAiPlayerGrip: () => number;
     _sdAiPlayerPit: (phase: number, serviceLeft: number) => void;
     _sdSessionAdvance(): number;
     _sdSessionSimulate(): void;

@@ -4,6 +4,7 @@
 #include <emscripten/emscripten.h>
 
 #include "sim.h"
+#include "entry-road.h"
 #include "game.h"
 
 extern "C" void __real__Z13SimAeroUpdateP4tCarP9Situation(tCar *car, tSituation *s);
@@ -121,7 +122,7 @@ double wrapAhead(double d)
 double distanceOf(const tCarElt *car)
 {
     const tTrkLocPos &p = car->_trkPos;
-    return p.seg->lgfromstart + (p.seg->type == TR_STR ? p.toStart : p.toStart * p.seg->radius);
+    return p.seg->lgfromstart + (p.seg->type == TR_STR ? p.toStart : p.toStart * p.seg->radius) + sdEntryRoadStretch(p);
 }
 
 const Sample &nth(const Trail &t, int back)

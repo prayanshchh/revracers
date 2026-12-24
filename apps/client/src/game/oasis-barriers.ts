@@ -29,6 +29,7 @@ import {
   lamps,
   type Part,
   place,
+  roadEdge,
   type Station,
   stationAt,
   up,
@@ -219,9 +220,10 @@ function besideRun(site: OasisSite, run: Run, s: number): Station {
 }
 
 function runStations(site: OasisSite, run: Run): Station[] {
-  if (run.closed) return closedRows(site.list, site.length);
   const span = wrap(run.to - run.from, site.length);
-  const rows = spanRows(site.list, site.length, run.from, span, stationGap);
+  const rows = run.closed
+    ? closedRows(site.list, site.length)
+    : spanRows(site.list, site.length, run.from, span, stationGap);
   return rows.map((station) => run.line?.at(station) ?? station);
 }
 
@@ -616,7 +618,10 @@ function bannerBox(
 }
 
 function legReach(station: Station, sign: number): number {
-  return Math.min(wallAt(station, sign) + 1.4, station.half + bridgeReach);
+  return Math.min(
+    wallAt(station, sign) + 1.4,
+    roadEdge(station, sign) + bridgeReach,
+  );
 }
 
 function bridges(site: OasisSite, steel: Builder, printed: Builder) {
@@ -754,7 +759,8 @@ function distanceBoards(site: OasisSite, builder: Builder): void {
       for (const metres of [200, 150, 100, 50]) {
         const station = stationAt(site.list, site.length, zero.s - metres);
         const lateral =
-          sign * Math.min(wallAt(station, sign) - 1.1, station.half + 4);
+          sign *
+          Math.min(wallAt(station, sign) - 1.1, roadEdge(station, sign) + 4);
         signFace(builder, station, lateral, metres, sign);
       }
     }

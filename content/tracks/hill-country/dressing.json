@@ -111,7 +111,29 @@
       "right": "bank"
     },
     {
+      "from": 5140,
+      "left": "airline",
+      "right": "bank"
+    },
+    {
       "from": 5320,
+      "left": "airline",
+      "right": "harbour"
+    },
+    {
+      "from": 5356,
+      "left": "harbour",
+      "right": "harbour",
+      "beyond": { "over": 17.4, "board": "airline" }
+    },
+    {
+      "from": 5368,
+      "left": "harbour",
+      "right": "harbour",
+      "beyond": { "over": 10.9, "board": "airline" }
+    },
+    {
+      "from": 5454,
       "left": "harbour",
       "right": "harbour"
     }
@@ -127,10 +149,10 @@
       "lockups": 8
     },
     {
-      "at": 548,
+      "at": 420,
       "board": "harbour",
       "kind": "pit",
-      "from": 9.6,
+      "from": 9.2,
       "to": 18.8
     },
     {
@@ -220,6 +242,16 @@
       "to": -50,
       "tower": 22,
       "lockups": 6
+    },
+    {
+      "at": 5412,
+      "board": "airline",
+      "kind": "lane",
+      "from": 21.2,
+      "to": 10.45,
+      "top": 6.6,
+      "banner": 2,
+      "lockups": 2
     }
   ],
   "stands": [
@@ -658,7 +690,7 @@
       "board": "distance"
     },
     {
-      "at": 5323,
+      "at": 5366,
       "side": 1,
       "metres": 0,
       "board": "markers",
@@ -693,8 +725,8 @@
       "deep": 1.2
     },
     {
-      "x": 564,
-      "z": -341,
+      "x": 582.6,
+      "z": -299.6,
       "tall": 22,
       "wide": 2.6,
       "foot": 4,
@@ -713,7 +745,7 @@
       "shelter": true
     },
     {
-      "at": 700,
+      "at": 710,
       "side": 1,
       "shelter": true
     },
@@ -819,9 +851,10 @@
       "shelter": true
     },
     {
-      "at": 5330,
+      "at": 5236,
       "side": 1,
-      "shelter": true
+      "shelter": true,
+      "wall": 12.1
     }
   ],
   "armco": [

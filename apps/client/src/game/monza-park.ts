@@ -3,18 +3,27 @@ import {
   type Part,
   type Station,
   up,
+  type TrainingTrack,
+  kerbParts,
   place,
   closedRows,
+  stationAt,
   wrap,
 } from "./training-layout.ts";
+import { type KerbRun, kerbRuns } from "./kerb-ends.ts";
 import { type MonzaKit } from "./monza-kit.ts";
 import { cornerRise, groundEdge } from "./open-corner.ts";
 import { cuttingBanks, cuttingLand } from "./monza-cutting.ts";
 
 type Band = [number, number, number];
+
+const shutBand = 0.6;
+const justBehind = 0.1;
+
 export interface Runoff {
   sealed?: Band[];
   gravel?: Band[];
+  painted?: Band[];
 }
 
 function bounds(spans: Band[], side: number) {
@@ -29,40 +38,73 @@ function bounds(spans: Band[], side: number) {
   return pairs;
 }
 
+function bandAt(
+  pairs: Map<number, [number, number]>,
+  key: number,
+): [number, number] {
+  const active = pairs.get(key);
+  if (active) return active;
+  const [near, far] = pairs.get(key + 1) ?? pairs.get(key - 1) ?? [0, 0];
+  const mid = (near + far) / 2;
+  return [mid + shutBand, mid - shutBand];
+}
+
+function groundBehind(list: Station[], track: TrainingTrack, run: KerbRun) {
+  const spans = track as Runoff;
+  const side = run.side === "left" ? 1 : -1;
+  const [stone, paved, paint] = [
+    bounds(spans.gravel ?? [], side),
+    bounds(spans.sealed ?? [], side),
+    bounds(spans.painted ?? [], side),
+  ];
+  const known = new Map<number, [number, number]>();
+  const look = (key: number): [number, number] => {
+    const at = stationAt(list, track.length, key).half + run.width + justBehind;
+    const on = (pairs: Map<number, [number, number]>) => {
+      const [near, far] = pairs.get(key) ?? [1, 0];
+      return near <= at && at <= far;
+    };
+    if (on(stone)) return [1, 0];
+    return [on(paved) ? -1 : 0, on(paint) ? 1 : 0];
+  };
+  return (s: number) => {
+    const key = Math.round(wrap(s, track.length)) % track.length;
+    const ground = known.get(key) ?? look(key);
+    known.set(key, ground);
+    return ground;
+  };
+}
+
+export function backedKerbs(list: Station[], track: TrainingTrack): Part[] {
+  const runs = kerbRuns(track);
+  return kerbParts(list, track).map((part, k) => {
+    const run = runs[k];
+    const shape = part.uvs[1];
+    if (!run || !shape) return part;
+    const ground = groundBehind(list, track, run);
+    const behind = new Float32Array(shape.length);
+    for (let v = 0; v < shape.length; v += 2)
+      behind.set(ground(shape[v + 1] ?? 0), v);
+    return { ...part, uvs: [...part.uvs, behind] };
+  });
+}
+
 export function verges({ list, track }: MonzaKit, paving: Band[]) {
   const spans: Runoff = track as Runoff;
-  const mesh = new Builder(3);
+  const mesh = new Builder(4);
   const rows = closedRows(list, track.length);
   const edge = groundEdge(track, 1.4);
   const rise = cornerRise(track.openCorners);
   for (const side of [-1, 1]) {
     const gravel = bounds(spans.gravel ?? [], side);
     const sealed = bounds(paving, side);
-    const kerbs = track.surfaces.filter(
-      (k) => k.kind === "kerb" && k.side === (side > 0 ? "left" : "right"),
-    );
+    const painted = bounds(spans.painted ?? [], side);
     const start = mesh.count;
     for (const station of rows) {
       const key = Math.round(station.s) % track.length;
-      const band = (pairs: Map<number, [number, number]>): [number, number] => {
-        const active = pairs.get(key);
-        if (active) return active;
-        const neighbor = pairs.get(key + 1) ?? pairs.get(key - 1);
-        const mid = neighbor ? (neighbor[0] + neighbor[1]) * 0.5 : 0;
-        return [mid, mid - 0.03];
-      };
-      const stone = band(gravel),
-        paved = band(sealed);
-      let apron = 0;
-      for (const k of kerbs) {
-        const run = wrap(station.s - k.from + 3, track.length);
-        const end = wrap(k.to - k.from, track.length) + 6;
-        if (run <= end)
-          apron = Math.max(
-            apron,
-            k.width * Math.min(1, run / 4, (end - run) / 4),
-          );
-      }
+      const bands = [gravel, sealed, painted].map((pairs) =>
+        bandAt(pairs, key),
+      );
       const pit = track.pitLane;
       const inside =
         side < 0 &&
@@ -74,9 +116,11 @@ export function verges({ list, track }: MonzaKit, paving: Band[]) {
         const distance = begin + t * (end - begin);
         const lift = rise(station.s, side * distance) - 0.003;
         mesh.vertex(place(station, side * distance, lift), up, [
-          [distance - station.half, inside ? -1 : apron],
-          [stone[0] - station.half, stone[1] - station.half],
-          [paved[0] - station.half, paved[1] - station.half],
+          [distance - station.half, inside ? 1 : 0],
+          ...bands.map(([near, far]): [number, number] => [
+            near - station.half,
+            far - station.half,
+          ]),
         ]);
       }
     }

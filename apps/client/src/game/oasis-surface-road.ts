@@ -17,6 +17,7 @@ import {
   closedRows,
   type Part,
   place,
+  roadEdge,
   type Station,
   up,
 } from "./training-layout.ts";
@@ -41,7 +42,7 @@ export function roadDust(site: OasisSite): Part {
       const inward = sign > 0 ? [reach, -0.05] : [-0.05, reach];
       for (const depth of inward)
         mesh.vertex(
-          place(station, sign * (station.half - depth), dustLift),
+          place(station, sign * (roadEdge(station, sign) - depth), dustLift),
           up,
           [
             [depth, station.s],

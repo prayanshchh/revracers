@@ -35,6 +35,7 @@ export interface Attack {
   alongside: boolean;
   aiTime: number;
   slowest: number;
+  strayed: boolean;
 }
 
 export interface DuelResult {
@@ -72,6 +73,7 @@ const wakeFields = 8;
 const frontIndex = 1;
 const cleanAir = 0.95;
 const boostMode = 3;
+const roadMargin = 3;
 
 function frameOf(m: Duelling): Float64Array {
   return new Float64Array(m.HEAPF64.buffer, m._sdFrame(), frameFields);
@@ -248,6 +250,7 @@ class Duel {
       alongside: false,
       aiTime: now,
       slowest: 1,
+      strayed: false,
     };
   }
 
@@ -304,8 +307,16 @@ class Duel {
     this.since = now;
   }
 
-  private watch(ai: Pose, solo: SoloLap): void {
+  private strays(me: Pose): boolean {
+    const t = this.driver.track;
+    const left = t.at(t.left, me.distance) + roadMargin;
+    const right = t.at(t.right, me.distance) - roadMargin;
+    return me.toMiddle > left || me.toMiddle < right;
+  }
+
+  private watch(me: Pose, ai: Pose, solo: SoloLap): void {
     if (!this.current) return;
+    this.current.strayed ||= this.strays(me);
     this.current.to = ai.distance;
     const usual = Math.max(1, solo.speedAt(ai.distance));
     this.current.slowest = Math.min(
@@ -319,7 +330,7 @@ class Duel {
     if (!me || !ai) throw new Error("no poses for the duel");
     const now = clockOf(this.m);
     const gap = this.driver.track.gap(me.distance, ai.distance);
-    this.watch(ai, solo);
+    this.watch(me, ai, solo);
     if (this.phase === "follow") this.follow(me, ai, gap, now);
     else if (this.phase === "dive") this.dive(gap, now);
     else if (this.phase === "take") this.take(now);
@@ -481,13 +492,13 @@ class Cut {
     if (clockOf(this.m) > openingSeconds && lined) this.phase = "cut";
   }
 
-  private cut(at: number): void {
+  private cut(at: number, gap: number): void {
     const d = this.driver;
     d.cap = Infinity;
     d.scale = d.baseScale * cutScale;
     d.wide = at > cutWide[0] && at < cutWide[1] ? cutWideBy : 0;
     if (at <= cutWide[1]) return;
-    this.phase = "after";
+    this.phase = gap > 0 ? "follow" : "after";
     this.rejoined = clockOf(this.m);
     d.scale = d.baseScale;
   }
@@ -511,7 +522,7 @@ class Cut {
     if (!me || !ai) throw new Error("no poses for the cut");
     const gap = this.driver.track.gap(me.distance, ai.distance);
     if (this.phase === "follow") this.follow(me.distance, ai, gap);
-    else if (this.phase === "cut") this.cut(me.distance);
+    else if (this.phase === "cut") this.cut(me.distance, gap);
     else this.after(ai, gap);
     for (let k = 0; k < ticksPerLook; k++) this.driver.tick();
   }

@@ -15,6 +15,7 @@ import { rigMeshes } from "../../apps/client/src/game/street-rig.ts";
 import { frontages } from "../../apps/client/src/game/street-frontages.ts";
 import { decorateHotels } from "../../apps/client/src/game/street-resorts.ts";
 import type { CityData } from "../../apps/client/src/game/street-city.ts";
+import type { Entrance } from "../../apps/client/src/game/street-entrances.ts";
 import { standSeats } from "../../apps/client/src/game/grandstand.ts";
 import {
   type StreetTrack,
@@ -64,13 +65,7 @@ const city = read("city.json") as {
   buildings: { ring: number[] }[];
   bridges: { distance: number }[];
   venue: Venue;
-  entrances: {
-    x: number;
-    z: number;
-    facing: number;
-    width: number;
-    depth: number;
-  }[];
+  entrances: Entrance[];
 };
 const plan = read("dressing.json") as {
   terraces: Terrace[];
@@ -80,6 +75,7 @@ const columnHalf = 0.7;
 const beamDepth = 1.7;
 const headroom = 6;
 const personHalf = 0.5;
+const porticoSteps = 1.5;
 const streetLift = 0.08;
 const waterLift = 0.05;
 const liftSlack = 0.005;
@@ -321,6 +317,34 @@ describe("street city around the circuit", () => {
     expect(people.length).toBeGreaterThan(city.spectators.length * 0.8);
   });
 
+  test("no monorail beam hangs far without a column under it", () => {
+    const columns: { x: number; z: number; arm: number }[] = [];
+    for (let i = 0; i + 6 <= city.monorailColumns.length; i += 6) {
+      const [x = 0, , z = 0, , , arm = 0] = city.monorailColumns.slice(i);
+      columns.push({ x, z, arm });
+    }
+    const hanging = city.monorail.map((line) => {
+      let free = 0;
+      let longest = 0;
+      for (let i = 3; i + 3 <= line.length; i += 3) {
+        const [ax = 0, , az = 0, bx = 0, , bz = 0] = line.slice(i - 3, i + 3);
+        const steps = Math.ceil(Math.hypot(bx - ax, bz - az));
+        for (let k = 1; k <= steps; k++) {
+          const x = ax + ((bx - ax) * k) / steps;
+          const z = az + ((bz - az) * k) / steps;
+          const carried = columns.some(
+            (c) => Math.hypot(c.x - x, c.z - z) < c.arm / 2 + 1,
+          );
+          free = carried ? 0 : free + Math.hypot(bx - ax, bz - az) / steps;
+          longest = Math.max(longest, free);
+        }
+      }
+      return Math.round(longest);
+    });
+    expect(Math.max(...hanging)).toBeGreaterThan(20);
+    expect(Math.max(...hanging)).toBeLessThan(70);
+  });
+
   test("no monorail column stands between the walls", () => {
     const inside: number[][] = [];
     for (let i = 0; i + 6 <= city.monorailColumns.length; i += 6) {
@@ -367,22 +391,19 @@ describe("street city around the circuit", () => {
     expect(nearest).toBeGreaterThan(0.6);
   });
 
-  test("no hotel entrance reaches over the walls", () => {
+  test("no hotel entrance or its lit paving reaches over the walls", () => {
     const inside: number[][] = [];
     for (const entrance of city.entrances) {
-      const out = [Math.cos(entrance.facing), -Math.sin(entrance.facing)];
-      for (const side of [-1, 0, 1]) {
-        const x =
-          entrance.x +
-          (out[0] ?? 0) * entrance.depth +
-          ((out[1] ?? 0) * side * entrance.width) / 2;
-        const z =
-          entrance.z +
-          (out[1] ?? 0) * entrance.depth -
-          ((out[0] ?? 0) * side * entrance.width) / 2;
-        const { lateral, wall } = nearest(x, z);
-        if (Math.abs(lateral) < wall) inside.push([x, z, lateral]);
-      }
+      const { x, z, facing, width, depth, pool, kind } = entrance;
+      const reach = pool + (kind === "portico" ? porticoSteps : 0);
+      const [ox, oz] = [Math.cos(facing), -Math.sin(facing)];
+      const half = width / 2 + reach;
+      for (let a = -half; a <= half; a += 0.5)
+        for (let b = 0; b <= depth + reach; b += 0.5) {
+          const at = [x + ox * b + oz * a, z + oz * b - ox * a] as const;
+          const { lateral, wall } = nearest(...at);
+          if (Math.abs(lateral) < wall) inside.push([...at, lateral]);
+        }
     }
     expect(city.entrances.length).toBeGreaterThan(0);
     expect(inside).toEqual([]);

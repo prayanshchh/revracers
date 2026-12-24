@@ -23,6 +23,7 @@ interface CornerTrack {
 }
 
 const standoff = 1;
+const behind = 2;
 const turnIn = 0.5;
 const overlap = 0.05;
 const sameRow = 0.1;
@@ -68,7 +69,11 @@ function openSpan({ rows }: CornerRows): [number, number] {
   return [at(open[0], 0), at(open[open.length - 1], 0)];
 }
 
-function struck(station: Station, sign: number, wall: Point[]): number {
+export function struck(
+  station: Pick<Station, "x" | "z" | "lx" | "lz">,
+  sign: number,
+  wall: Point[],
+): number {
   const ray: Point = [station.lx * sign, station.lz * sign];
   let nearest = Infinity;
   wall.slice(1).forEach((b, i) => {
@@ -85,7 +90,12 @@ function struck(station: Station, sign: number, wall: Point[]): number {
   return nearest;
 }
 
-type WallDistance = (station: Station, sign: number) => number;
+type Footing = Pick<
+  Station,
+  "s" | "x" | "z" | "lx" | "lz" | "wallLeft" | "wallRight"
+>;
+
+type WallDistance = (station: Footing, sign: number) => number;
 
 function openedWall(track: CornerTrack) {
   const corners = (track.openCorners ?? []).map((corner) => ({
@@ -93,7 +103,7 @@ function openedWall(track: CornerTrack) {
     span: openSpan(corner),
     wall: corner.wall,
   }));
-  return (station: Station, sign: number) => {
+  return (station: Footing, sign: number) => {
     for (const { sign: side, span, wall } of corners) {
       const inward = Math.min(station.s - span[0], span[1] - station.s);
       if (side === sign && inward > -sameRow)
@@ -112,12 +122,59 @@ export function barrierDistance(track: CornerTrack): WallDistance {
     Math.min(farthest, opened(station, sign)?.real ?? wallOf(station, sign));
 }
 
+export function clearOf([x, z]: Point, wall: Point[]): number {
+  let gap = Infinity;
+  wall.slice(1).forEach((b, i) => {
+    const a = wall[i] ?? b;
+    const [dx, dz] = [b[0] - a[0], b[1] - a[1]];
+    const along = ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz);
+    const t = Math.min(1, Math.max(0, along));
+    gap = Math.min(gap, Math.hypot(a[0] + dx * t - x, a[1] + dz * t - z));
+  });
+  return gap;
+}
+
+export function rowsToBarriers<
+  Row extends Pick<Footing, "x" | "z" | "wallLeft" | "wallRight">,
+>(
+  track: CornerTrack & {
+    centerline: Row[];
+    pitLane: { entry: number } | null;
+  },
+): Row[] {
+  const openCorners = (track.openCorners ?? []).filter(
+    ({ from }) => from !== track.pitLane?.entry,
+  );
+  const opened = openedWall({ length: track.length, openCorners });
+  const walls = openCorners.map(({ wall }) => wall);
+  const reach = (foot: Footing, sign: number) => {
+    const real = opened(foot, sign)?.real;
+    if (real === undefined) return wallOf(foot, sign);
+    const far = (real + 2 * behind) * sign;
+    const back: Point = [foot.x + foot.lx * far, foot.z + foot.lz * far];
+    return walls.some((wall) => clearOf(back, wall) < behind) ? Infinity : real;
+  };
+  const { centerline: rows, length } = track;
+  return rows.map((row, i) => {
+    const a = rows[wrap(i - 1, rows.length)] ?? row;
+    const b = rows[wrap(i + 1, rows.length)] ?? row;
+    const size = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    const foot = {
+      ...row,
+      s: (i * length) / rows.length,
+      lx: (b.z - a.z) / size,
+      lz: (a.x - b.x) / size,
+    };
+    return { ...row, wallLeft: reach(foot, 1), wallRight: reach(foot, -1) };
+  });
+}
+
 export function groundEdge(track: CornerTrack, beyond: number): WallDistance {
   const opened = openedWall(track);
   return (station, sign) => {
     const open = opened(station, sign);
     if (!open) return wallOf(station, sign) + beyond;
-    return open.inward > sameRow
+    return open.inward > sameRow || open.real === Infinity
       ? wallOf(station, sign) + overlap
       : open.real + beyond;
   };
@@ -222,20 +279,18 @@ export function barrierLines<Run extends { sign: number; backed: boolean }>(
   track: CornerTrack,
 ): (Run & { line?: BarrierLine })[] {
   return runs.map((run) => {
-    const corner = track.openCorners?.find(
-      (each) => !run.backed && signOf(each) === run.sign,
-    );
-    if (!corner) return run;
-    const line = lined(list, corner);
-    const lap = (station: Station) => wrap(station.s, track.length);
+    const lines = (track.openCorners ?? [])
+      .filter((each) => !run.backed && signOf(each) === run.sign)
+      .map((corner) => lined(list, corner));
+    if (!lines.length) return run;
     return {
       ...run,
       line: {
-        ...line,
-        at: (station) => ({
-          ...line.at({ ...station, s: lap(station) }),
-          s: station.s,
-        }),
+        at: (station) => {
+          const lap = { ...station, s: wrap(station.s, track.length) };
+          const moved = lines.reduce((spot, line) => line.at(spot), lap);
+          return { ...moved, s: station.s };
+        },
       },
     };
   });

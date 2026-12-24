@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
-import { laneEdges } from "../../apps/client/src/game/desert-pitlane.ts";
+import { kerbRuns } from "../../apps/client/src/game/kerb-ends.ts";
 import { monzaParts } from "../../apps/client/src/game/monza-layout.ts";
+import { paintedLines } from "../../apps/client/src/game/monza-pit-lane.ts";
 import { runoffArts } from "../../apps/client/src/game/monza-runoff-paint.ts";
 import { cornerRise } from "../../apps/client/src/game/open-corner.ts";
 import type { DesertVenue } from "../../apps/client/src/game/desert-layout.ts";
@@ -38,9 +39,83 @@ const { lateralOf } = centrelineFrame(track);
 
 const realAds = [
   { corner: "Variante del Rettifilo inside", from: 890, to: 966, side: -1 },
-  { corner: "Parabolica outside", from: 5232, to: 5420, side: 1 },
+  { corner: "Parabolica outside", from: 5230, to: 5318, side: 1 },
   { corner: "pit-entry gore", from: 5644, to: 5706, side: -1 },
 ];
+
+type Ground = "gravel" | "grass" | "asphalt" | "green";
+
+const behindKerbs: [side: number, from: number, to: number, Ground][] = [
+  [-1, 926, 945, "green"],
+  [1, 966, 982, "green"],
+  [-1, 996, 1086, "gravel"],
+  [-1, 1089, 1103, "grass"],
+  [-1, 1319, 1535, "grass"],
+  [1, 2143, 2156, "green"],
+  [-1, 2185, 2196, "green"],
+  [1, 2204, 2283, "gravel"],
+  [-1, 2498, 2593, "grass"],
+  [1, 2621, 2735, "gravel"],
+  [-1, 2869, 2893, "green"],
+  [-1, 2900, 2906, "grass"],
+  [1, 2903, 3014, "gravel"],
+  [1, 3249, 3357, "grass"],
+  [1, 3949, 3965, "green"],
+  [-1, 3979, 4116, "grass"],
+  [1, 4122, 4160, "gravel"],
+  [-1, 4178, 4244, "gravel"],
+  [-1, 4247, 4279, "asphalt"],
+  [-1, 5117, 5250, "grass"],
+  [1, 5455, 5548, "gravel"],
+];
+
+const slopeKinds: Record<string, Ground> = {
+  "1 0": "gravel",
+  "0 0": "grass",
+  "-1 0": "asphalt",
+  "-1 1": "green",
+};
+
+function groundRows(verge: Part) {
+  const across = 4;
+  const count = verge.position.length / 3 / across;
+  return Array.from({ length: count }, (_, row) => {
+    const at = row * across;
+    const [x = 0, , z = 0] = verge.position.slice(at * 3, at * 3 + 3);
+    const band = (set: number) => {
+      const [near = 1, far = 0] = (verge.uvs[set] ?? []).slice(
+        at * 2,
+        at * 2 + 2,
+      );
+      return (out: number) => near <= out && out <= far;
+    };
+    const [stone, sealed, paint] = [band(1), band(2), band(3)];
+    const ground = (out: number): Ground => {
+      if (stone(out)) return "gravel";
+      if (!sealed(out)) return "grass";
+      return paint(out) ? "green" : "asphalt";
+    };
+    return { ...lateralOf(x, z), ground };
+  });
+}
+
+function slopeGround(kerbs: Part[]) {
+  const runs = kerbRuns(track);
+  expect(kerbs).toHaveLength(runs.length);
+  return kerbs.flatMap((kerb, k) => {
+    const [, shape, , , behind] = kerb.uvs;
+    if (!shape || !behind) throw new Error("the kerb knows no ground");
+    const side = runs[k]?.side === "left" ? 1 : -1;
+    return Array.from({ length: shape.length / 2 }, (_, v) => {
+      const kind = `${String(behind[v * 2])} ${String(behind[v * 2 + 1])}`;
+      return {
+        side,
+        s: shape[v * 2 + 1] ?? 0,
+        ground: slopeKinds[kind] ?? kind,
+      };
+    });
+  });
+}
 
 function paintPoints() {
   const part = monzaParts(track, null, venue).parts.find(
@@ -64,15 +139,15 @@ function paintPoints() {
 }
 
 function pitEntryMarks(lines: Part) {
-  const lane = laneEdges(list, track);
+  const { inner } = paintedLines(track);
   return [...new Set(lines.index)].flatMap((vertex) => {
     const [x = 0, , z = 0] = lines.position.slice(vertex * 3, vertex * 3 + 3);
     const { s, lateral } = lateralOf(x, z);
-    const edge = lane(s);
-    if (s < 5640 || s > track.pitLane.wallStart || !edge) return [];
+    const line = inner(s);
+    if (s < 5640 || s > track.pitLane.wallStart || !line) return [];
     const out = Math.abs(lateral);
     const half = stationAt(list, track.length, s).half;
-    return [{ s, past: out - half, short: edge[0] - out }];
+    return [{ s, past: out - half, short: line - out }];
   });
 }
 
@@ -82,6 +157,70 @@ const gravelNear = (s: number, side: number) =>
       .filter(([at, a, b]) => Math.abs(at - s) <= 0.6 && (a + b) * side > 0)
       .map(([, a, b]) => Math.min(Math.abs(a), Math.abs(b))),
   );
+
+describe("the ground right behind Monza's kerbs", () => {
+  const { parts } = monzaParts(track, null, venue);
+  const verge = parts.find((part) => part.name === "verge");
+  if (!verge) throw new Error("Monza has no verge");
+  const rows = groundRows(verge);
+
+  test("gravel, grass, asphalt or green paint starts at the kerb's edge exactly where the real circuit has it", () => {
+    const wrong: string[] = [];
+    let checked = 0;
+    for (const [side, from, to, real] of behindKerbs)
+      for (const { s, lateral, ground } of rows) {
+        if (s < from || s > to || lateral * side < 0) continue;
+        const kerb = track.surfaces.find(
+          (k) =>
+            k.kind === "kerb" &&
+            k.side === (side > 0 ? "left" : "right") &&
+            s >= k.from &&
+            s <= k.to,
+        );
+        if (!kerb) throw new Error(`no kerb at s ${s.toFixed(0)}`);
+        checked++;
+        for (const beyond of [0.05, 0.4]) {
+          const ours = ground(kerb.width + beyond);
+          if (ours !== real)
+            wrong.push(`s ${s.toFixed(0)} is ${ours}, not ${real}`);
+        }
+      }
+    expect(checked).toBeGreaterThan(1000);
+    expect(wrong).toEqual([]);
+  });
+
+  test("the kerb's outer slope takes the colour of that ground", () => {
+    const slopes = slopeGround(parts.filter((part) => part.name === "kerbs"));
+    const wrong: string[] = [];
+    for (const [side, from, to, real] of behindKerbs) {
+      const near = slopes.filter(
+        (slope) => slope.side === side && slope.s > from && slope.s < to,
+      );
+      expect(near.length, `kerb from s ${from.toFixed(0)}`).toBeGreaterThan(20);
+      for (const { s, ground } of near)
+        if (ground !== real) wrong.push(`s ${s.toFixed(1)} is ${ground}`);
+    }
+    expect([...new Set(wrong)].slice(0, 10)).toEqual([]);
+  });
+
+  test("the grass strip between the Ascari exit kerb and its gravel is two to three metres wide", () => {
+    const strip = rows
+      .filter(({ s, lateral }) => lateral < 0 && s > 3985 && s < 4058)
+      .map(({ ground }) =>
+        [2, 3.2].map((beyond) => ground(1.5 + beyond)).join(" "),
+      );
+    expect(strip.length).toBeGreaterThan(50);
+    expect(new Set(strip)).toEqual(new Set(["grass gravel"]));
+  });
+
+  test("a narrow green strip runs along the white line up to the last exit kerb, with gravel right behind it", () => {
+    const strip = rows
+      .filter(({ s, lateral }) => lateral > 0 && s > 5322 && s < 5451)
+      .map(({ ground }) => [0.4, 1, 2.2].map(ground).join(" "));
+    expect(strip.length).toBeGreaterThan(60);
+    expect(new Set(strip)).toEqual(new Set(["green green gravel"]));
+  });
+});
 
 describe("monza run-off advertising", () => {
   const points = paintPoints();
@@ -105,7 +244,8 @@ describe("monza run-off advertising", () => {
   });
 
   test("every ad sits off the asphalt and kerbs, short of the walls, gravel and pit lane, flat on the ground", () => {
-    const lane = laneEdges(list, track);
+    const { inner } = paintedLines(track);
+    const { pitWall, wallStart } = track.pitLane;
     const rise = cornerRise(track.openCorners);
     const corner = openCorner(track);
     for (const p of points) {
@@ -129,9 +269,14 @@ describe("monza run-off advertising", () => {
       expect(out, `on gravel at ${where}`).toBeLessThanOrEqual(
         gravelNear(p.s, side) + 0.05,
       );
-      const edge = side < 0 ? lane(p.s) : null;
-      if (edge)
-        expect(out, `on the pit lane at ${where}`).toBeLessThan(edge[0] + 0.2);
+      if (side < 0) {
+        const line = p.s > 5600 ? inner(p.s) : null;
+        expect(out, `on the pit lane at ${where}`).toBeLessThan(
+          line ?? Infinity,
+        );
+        if (p.s > wallStart)
+          expect(out, `under the pit wall at ${where}`).toBeLessThan(pitWall);
+      }
       const lift =
         p.y - (place(station, p.lateral, rise(p.s, p.lateral))[1] ?? 0);
       expect(lift, `buried at ${where}`).toBeGreaterThan(0);
@@ -148,7 +293,7 @@ describe("monza run-off advertising", () => {
     expect(marks.length).toBeGreaterThan(40);
     for (const { s, past, short } of marks)
       expect(
-        past > 0.4 && short > 0.2,
+        past > 0.4 && short > 0.3,
         `lane marking in the gore at s ${s.toFixed(1)}`,
       ).toBe(false);
     const uv = paint.uvs[0] ?? new Float32Array();

@@ -6,7 +6,8 @@ import numpy as np
 from scipy import sparse
 from scipy.optimize import lsq_linear
 
-from racing_line import DOWNFORCE_FACTOR, DOWNFORCE_PER_AERO, GRIP_FACTOR, frame, load, profile, rounded
+from kerb_spans import beside_road, kerb_widths
+from racing_line import DOWNFORCE_FACTOR, DOWNFORCE_PER_AERO, GRIP_FACTOR, frame, load, profile, road_edge, rounded
 
 EDGE_MARGIN = 1.15
 KERB_USE = 0.8
@@ -23,7 +24,7 @@ WALL_CLEARANCE = 1.8
 
 
 def bridged_kerbs(track):
-    kerbs = [s for s in track["surfaces"] if s["kind"] == "kerb"]
+    kerbs = beside_road(track)
     bridges = []
     for side in ("left", "right"):
         runs = sorted((s for s in kerbs if s["side"] == side), key=lambda s: s["from"])
@@ -32,21 +33,6 @@ def bridged_kerbs(track):
                 width = min(a["width"], b["width"], track["runoff"])
                 bridges.append({"kind": "kerb", "side": side, "from": a["to"], "to": b["from"], "width": width})
     return kerbs + bridges
-
-
-def kerb_use(track, surfaces, side, count):
-    step = track["length"] / count
-    distance = np.arange(count) * step
-    mask = np.zeros(count)
-    for s in surfaces:
-        if s["side"] != side:
-            continue
-        if s["from"] <= s["to"]:
-            inside = (distance >= s["from"]) & (distance <= s["to"])
-        else:
-            inside = (distance >= s["from"]) | (distance <= s["to"])
-        mask[inside] = s["width"]
-    return mask * KERB_USE
 
 
 def menger(a, b, c):
@@ -124,16 +110,40 @@ def speeds(p, left, height, camber, offset):
     return speed
 
 
-def edge(track, surfaces, side, half):
+def lane_edge(track, side):
+    line = road_edge(track, side)
+    if "laneClosing" not in track:
+        return line
+    points = track["centerline"]
+    reach = track["laneClosing"] * track["length"] / len(points)
+    for _ in range(2):
+        for i in reversed(range(len(points))):
+            if side in points[i]:
+                line[i] = min(line[i], line[(i + 1) % len(points)] + reach)
+    return line
+
+
+def edge(track, surfaces, side):
+    half = lane_edge(track, side)
     wall = np.array([c["wall" + side.capitalize()] for c in track["centerline"]])
-    return np.minimum(half - EDGE_MARGIN + kerb_use(track, surfaces, side, len(half)), wall - WALL_CLEARANCE)
+    return np.minimum(half - EDGE_MARGIN + KERB_USE * kerb_widths(track, surfaces, side, len(half)), wall - WALL_CLEARANCE)
+
+
+def trim(track, line):
+    surfaces = bridged_kerbs(track)
+    for side in ("left", "right"):
+        name = "kerb" + side.capitalize()
+        painted = road_edge(track, side)
+        room = (edge(track, surfaces, side) - painted + EDGE_MARGIN) / KERB_USE
+        line[name] = rounded(np.where(lane_edge(track, side) < painted, np.minimum(line[name], room), line[name]), 3)
+    return line
 
 
 def build(track):
-    p, y, half, camber, left = frame(track)
+    p, y, camber, left = frame(track)
     surfaces = bridged_kerbs(track)
-    high = edge(track, surfaces, "left", half)
-    low = -edge(track, surfaces, "right", half)
+    high = edge(track, surfaces, "left")
+    low = -edge(track, surfaces, "right")
     offset = settle(p, left, np.zeros(len(p)), np.zeros(len(p)), low, high)
     for _ in range(TIME_PASSES):
         offset = settle(p, left, offset, TIME_WEIGHT / speeds(p, left, y, camber, offset), low, high)
@@ -143,15 +153,18 @@ def build(track):
         "x": rounded(line[:, 0], 3),
         "y": rounded(y + offset * camber, 3),
         "z": rounded(line[:, 1], 3),
-        "kerbLeft": rounded((high - half + EDGE_MARGIN) / KERB_USE, 3),
-        "kerbRight": rounded((-low - half + EDGE_MARGIN) / KERB_USE, 3),
+        "kerbLeft": rounded((high - road_edge(track, "left") + EDGE_MARGIN) / KERB_USE, 3),
+        "kerbRight": rounded((-low - road_edge(track, "right") + EDGE_MARGIN) / KERB_USE, 3),
     }
 
 
 def main():
-    directory = Path(sys.argv[1] if len(sys.argv) > 1 else "content/tracks/hill-country")
-    out = Path(sys.argv[2]) if len(sys.argv) > 2 else directory
-    (out / "ai-line.json").write_text(json.dumps(build(load(directory)), separators=(",", ":")) + "\n")
+    options = [a for a in sys.argv[1:] if a != "--trim"]
+    directory = Path(options[0] if options else "content/tracks/hill-country")
+    target = Path(options[1] if len(options) > 1 else directory) / "ai-line.json"
+    track = load(directory)
+    line = trim(track, json.loads((directory / target.name).read_text())) if "--trim" in sys.argv else build(track)
+    target.write_text(json.dumps(line, separators=(",", ":")) + "\n")
 
 
 if __name__ == "__main__":

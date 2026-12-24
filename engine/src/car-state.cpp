@@ -8,6 +8,7 @@
 #include <raceman.h>
 #include <track.h>
 
+#include "entry-road.h"
 #include "game.h"
 #include "sim.h"
 
@@ -52,6 +53,8 @@ void indexTrack()
             for (tTrackSeg *edge = seg->side[side]; edge; edge = edge->side[side])
                 addSegment(edge);
     }
+    for (tTrackSeg *seg : sdEntryRoadSegments())
+        addSegment(seg);
 }
 
 int32_t segmentId(const tTrackSeg *seg)

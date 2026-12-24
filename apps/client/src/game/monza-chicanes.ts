@@ -4,30 +4,14 @@ import {
   white,
   scarlet,
   charcoal,
-  black,
   sign,
   print,
 } from "./monza-kit.ts";
 import type { Runoff } from "./monza-park.ts";
 import { type Station } from "./training-layout.ts";
 
-const ochre = { colour: [0.94, 0.52, 0.018], glow: 0.04 };
+const stripTurns = [1, 2, 4, 5];
 const orange = { colour: [0.92, 0.115, 0.004], glow: 0.08 };
-
-function deterrents(kit: MonzaKit, s: number, side: number) {
-  const row = kit.at(s);
-  const gap = (side === 1 ? row.wallLeft : row.wallRight) - row.half;
-  const span = Math.min(4.8, gap - 2.8);
-  if (span < 1.4) return;
-  const f = kit.frame(s);
-  const outer = row.half + 2.1;
-  for (let j = 0; j < 12; j++) {
-    const z = -side * (outer + (span * (j + 0.5)) / 12);
-    const h = Math.min(1, (j + 1) / 2, (12 - j) / 2) * 0.096;
-    f.bar(0, h / 2 - 0.007, z, 0.76, h, span / 12, j % 2 ? ochre : black);
-  }
-  f.bar(0, 0.041, -side * (outer - 0.14), 1.82, 0.097, 0.21, orange);
-}
 
 function apexStrip(kit: MonzaKit, turn: { distance: number; side: string }) {
   const kerb = kit.track.surfaces.find(
@@ -184,13 +168,5 @@ export function chicanes(
   const turns = kit.track.turns ?? [];
   const first = turns.find((t) => t.number === 1);
   if (first) rettifilo(kit, first.distance, paving);
-  for (const t of turns) {
-    if (![1, 2, 4, 5, 8, 10].includes(t.number)) continue;
-    if (t.number < 3) {
-      apexStrip(kit, t);
-      continue;
-    }
-    const side = t.side === "left" ? 1 : -1;
-    for (const delta of [-4, 0, 4]) deterrents(kit, t.distance + delta, side);
-  }
+  for (const t of turns) if (stripTurns.includes(t.number)) apexStrip(kit, t);
 }

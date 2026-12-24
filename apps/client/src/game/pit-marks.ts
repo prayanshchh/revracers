@@ -1,5 +1,6 @@
+import { laneSpan } from "./pit-lane-paint.ts";
 import { type PitLayout, type TeamBox, tiles } from "./pit-layout.ts";
-import { type Station, wrap } from "./training-layout.ts";
+import type { Station } from "./training-layout.ts";
 
 interface Field {
   from: number;
@@ -7,25 +8,25 @@ interface Field {
   side: 1 | -1;
   tile: number;
   reach: number;
-  plate?: { lateral: number; width: number };
+  plate?: { lateral: number; width: number; turn: number };
 }
 
 export const fields: Field[] = [
   { from: 276, to: 432, side: -1, tile: tiles.fabulous, reach: 18.4 },
   {
-    from: 2079.3,
-    to: 2096.7,
+    from: 2109.8,
+    to: 2122.2,
     side: -1,
     tile: tiles.badge,
     reach: 21.8,
-    plate: { lateral: -14.5, width: 13.4 },
+    plate: { lateral: -21.5, width: 18.5, turn: 0.32 },
   },
 ];
 
 export function runoffArt(g: PitLayout) {
   for (const { from, to, side, tile, reach, plate } of fields) {
     if (plate) {
-      g.plate(tile, from, to, plate.lateral, plate.width);
+      g.plate(tile, from, to, plate);
       continue;
     }
     const kerbs = g.track.surfaces.filter(
@@ -52,17 +53,18 @@ export function runoffArt(g: PitLayout) {
 export function boxPaint(g: PitLayout, { s, spacing }: TeamBox) {
   const { boxLateral, garageFront } = g.lane;
   if (g.vegas) {
+    const { outer, band } = laneSpan(g.lane);
     g.band(tiles.box, s - 4.8, s + 4.8, boxLateral - 2.3, boxLateral + 2.3);
     g.band(
       tiles.chevron,
       s - spacing,
       s - spacing + 0.105,
-      18.45,
+      band + 0.2,
       garageFront - 0.3,
     );
     for (let i = -1; i < 1; i++) {
       const start = s + spacing * i;
-      g.band(tiles.strip, start + 0.04, start + spacing - 0.04, 17.15, 18.25);
+      g.band(tiles.strip, start + 0.04, start + spacing - 0.04, outer, band);
     }
   }
   for (const side of [-1, 1]) {
@@ -73,72 +75,20 @@ export function boxPaint(g: PitLayout, { s, spacing }: TeamBox) {
   g.band(tiles.arrow, s - 10, s - 7.7, boxLateral - 0.68, boxLateral + 0.68);
 }
 
-function vegasEntry(g: PitLayout) {
-  const { entry, wallStart, pitWall, wallEnd, garageStart, garageFront } =
-    g.lane;
-  const span = wallStart - entry;
-  const edge = (at: Station) => at.half + 0.08;
-  const limit = (at: Station, t: number) =>
-    at.half + 0.1 + (pitWall - at.half - 0.2) * t;
-  g.band(tiles.merge, entry, entry + span, edge, limit);
-  g.band(
-    tiles.chevron,
-    wallStart,
-    wallStart + 0.43,
-    pitWall + 0.6,
-    garageFront - 0.25,
-  );
-  g.band(
-    tiles.chevron,
-    wallEnd - 0.43,
-    wallEnd,
-    pitWall + 0.6,
-    garageFront - 0.25,
-  );
-  g.band(tiles.limit, wallStart + 4, wallStart + 8, 13.6, 16.4);
-  g.band(tiles.arrow, garageStart + 3, garageStart + 8, 14.1, 15.9);
-  if (g.lane.rejoin) {
-    const from = wallEnd + 18;
-    const guide = (at: Station) => {
-      const t = Math.min(1, (at.s - from) / 45);
-      return at.half - 3.95 * t * t * (3 - 2 * t);
-    };
-    g.band(tiles.chevron, from, g.lane.rejoin, guide, (at) => guide(at) + 0.16);
-  }
-  const finish = wallEnd + g.track.length;
-  for (let start = wallStart + 1; start < finish - 3; start += 8) {
-    g.band(tiles.chevron, start, start + 2.8, 12.85, 12.96);
-  }
-}
-
-function vegasExit(g: PitLayout) {
-  const { wallEnd, exit, pitWall } = g.lane;
-  const end = wallEnd + wrap(exit - wallEnd, g.track.length);
-  const edge = (at: Station) => at.half + 0.06;
-  const taper = (at: Station, t: number) =>
-    at.half + 0.09 + (pitWall - at.half - 0.18) * (1 - t);
-  g.band(tiles.merge, wallEnd, end, edge, taper, true);
-  for (let i = 0; i < 6; i++) {
-    const t = i / 6;
-    const s = wallEnd + (end - wallEnd) * t;
-    const lateral = (at: Station) =>
-      at.half + (pitWall - at.half) * (1 - t) + 0.15;
-    g.band(tiles.chevron, s, s + 3, lateral, (a) => lateral(a) + 0.15);
-  }
-}
-
 export function pitApproach(g: PitLayout) {
-  const { entry, wallEnd, wallStart, pitWall, fastLane } = g.lane;
+  const { entry, wallEnd, wallStart, pitWall, fastLane, garageStart } = g.lane;
+  const lane = (tile: number, from: number, long: number, half: number) => {
+    g.band(tile, from, from + long, fastLane - half, fastLane + half);
+  };
   if (g.vegas) {
-    vegasEntry(g);
-    vegasExit(g);
-  } else {
+    lane(tiles.limit, garageStart + 12, 4, 1.4);
+    lane(tiles.arrow, garageStart + 20, 5, 0.9);
+  } else if (!g.lane.entryRoad) {
     g.band(tiles.arrow, wallStart - 21, wallStart - 16, 12, 14);
     g.band(tiles.chevron, wallStart, wallStart + 0.34, pitWall + 0.48, 17.9);
-    g.band(tiles.chevron, wallEnd - 0.34, wallEnd, pitWall + 0.48, 17.9);
   }
-  for (const s of [wallEnd - 32, wallEnd - 24])
-    g.band(tiles.arrow, s, s + 4, fastLane - 0.8, fastLane + 0.8);
+  for (const s of [wallEnd - 32, wallEnd - 24]) lane(tiles.arrow, s, 4, 0.8);
+  if (g.lane.entryRoad) return;
   const before = g.at(entry - 9);
   g.band(
     tiles.arrow,

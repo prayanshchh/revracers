@@ -1,14 +1,17 @@
 import { planWeekend } from "../../apps/client/src/game/weekend.ts";
 import { sessionKind, startField, type Weekend } from "./race-weekend.ts";
 import { frameOf, type Stewarded } from "./stewards.ts";
-import {
-  carField,
-  carStride,
-} from "../../apps/client/src/game/frame-layout.ts";
+import { carStride } from "../../apps/client/src/game/frame-layout.ts";
 
 export interface Rammer extends Weekend, Stewarded {
   _sdCars: (out: number) => void;
   _sdInputSteerDirect: (on: number) => void;
+  _sdCarPlace: (
+    index: number,
+    distance: number,
+    lateral: number,
+    speed: number,
+  ) => void;
 }
 
 const steerGain = 0.5;
@@ -44,18 +47,20 @@ export function chase(m: Rammer, until: number, stopWithin = 0): number {
   return closest;
 }
 
-const standOff = 7.5;
-const stalkGain = 0.5;
-const strikeAfter = 3;
-const rivalBrakingAbove = 30;
-const rivalBrakeOn = 0.1;
-const closingSpeed = 2;
-const closingDecel = 8;
-const dockedGap = 6;
-const pushWithin = 5.8;
+const launchFor = 3;
+const launchThrottle = 0.3;
+const approachFor = 1.2;
+const strike = {
+  distance: 2237,
+  lane: -3.8,
+  left: 0.8,
+  gap: 7,
+  speed: 63,
+  faster: 10.5,
+};
 const alignWithin = 6.1;
-const pushFor = 2.5;
-const aimLeft = 0.5;
+const pushFor = 1.5;
+const aimLeft = 0.8;
 const aimBehind = 1.5;
 const spunSlip = 0.5;
 const slipWindow = 20;
@@ -67,13 +72,11 @@ interface Pose {
   y: number;
   hx: number;
   hy: number;
-  speed: number;
-  brake: number;
 }
 
 interface Punt {
-  phase: "stalk" | "close" | "push" | "done";
-  pushFrom: number;
+  phase: "launch" | "approach" | "push" | "done";
+  since: number;
   closest: number;
   trail: [number, number][];
 }
@@ -87,8 +90,6 @@ function rivalPose(rival: Float64Array): Pose {
     y: rival[carStride + 13] ?? 0,
     hx: fx / norm,
     hy: fy / norm,
-    speed: Math.abs(rival[carStride + carField.speed] ?? 0),
-    brake: rival[carStride + carField.brake] ?? 0,
   };
 }
 
@@ -101,31 +102,24 @@ function slipOf(trail: [number, number][], pose: Pose) {
   return Math.atan2(-dx * pose.hy + dy * pose.hx, dx * pose.hx + dy * pose.hy);
 }
 
-function strikes(run: Punt, time: number, rival: Pose) {
-  const braking = rival.speed > rivalBrakingAbove && rival.brake > rivalBrakeOn;
-  return run.phase === "stalk" && time > strikeAfter && braking;
+function lineUp(m: Rammer, run: Punt, before: number) {
+  const { distance, lane, left, gap, speed, faster } = strike;
+  const chasing = speed + faster;
+  m._sdCarPlace(1, distance - speed * before, lane, speed);
+  m._sdCarPlace(0, distance - gap - chasing * before, lane + left, chasing);
+  m._sdStep(1);
+  run.since = frameOf(m)[0] ?? 0;
 }
 
-function advance(
-  run: Punt,
-  time: number,
-  gap: number,
-  slip: number,
-  rival: Pose,
-) {
-  if (strikes(run, time, rival)) run.phase = "close";
-  if (run.phase !== "stalk" && Math.abs(slip) > spunSlip) run.phase = "done";
-  if (run.phase === "close" && gap < pushWithin) {
+function prepare(m: Rammer, run: Punt) {
+  const time = frameOf(m)[0] ?? 0;
+  if (run.phase === "launch" && time > launchFor) {
+    lineUp(m, run, approachFor);
+    run.phase = "approach";
+  } else if (run.phase === "approach" && time > run.since + approachFor) {
+    lineUp(m, run, 0);
     run.phase = "push";
-    run.pushFrom = time;
   }
-  if (run.phase === "push" && time > run.pushFrom + pushFor) run.phase = "done";
-}
-
-function pedals(speed: number, want: number) {
-  const throttle = Math.max(0, Math.min(1, want - speed));
-  const brake = speed < rolling ? 0 : Math.max(0, Math.min(1, speed - want));
-  return [throttle, brake] as const;
 }
 
 function aimAtTail(frame: Float64Array, rival: Pose, heading: number) {
@@ -136,18 +130,13 @@ function aimAtTail(frame: Float64Array, rival: Pose, heading: number) {
 }
 
 function controls(run: Punt, frame: Float64Array, rival: Pose, gap: number) {
+  if (run.phase === "launch") return [0, launchThrottle, 0] as const;
   const speed = Math.abs(frame[speedIndex] ?? 0);
-  const heading = Math.atan2(frame[2] ?? 0, frame[1] ?? 1);
   if (run.phase === "done") return [0, 0, speed > rolling ? 1 : 0] as const;
+  const heading = Math.atan2(frame[2] ?? 0, frame[1] ?? 1);
+  const align = damped(frame, Math.atan2(rival.hy, rival.hx) - heading);
   const aim = aimAtTail(frame, rival, heading);
-  if (run.phase === "push") {
-    const align = damped(frame, Math.atan2(rival.hy, rival.hx) - heading);
-    return [gap < alignWithin ? align : aim, 1, 0] as const;
-  }
-  const dock =
-    closingSpeed + Math.sqrt(2 * closingDecel * Math.max(0, gap - dockedGap));
-  const want = run.phase === "stalk" ? stalkGain * (gap - standOff) : dock;
-  return [aim, ...pedals(speed, rival.speed + want)] as const;
+  return [gap < alignWithin ? align : aim, 1, 0] as const;
 }
 
 function puntStep(run: Punt, frame: Float64Array, cars: Float64Array) {
@@ -156,22 +145,26 @@ function puntStep(run: Punt, frame: Float64Array, cars: Float64Array) {
     rival.x - (frame[13] ?? 0),
     rival.y - (frame[14] ?? 0),
   );
-  run.closest = Math.min(run.closest, gap);
-  run.trail.push([rival.x, rival.y]);
-  if (run.trail.length > slipWindow + 1) run.trail.shift();
-  advance(run, frame[0] ?? 0, gap, slipOf(run.trail, rival), rival);
+  if (run.phase === "push") {
+    run.closest = Math.min(run.closest, gap);
+    run.trail.push([rival.x, rival.y]);
+    if (run.trail.length > slipWindow + 1) run.trail.shift();
+    const spun = Math.abs(slipOf(run.trail, rival)) > spunSlip;
+    if (spun || (frame[0] ?? 0) > run.since + pushFor) run.phase = "done";
+  }
   return controls(run, frame, rival, gap);
 }
 
 export function punt(m: Rammer, until: number): number {
   const cars = m._malloc(2 * carStride * 8);
   const run: Punt = {
-    phase: "stalk",
-    pushFrom: 0,
+    phase: "launch",
+    since: 0,
     closest: Infinity,
     trail: [],
   };
   while ((frameOf(m)[0] ?? 0) < until) {
+    prepare(m, run);
     m._sdCars(cars);
     const rival = new Float64Array(m.HEAPF64.buffer, cars, 2 * carStride);
     const [steer, throttle, brake] = puntStep(run, frameOf(m), rival);

@@ -97,6 +97,10 @@ def rowed(corner, xy, normal, values, step, path):
     seams = [path.meeting(xy[i], sign * normal[i]) for i in rows]
     seam = np.array([reach for reach, _ in seams])
     opened = seam < barrier
+    for end, outward in ((0, -1), (-1, 1)) if corner.get("overlap") else ():
+        edge = np.flatnonzero(opened)[end]
+        if not np.isfinite(barrier[edge]):
+            opened[edge + outward] = True
     if not np.isfinite(np.minimum(seam, barrier)).all():
         raise ValueError("a row reaches neither the barrier nor the other side of the corner")
     inside = np.flatnonzero(opened)
@@ -109,6 +113,9 @@ def rowed(corner, xy, normal, values, step, path):
 def described(corner, xy, values, step, rows, line, opened, seam, others):
     count = len(xy)
     level = values["level"]
+    side = corner["side"]
+    drawn = values["edge"][:, 0 if side == "left" else 1] if "edge" in values else values.get(f"{side}Edge", values["width"] / 2)
+    beside = drawn + KERB
     inside = np.flatnonzero(opened)
     first, last = inside[0] - LEVEL_ROWS, inside[-1] + LEVEL_ROWS
     paired = np.flatnonzero([other is not None for other in others])
@@ -116,18 +123,21 @@ def described(corner, xy, values, step, rows, line, opened, seam, others):
     for k, (i, reach, other) in enumerate(zip(rows, seam, others)):
         beyond = max(first - k, k - last, 0)
         fade = 1.0 - beyond / np.ceil(FADE / step)
-        near = values["width"][i] / 2 + KERB
+        near = beside[i]
         if fade < 0 or reach <= near:
             continue
         other = others[paired[np.argmin(np.abs(paired - k))]] if other is None else other
         across = np.interp(other % count, np.arange(count + 1), np.append(level, level[0]))
+        room = reach - np.array([near, np.interp(other % count, np.arange(count + 1), np.append(beside, beside[0]))])
+        room = np.maximum(room, INSET)
+        share = room[0] / room.sum() if "edge" in values else 0.5
         out.append(
             [
                 round(float(i * step), 3),
                 round(float(near), 3),
                 round(reach, 3),
                 round(float(other * step), 3),
-                round(float((across - level[i]) / 2 * fade), 4),
+                round(float((across - level[i]) * share * fade), 4),
                 int(opened[k]),
             ]
         )
@@ -150,6 +160,22 @@ def opened(corners, xy, values, length):
         free[corner["side"]][rows] = wide
         done.append(described(corner, xy, values, step, rows, line, wide, seam, others))
     return done, free
+
+
+class Rise:
+    def __init__(self, corners, count, step):
+        self.near = np.full((count, 2), np.inf)
+        self.slope = np.zeros((count, 2))
+        for corner in corners:
+            side = 0 if corner["side"] == "left" else 1
+            for s, near, seam, _, rise, _ in corner["rows"]:
+                row = int(round(s / step)) % count
+                self.near[row, side] = near
+                self.slope[row, side] = rise / (seam - near)
+
+    def __call__(self, rows, lateral):
+        side = np.where(lateral >= 0, 0, 1)
+        return self.slope[rows, side] * np.maximum(np.abs(lateral) - self.near[rows, side], 0)
 
 
 def wall_free(track, sign):

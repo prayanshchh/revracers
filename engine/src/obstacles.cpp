@@ -20,6 +20,7 @@ struct Outline
 };
 
 std::vector<Post> posts;
+std::vector<Post> fixedPosts;
 const double skin = 0.02;
 const double hardestStop = 0.25;
 const double furthestShift = 0.05;
@@ -98,17 +99,29 @@ void block(tCar *car, const Outline &box, const Post &post)
 
 void sdObstaclesStep(tSituation *s)
 {
-    if (posts.empty())
+    if (posts.empty() && fixedPosts.empty())
         return;
     for (int i = 0; i < s->_ncars; i++)
     {
-        if (!sdCarHuman(i) || (s->cars[i]->_state & RM_CAR_STATE_NO_SIMU))
+        if (s->cars[i]->_state & RM_CAR_STATE_NO_SIMU)
+            continue;
+        bool guided = !sdCarHuman(i);
+        if (guided && fixedPosts.empty())
             continue;
         tCar *car = &SimCarTable[i];
         Outline box = outlineOf(car);
+        for (const Post &post : fixedPosts)
+            block(car, box, post);
+        if (guided)
+            continue;
         for (const Post &post : posts)
             block(car, box, post);
     }
+}
+
+void sdObstacleFixed(double x, double y, double radius)
+{
+    fixedPosts.assign(1, {x, y, radius});
 }
 
 extern "C" {

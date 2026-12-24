@@ -58,7 +58,7 @@ describe.each([
   });
 });
 
-test("the Strip ends with a left-right-left and an inside kerb at each apex", () => {
+test("the Strip ends with a left-right-left and an inside kerb at the first two apexes", () => {
   const track = content(vegas, "track.json") as TrainingTrack & {
     turns: Turn[];
   };
@@ -66,17 +66,16 @@ test("the Strip ends with a left-right-left and an inside kerb at each apex", ()
   expect(map.turns).toEqual(track.turns);
   const chicane = track.turns.slice(13, 16);
   expect(chicane.map((turn) => turn.side)).toEqual(["left", "right", "left"]);
-  for (const { side, distance } of chicane) {
-    expect(
-      track.surfaces.some(
-        (s) =>
-          s.kind === "kerb" &&
-          s.side === side &&
-          s.from <= distance &&
-          distance <= s.to,
-      ),
-    ).toBe(true);
-  }
+  const kerbed = chicane.map(({ side, distance }) =>
+    track.surfaces.some(
+      (s) =>
+        s.kind === "kerb" &&
+        s.side === side &&
+        s.from <= distance &&
+        distance <= s.to,
+    ),
+  );
+  expect(kerbed).toEqual([true, true, false]);
   expect(map.sectors[0]).toBeCloseTo((map.turns[4]?.distance ?? 0) + 90, 1);
   expect(map.sectors[1]).toBeCloseTo((map.turns[11]?.distance ?? 0) + 140, 1);
 });

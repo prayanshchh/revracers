@@ -23,14 +23,15 @@ GARAGE_START = 2.0
 PIT_WALL_END = 344.0
 PIT_EXIT = 480.0
 PIT_BLEND_END = 818.0
-PIT_WALL = 14.2
-PIT_PERCH_LINE = 16.45
-FAST_LANE = 18.3
-FAST_LANE_EDGE = 20.2
-BOX_LATERAL = 23.6
-GARAGE_FRONT = 27.0
-PIT_WALL_DECK = 0.6
-PIT_LANE_SIGN = 20.2
+PIT_WALL = 13.05
+FAST_LANE = 17.75
+BOX_LATERAL = 25.15
+GARAGE_FRONT = 29.65
+PIT_WALL_DECK = 2.1
+PIT_DECK_START = 5702.0
+PIT_DECK_END = 340.0
+PIT_DECK_RAMP = 7.0
+PIT_LANE_SIGN = 20.85
 PIT_SPEED = 80
 PIT_SHIFT_RAMP = 80.0
 GARAGE_BAYS = 25
@@ -40,20 +41,39 @@ ENTRY_LANE = 4.4
 ENTRY_OUTER = 3.2
 ENTRY_OPENING = 40.0
 EXIT_CLEAR = 0.3
-ENGINE_LANE_OFFSET = 1.2
-ENGINE_LANE_RAMP = 40.0
 CLAMP_SOFTNESS = 0.6
 FRAME_BLEND = 80.0
 BLEND_INSET = 2.3
 BLEND_FROM = 452.0
 BLEND_SETTLED = 600.0
 LANE = (
-    (5560.0, 6.6), (5605.0, 8.0), (5642.0, 10.5), (5662.0, 13.1), (5682.0, 15.9), (5697.0, 17.3), (5712.0, 17.9),
-    (5740.0, 18.3), (LAP_LENGTH + 336.0, 18.3), (LAP_LENGTH + 350.0, 17.2), (LAP_LENGTH + 364.0, 14.9),
-    (LAP_LENGTH + 378.0, 12.6), (LAP_LENGTH + 402.0, 10.1), (LAP_LENGTH + 427.0, 8.0), (LAP_LENGTH + 452.0, 6.0),
-    (LAP_LENGTH + 482.0, 4.1), (LAP_LENGTH + 507.0, 3.8), (LAP_LENGTH + 542.0, 3.3), (LAP_LENGTH + 600.0, 2.7),
+    (5560.0, 6.6), (5605.0, 8.0), (5642.0, 10.5), (5662.0, 13.1), (5682.0, 15.9), (5697.0, 17.4), (5709.0, 17.75),
+    (5740.0, 17.75), (LAP_LENGTH + 336.0, 17.75), (LAP_LENGTH + 350.0, 16.9), (LAP_LENGTH + 364.0, 15.0),
+    (LAP_LENGTH + 378.0, 13.1), (LAP_LENGTH + 402.0, 10.6), (LAP_LENGTH + 427.0, 8.3), (LAP_LENGTH + 452.0, 6.2),
+    (LAP_LENGTH + 482.0, 4.3), (LAP_LENGTH + 507.0, 3.8), (LAP_LENGTH + 542.0, 3.3), (LAP_LENGTH + 600.0, 2.7),
     (LAP_LENGTH + 818.0, 2.7),
 )
+FAST_LANE_LINES = 1.775
+LINE_STEP = 2.0
+ENTRY_LINES = {
+    "inner": ((5634.0, 6.3), (5650.0, 8.5), (5660.0, 9.5), (5670.0, 10.8), (5680.0, 12.1), (5697.0, 14.0), (5703.0, 14.9)),
+    "outer": (
+        (5576.0, 6.2), (5590.0, 8.2), (5610.0, 9.7), (5633.0, 11.8), (5650.0, 13.8), (5660.0, 15.3), (5670.0, 16.8),
+        (5680.0, 17.7), (5692.0, 18.75),
+    ),
+}
+EXIT_LINES = {
+    "inner": (
+        (336.0, 15.4), (341.0, 14.75), (347.0, 14.1), (352.0, 13.5), (361.0, 12.5), (377.0, 10.3), (397.0, 8.6), (417.0, 6.9), (427.0, 5.5), (447.0, 3.7),
+        (467.0, 2.0), (487.0, 1.7), (547.0, 1.2), (600.0, 0.8), (700.0, 0.32), (818.0, 0.25),
+    ),
+    "outer": (
+        (338.0, 19.45), (346.0, 19.1), (352.0, 18.55), (361.0, 17.2), (377.0, 15.6), (397.0, 13.7), (407.0, 12.8), (437.0, 10.1), (457.0, 8.5),
+        (477.0, 6.7), (487.0, 6.1),
+    ),
+}
+LINES_FULL_FROM = 5710.0
+LINES_FULL_TO = 331.0
 
 
 def same(mark):
@@ -91,12 +111,22 @@ def real_lane(s, length, shift=0.0, at=None):
     run = (s - first) % length
     inside = run <= along[-1]
     lane = PchipInterpolator(along, lateral)(np.minimum(run, along[-1]))
-    garage = at(GARAGE_START)
-    span = GARAGE_BAYS * BAY_SPACING + 2 * ENGINE_LANE_RAMP
-    reach = (s - garage + ENGINE_LANE_RAMP) % length
-    ramp = np.minimum(eased(reach / ENGINE_LANE_RAMP), eased((span - reach) / ENGINE_LANE_RAMP))
-    lane = lane + ENGINE_LANE_OFFSET * np.where(reach < span, ramp, 0.0)
     return inside, lane + frame_shift(s, shift, length, at)
+
+
+def painted_line(kind, fast_lane):
+    along_garages = fast_lane + (FAST_LANE_LINES if kind == "outer" else -FAST_LANE_LINES)
+    marks = [
+        *ENTRY_LINES[kind], (LINES_FULL_FROM, along_garages), (LINES_FULL_FROM + 10.0, along_garages),
+        (LAP_LENGTH + LINES_FULL_TO - 10.0, along_garages), (LAP_LENGTH + LINES_FULL_TO, along_garages),
+        *((LAP_LENGTH + s, lateral) for s, lateral in EXIT_LINES[kind]),
+    ]
+    along, lateral = np.array(marks).T
+    straight = (LINES_FULL_FROM, LAP_LENGTH + LINES_FULL_TO)
+    rows = np.append(np.arange(along[0], along[-1], LINE_STEP), along[-1])
+    rows = np.concatenate([rows[rows <= straight[0]], rows[rows >= straight[1]]])
+    fitted = PchipInterpolator(along, lateral)(rows)
+    return [[round(float(s % LAP_LENGTH), 2), round(float(v), 3)] for s, v in zip(rows, fitted)]
 
 
 def lane_profile(s, half, length, shift=0.0, at=None):
@@ -163,6 +193,8 @@ def pit_lane(s, xy, values, length, shift=0.0, at=None, blend=False):
     rows = np.flatnonzero(on_arc(s, entry, exit_, length))
     rows = rows[np.argsort((s[rows] - entry) % length)]
     pit["ramp"] = PIT_SHIFT_RAMP
+    pit |= {f"{kind}Line": painted_line(kind, pit["fastLane"]) for kind in ("inner", "outer")}
+    pit |= {"deckStart": round(at(PIT_DECK_START), 3), "deckEnd": round(at(PIT_DECK_END), 3), "deckRamp": PIT_DECK_RAMP}
     if blend:
         rows, lane = blended(s, xy, values, length, shift, at)
         pit["centerline"] = [{"x": round(float(p[0]), ROUND), "y": 0.0, "z": round(float(-p[1]), ROUND)} for p in lane]

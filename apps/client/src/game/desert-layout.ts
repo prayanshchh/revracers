@@ -1,6 +1,6 @@
 import { loosePart } from "./hung-print.ts";
 import { type DesertBarriers, desertBarriers } from "./desert-barriers.ts";
-import { pavedKerbs } from "./kerb-shape.ts";
+import { coatedKerbs } from "./kerb-shape.ts";
 import { desertArchitecture } from "./desert-architecture.ts";
 import type { DesertLandmarks } from "./desert-landmarks.ts";
 import { lampGains, type LampSpot } from "./desert-lamps.ts";
@@ -24,7 +24,6 @@ import {
   wrap,
 } from "./training-layout.ts";
 import {
-  pitMarkings,
   pitSign,
   spanRows,
   type StreetTrack,
@@ -36,6 +35,7 @@ import {
   type GarageCar,
   garageCars,
 } from "./street-pit.ts";
+import { wallPlatform } from "./pit-wall-stand.ts";
 import { type Venue, venueParts } from "./street-venue.ts";
 import { craneSolid } from "./crane-kit.ts";
 import { type CrossLine, crossLines } from "./cross-lines.ts";
@@ -65,7 +65,6 @@ export interface DesertVenue extends Venue, DesertBarriers {
   buildings: Footprint[];
   gantries: GantrySpec[];
   markers: Marker[];
-  exitKerbs: { side: string; at: number }[];
   crossLines: CrossLine[];
   posts: Post[];
   cranes: CraneSpec[];
@@ -106,22 +105,6 @@ function props(list: Station[], length: number, venue: DesertVenue): Part[] {
   ];
 }
 
-function kerbs(
-  list: Station[],
-  track: StreetTrack,
-  exits: DesertVenue["exitKerbs"],
-): Part[] {
-  const spans = track.surfaces.filter((span) => span.kind === "kerb");
-  return kerbParts(list, track, pavedKerbs).map((part, i) => {
-    const span = spans[i];
-    const exit = exits.some(
-      ({ side, at }) => side === span?.side && at > span.from && at < span.to,
-    );
-    return exit ? { ...part, material: exitKerb } : part;
-  });
-}
-
-export const exitKerb = "track exit road kerb";
 const vergeColumns = 6;
 const vergeBeyond = 6;
 const sandTile = 3;
@@ -304,16 +287,19 @@ export function desertParts(
   const edges = laneEdges(list, track);
   const sign = pitSign(track);
   const paddock = venue.paddock ? { ...venue.paddock, sign } : null;
-  const side = paddock ? { ...paddock, wall: track.pitLane.pitWall } : null;
+  const platform = wallPlatform(track.pitLane);
+  const [from, to] = track.pitLane.mouth ?? [0, 0];
+  const side = paddock
+    ? { ...paddock, wall: track.pitLane.pitWall, platform }
+    : null;
   if (paddock) pitLights(list, track, paddock, spots);
   return {
     parts: [
       road(list, track),
-      edgeLines(list, track),
+      edgeLines(list, track, to > from ? { sign, from, to } : null),
       crossLines(list, track.length, venue.crossLines),
       markings(list, track),
-      pitMarkings(list, track, false),
-      ...kerbs(list, track, venue.exitKerbs),
+      ...kerbParts(list, track, coatedKerbs),
       verge(list, track, edges),
       ...(paddock ? [paddockFloor(list, track, paddock)] : []),
       ...pitLaneParts(list, track, edges),

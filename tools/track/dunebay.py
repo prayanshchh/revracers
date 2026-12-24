@@ -5,8 +5,8 @@ from pathlib import Path
 import numpy as np
 from scipy.ndimage import median_filter
 
-from boulevard import box, corners, curvature, densify, eased, on_arc, resample, smooth_path, windowed_max
-from dunebay_geo import PIT_WAYS, Osm
+from boulevard import box, corners, curvature, densify, eased, on_arc, pit_profile, pit_trace, resample, smooth_path, windowed_max
+from dunebay_geo import Osm
 from dunebay_surface import survey as surface_survey
 
 MAX_RADIUS = 2000.0
@@ -33,12 +33,39 @@ GRID_SPACING = 8.0
 GRID_LATERAL = 3.5
 GRID_FRONT = 291.0
 START_LIGHTS = 322.0
-PIT_ENTRY = -598.0
-PIT_WALL_START = -143.0
-PIT_WALL_END = 477.0
-PIT_EXIT = 662.0
+SPEED_TRAP = 5160.2
+PIT_ENTRY = 5187.0
+PIT_WALL_START = 5310.0
+PIT_WALL_END = 505.0
+PIT_EXIT = 600.0
+PIT_REJOIN = 690.0
+PIT_LANE_PATH = (
+    (5187, 3.4), (5200, 4.6), (5210, 5.8), (5220, 7.2), (5232, 9.6), (5243, 11.6), (5255, 13.5), (5265, 14.5),
+    (5278, 15.0), (5943, 15.0), (5963, 13.8), (5981, 11.9), (5993, 9.7), (6006, 7.0), (6026, 4.8), (6118, 4.6),
+)
+PIT_OUTER_WALL = (
+    (5187, 18.2), (5205, 18.5), (5225, 21.5), (5245, 25.0), (5270, 26.0), (5405, 26.0), (5424, 24.0), (5875, 24.0),
+    (5890, 25.3), (5910, 25.3), (5960, 24.0), (6010, 22.0), (6028, 20.0),
+)
+PIT_LINES = (
+    ((5243, 5.6), (5255, 9.9), (5263, 11.5), (5272, 12.4), (5300, 12.7), (5943, 12.8),
+     (5981, 6.8), (6006, 1.6), (6118, 1.6)),
+    ((5187, 5.5), (5210, 10.7), (5232, 15.5), (5243, 16.9), (5300, 17.1), (5438, 17.1)),
+    ((5795, 17.1), (5983, 17.1), (6000, 13.3), (6026, 7.0)),
+)
+PIT_DASHES = (((5172, 0.5), (5220, 0.6), (5243, 6.4)),)
+PIT_MOUTH = (5187.0, 5243.0)
+PIT_FIELD_END = 5300.0
+PIT_LINE = 0.18
+EDGE_LINE = 0.25
+PIT_LIMITS = ((5310.2, 12.8, 25.7), (5932.6, 12.9, 23.9))
 PIT_WALL = 9.9
-PIT_WALL_DECK = 0.6
+PIT_WALL_DECK = 2.4
+PIT_WALL_STEP = 0.5
+PIT_DECK_RAMP = 6.0
+PIT_DRAIN = (12.4, 12.68)
+PIT_BANNERS = {"face": "maison", "rail": ["maison", "dune tag"]}
+PIT_BARRIER = 26.0
 PIT_LANE_SIGN = 16.0
 PIT_SPEED = 80
 GARAGE_FRONT = 24.0
@@ -46,12 +73,10 @@ GARAGE_START = 10.0
 GARAGE_BAYS = 25
 BAY_SPACING = 14.25
 FAST_LANE = 15.0
+FAST_LANE_WIDTH = 4.2
+PIT_BAND = 1.0
 BOX_LATERAL = 20.5
 PLAYER_BAY = 7
-ENTRY_LANE = 4.4
-ENTRY_OUTER = 3.2
-LANE_SETTLE = 40.0
-LANE_SMOOTHING = 30.0
 TURNS = (
     (1, 825), (2, 1189), (3, 1411), (4, 1827), (5, 1938), (6, 2286), (7, 2700), (8, 2880), (9, 3013),
     (10, 3240), (11, 3460), (12, 3866), (13, 4040), (14, 4244), (15, 4561), (16, 5008),
@@ -157,6 +182,30 @@ def walls(osm, path, kappa, half, step):
     return out[0], out[1]
 
 
+def pit_fields(s, values, lines):
+    out = []
+    for line, end in ((lines[0], PIT_WALL_START), (lines[1], PIT_FIELD_END)):
+        table = np.array(line)
+        along = np.linspace(table[0, 0], end, round((end - table[0, 0]) / 2) + 1)
+        lateral = np.interp(along, *table.T)
+        track = np.interp(along, s, values["width"]) / 2
+        wall = np.interp(along, s, values["right"]) - 0.1
+        inside = len(out) == 0
+        near = track if inside else lateral + PIT_LINE / 2
+        far = np.maximum(near, lateral - PIT_LINE / 2) if inside else wall
+        out.append({
+            name: [[round(float(a), 2), round(float(l), 3)] for a, l in zip(along, edge)]
+            for name, edge in (("near", near), ("far", far))
+        })
+    return out
+
+
+def mouth_line(s, values):
+    along = np.linspace(*PIT_MOUTH, 15)
+    edge = (np.interp(along, s, values["width"]) - EDGE_LINE) / 2
+    return [[round(float(a), 2), round(float(l), 3)] for a, l in zip(along, edge)]
+
+
 def pit_lane(s, xy, values, length):
     layout = {
         "garageStart": GARAGE_START, "bays": GARAGE_BAYS, "baySpacing": BAY_SPACING, "wallStart": PIT_WALL_START,
@@ -164,7 +213,28 @@ def pit_lane(s, xy, values, length):
         "pitWallDeck": PIT_WALL_DECK, "pitLaneSign": PIT_LANE_SIGN, "playerBay": PLAYER_BAY,
         "boxLateral": BOX_LATERAL, "fastLane": FAST_LANE,
     }
-    return right_pit_lane(s, xy, values, length, PIT_ENTRY % length, PIT_EXIT % length, layout)
+    values = {**values, "lane": pit_profile(PIT_LANE_PATH, s, length)}
+    pit = right_pit_lane(s, xy, values, length, PIT_ENTRY, PIT_REJOIN, layout)
+    lines = [pit_trace(line, length) for line in PIT_LINES]
+    return {
+        **pit,
+        "exit": PIT_EXIT,
+        "rejoin": PIT_REJOIN,
+        "pitWallStep": PIT_WALL_STEP,
+        "deckStart": PIT_WALL_START,
+        "deckEnd": PIT_WALL_END,
+        "deckRamp": PIT_DECK_RAMP,
+        "pitBarrier": PIT_BARRIER,
+        "fastLaneWidth": FAST_LANE_WIDTH,
+        "bandWidth": PIT_BAND,
+        "lines": lines,
+        "dashes": [*(pit_trace(line, length) for line in PIT_DASHES), mouth_line(s, values)],
+        "mouth": PIT_MOUTH,
+        "fields": pit_fields(s, values, lines),
+        "limits": PIT_LIMITS,
+        "drain": [PIT_WALL_START, round(PIT_WALL_END + length, 3), *PIT_DRAIN],
+        "pitWallBanners": PIT_BANNERS,
+    }
 
 
 def right_pit_lane(s, xy, values, length, entry, exit_, layout):
@@ -201,61 +271,9 @@ def right_pit_lane(s, xy, values, length, entry, exit_, layout):
     }
 
 
-def lane_profile(osm, path, step, half):
-    profile, _, _ = lane_offsets(osm.chain(PIT_WAYS), path)
-    return np.maximum(box(profile, 12.0), half + ENTRY_LANE / 2)
-
-
-def lane_offsets(lane, path):
-    seg = np.linalg.norm(np.diff(lane, axis=0), axis=1)
-    along = np.concatenate([[0.0], np.cumsum(seg)])
-    fine = np.arange(0.0, along[-1], 1.0)
-    points = np.stack([np.interp(fine, along, lane[:, k]) for k in range(2)], 1)
-    tangent = np.roll(path, -1, 0) - np.roll(path, 1, 0)
-    tangent /= np.linalg.norm(tangent, axis=1)[:, None]
-    normal = np.stack([-tangent[:, 1], tangent[:, 0]], 1)
-    total = np.zeros(len(path))
-    weight = np.zeros(len(path))
-    nearest = []
-    for point in points:
-        i = int(np.argmin(np.sum((path - point) ** 2, 1)))
-        nearest.append(i)
-        total[i] += -(point - path[i]) @ normal[i]
-        weight[i] += 1.0
-    known = weight > 0
-    index = np.arange(len(path))
-    profile = np.interp(index, index[known], total[known] / weight[known], period=len(path))
-    return profile, nearest[0], nearest[-1]
-
-
-def held_out(s, lane, length):
-    out = lane.copy()
-    spacing = length / len(s)
-    for start, end, backwards in ((PIT_ENTRY, PIT_WALL_START + LANE_SETTLE, False), (PIT_WALL_END - LANE_SETTLE, PIT_EXIT, True)):
-        rows = np.flatnonzero(on_arc(s, start % length, end % length, length))
-        rows = rows[np.argsort((s[rows] - start) % length)]
-        if backwards:
-            rows = rows[::-1]
-        out[rows] = np.maximum.accumulate(lane[rows])
-    count = max(1, int(round(LANE_SMOOTHING / spacing)))
-    padded = np.concatenate([out[-count:], out, out[:count]])
-    return np.maximum(np.convolve(padded, np.ones(count) / count, "same")[count:-count], lane)
-
-
-def pit_side(s, right, lane, length):
-    entry = PIT_ENTRY % length
-    exit_ = PIT_EXIT % length
-    inside = on_arc(s, entry, exit_, length)
-    opening = eased(((s - entry) % length) / 40.0)
-    closing = eased(((exit_ - s) % length) / 40.0)
-    ramp = np.where(inside, np.minimum(opening, closing), 0.0)
-    walled = on_arc(s, (PIT_WALL_START - 60.0) % length, (PIT_WALL_END + 60.0) % length, length)
-    grow = eased(((s - (PIT_WALL_START - 60.0)) % length) / 60.0)
-    shrink = eased((((PIT_WALL_END + 60.0) - s) % length) / 60.0)
-    building = np.where(walled, np.minimum(grow, shrink), 0.0)
-    outer = lane + ENTRY_LANE / 2 + ENTRY_OUTER
-    wall = outer + (GARAGE_FRONT - outer) * building
-    return right + (wall - right) * ramp
+def pit_side(s, right, length):
+    inside = on_arc(s, PIT_ENTRY, PIT_EXIT, length)
+    return np.where(inside, pit_profile(PIT_OUTER_WALL, s, length), right)
 
 
 def numbered(kappa, step):
@@ -320,11 +338,9 @@ def build(root):
     width = np.clip(box(box(widths + LINE_ALLOWANCE, WIDTH_SMOOTHING), WIDTH_SMOOTHING), WIDTH, WIDEST)
     half = width / 2
     left, right = walls(osm, path, kappa, half, step)
-    lane = lane_profile(osm, path, step, half)
     found = corners(kappa, step)
-    s, xy, values = resample(path, {"width": width, "left": left, "right": right, "lane": lane}, length)
-    values["lane"] = held_out(s, values["lane"], length)
-    values["right"] = pit_side(s, values["right"], values["lane"], length)
+    s, xy, values = resample(path, {"width": width, "left": left, "right": right}, length)
+    values["right"] = pit_side(s, values["right"], length)
     surface = surface_survey(source, xy, values, length, kappa, found)
     centerline = centerline_rows(xy, values)
     grid = [
@@ -354,7 +370,7 @@ def build(root):
         "grid": grid,
         "turns": turns,
         "straights": straights(kappa, step, length),
-        "speedTrap": round((PIT_ENTRY % length) + 330.0, 1),
+        "speedTrap": SPEED_TRAP,
     }
     report = {
         "rawLength": round(float(raw_length), 1),

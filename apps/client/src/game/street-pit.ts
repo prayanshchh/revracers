@@ -1,5 +1,15 @@
+import { loosePart } from "./hung-print.ts";
+import { axesOf, block, type Paint, painted } from "./pit-kit.ts";
 import {
-  box,
+  type PlatformSpan,
+  platformBanners,
+  platformParts,
+  pitWallStand,
+  railBoards,
+  standSeats,
+  type WallPlatform,
+} from "./pit-wall-stand.ts";
+import {
   Builder,
   type Part,
   place,
@@ -10,6 +20,8 @@ import {
 } from "./training-layout.ts";
 import { type Team, teams } from "./weekend.ts";
 
+export { axesOf, type Paint, painted };
+
 export interface PitSide {
   sign?: number;
   from: number;
@@ -17,10 +29,13 @@ export interface PitSide {
   front: number;
   bay: number;
   wall: number;
+  platform?: PlatformSpan | null;
+  box?: number;
 }
 
 export interface PitEnds {
   entry: number;
+  pavedFrom?: number;
   wallStart: number;
   wallEnd: number;
 }
@@ -41,23 +56,15 @@ export interface CrewSpot {
   pose: string;
 }
 
-export interface Paint {
-  colour: number[];
-  glow: number;
-}
-
 export const firstTeamBay = 1;
 const emptyGarage = [0.3, 0.31, 0.33];
 
 const wallBack = 0.6;
-const standLength = 7.4;
-const standDepth = 1.9;
 const standFloor = 0.9;
-const standRoof = 3.3;
-const monitors = 5;
-const chairs = 4;
 const boomHeight = 4.9;
 const boomReach = 3.9;
+const boomPast = 0.4;
+const signInset = 0.45;
 const boomSize = 0.18;
 const boomSpread = 2.7;
 const cartsAhead = 2.9;
@@ -104,41 +111,6 @@ export function teamColour(bay: number): number[] {
   if (!team) return emptyGarage;
   const value = Number.parseInt(team.colour.slice(1), 16);
   return [16, 8, 0].map((shift) => ((value >> shift) & 255) / 255);
-}
-
-export function painted(paint: Paint): number[][] {
-  const [r = 0, g = 0, b = 0] = paint.colour;
-  return [
-    [0, 0],
-    [r, g],
-    [b, paint.glow],
-  ];
-}
-
-export function axesOf(station: Station): number[][] {
-  return [
-    [-station.lz, 0, station.lx],
-    [0, 1, 0],
-    [station.lx, 0, station.lz],
-  ];
-}
-
-function block(
-  builder: Builder,
-  station: Station,
-  lateral: number,
-  low: number,
-  size: [number, number, number],
-  paint: Paint,
-): void {
-  const [along, height, across] = size;
-  box(
-    builder,
-    place(station, lateral, low + height / 2),
-    [along / 2, height / 2, across / 2],
-    axesOf(station),
-    painted(paint),
-  );
 }
 
 export function drum(
@@ -247,6 +219,7 @@ function boom(
   builder: Builder,
   station: Station,
   front: number,
+  reach: number,
   team: Paint,
   light: boolean,
 ): void {
@@ -261,21 +234,21 @@ function boom(
   block(
     builder,
     station,
-    front - 0.15 - boomReach / 2,
+    front - 0.15 - reach / 2,
     boomHeight - boomSize,
-    [boomSize, boomSize, boomReach],
+    [boomSize, boomSize, reach],
     team,
   );
   block(
     builder,
     station,
-    front - 0.15 - boomReach,
+    front - 0.15 - reach,
     boomHeight - 0.8,
     [0.08, 0.8, 0.08],
     dark,
   );
   if (!light) return;
-  const tip = front - 0.15 - boomReach;
+  const tip = front - 0.15 - reach;
   block(builder, station, tip, boomHeight - 1.55, [0.36, 0.7, 0.16], dark);
   block(
     builder,
@@ -369,8 +342,17 @@ function boxKit(
   const team: Paint = { colour: teamColour(bay), glow: 0.35 };
   const front = side.front;
   if (booms) {
-    boom(builder, at(centre - boomSpread), front, team, false);
-    boom(builder, at(centre + boomSpread), front, team, side.sign === -1);
+    const reach =
+      side.box === undefined ? boomReach : front - side.box + boomPast;
+    boom(builder, at(centre - boomSpread), front, reach, team, false);
+    boom(
+      builder,
+      at(centre + boomSpread),
+      front,
+      reach,
+      team,
+      side.sign === -1,
+    );
   }
   for (let k = 0; k < 4; k++)
     gunCart(builder, at(centre + cartsAhead + k * 0.68), front - 0.4, team);
@@ -382,128 +364,6 @@ export function boxCentres(from: number, bay: number, count: number): number[] {
     if (!teamOfBay(index)) return [from + (index + 0.5) * bay];
     return (index - firstTeamBay) % 2 === 0 ? [from + (index + 1) * bay] : [];
   });
-}
-
-function pitStand(
-  builder: Builder,
-  at: (s: number) => Station,
-  side: PitSide,
-  centre: number,
-  bay: number,
-): void {
-  const team: Paint = { colour: teamColour(bay), glow: 0.35 };
-  const deep: Paint = {
-    colour: teamColour(bay).map((v) => v * 0.45),
-    glow: 0.1,
-  };
-  const l0 = side.wall + wallBack + 0.05;
-  const l1 = l0 + standDepth;
-  const middle = at(centre);
-  block(
-    builder,
-    middle,
-    (l0 + l1) / 2,
-    0,
-    [standLength, standFloor, standDepth],
-    dark,
-  );
-  block(builder, middle, l0 + 0.35, standFloor, [standLength, 0.95, 0.6], deep);
-  block(
-    builder,
-    middle,
-    l0 + 0.35,
-    standFloor + 0.95,
-    [standLength + 0.04, 0.05, 0.64],
-    team,
-  );
-  for (let row = 0; row < 2; row++)
-    for (let k = 0; k < monitors; k++) {
-      const s = centre - standLength / 2 + (k + 0.5) * (standLength / monitors);
-      const lift = standFloor + 1.05 + row * 0.5;
-      block(
-        builder,
-        at(s),
-        l0 + 0.42 - row * 0.05,
-        lift,
-        [1.35, 0.44, 0.05],
-        dark,
-      );
-      block(
-        builder,
-        at(s),
-        l0 + 0.45 - row * 0.05,
-        lift + 0.03,
-        [1.27, 0.38, 0.02],
-        screen,
-      );
-    }
-  for (let k = 0; k < chairs; k++) {
-    const s = centre - standLength / 2 + (k + 0.5) * (standLength / chairs);
-    block(builder, at(s), l0 + 1.25, standFloor, [0.06, 0.62, 0.06], steel);
-    block(
-      builder,
-      at(s),
-      l0 + 1.25,
-      standFloor + 0.62,
-      [0.48, 0.08, 0.46],
-      dark,
-    );
-    block(builder, at(s), l0 + 1.5, standFloor + 0.62, [0.46, 0.6, 0.06], team);
-  }
-  for (const s of [
-    centre - standLength / 2 + 0.1,
-    centre,
-    centre + standLength / 2 - 0.1,
-  ])
-    for (const l of [l0 + 0.1, l1 - 0.1])
-      block(
-        builder,
-        at(s),
-        l,
-        standFloor,
-        [0.09, standRoof - standFloor, 0.09],
-        steel,
-      );
-  block(
-    builder,
-    middle,
-    (l0 + l1) / 2 + 0.1,
-    standRoof,
-    [standLength + 0.9, 0.16, standDepth + 1.0],
-    deep,
-  );
-  block(
-    builder,
-    middle,
-    l1 + 0.58,
-    standRoof - 0.25,
-    [standLength + 0.92, 0.42, 0.04],
-    team,
-  );
-  block(
-    builder,
-    middle,
-    l0 - 0.38,
-    standRoof - 0.25,
-    [standLength + 0.92, 0.42, 0.04],
-    team,
-  );
-  block(
-    builder,
-    middle,
-    l0 + 0.25,
-    standRoof - 0.04,
-    [standLength - 0.4, 0.03, 0.22],
-    white,
-  );
-  block(
-    builder,
-    at(centre + standLength / 2),
-    l1,
-    standRoof + 0.16,
-    [0.06, 2.4, 0.06],
-    steel,
-  );
 }
 
 function teamBays(side: PitSide, length: number): number[] {
@@ -576,16 +436,24 @@ function pitSigns(
   side: PitSide,
   ends: PitEnds,
 ): void {
-  const lane = side.wall + wallBack + 0.4;
-  const garage = side.front - 0.6;
+  const lane = side.platform
+    ? side.wall + wallBack / 2
+    : side.wall + wallBack + 0.4;
   const sign = side.sign ?? 1;
-  for (const lateral of [lane, garage])
-    signPost(kit, faces, at(ends.wallStart + 2), lateral, 0, sign);
-  for (const lateral of [lane, garage])
-    signPost(kit, faces, at(ends.wallEnd - 6), lateral, 1, sign);
+  const far = (station: Station) =>
+    side.platform
+      ? (sign > 0 ? station.wallLeft : station.wallRight) - signInset
+      : side.front - 0.6;
+  for (const [s, cell] of [
+    [ends.wallStart + 2, 0],
+    [ends.wallEnd - 6, 1],
+  ] as const)
+    for (const lateral of [lane, far(at(s))])
+      signPost(kit, faces, at(s), lateral, cell, sign);
   const mouth = at(ends.entry - 30);
   const wall = sign > 0 ? mouth.wallLeft : mouth.wallRight;
-  const beside = Math.min(wall + 0.5, mouth.half + mouthGap);
+  const reach = ends.pavedFrom === undefined ? mouth.half + mouthGap : Infinity;
+  const beside = Math.min(wall + 0.5, reach);
   signPost(kit, faces, mouth, beside, sign > 0 ? 2 : 3, sign);
   exitLight(kit, at(ends.wallEnd - 2), lane);
 }
@@ -602,17 +470,31 @@ export function pitKit(
   const at = (s: number) =>
     sided(stationAt(list, length, wrap(s, length)), side.sign ?? 1);
   const bays = teamBays(side, length);
+  const platform = own.stands ? null : side.platform;
+  const stands: number[] = [];
   for (const bay of bays) {
     bayKit(builder, at, side, bay);
     if ((bay - firstTeamBay) % 2 !== 0) continue;
     boxKit(builder, at, side, bay, !own.booms);
-    if (!own.stands)
-      pitStand(builder, at, side, side.from + (bay + 1) * side.bay, bay);
+    if (!platform) continue;
+    const centre = side.from + (bay + 1) * side.bay;
+    pitWallStand(builder, at, platform, centre, teamColour(bay));
+    railBoards(builder, at, platform, centre, teamColour(bay));
+    stands.push(centre);
+  }
+  const banners = new Builder(2);
+  if (platform) {
+    const sign = side.sign ?? 1;
+    platformParts(builder, at, length, platform, stands);
+    platformBanners(builder, banners, at, length, platform, stands, sign);
   }
   pitSigns(builder, faces, at, side, ends);
   return [
     builder.part("pit kit", "track pit kit"),
     faces.part("pit signs", "track pit signs"),
+    ...(banners.count > 0
+      ? [loosePart(banners.part("pit wall banners", "track wall wraps"))]
+      : []),
   ];
 }
 
@@ -624,10 +506,11 @@ function spot(
   team: string,
   seed: number,
   garage = true,
+  seated = false,
 ): CrewSpot {
   const toward = [-station.lx, -station.lz];
   const forward = [-station.lz, station.lx];
-  const angle = facing + (hash(seed) - 0.5) * 1.4;
+  const angle = facing + (hash(seed) - 0.5) * (seated ? 0.5 : 1.4);
   const dx =
     (toward[0] ?? 0) * Math.cos(angle) + (forward[0] ?? 0) * Math.sin(angle);
   const dz =
@@ -638,8 +521,31 @@ function spot(
     position: place(station, lateral, lift),
     heading: Math.atan2(dx, dz),
     team,
-    pose: poses[Math.floor(hash(seed + 7) * poses.length)] ?? "arms_folded",
+    pose: seated
+      ? "seated"
+      : (poses[Math.floor(hash(seed + 7) * poses.length)] ?? "arms_folded"),
   };
+}
+
+export function standCrew(
+  at: (s: number) => Station,
+  platform: WallPlatform,
+  centre: number,
+  team: string,
+  bay: number,
+): CrewSpot[] {
+  return standSeats(platform).map(({ along, lateral, lift }, k) =>
+    spot(
+      at(centre + along),
+      lateral,
+      lift,
+      0,
+      team,
+      bay * 31 + 20 + k,
+      false,
+      true,
+    ),
+  );
 }
 
 export function crewSpots(
@@ -650,6 +556,7 @@ export function crewSpots(
   const at = (s: number) =>
     sided(stationAt(list, length, wrap(s, length)), side.sign ?? 1);
   const out: CrewSpot[] = [];
+  const { platform } = side;
   for (const bay of teamBays(side, length)) {
     const team = teamOfBay(bay);
     if (!team) continue;
@@ -680,6 +587,10 @@ export function crewSpots(
     );
     if ((bay - firstTeamBay) % 2 !== 0) continue;
     const centre = side.from + (bay + 1) * side.bay;
+    if (platform) {
+      out.push(...standCrew(at, platform, centre, team.car, bay));
+      continue;
+    }
     for (let k = 0; k < 3; k++)
       out.push(
         spot(

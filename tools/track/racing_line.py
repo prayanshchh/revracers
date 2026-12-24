@@ -6,6 +6,8 @@ import numpy as np
 from scipy import sparse
 from scipy.sparse.linalg import splu
 
+from kerb_spans import beside_road, kerb_widths
+
 EDGE_MARGIN = 1.15
 KERB_USE = 0.8
 CURVATURE_SMOOTHING = 2
@@ -35,26 +37,19 @@ def frame(track):
     c = track["centerline"]
     p = np.array([[q["x"], q["z"]] for q in c])
     y = np.array([q["y"] for q in c])
-    half = np.array([q["width"] for q in c]) / 2
     camber = np.array([q["camber"] for q in c])
     forward = np.roll(p, -1, 0) - np.roll(p, 1, 0)
     forward /= np.linalg.norm(forward, axis=1)[:, None]
     left = np.stack([forward[:, 1], -forward[:, 0]], 1)
-    return p, y, half, camber, left
+    return p, y, camber, left
+
+
+def road_edge(track, side):
+    return np.array([q.get(side, q["width"] / 2) for q in track["centerline"]])
 
 
 def kerb_mask(track, side, count):
-    step = track["length"] / count
-    distance = np.arange(count) * step
-    mask = np.zeros(count, bool)
-    for s in track["surfaces"]:
-        if s["kind"] != "kerb" or s["side"] != side:
-            continue
-        if s["from"] <= s["to"]:
-            mask |= (distance >= s["from"]) & (distance <= s["to"])
-        else:
-            mask |= (distance >= s["from"]) | (distance <= s["to"])
-    return mask * track["surfaces"][0]["width"] * KERB_USE
+    return KERB_USE * kerb_widths(track, beside_road(track), side, count)
 
 
 def second_difference(count):
@@ -155,11 +150,11 @@ def rounded(values, digits):
 
 
 def build(track):
-    p, y, half, camber, left = frame(track)
+    p, y, camber, left = frame(track)
     count = len(p)
     step = track["length"] / count
-    low = -(half - EDGE_MARGIN + kerb_mask(track, "right", count))
-    high = half - EDGE_MARGIN + kerb_mask(track, "left", count)
+    low = -(road_edge(track, "right") - EDGE_MARGIN + kerb_mask(track, "right", count))
+    high = road_edge(track, "left") - EDGE_MARGIN + kerb_mask(track, "left", count)
     offset = minimum_curvature(p, left, low, high, np.ones(count))
     offset = minimum_curvature(p, left, low, high, spread_weight(p + offset[:, None] * left, step))
     line = p + offset[:, None] * left

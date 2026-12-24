@@ -20,13 +20,13 @@ interface Run {
 }
 
 const rigs: Run[] = [
-  { from: 748, to: 1550, side: -1 },
-  { from: 1650, to: 1840, side: 1 },
-  { from: 2298, to: 2570, side: -1 },
-  { from: 2630, to: 3186, side: -1 },
-  { from: 3300, to: 4150, side: 1 },
-  { from: 4150, to: 5130, side: -1 },
-  { from: 5350, to: 5960, side: 1 },
+  { from: 748, to: 1552, side: -1 },
+  { from: 1633, to: 1828, side: 1 },
+  { from: 2308, to: 2581, side: -1 },
+  { from: 2641, to: 3191, side: -1 },
+  { from: 3311, to: 4164, side: 1 },
+  { from: 4164, to: 5145, side: -1 },
+  { from: 5359, to: 5970, side: 1 },
 ];
 const spacing = 11;
 const behindWall = 1.22;
@@ -66,15 +66,15 @@ interface Corner {
 }
 
 const intersections = [
-  1124, 2538, 3294, 3551, 4112, 4430, 4488, 4884, 5142, 5634,
+  1125, 2549, 3304, 3563, 4126, 4445, 4503, 4900, 5157, 5643,
 ];
 
 export function roadDashesAt(s: number): boolean {
   if (
-    (s > 1575 && s < 1650) ||
-    (s > 1850 && s < 2300) ||
-    (s > 3195 && s < 3290) ||
-    (s > 5160 && s < 5350)
+    (s > 1577 && s < 1633) ||
+    (s > 1837 && s < 2310) ||
+    (s > 3200 && s < 3301) ||
+    (s > 5175 && s < 5359)
   )
     return false;
   return !intersections.some((at) => s > at - 6 && s < at + 5);

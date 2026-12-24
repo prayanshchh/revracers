@@ -27,6 +27,14 @@ time under floodlights.
 - Lap distance zero is the painted timing line. The pole line is 246 m beyond
   it, the start lights 276 m and the first apex 743 m. The two sector lines and
   the speed trap sit where public timing data places them.
+- Pit lane cross-section: measured on the same aerial imagery and checked
+  against public broadcast footage, both used as a reference only. `road` in
+  `pit-lane.json` holds the painted edges of the entry road, the fast lane and
+  the exit road and the barrier beside them, in metres right of the
+  centreline; `platform` and `stand` hold the raised pit wall platform and the
+  team stands on it.
+- Pit wall team members: baked from the CC0 characters in
+  `content/tracks/hill-country/source/crew`; see the licences there.
 - Walls follow the mapped barrier lines out to the far side of each run-off.
   Every run-off is sealed, so the circuit has no gravel.
 - Height along the lap: public timing data, saved with the survey. The lap
@@ -73,11 +81,27 @@ facing stretches of track and then the elevation model. The paddock is
 levelled, the ground under each stand follows the road beside it, and a ring
 listed in `source/pads.json` is levelled too.
 
+The pit wall team members in `pit-people.json` are posed and simplified in
+Blender. They do not depend on the layout, so they only need a rebuild when a
+pose changes:
+
+```sh
+blender -b --python tools/track/pit_people.py
+```
+
 The apron step packs two half-laps side by side in each texture. In RGB order,
 `apron_a.png` records red paint, white paint and sealed pavement, and
 `apron_b.png` records blue paint, gravel and gold paint. The shader in
 `oasis-surface-materials.ts` reads a 120 m reach on each side and two rows per
 metre.
+
+`source/kerb-strips.json` lists the ground behind single kerbs: side, start and
+end in metres along the lap, width in metres behind the kerb, and either a
+colour (the five worn ochre strips) or the name of a ground (the green behind
+the kerbs of the first three corners). The places come from aerial photographs
+and the colour from onboard footage. Neither is in the repo. The survey also traced the blocks of
+the real kerbs. The step replaces those traces with the ground behind them, and
+lays cream ground where the survey found no paving, paint or grass.
 
 The shared board artwork comes from `wraps` in `boulevard_textures.py`. Keep
 its row order in sync with `trackside-plan.ts`. The menu previews are in-game

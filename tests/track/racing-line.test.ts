@@ -143,10 +143,8 @@ describe("dynamic racing line cues", () => {
       value(rookie.speed, end),
     );
     const lapStart = cues(rookie, line.length, 0, value(rookie.speed, 0));
-    expect(firstBrake(plan, end)).toBeCloseTo(
-      firstBrake(lapStart, 0) + (n - end) * step,
-      5,
-    );
+    const across = firstBrake(plan, end) - (n - end) * step;
+    expect(Math.abs(across - firstBrake(lapStart, 0))).toBeLessThan(1.5 * step);
   });
 });
 

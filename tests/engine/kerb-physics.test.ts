@@ -1,6 +1,13 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
+import {
+  roadEdge,
+  type Station,
+  stationAt,
+  stations,
+  type TrainingTrack,
+} from "../../apps/client/src/game/training-layout.ts";
 import { repoRoot } from "../support/repo.ts";
 import {
   type SpeedDreams,
@@ -16,12 +23,7 @@ interface Span {
   width?: number;
 }
 
-interface Track {
-  length: number;
-  width: number;
-  centerline: { width: number }[];
-  surfaces: Span[];
-}
+type Track = TrainingTrack & { width: number; surfaces: Span[] };
 
 interface Frame {
   pit: { wallStart: number; wallEnd: number; ramp: number } | null;
@@ -38,6 +40,7 @@ const circuits = [
 const ramp = 16;
 const kerbHeight = 0.02;
 const step = 0.25;
+const lapSlack = 0.1;
 
 function read(file: string): unknown {
   return JSON.parse(readFileSync(path.join(repoRoot, file), "utf8"));
@@ -82,6 +85,9 @@ function rises(
 
 interface Probe {
   name: string;
+  painted: number;
+  early: number;
+  start: number;
   level: number;
   extra: number;
   top: number;
@@ -94,26 +100,42 @@ function sizeOf(span: Span, length: number): number {
     : length - span.from + span.to;
 }
 
-function probe(heightAt: Height, track: Track, span: Span): Probe {
+function probe(
+  heightAt: Height,
+  track: Track,
+  list: Station[],
+  span: Span,
+): Probe {
   const size = sizeOf(span, track.length);
   const middle = (span.from + size / 2) % track.length;
   const half = track.width / 2;
-  const spacing = track.length / track.centerline.length;
-  const point =
-    track.centerline[Math.round(middle / spacing) % track.centerline.length];
-  const extra = Math.max((point?.width ?? track.width) / 2 - half, 0);
   const sign = span.side === "left" ? 1 : -1;
+  const paintedAt = (d: number) =>
+    roadEdge(stationAt(list, track.length, d), sign);
+  const painted = paintedAt(middle);
+  const edge = (d: number) =>
+    Math.min(half, ...[-1, 0, 1].map((k) => paintedAt(d + k * lapSlack)));
+  const extra = Math.max(painted - half, 0);
   const before = Math.max(0, Math.floor((extra - 0.3) / step));
+  const halfWay = Math.round((span.width ?? 1.5) / 2 / step);
+  const reach = extra + half - edge(middle) + (span.width ?? 1.5);
   let top = 0;
   let flat = 0;
+  let early = 0;
+  let start = 0;
   for (let d = middle - 0.6; d <= middle + 0.6; d += 0.1) {
-    const lift = rises(heightAt, d, sign, half, extra + (span.width ?? 1.5));
+    const lift = rises(heightAt, d, sign, edge(d), reach);
+    early = Math.max(early, lift[0] ?? 0);
+    start = Math.max(start, lift[halfWay] ?? 0);
     top = Math.max(top, ...lift.slice(before));
     flat = Math.max(flat, ...lift.slice(0, before).map(Math.abs));
   }
   return {
     name: `${span.side} ${span.from.toFixed(0)}-${span.to.toFixed(0)} (+${extra.toFixed(2)} m)`,
     level: Math.min(size / 2 / ramp, 1),
+    painted,
+    early,
+    start,
     extra,
     top,
     flat,
@@ -123,6 +145,7 @@ function probe(heightAt: Height, track: Track, span: Span): Probe {
 function kerbProbes(heightAt: Height, id: string): Probe[] {
   const track = read(`content/tracks/${id}/track.json`) as Track;
   const frame = read(`content/tracks/${id}/sd-frame.json`) as Frame;
+  const list = stations(track, null);
   return track.surfaces
     .filter(
       (span) =>
@@ -131,7 +154,7 @@ function kerbProbes(heightAt: Height, id: string): Probe[] {
         !nearPit(frame, track.length, span.from) &&
         !nearPit(frame, track.length, span.to),
     )
-    .map((span) => probe(heightAt, track, span));
+    .map((span) => probe(heightAt, track, list, span));
 }
 
 const mm = (probe: Probe, value: number) =>
@@ -161,5 +184,19 @@ describe.runIf(existsSync(wasm))(
       },
       120000,
     );
+
+    test("Austin's kerbs rise from the painted edge where the paint lies inside the physics road", async () => {
+      const probes = kerbProbes(heights(await startCircuit()), "hill-country");
+      const inside = probes.filter((p) => p.painted < 6.7);
+      expect(inside.length).toBeGreaterThan(5);
+      expect(
+        inside.filter((p) => p.early > 0.001).map((p) => mm(p, p.early)),
+      ).toEqual([]);
+      expect(
+        inside
+          .filter((p) => p.start < 0.25 * kerbHeight * p.level)
+          .map((p) => mm(p, p.start)),
+      ).toEqual([]);
+    }, 120000);
   },
 );

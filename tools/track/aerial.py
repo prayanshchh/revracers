@@ -8,6 +8,7 @@ from scipy.ndimage import binary_closing, binary_dilation, binary_fill_holes, bi
 
 from geo import DEM_ORIGIN, Osm
 import runoff
+from runoff import beyond_road
 from specks import clear_specks
 
 Image.MAX_IMAGE_PIXELS = None
@@ -179,7 +180,7 @@ def gravel_beds(sample, found, lateral, half, walls, row_metres):
     hole_sizes[0] = np.inf
     bare |= (hole_sizes < GRAVEL_HOLE_AREA)[holes]
     left, right = walls[:, 0], walls[:, 1]
-    beside = np.abs(lateral)[None, :] > half[:, None]
+    beside = beyond_road(lateral, half) > 0
     within = (lateral[None, :] < left[:, None] - GRAVEL_WALL_MARGIN) & (lateral[None, :] > -right[:, None] + GRAVEL_WALL_MARGIN)
     return bare & beside & within
 
@@ -207,15 +208,16 @@ def resample(points, normal, half, rows):
     fine_points = points[base] * (1 - t[:, None]) + points[following] * t[:, None]
     fine_normal = normal[base] * (1 - t[:, None]) + normal[following] * t[:, None]
     fine_normal /= np.linalg.norm(fine_normal, axis=1, keepdims=True)
-    return fine_points, fine_normal, half[base] * (1 - t) + half[following] * t
+    return fine_points, fine_normal, half[base] * (1 - t[:, None]) + half[following] * t[:, None]
 
 
 def band_mean(values, lateral, half, sign, near, far):
     rows = values.shape[0]
     out = np.zeros(rows, np.float32)
+    edge = half[:, 0 if sign > 0 else 1]
     for row in range(rows):
         offset = sign * lateral
-        inside = (offset > half[row] + near) & (offset < half[row] + far)
+        inside = (offset > edge[row] + near) & (offset < edge[row] + far)
         out[row] = values[row, inside].mean() if inside.any() else 0.0
     return out
 
@@ -260,8 +262,9 @@ def stretch(values):
 def fill_to_edge(found, lateral, half):
     for sign in (1, -1):
         offset = sign * lateral
-        for row in range(len(half)):
-            near = (offset >= half[row] - LATERAL_STEP) & (offset <= half[row] + EDGE_FILL)
+        edge = half[:, 0 if sign > 0 else 1]
+        for row in range(len(edge)):
+            near = (offset >= edge[row] - LATERAL_STEP) & (offset <= edge[row] + EDGE_FILL)
             for name in ("red", "teal", "blue"):
                 if found[name][row, near].any():
                     first = offset[near & found[name][row]].min()
@@ -328,7 +331,7 @@ def close_gaps(shown, sample, beds, lateral, half, walls, row_metres):
     paints = ("red", "teal", "blue", "white")
     names = paints + ("concrete", "asphalt")
     inside = (lateral[None, :] < walls[:, :1]) & (lateral[None, :] > -walls[:, 1:2])
-    ground = ~beds & inside & (np.abs(lateral)[None, :] > half[:, None])
+    ground = ~beds & inside & (beyond_road(lateral, half) > 0)
     brush = ellipse(GAP_REACH, row_metres)
     near = {name: binary_dilation(shown[name], brush) for name in paints}
     coloured = near["red"] | near["teal"] | near["blue"]
@@ -402,7 +405,7 @@ def stains(source, points, normal, lateral, row_metres):
 
 
 def repairs(recent, lateral, half, row_metres, stained=None):
-    beside = half[:, None] - np.abs(lateral)[None, :]
+    beside = -beyond_road(lateral, half)
     road = (beside > 0).astype(np.float32)
     along = REPAIR_REACH / row_metres
     total = gaussian_filter(recent * road, (along, 30.0), mode=("wrap", "nearest"))
@@ -416,7 +419,13 @@ def repairs(recent, lateral, half, row_metres, stained=None):
     return np.clip(0.5 + (ratio - 1) * REPAIR_GAIN, 0, 1)
 
 
-def write_masks(sample, lateral, half, walls, row_metres, directory, source, fonts, recent=None, stained=None):
+def paved_ground(first, second, third, beds, lateral, half):
+    drawn = np.concatenate([first, second[..., :2], third[..., ::2]], -1).max(-1) > 0.5
+    return drawn & (beyond_road(lateral, half) > 0) & ~beds
+
+
+def write_masks(sample, space, directory, source, fonts, recent=None, stained=None):
+    lateral, half, walls, row_metres = space.lateral, space.half, space.walls, space.row_metres
     rgb = sample[..., :3]
     found = classes(rgb)
     fill_to_edge(found, lateral, half)
@@ -425,7 +434,7 @@ def write_masks(sample, lateral, half, walls, row_metres, directory, source, fon
     sealed = paved.copy()
     for name in ("red", "teal", "blue", "white", "asphalt", "concrete"):
         sealed |= shape_field(found[name], row_metres) > 0.5
-    sealed &= (np.abs(lateral)[None, :] > half[:, None]) & ~beds
+    sealed &= (beyond_road(lateral, half) > 0) & ~beds
     luminance = stretch(rgb @ np.array([0.2126, 0.7152, 0.0722], np.float32))
     shown = {name: mask.copy() for name, mask in found.items()}
     _, saturation, value = hsv(gaussian_filter(rgb, (1.0, 1.0, 0)))
@@ -436,7 +445,7 @@ def write_masks(sample, lateral, half, walls, row_metres, directory, source, fon
     fill_holes(shown, beds, row_metres)
     shown["aerial teal"] = shown["teal"].copy()
     shown["teal"][:] = False
-    runoff.recolour(source, len(half), lateral, half, walls, row_metres, shown)
+    runoff.recolour(source, space, shown)
     close_gaps(shown, sample, beds, lateral, half, walls, row_metres)
     painted = shown["red"] | shown["teal"] | shown["blue"] | shown["white"] | shown["concrete"]
     shown["asphalt"] |= paved & ~painted
@@ -444,9 +453,9 @@ def write_masks(sample, lateral, half, walls, row_metres, directory, source, fon
     paving &= (value > PAVING_VALUE[0]) & (value < PAVING_VALUE[1]) & ~beds & ~painted & ~shown["asphalt"]
     paving |= (value > PALE_VALUE) & (saturation < PALE_SATURATION) & ~beds & ~painted & ~shown["asphalt"]
     paving = shape_field(paving, row_metres) > 0.5
-    paving &= np.abs(lateral)[None, :] > half[:, None]
+    paving &= beyond_road(lateral, half) > 0
     shown["concrete"] |= paving
-    clears, grounds, pavings = runoff.clearing(source, len(half), lateral, half, walls, row_metres, fonts, sealed | paving)
+    clears, grounds, pavings = runoff.clearing(source, space, fonts, sealed | paving)
     for name in ("red", "teal", "blue", "white", "concrete"):
         shown[name] &= ~(clears | grounds | pavings)
     shown["asphalt"] &= ~(grounds | pavings)
@@ -454,7 +463,7 @@ def write_masks(sample, lateral, half, walls, row_metres, directory, source, fon
     shown["concrete"] |= pavings
     for name in ("red", "teal", "blue", "white"):
         shown[name] &= ~beds
-    fields, index, channels, hidden = runoff.paint(source, len(half), lateral, half, walls, row_metres, shape_field(sealed | paving, row_metres))
+    fields, index, channels, hidden = runoff.paint(source, space, shape_field(sealed | paving, row_metres))
     aerial = {name: shape_field(shown[name], row_metres) for name in ("red", "teal", "blue", "white")}
     first = np.stack([np.maximum(np.minimum(aerial[name], 1 - hidden[key]), channels[key]) for name, key in (("red", "red"), ("teal", "green"), ("blue", "blue"), ("white", "white"))], -1)
     second = np.stack([shape_field(shown["concrete"], row_metres), shape_field(shown["asphalt"], row_metres), gaussian_filter1d(luminance, 1.0, axis=0, mode="wrap") if recent is None else repairs(recent, lateral, half, row_metres, stained), shape_field(beds, row_metres)], -1)
@@ -462,7 +471,7 @@ def write_masks(sample, lateral, half, walls, row_metres, directory, source, fon
     second = clear_specks(first, second, third, row_metres)
     for name, data in (("apron_a.png", first), ("apron_b.png", second), ("apron_c.png", third)):
         Image.fromarray(np.round(data * 255).astype(np.uint8), "RGBA").save(directory / name)
-    return gravel_spans(beds, lateral, row_metres), gravel_spans(sealed, lateral, row_metres)
+    return gravel_spans(beds, lateral, row_metres), gravel_spans(paved_ground(first, second, third, beds, lateral, half), lateral, row_metres)
 
 
 def linear(srgb):
@@ -522,7 +531,8 @@ def bake(source, points, normal, half, walls, step, blocked, textures, build):
     row_metres = step * len(points) / MASK_ROWS
     recent = air.newer(source, fine_points[:, None, :] + fine_normal[:, None, :] * fine_lateral[None, :, None])
     stained = stains(source, fine_points, fine_normal, fine_lateral, row_metres)
-    gravel, sealed = write_masks(fine_sample, fine_lateral, fine_half, fine_walls, row_metres, textures, source, build / "fonts", recent, stained)
+    space = runoff.Space(fine_lateral, fine_half, fine_walls, row_metres, fine_points, fine_normal)
+    gravel, sealed = write_masks(fine_sample, space, textures, source, build / "fonts", recent, stained)
     write_terrain(source, textures)
     (build / "aerial.json").write_text(json.dumps({**fit_affine(air), "reach": LATERAL_REACH}))
     return spans, gravel, sealed

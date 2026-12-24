@@ -16,6 +16,7 @@
 #include <robottools.h>
 
 #include "ai.h"
+#include "entry-road.h"
 #include "game.h"
 #include "session.h"
 #include "stewards.h"
@@ -275,17 +276,20 @@ static tCarElt *loadAiCar(int index, const FieldEntry &entry, const char *carNam
 static void placeCar(tCarElt *car, double distance, double lateral, double height)
 {
     double along = sdAiWrap(distance);
-    tTrackSeg *seg = ReInfo->track->seg->next;
-    while (!(along >= seg->lgfromstart && along < seg->lgfromstart + seg->length))
-        seg = seg->next;
     tTrkLocPos pos;
-    pos.seg = seg;
-    pos.type = TR_LPOS_MAIN;
-    double local = along - seg->lgfromstart;
-    pos.toStart = (tdble)(seg->type == TR_STR ? local : local / seg->radius);
-    pos.toMiddle = (tdble)lateral;
-    pos.toRight = seg->width / 2 + pos.toMiddle;
-    pos.toLeft = seg->width / 2 - pos.toMiddle;
+    if (!sdEntryRoadPlace(along, lateral, &pos))
+    {
+        tTrackSeg *seg = ReInfo->track->seg->next;
+        while (!(along >= seg->lgfromstart && along < seg->lgfromstart + seg->length))
+            seg = seg->next;
+        pos.seg = seg;
+        pos.type = TR_LPOS_MAIN;
+        double local = along - seg->lgfromstart;
+        pos.toStart = (tdble)(seg->type == TR_STR ? local : local / seg->radius);
+        pos.toMiddle = (tdble)lateral;
+        pos.toRight = seg->width / 2 + pos.toMiddle;
+        pos.toLeft = seg->width / 2 - pos.toMiddle;
+    }
     car->_trkPos = pos;
     RtTrackLocal2Global(&pos, &(car->_pos_X), &(car->_pos_Y), TR_TOMIDDLE);
     car->_yaw = RtTrackSideTgAngleL(&pos);
@@ -465,7 +469,7 @@ static void manageCar(tCarElt *car)
     }
     info->prevTrkPos = car->_trkPos;
     car->_curLapTime = s->currentTime - info->sTime;
-    car->_distFromStartLine = car->_trkPos.seg->lgfromstart + (car->_trkPos.seg->type == TR_STR ? car->_trkPos.toStart : car->_trkPos.toStart * car->_trkPos.seg->radius);
+    car->_distFromStartLine = car->_trkPos.seg->lgfromstart + (car->_trkPos.seg->type == TR_STR ? car->_trkPos.toStart : car->_trkPos.toStart * car->_trkPos.seg->radius) + sdEntryRoadStretch(car->_trkPos);
     car->_distRaced = (car->_laps - 1) * ReInfo->track->length + car->_distFromStartLine;
 }
 
@@ -949,6 +953,8 @@ EMSCRIPTEN_KEEPALIVE int sdInit(const char *trackCategory, const char *trackName
     sdKerbInit(ReInfo->track);
     sdGravelInit(ReInfo->track);
     sdOpenCornerInit(ReInfo->track);
+    sdRoadEdgeInit(ReInfo->track);
+    sdEntryRoadInit(ReInfo->track);
     sdEnergyLoadZones(ReInfo->track);
     sdInitWeather();
 
@@ -1351,14 +1357,17 @@ EMSCRIPTEN_KEEPALIVE int sdTrackLocal2Global(double toStart, double toMiddle, fl
             return -1;
     }
     tTrkLocPos pos;
-    pos.seg = seg;
-    pos.type = TR_LPOS_MAIN;
-    pos.toStart = (tdble)(d - seg->lgfromstart);
-    if (seg->type != TR_STR)
-        pos.toStart /= seg->radius;
-    pos.toMiddle = (tdble)toMiddle;
-    pos.toRight = seg->width / 2 + pos.toMiddle;
-    pos.toLeft = seg->width / 2 - pos.toMiddle;
+    if (!sdEntryRoadPlace(d, toMiddle, &pos))
+    {
+        pos.seg = seg;
+        pos.type = TR_LPOS_MAIN;
+        pos.toStart = (tdble)(d - seg->lgfromstart);
+        if (seg->type != TR_STR)
+            pos.toStart /= seg->radius;
+        pos.toMiddle = (tdble)toMiddle;
+        pos.toRight = seg->width / 2 + pos.toMiddle;
+        pos.toLeft = seg->width / 2 - pos.toMiddle;
+    }
     tdble x, y;
     RtTrackLocal2Global(&pos, &x, &y, TR_TOMIDDLE);
     out[0] = x;
@@ -1370,7 +1379,7 @@ EMSCRIPTEN_KEEPALIVE int sdTrackLocal2Global(double toStart, double toMiddle, fl
 EMSCRIPTEN_KEEPALIVE double sdGroundHeight(double x, double y)
 {
     tTrkLocPos pos;
-    locate(x, y, TR_LPOS_MAIN, pos);
+    locate(x, y, TR_LPOS_SEGMENT, pos);
     return RtTrackHeightL(&pos);
 }
 

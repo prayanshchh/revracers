@@ -6,20 +6,30 @@ import {
   type PitDrive,
 } from "../../apps/client/src/game/pitstop.ts";
 import { aiPitPhase } from "../../apps/client/src/game/frame-layout.ts";
-import { layoutOf } from "./pit-drive.ts";
+import { planWeekend } from "../../apps/client/src/game/weekend.ts";
+import { layoutOf, pitMouth } from "./pit-drive.ts";
 import {
   carPoses,
   pitPhasesOf,
   runUntilComplete,
   sessionKind,
   startField,
+  statsOf,
+  subset,
+  withStints,
   type Weekend,
 } from "./race-weekend.ts";
+
+interface Damaged extends Weekend {
+  _sdCarDamageSet: (part: number, value: number) => void;
+  _sdTyreDamage: (wheel: number, cut: number, flat: number) => void;
+}
 
 interface PitPlayer extends Weekend {
   _sdAiPlayerLaneClear: () => number;
   _sdAiPlayerBoxTaken: () => number;
   _sdAiPlayerSideBlocked: () => number;
+  _sdAiPlayerGrip: () => number;
   _sdAiPlayerPit: (phase: number, serviceLeft: number) => void;
 }
 
@@ -32,6 +42,8 @@ export interface BusyStop {
   aiTouches: number;
   stacked: number;
   passedRelease: number;
+  scrapes: number;
+  arrivalSpeed: number;
   rejoined: boolean;
 }
 
@@ -39,14 +51,12 @@ type Pose = ReturnType<typeof carPoses>[number];
 
 const cars = 22;
 const rainAt = 150;
-const takeOverAfter = 195;
-const takeOverFrom = 300;
-const takeOverTo = 250;
+const dryArrival = { after: 60, from: 110, to: 60, decel: 25 };
+const wetArrival = { after: 195, from: 60, to: 10, decel: 5 };
 const laneSpeed = 22;
 const trackSpeed = 70;
-const approachDecel = 10;
-const followDecel = 7;
-const followGap = 7;
+const followDecel = 4;
+const followGap = 8;
 const followReach = 60;
 const followWidth = 2.4;
 const bodyLength = 5.4;
@@ -60,8 +70,16 @@ const drySeconds = 90;
 const rushSeconds = 420;
 const callSeconds = 0.04;
 const soaked = 0.7;
+const lateSeconds = 300;
+const frontWing = 1;
+const rearTyre = 2;
+const breaksBefore = 900;
+const arrivalRun = 60;
+const arrivalSeconds = 260;
+const besideBox = 1;
 const stepLimit = 120_000;
 const plan = layoutOf("hill-country");
+const mouth = pitMouth("hill-country");
 
 const ahead = (from: number, to: number) =>
   (((to - from) % plan.length) + plan.length) % plan.length;
@@ -102,24 +120,45 @@ function touching(a: Pose, b: Pose): boolean {
   return Math.abs(along) < bodyLength && Math.abs(across) < bodyWidth;
 }
 
-async function raceToPitEntry(seed: number): Promise<PitPlayer> {
+const arrivalOf = (alone: boolean) => (alone ? dryArrival : wetArrival);
+
+async function raceToPitEntry(
+  seed: number,
+  alone: boolean,
+): Promise<PitPlayer> {
+  const race = alone
+    ? { plan: subset(planWeekend("corvus", 0, null), 1) }
+    : {
+        weather: {
+          story: "rain" as const,
+          start: 0,
+          shifts: [{ at: rainAt, level: 2 }],
+        },
+      };
   const m = (await startField({
     kind: sessionKind.race,
     laps: 8,
     seed,
-    weather: { story: "rain", start: 0, shifts: [{ at: rainAt, level: 2 }] },
+    ...race,
   })) as PitPlayer;
+  const { after, from, to } = arrivalOf(alone);
+  const field = alone ? 1 : cars;
   for (let step = 0; step < 400_000; step++) {
     m._sdStep(1);
     const car = frameOf(m);
     const toEntry = ahead(car.distance, plan.entry);
     const ready =
-      car.time > takeOverAfter && (pitPhasesOf(m, cars)[0] ?? 0) === 0;
-    if (ready && toEntry < takeOverFrom && toEntry > takeOverTo) break;
+      car.time > after && (pitPhasesOf(m, field)[0] ?? 0) < aiPitPhase.lane;
+    if (ready && toEntry < from && toEntry > to) break;
   }
   m._sdFieldAutopilot(0);
   m._sdInputSteerDirect(1);
   return m;
+}
+
+function wallTouches(m: Weekend, alone: boolean): number {
+  const { walls, pitWalls } = statsOf(m);
+  return alone ? walls + pitWalls : pitWalls;
 }
 
 function followCap(poses: Pose[], speed: number): number {
@@ -143,20 +182,22 @@ function laneDrive(
   control: PitControl,
   car: ReturnType<typeof frameOf>,
   poses: Pose[],
+  decel: number,
 ): PitDrive {
   const look = Math.max(8, car.speed * 0.45);
-  const fromEntry = ahead(plan.entry - 30, car.distance + look);
-  const inLane =
+  const pitting = (at: number) =>
     control.phase !== "track" ||
-    fromEntry < ahead(plan.entry - 30, plan.wallEnd);
-  const toEntry = ahead(car.distance, plan.entry);
+    ahead(mouth.from, at) < ahead(mouth.from, plan.wallEnd);
+  const toEntry = pitting(car.distance) ? 0 : ahead(car.distance, plan.entry);
   const braking = Math.sqrt(
-    laneSpeed ** 2 + 2 * approachDecel * Math.max(0, toEntry - 40),
+    laneSpeed ** 2 + 2 * decel * Math.max(0, toEntry - 40),
   );
   const speed =
     control.phase === "track" ? Math.min(trackSpeed, braking) : laneSpeed;
   return {
-    lateral: inLane ? Math.min(plan.fastLane, fromEntry * 0.14) : 0,
+    lateral: pitting(car.distance + look)
+      ? mouth.lateral(car.distance + look)
+      : 0,
     lookahead: look,
     speed: control.phase === "track" ? speed : followCap(poses, speed),
   };
@@ -217,7 +258,7 @@ function watchField(
   poses: Pose[],
   boxes: number[],
 ): void {
-  const phases = pitPhasesOf(m, cars);
+  const phases = pitPhasesOf(m, poses.length);
   phases.forEach((phase, i) => {
     if (i > 0 && phase >= aiPitPhase.lane) watch.aiSeen.add(i);
     const pose = poses[i];
@@ -230,7 +271,7 @@ function watchField(
   watchTouches(watch, poses, phases);
 }
 
-function pitBoxes(m: Weekend): number[] {
+function pitBoxes(m: Weekend, cars: number): number[] {
   const size = 7;
   const pointer = m._malloc(cars * size * 8);
   m._sdFieldPits(pointer);
@@ -248,17 +289,8 @@ function note(watch: Watch, control: PitControl): void {
   watch.phase = control.phase;
 }
 
-export async function busyPitStop(seed: number): Promise<BusyStop> {
-  const m = await raceToPitEntry(seed);
-  const box = m._sdFieldPlayerBox();
-  const pit = new PitStop({ ...plan, boxDistance: box }, false, () => 0.5);
-  const out = m._malloc(12);
-  const point = (d: number, l: number) => {
-    m._sdTrackLocal2Global(d, l, out);
-    return Array.from(new Float32Array(m.HEAPF32.buffer, out, 3));
-  };
-  const contactsBefore = playerContacts(m);
-  const watch: Watch = {
+function freshWatch(arrivalSpeed: number): Watch {
+  return {
     stop: {
       aiInLane: 0,
       serviced: false,
@@ -268,6 +300,8 @@ export async function busyPitStop(seed: number): Promise<BusyStop> {
       aiTouches: 0,
       stacked: 0,
       passedRelease: 0,
+      scrapes: 0,
+      arrivalSpeed,
       rejoined: false,
     },
     touching: new Set(),
@@ -277,28 +311,56 @@ export async function busyPitStop(seed: number): Promise<BusyStop> {
     aiSeen: new Set(),
     stackSeen: new Set(),
   };
+}
+
+function playerPit(
+  m: PitPlayer,
+  pit: PitStop,
+  car: ReturnType<typeof frameOf>,
+  box: number,
+): PitControl {
+  const control = pit.update(
+    {
+      ...car,
+      laneClear: m._sdAiPlayerLaneClear() === 1,
+      boxTaken: m._sdAiPlayerBoxTaken() === 1,
+      sideBlocked: m._sdAiPlayerSideBlocked() === 1,
+      grip: m._sdAiPlayerGrip(),
+    },
+    car.time,
+    ahead(car.distance, box - 34) / Math.max(car.speed, 1) < 0.04,
+  );
+  m._sdAiPlayerPit(...pitReport(control));
+  m._sdInputSpeedLimit(control.limit);
+  m._sdInputPitHold(control.hold ? 1 : 0);
+  if (control.serviceNow) m._sdPitService(100, 0);
+  return control;
+}
+
+export async function busyPitStop(
+  seed: number,
+  alone = false,
+): Promise<BusyStop> {
+  const m = await raceToPitEntry(seed, alone);
+  const { decel } = arrivalOf(alone);
+  const box = m._sdFieldPlayerBox();
+  const pit = new PitStop({ ...plan, boxDistance: box }, false, () => 0.5);
+  const out = m._malloc(12);
+  const point = (d: number, l: number) => {
+    m._sdTrackLocal2Global(d, l, out);
+    return Array.from(new Float32Array(m.HEAPF32.buffer, out, 3));
+  };
+  const contactsBefore = playerContacts(m);
+  const scrapesBefore = wallTouches(m, alone);
+  const watch = freshWatch(frameOf(m).speed);
   for (let step = 0; step < stepLimit && !watch.stop.rejoined; step++) {
     const car = frameOf(m);
-    const toTurn = ahead(car.distance, box - 34);
-    const control = pit.update(
-      {
-        ...car,
-        laneClear: m._sdAiPlayerLaneClear() === 1,
-        boxTaken: m._sdAiPlayerBoxTaken() === 1,
-        sideBlocked: m._sdAiPlayerSideBlocked() === 1,
-      },
-      car.time,
-      toTurn / Math.max(car.speed, 1) < 0.04,
-    );
-    m._sdAiPlayerPit(...pitReport(control));
-    m._sdInputSpeedLimit(control.limit);
-    m._sdInputPitHold(control.hold ? 1 : 0);
+    const control = playerPit(m, pit, car, box);
     if (control.phase === "service" && control.plan)
       watch.doneAt = control.plan.duration;
     note(watch, control);
-    if (control.serviceNow) m._sdPitService(100, 0);
-    const poses = carPoses(m, cars);
-    const target = control.drive ?? laneDrive(control, car, poses);
+    const poses = carPoses(m, alone ? 1 : cars);
+    const target = control.drive ?? laneDrive(control, car, poses, decel);
     const reach = car.distance + target.lookahead;
     const command = steerCommand(
       car,
@@ -307,7 +369,7 @@ export async function busyPitStop(seed: number): Promise<BusyStop> {
     );
     m._sdInputAnalog(1, command.steer, command.throttle, command.brake);
     if (step % 10 === 0) {
-      watchField(watch, m, poses, pitBoxes(m));
+      watchField(watch, m, poses, pitBoxes(m, poses.length));
       watchRelease(watch, poses);
     }
     watch.stop.rejoined =
@@ -315,22 +377,106 @@ export async function busyPitStop(seed: number): Promise<BusyStop> {
     m._sdStep(1);
   }
   watch.stop.playerContacts = playerContacts(m) - contactsBefore;
+  watch.stop.scrapes = wallTouches(m, alone) - scrapesBefore;
   watch.stop.aiInLane = watch.aiSeen.size;
   watch.stop.stacked = watch.stackSeen.size;
   return watch.stop;
 }
 
-export async function wetRush(seed: number): Promise<{
+export async function lateCall(at: number): Promise<{
+  gaveUp: number;
+  waited: number;
+  serviced: boolean;
+}> {
+  const m = (await startField({
+    kind: sessionKind.race,
+    laps: 6,
+    seed: 3,
+    plan: subset(planWeekend("corvus", 0, null), 1),
+  })) as Damaged;
+  let passes = 0;
+  let gaveUp = 0;
+  let phase = 0;
+  let distance = plan.length;
+  runUntilComplete(m, lateSeconds, undefined, () => {
+    if (phase === aiPitPhase.stopped) return;
+    const was = { distance, phase };
+    distance = carPoses(m, 1)[0]?.distance ?? 0;
+    [phase = 0] = pitPhasesOf(m, 1);
+    if (was.phase === aiPitPhase.approach && phase === aiPitPhase.none)
+      gaveUp++;
+    if (was.distance >= at || distance < at) return;
+    if (passes === 0) m._sdCarDamageSet(frontWing, 0.5);
+    passes++;
+  });
+  const serviced = phase === aiPitPhase.stopped;
+  return { gaveUp, waited: passes - 1, serviced };
+}
+
+export async function damagedArrival(
+  track: string,
+  puncture: boolean,
+): Promise<{ seconds: number; scrapes: number }> {
+  const pit = layoutOf(track);
+  const toEntry = (at: number) =>
+    (((pit.entry - at) % pit.length) + pit.length) % pit.length;
+  const pair = subset(planWeekend("corvus", 0, null), 2);
+  const cars = pair.entrants.length;
+  const m = (await startField({
+    kind: sessionKind.race,
+    laps: 6,
+    seed: 3,
+    track,
+    plan: withStints(pair, []),
+  })) as Damaged;
+  let broken = false;
+  let arrived = 0;
+  let stopped = 0;
+  let clock = 0;
+  const breakAt = (run: number) => {
+    if (broken || run >= breaksBefore || run <= breaksBefore - arrivalRun)
+      return;
+    m._sdCarDamageSet(frontWing, 0.5);
+    if (puncture) m._sdTyreDamage(rearTyre, 1, 0);
+    broken = true;
+  };
+  runUntilComplete(m, arrivalSeconds, undefined, () => {
+    clock += callSeconds;
+    const run = toEntry(carPoses(m, cars)[0]?.distance ?? 0);
+    const [phase] = pitPhasesOf(m, cars);
+    breakAt(run);
+    if (broken && run < arrivalRun) arrived ||= clock;
+    if (phase === aiPitPhase.stopped) stopped ||= clock;
+  });
+  const { walls, pitWalls } = statsOf(m);
+  return { seconds: stopped - arrived, scrapes: walls + pitWalls };
+}
+
+interface WetRush {
   stops: number;
   longest: number;
-}> {
-  const m = await startField({ kind: sessionKind.race, laps: 10, seed });
+  touches: number;
+  parked: number;
+  beside: number;
+}
+
+export async function wetRush(
+  seed: number,
+  seconds = rushSeconds,
+  track = "hill-country",
+): Promise<WetRush> {
+  const pit = layoutOf(track);
+  const m = await startField({ kind: sessionKind.race, laps: 10, seed, track });
   runUntilComplete(m, drySeconds);
   m._sdWeatherSet(1, soaked, soaked);
+  const touched = statsOf(m).pitWalls;
+  const row = (pit.side ?? 1) * pit.boxLateral - pit.shift;
   const entered = new Array<number>(cars).fill(-1);
+  const phases = new Array<number>(cars).fill(aiPitPhase.none);
   const stops: number[] = [];
+  const offsets: number[] = [];
   let clock = 0;
-  runUntilComplete(m, rushSeconds, undefined, () => {
+  runUntilComplete(m, seconds, undefined, () => {
     clock += callSeconds;
     pitPhasesOf(m, cars).forEach((phase, car) => {
       const inLane = phase >= aiPitPhase.lane;
@@ -340,8 +486,17 @@ export async function wetRush(seed: number): Promise<{
         stops.push(clock - was);
         entered[car] = -1;
       }
+      if (phase === aiPitPhase.stopped && phases[car] === aiPitPhase.boxing)
+        offsets.push(carPoses(m, cars)[car]?.toMiddle ?? 0);
+      phases[car] = phase;
     });
   });
   const open = entered.filter((at) => at >= 0).map((at) => clock - at);
-  return { stops: stops.length, longest: Math.max(0, ...stops, ...open) };
+  return {
+    stops: stops.length,
+    longest: Math.max(0, ...stops, ...open),
+    touches: statsOf(m).pitWalls - touched,
+    parked: offsets.length,
+    beside: offsets.filter((at) => Math.abs(at - row) > besideBox).length,
+  };
 }

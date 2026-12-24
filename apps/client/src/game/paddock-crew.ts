@@ -3,15 +3,22 @@ import { attribute, positionLocal, sin, time } from "three/tsl";
 import { MeshoptSimplifier } from "meshoptimizer/simplifier";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { clone as cloneRig } from "three/examples/jsm/utils/SkeletonUtils.js";
+import { wearCap } from "./crew-cap.ts";
 import { gltfLoader } from "./gltf-loader.ts";
 import { teamKit } from "./pit-crew.ts";
 import { surface } from "./road.ts";
 import type { CrewSpot } from "./street-pit.ts";
 
-const kitMaterials = new Set(["crew suit", "crew shell"]);
+const kitMaterials = new Set(["crew suit", "crew shell", "crew cap"]);
 const poseShare = 0.4;
 const figureError = 0.01;
 const keptAttributes = ["position", "normal", "uv", "uv1"] as const;
+const seatedPose = "seated";
+const seatedClip = "interact";
+const cappedPose = "capped";
+const seatedPelvis = 0.8;
+const kneeSpread = 0.14;
+const plainTeams = 4;
 
 type Pose = Map<
   string,
@@ -83,13 +90,59 @@ function lighter(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
   return out;
 }
 
-function bake(model: THREE.Object3D, clip: THREE.AnimationClip): Pose {
+function aim(
+  rig: THREE.Object3D,
+  bone: string,
+  tip: string,
+  to: THREE.Vector3,
+) {
+  const from = rig.getObjectByName(bone);
+  const end = rig.getObjectByName(tip);
+  const parent = from?.parent;
+  if (!from || !end || !parent) return;
+  const now = end
+    .getWorldPosition(new THREE.Vector3())
+    .sub(from.getWorldPosition(new THREE.Vector3()))
+    .normalize();
+  const turn = new THREE.Quaternion().setFromUnitVectors(now, to.normalize());
+  const world = turn.multiply(from.getWorldQuaternion(new THREE.Quaternion()));
+  const base = parent.getWorldQuaternion(new THREE.Quaternion());
+  from.quaternion.copy(base.invert().multiply(world));
+  from.updateMatrixWorld(true);
+}
+
+function sit(rig: THREE.Object3D) {
+  rig.position.set(0, 0, 0);
+  rig.updateMatrixWorld(true);
+  for (const [side, out] of [
+    ["l", 1],
+    ["r", -1],
+  ] as const) {
+    const spread = new THREE.Vector3(out * kneeSpread, -0.12, 1);
+    aim(rig, `thigh_${side}`, `calf_${side}`, spread);
+    aim(rig, `calf_${side}`, `foot_${side}`, new THREE.Vector3(0, -1, -0.16));
+    aim(rig, `foot_${side}`, `ball_${side}`, new THREE.Vector3(0, -0.35, 1));
+  }
+  const pelvis = rig.getObjectByName("pelvis");
+  if (!pelvis) return;
+  const at = pelvis.getWorldPosition(new THREE.Vector3());
+  rig.position.set(-at.x, seatedPelvis - at.y, -at.z);
+}
+
+function bake(
+  model: THREE.Object3D,
+  clip: THREE.AnimationClip,
+  capped: boolean,
+  settle?: (rig: THREE.Object3D) => void,
+): Pose {
   const rig = cloneRig(model);
+  if (capped) wearCap(rig);
   const mixer = new THREE.AnimationMixer(rig);
   mixer.clipAction(clip).play();
   const pose: Pose = new Map();
   for (const share of [poseShare, 0.77]) {
     mixer.setTime(clip.duration * share);
+    settle?.(rig);
     rig.updateMatrixWorld(true);
     rig.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
@@ -120,11 +173,11 @@ function bake(model: THREE.Object3D, clip: THREE.AnimationClip): Pose {
 
 function teamMaterial(
   source: THREE.Material,
-  map: THREE.Texture,
+  map: THREE.Texture | null,
   anisotropy: number,
 ): THREE.Material {
   const copy = (source as THREE.MeshStandardMaterial).clone();
-  if (kitMaterials.has(source.name)) copy.map = map;
+  if (map) copy.map = map;
   const made = surface(copy, anisotropy);
   const phase = attribute("phase", "float");
   const cycle = time.mul(phase.mul(0.12).add(1.6)).add(phase);
@@ -135,15 +188,19 @@ function teamMaterial(
   return made;
 }
 
+const outfit = ({ pose, garage }: CrewSpot) =>
+  garage ? pose : `${pose} ${cappedPose}`;
+
 type Parts = Map<
   string,
   { source: THREE.Material; pieces: THREE.BufferGeometry[] }
 >;
 
-function teamParts(
-  team: string,
+function crewParts(
+  teams: string[],
   spots: CrewSpot[],
   poses: Map<string, Pose>,
+  kit: boolean,
 ): Parts {
   const parts: Parts = new Map();
   const place = new THREE.Matrix4();
@@ -151,7 +208,9 @@ function teamParts(
   const axis = new THREE.Vector3(0, 1, 0);
   const scale = new THREE.Vector3(1, 1, 1);
   for (const spot of spots) {
-    const pose = spot.team === team ? poses.get(spot.pose) : undefined;
+    const pose = teams.includes(spot.team)
+      ? poses.get(outfit(spot))
+      : undefined;
     if (!pose) continue;
     const [x = 0, y = 0, z = 0] = spot.position;
     place.compose(
@@ -160,6 +219,7 @@ function teamParts(
       scale,
     );
     for (const [name, { geometry, source }] of pose) {
+      if (kitMaterials.has(name) !== kit) continue;
       const entry = parts.get(name) ?? { source, pieces: [] };
       const piece = geometry.clone().applyMatrix4(place);
       const offsets = piece.getAttribute("gesture") as THREE.BufferAttribute;
@@ -188,23 +248,37 @@ export async function paddockCrew(
     MeshoptSimplifier.ready,
   ]);
   const poses = new Map<string, Pose>();
-  for (const clip of gltf.animations) {
-    if (spots.some((spot) => spot.pose === clip.name))
-      poses.set(clip.name, bake(gltf.scene, clip));
+  for (const spot of spots) {
+    const key = outfit(spot);
+    const seated = spot.pose === seatedPose;
+    const name = seated ? seatedClip : spot.pose;
+    const clip = poses.has(key)
+      ? undefined
+      : gltf.animations.find((each) => each.name === name);
+    if (clip)
+      poses.set(
+        key,
+        bake(gltf.scene, clip, !spot.garage, seated ? sit : undefined),
+      );
   }
-  names.forEach((team, index) => {
-    const map = kits[index];
-    if (!map) return;
-    for (const { source, pieces } of teamParts(team, spots, poses).values()) {
+  const dress = (teams: string[], map: THREE.Texture | null) => {
+    const parts = crewParts(teams, spots, poses, map !== null);
+    for (const { source, pieces } of parts.values()) {
       const merged = mergeGeometries(pieces);
       merged.computeBoundingSphere();
       const mesh = new THREE.Mesh(
         merged,
         teamMaterial(source, map, anisotropy),
       );
-      mesh.name = `paddock crew ${team}`;
+      mesh.name = `paddock crew ${teams.join(" ")}`;
       group.add(mesh);
     }
+  };
+  names.forEach((team, index) => {
+    const map = kits[index];
+    if (map) dress([team], map);
   });
+  for (let from = 0; from < names.length; from += plainTeams)
+    dress(names.slice(from, from + plainTeams), null);
   return group;
 }

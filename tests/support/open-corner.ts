@@ -1,26 +1,20 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
+  clearOf,
   cornerRise,
   type OpenCorner,
 } from "../../apps/client/src/game/open-corner.ts";
 import type { StreetTrack } from "../../apps/client/src/game/street-layout.ts";
-import { stations } from "../../apps/client/src/game/training-layout.ts";
+import {
+  roadEdge,
+  stations,
+} from "../../apps/client/src/game/training-layout.ts";
 import { repoRoot } from "./repo.ts";
 
 export type Point = [number, number];
 
-function gapTo([x, z]: Point, line: Point[]): number {
-  let best = Infinity;
-  line.slice(1).forEach((b, i) => {
-    const a = line[i] ?? b;
-    const [dx, dz] = [b[0] - a[0], b[1] - a[1]];
-    const along = ((x - a[0]) * dx + (z - a[1]) * dz) / (dx * dx + dz * dz);
-    const t = Math.min(Math.max(along, 0), 1);
-    best = Math.min(best, Math.hypot(a[0] + dx * t - x, a[1] + dz * t - z));
-  });
-  return best;
-}
+const around = 10;
 
 function within([x, z]: Point, ring: Point[]): boolean {
   let odd = false;
@@ -41,14 +35,19 @@ export function readTrack(id: string): StreetTrack {
   ) as StreetTrack;
 }
 
-export function openCorner(track: StreetTrack) {
-  const [corner] = track.openCorners ?? [];
-  if (!corner) throw new Error(`${track.name} has no open corner`);
+export function openCorner(track: StreetTrack, index = 0) {
+  const corner = track.openCorners?.[index];
+  if (!corner)
+    throw new Error(`${track.name} has no open corner ${String(index)}`);
   const { wall, from, to }: OpenCorner = corner;
   const sign = corner.side === "left" ? 1 : -1;
   const rise = cornerRise(track.openCorners);
-  const beside = stations(track, null).filter(({ s }) => s >= from && s <= to);
-  const road = beside.map(({ x, z }): Point => [x, z]);
+  const beside = stations(track, null).filter(
+    ({ s }) => s >= from - around && s <= to + around,
+  );
+  const road = beside
+    .filter(({ s }) => s >= from && s <= to)
+    .map(({ x, z }): Point => [x, z]);
   const ring = [...road, ...wall.toReversed()];
   const xs = ring.map(([x]) => x);
   const zs = ring.map(([, z]) => z);
@@ -61,9 +60,17 @@ export function openCorner(track: StreetTrack) {
       if (away < gap) [gap, best] = [away, station];
     }
     if (!best) throw new Error("the corner has no road");
+    const { lx, lz } = best;
+    const along = (z - best.z) * lx - (x - best.x) * lz;
+    const lateral = (x - best.x) * lx + (z - best.z) * lz;
+    const next = beside[beside.indexOf(best) + Math.sign(along)] ?? best;
+    const spacing = Math.abs(next.s - best.s) || 1;
+    const [here = 0, there = here] = [best, next].map(
+      ({ s, y, camber = 0 }) => y + camber * lateral + rise(s, lateral),
+    );
     return {
-      height: best.y + rise(best.s, sign * gap),
-      past: gap - best.half,
+      height: here + (there - here) * Math.min(1, Math.abs(along) / spacing),
+      past: gap - roadEdge(best, sign),
     };
   }
 
@@ -76,10 +83,11 @@ export function openCorner(track: StreetTrack) {
   }
 
   return {
+    sign,
     wall,
     ground,
     grid,
-    toWall: (p: Point) => gapTo(p, wall),
+    toWall: (p: Point) => clearOf(p, wall),
     inside: (p: Point) => within(p, ring),
   };
 }

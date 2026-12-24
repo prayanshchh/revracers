@@ -182,7 +182,8 @@ def plan(site):
     pad = paddock(site)
     venue = {"stands": [], "paddock": pad}
     pit_zone = site.paddock_strip(venue, 24.0, 24.0, 1.0, 14.0)
-    venue["stands"], venue["standLines"], notes = stands(site, pit_zone)
+    pitches = unary_union([tent_ground(tent) for tent in marquees()])
+    venue["stands"], venue["standLines"], notes = stands(site, unary_union([pit_zone, pitches]))
     venue["podium"], venue["tower"] = podium(site, pad)
     venue["oval"] = oval(site)
     venue["bridges"] = bridges(site)
@@ -199,7 +200,7 @@ def plan(site):
     venue["markers"] = markers(track)
     venue["posts"] = posts(frame, spans)
     venue["cranes"] = cranes(frame, spans)
-    solid = unary_union([keep_out, paved(venue), *(tent_ground(tent) for tent in marquees())])
+    solid = unary_union([keep_out, paved(venue), pitches])
     venue["service"] = service(frame, spans, solid, rng)
     venue["terraces"] = terraces(frame, spans, site.structures({k: venue[k] for k in FIXED}))
     watchers = [(s["from"] + ((s["to"] - s["from"]) % frame.length) / 2, s["side"], s["rows"]) for s in venue["stands"]]
