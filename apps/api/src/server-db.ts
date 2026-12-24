@@ -39,11 +39,13 @@ export async function migrate(db: Db): Promise<void> {
   const done = new Set(applied.map((row) => row.version));
   for (const [index, sql] of migrations.entries()) {
     if (done.has(index)) continue;
-    await db.exec(`BEGIN;
-      SELECT pg_advisory_xact_lock(${String(migrationLock)});
-      ${sql}
-      INSERT INTO schema_migrations (version) VALUES (${String(index)})
-        ON CONFLICT DO NOTHING;
-      COMMIT;`);
+    await db.exec(`DO $migrate$ BEGIN
+      PERFORM pg_advisory_xact_lock(${String(migrationLock)});
+      IF EXISTS (SELECT FROM schema_migrations WHERE version = ${String(index)})
+        THEN RETURN;
+      END IF;
+      EXECUTE $migration$${sql}$migration$;
+      INSERT INTO schema_migrations (version) VALUES (${String(index)});
+    END $migrate$`);
   }
 }

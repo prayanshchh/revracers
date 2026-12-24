@@ -461,26 +461,16 @@ interface BoardRow {
   set_at: Date | string;
 }
 
-const cleanLap =
-  "l.valid AND NOT l.flashback AND NOT l.old_road AND array_position(l.sector_ms, NULL) IS NULL";
-
 export async function rankingScore(db: Db, driverId: string): Promise<number> {
   const rows = await db.query<{ score: number | null }>(
-    `WITH best AS (
-       SELECT DISTINCT ON (l.track, l.car, l.driver_id) l.track, l.car,
-         l.driver_id, l.time_ms, l.set_at
-       FROM laps l JOIN drivers d ON d.id = l.driver_id
-       WHERE ${cleanLap}
-       ORDER BY l.track, l.car, l.driver_id, l.time_ms, l.set_at
-     ), ranked AS (
-       SELECT driver_id,
-         row_number() OVER (PARTITION BY track, car
-           ORDER BY time_ms, set_at, driver_id) AS position,
-         count(*) OVER (PARTITION BY track, car) AS drivers
-       FROM best
-     )
-     SELECT sum((drivers - position + 1)::float8 / drivers) AS score
-     FROM ranked WHERE driver_id = $1::uuid`,
+    `SELECT sum(board.score ORDER BY mine.track, mine.car) AS score
+     FROM circuit_bests mine, LATERAL (
+       SELECT count(*) FILTER (WHERE (time_ms, set_at, driver_id)
+           >= (mine.time_ms, mine.set_at, mine.driver_id))::float8
+         / count(*) AS score
+       FROM circuit_bests WHERE track = mine.track AND car = mine.car
+     ) board
+     WHERE mine.driver_id = $1::uuid`,
     [driverId],
   );
   return rows[0]?.score ?? 0;
@@ -495,21 +485,16 @@ export async function leaderboard(
   limit: number,
 ): Promise<Leaderboard> {
   const rows = await db.query<BoardRow>(
-    `WITH best AS (
-       SELECT DISTINCT ON (l.driver_id) l.driver_id, l.time_ms, l.compound,
-         l.set_at
-       FROM laps l
-       WHERE l.track = $1 AND l.car = $2 AND ${cleanLap}
-       ORDER BY l.driver_id, l.time_ms, l.set_at
-     ), ranked AS (
-       SELECT b.*, d.first_name, d.last_name, d.nationality, d.number,
-         row_number() OVER (ORDER BY b.time_ms, b.set_at, b.driver_id)::int
-           AS position
-       FROM best b JOIN drivers d ON d.id = b.driver_id
+    `WITH ranked AS (
+       SELECT *, row_number() OVER (ORDER BY time_ms, set_at, driver_id)::int
+         AS position
+       FROM circuit_bests WHERE track = $1 AND car = $2
      )
-     SELECT t.drivers, r.* FROM (SELECT count(*)::int AS drivers FROM ranked) t
+     SELECT t.drivers, r.*, d.first_name, d.last_name, d.nationality, d.number
+     FROM (SELECT count(*)::int AS drivers FROM ranked) t
      LEFT JOIN ranked r
        ON (r.position > $3 AND r.position <= $3 + $4) OR r.driver_id = $5::uuid
+     LEFT JOIN drivers d ON d.id = r.driver_id
      ORDER BY r.position`,
     [track, car, offset, limit, viewer],
   );
