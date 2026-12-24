@@ -156,11 +156,18 @@ function carState(m: BotModule) {
   };
 }
 
-function botDriver(m: BotModule, track: string, pace: number) {
+export function botDriver(
+  m: BotModule,
+  track: string,
+  pace: number,
+  fromGarage = true,
+) {
   const layout = { ...layoutOf(track), boxDistance: m._sdFieldPlayerBox() };
-  const pit = new PitStop(layout, false, () => 0.5);
-  pit.startInGarage();
-  pit.goToTrack();
+  const pit = new PitStop(layout, !fromGarage, () => 0.5);
+  if (fromGarage) {
+    pit.startInGarage();
+    pit.goToTrack();
+  }
   const pilot = new LinePilot(linePoints(m), layout, pace);
   const out = m._malloc(12);
   const point = (d: number, l: number) => {
@@ -186,6 +193,7 @@ function botDriver(m: BotModule, track: string, pace: number) {
     log.set(inputSlot.steerDirect, 1);
     log.set(inputSlot.speedLimit, control.limit);
     log.set(inputSlot.pitHold, control.hold ? 1 : 0);
+    return control;
   };
 }
 

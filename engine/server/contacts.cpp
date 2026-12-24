@@ -2,6 +2,8 @@
 #include "C-api.cpp"
 #undef dtTest
 
+bool sdLoneRun();
+
 static const Object *checkedMover = nullptr;
 static size_t checkedObjects = 0;
 static bool othersApart = false;
@@ -56,7 +58,7 @@ static bool apartWithout(const Object *mover)
 
 extern "C" DT_Count dtTest()
 {
-    const Object *mover = onlyMover();
+    const Object *mover = sdLoneRun() ? onlyMover() : nullptr;
     if (mover && (mover != checkedMover || checkedObjects != objectList.size()))
     {
         othersApart = apartWithout(mover);

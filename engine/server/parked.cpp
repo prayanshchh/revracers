@@ -1,9 +1,20 @@
 #include <raceman.h>
 #include <car.h>
 
+#include "session.h"
+
+static const int kindQualifying = 2;
+
+int sdViewCar();
+
+bool sdLoneRun()
+{
+    return sdSessionKindOf() == kindQualifying;
+}
+
 static bool parked(const tCarElt *car)
 {
-    return (car->_state & RM_CAR_STATE_PIT) != 0;
+    return sdLoneRun() && car->index != sdViewCar() && (car->_state & RM_CAR_STATE_PIT) != 0;
 }
 
 extern "C" void __real__Z11sdTyresStepP6CarEltd(tCarElt *car, double dt);
