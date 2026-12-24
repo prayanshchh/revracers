@@ -39,8 +39,13 @@ import {
   wrap,
 } from "../../apps/client/src/game/training-layout.ts";
 import { readModel } from "../support/gltf.ts";
+import { lfsMissing } from "../support/lfs.ts";
 import { repoRoot } from "../support/repo.ts";
 
+const hillRoad = "content/tracks/hill-country/road.glb";
+const hillPaving = ["a", "b", "c"].map(
+  (name) => `content/tracks/hill-country/textures/baked/apron_${name}.png`,
+);
 const physicsKerb = 0.02;
 const physicsRoughness = 0.004;
 const wallsAtTheRoad = new Set(["neon-boulevard"]);
@@ -556,41 +561,44 @@ describe("kerb ends", () => {
     },
   );
 
-  test("wheels that leave an Austin kerb roll onto asphalt as far as paving is drawn behind it, and onto grass where grass is drawn", () => {
-    const track = trackOf("hill-country");
-    const shiftAt = pitShiftOf("hill-country");
-    const paved = pavingOf("hill-country", track.length);
-    const list = stations(track, null);
-    const { road, segments } = physicsSegments("hill-country", track.length);
-    const furthest = (side: "left" | "right", s: number) => {
-      const at = nearestStation(list, s, track.length);
-      const [sign, wall] =
-        side === "left" ? [1, at.wallLeft] : [-1, at.wallRight];
-      const edge = Math.max(at.half, road + sign * shiftAt(s));
-      return Math.min(edge + 2.85, wall - 1);
-    };
-    const kerbs = segments.flatMap(({ middle, left, right }) => [
-      { side: "left" as const, sign: 1, middle, kerb: left },
-      { side: "right" as const, sign: -1, middle, kerb: right },
-    ]);
-    const wrong: string[] = [];
-    let felt = 0;
-    let short = 0;
-    for (const { side, sign, middle, kerb } of kerbs) {
-      if (kerb.to === 0) continue;
-      felt++;
-      const end = kerb.paved + sign * shiftAt(middle);
-      const drawn = (past: number) =>
-        [-1, 0, 1].map((ahead) => paved(middle + ahead, sign * (end + past)));
-      const early = end <= furthest(side, middle);
-      if (early) short++;
-      if (!drawn(-0.4).includes(true) || (early && drawn(0.4).every(Boolean)))
-        wrong.push(`${side} ${middle.toFixed(0)}: ${end.toFixed(2)}`);
-    }
-    expect(felt).toBeGreaterThan(400);
-    expect(short).toBeGreaterThan(100);
-    expect(wrong.length, wrong.join("\n")).toBeLessThan(felt / 100);
-  });
+  test.skipIf(lfsMissing(...hillPaving))(
+    "wheels that leave an Austin kerb roll onto asphalt as far as paving is drawn behind it, and onto grass where grass is drawn",
+    () => {
+      const track = trackOf("hill-country");
+      const shiftAt = pitShiftOf("hill-country");
+      const paved = pavingOf("hill-country", track.length);
+      const list = stations(track, null);
+      const { road, segments } = physicsSegments("hill-country", track.length);
+      const furthest = (side: "left" | "right", s: number) => {
+        const at = nearestStation(list, s, track.length);
+        const [sign, wall] =
+          side === "left" ? [1, at.wallLeft] : [-1, at.wallRight];
+        const edge = Math.max(at.half, road + sign * shiftAt(s));
+        return Math.min(edge + 2.85, wall - 1);
+      };
+      const kerbs = segments.flatMap(({ middle, left, right }) => [
+        { side: "left" as const, sign: 1, middle, kerb: left },
+        { side: "right" as const, sign: -1, middle, kerb: right },
+      ]);
+      const wrong: string[] = [];
+      let felt = 0;
+      let short = 0;
+      for (const { side, sign, middle, kerb } of kerbs) {
+        if (kerb.to === 0) continue;
+        felt++;
+        const end = kerb.paved + sign * shiftAt(middle);
+        const drawn = (past: number) =>
+          [-1, 0, 1].map((ahead) => paved(middle + ahead, sign * (end + past)));
+        const early = end <= furthest(side, middle);
+        if (early) short++;
+        if (!drawn(-0.4).includes(true) || (early && drawn(0.4).every(Boolean)))
+          wrong.push(`${side} ${middle.toFixed(0)}: ${end.toFixed(2)}`);
+      }
+      expect(felt).toBeGreaterThan(400);
+      expect(short).toBeGreaterThan(100);
+      expect(wrong.length, wrong.join("\n")).toBeLessThan(felt / 100);
+    },
+  );
 
   test.each(circuits)(
     "%s kerbs open and close with whole blocks, red beside a white end and white beside a red one",
@@ -782,9 +790,7 @@ describe("Hill Country kerbs", () => {
   });
 
   async function tyreMarks(): Promise<THREE.BufferGeometry> {
-    const model = await readModel(
-      path.join(repoRoot, "content/tracks/hill-country/road.glb"),
-    );
+    const model = await readModel(path.join(repoRoot, hillRoad));
     const strips = model
       .getRoot()
       .listMeshes()
@@ -802,50 +808,57 @@ describe("Hill Country kerbs", () => {
     return marks;
   }
 
-  test("tyre marks run on without jumping sideways where a kerb starts or ends", async () => {
-    const strokes = strokesOf(await tyreMarks());
-    expect(strokes.length).toBeGreaterThan(500);
-    const jumps = strokes.flatMap((centres) => {
-      const steps = centres.slice(1).map((centre, i) => {
-        const before = centres[i] ?? centre;
-        return (
-          lateralAt(closestStation(list, before), centre) -
-          lateralAt(closestStation(list, before), before)
-        );
+  test.skipIf(lfsMissing(hillRoad))(
+    "tyre marks run on without jumping sideways where a kerb starts or ends",
+    async () => {
+      const strokes = strokesOf(await tyreMarks());
+      expect(strokes.length).toBeGreaterThan(500);
+      const jumps = strokes.flatMap((centres) => {
+        const steps = centres.slice(1).map((centre, i) => {
+          const before = centres[i] ?? centre;
+          return (
+            lateralAt(closestStation(list, before), centre) -
+            lateralAt(closestStation(list, before), before)
+          );
+        });
+        const jump = steps.slice(1, -1).findIndex((step, i) => {
+          const around = ((steps[i] ?? 0) + (steps[i + 2] ?? 0)) / 2;
+          return Math.abs(step - around) > 0.2;
+        });
+        const at = centres[jump + 1];
+        return jump < 0 || !at ? [] : [Math.round(closestStation(list, at).s)];
       });
-      const jump = steps.slice(1, -1).findIndex((step, i) => {
-        const around = ((steps[i] ?? 0) + (steps[i + 2] ?? 0)) / 2;
-        return Math.abs(step - around) > 0.2;
-      });
-      const at = centres[jump + 1];
-      return jump < 0 || !at ? [] : [Math.round(closestStation(list, at).s)];
-    });
-    expect(jumps).toEqual([]);
-  });
+      expect(jumps).toEqual([]);
+    },
+  );
 
-  test("tyre marks beside the road lie on the drawn kerbs, not inside or above them", async () => {
-    const marks = await tyreMarks();
-    drapeMarks(marks, list, track);
-    const kerbs = relief
-      .filter(
-        ({ userData }) => (userData["kerb"] as KerbTrace).kind === flatKerb,
-      )
-      .map((geometry) => new THREE.Mesh(geometry));
-    const ray = new THREE.Raycaster();
-    const down = new THREE.Vector3(0, -1, 0);
-    const from = new THREE.Vector3();
-    const gaps: number[] = [];
-    const position = marks.getAttribute("position");
-    for (let v = 0; v < position.count; v += 7) {
-      from.fromBufferAttribute(position, v).setY(from.y + 1);
-      ray.set(from, down);
-      const hit = ray.intersectObjects(kerbs)[0];
-      if (hit && (hit.uv?.x ?? 2) < 0.95) gaps.push(hit.distance - 1);
-    }
-    expect(gaps.length).toBeGreaterThan(200);
-    expect(Math.min(...gaps)).toBeGreaterThan(0);
-    expect(Math.max(...gaps)).toBeLessThan(0.015);
-  }, 60_000);
+  test.skipIf(lfsMissing(hillRoad))(
+    "tyre marks beside the road lie on the drawn kerbs, not inside or above them",
+    async () => {
+      const marks = await tyreMarks();
+      drapeMarks(marks, list, track);
+      const kerbs = relief
+        .filter(
+          ({ userData }) => (userData["kerb"] as KerbTrace).kind === flatKerb,
+        )
+        .map((geometry) => new THREE.Mesh(geometry));
+      const ray = new THREE.Raycaster();
+      const down = new THREE.Vector3(0, -1, 0);
+      const from = new THREE.Vector3();
+      const gaps: number[] = [];
+      const position = marks.getAttribute("position");
+      for (let v = 0; v < position.count; v += 7) {
+        from.fromBufferAttribute(position, v).setY(from.y + 1);
+        ray.set(from, down);
+        const hit = ray.intersectObjects(kerbs)[0];
+        if (hit && (hit.uv?.x ?? 2) < 0.95) gaps.push(hit.distance - 1);
+      }
+      expect(gaps.length).toBeGreaterThan(200);
+      expect(Math.min(...gaps)).toBeGreaterThan(0);
+      expect(Math.max(...gaps)).toBeLessThan(0.015);
+    },
+    60_000,
+  );
 
   test("lit faces point the right way: top up, edge outward, sand behind up", () => {
     const wrong = { top: 0, face: 0, sand: 0 };
