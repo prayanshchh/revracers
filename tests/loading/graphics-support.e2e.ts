@@ -12,7 +12,10 @@ test("a browser with no WebGPU adapter drives Driving School on WebGL2", async (
   const problems: string[] = [];
   page.on("pageerror", (error) => problems.push(error.message));
   page.on("console", (message) => {
-    if (/GL_INVALID|GL ERROR/.test(message.text()))
+    if (
+      message.type() === "error" ||
+      /GL_INVALID|context lost/i.test(message.text())
+    )
       problems.push(message.text());
   });
   await noAdapter(page);
@@ -33,13 +36,17 @@ test("a browser with no WebGPU adapter drives Driving School on WebGL2", async (
     });
   });
   await page.goto("/");
+  await page.waitForFunction(
+    () => document.body.dataset["driveStatus"] !== "loading",
+    null,
+    { timeout: 120_000 },
+  );
+  expect(problems).toEqual([]);
   await expect(page.locator("body")).toHaveAttribute(
     "data-drive-status",
     "running",
-    { timeout: 120_000 },
   );
   await expect(page.getByTestId("no-graphics")).toHaveCount(0);
-  expect(problems).toEqual([]);
 });
 
 test("a browser with neither WebGPU nor WebGL2 is told how to fix it", async ({
