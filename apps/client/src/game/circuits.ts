@@ -2,6 +2,7 @@ import { packedFile } from "./packed-files.ts";
 import hillFrame from "../../../../content/tracks/hill-country/sd-frame.json?url";
 import hillMap from "../../../../content/tracks/hill-country/circuit-map.json?url";
 import hillLine from "../../../../content/tracks/hill-country/racing-line.json?url";
+import hillCameras from "../../../../content/tracks/hill-country/cameras.json?url";
 import hillTrack from "../../../../content/tracks/hill-country/track.json?url";
 import hillTrees from "../../../../content/tracks/hill-country/trees.bin?url";
 import hillSkyline from "../../../../content/tracks/hill-country/skyline.json?url";
@@ -11,6 +12,7 @@ import hillAi from "../../wasm/hill-country-ai.txt?url";
 import boulevardFrame from "../../../../content/tracks/neon-boulevard/sd-frame.json?url";
 import boulevardMap from "../../../../content/tracks/neon-boulevard/circuit-map.json?url";
 import boulevardLine from "../../../../content/tracks/neon-boulevard/racing-line.json?url";
+import boulevardCameras from "../../../../content/tracks/neon-boulevard/cameras.json?url";
 import boulevardTrack from "../../../../content/tracks/neon-boulevard/track.json?url";
 import boulevardXml from "../../../../content/tracks/neon-boulevard/neon-boulevard.xml?url";
 import boulevardCity from "../../../../content/tracks/neon-boulevard/city.json?url";
@@ -18,6 +20,7 @@ import boulevardAi from "../../wasm/neon-boulevard-ai.txt?url";
 import duneFrame from "../../../../content/tracks/dune-bay/sd-frame.json?url";
 import duneMap from "../../../../content/tracks/dune-bay/circuit-map.json?url";
 import duneLine from "../../../../content/tracks/dune-bay/racing-line.json?url";
+import duneCameras from "../../../../content/tracks/dune-bay/cameras.json?url";
 import duneTrack from "../../../../content/tracks/dune-bay/track.json?url";
 import duneVenue from "../../../../content/tracks/dune-bay/venue.json?url";
 import duneTrees from "../../../../content/tracks/dune-bay/trees.bin?url";
@@ -26,6 +29,7 @@ import duneAi from "../../wasm/dune-bay-ai.txt?url";
 import oasisFrame from "../../../../content/tracks/pearl-oasis/sd-frame.json?url";
 import oasisMap from "../../../../content/tracks/pearl-oasis/circuit-map.json?url";
 import oasisLine from "../../../../content/tracks/pearl-oasis/racing-line.json?url";
+import oasisCameras from "../../../../content/tracks/pearl-oasis/cameras.json?url";
 import oasisTrack from "../../../../content/tracks/pearl-oasis/track.json?url";
 import oasisVenue from "../../../../content/tracks/pearl-oasis/venue.json?url";
 import oasisTrees from "../../../../content/tracks/pearl-oasis/trees.bin?url";
@@ -37,6 +41,7 @@ import { height } from "./oasis-terrain.ts";
 import monzaFrame from "../../../../content/tracks/monza/sd-frame.json?url";
 import monzaMap from "../../../../content/tracks/monza/circuit-map.json?url";
 import monzaLine from "../../../../content/tracks/monza/racing-line.json?url";
+import monzaCameras from "../../../../content/tracks/monza/cameras.json?url";
 import monzaTrack from "../../../../content/tracks/monza/track.json?url";
 import monzaVenue from "../../../../content/tracks/monza/venue.json?url";
 import monzaTrees from "../../../../content/tracks/monza/trees.bin?url";
@@ -46,6 +51,7 @@ import trainingFrame from "../../../../content/tracks/training-ground/sd-frame.j
 import trainingXml from "../../wasm/training-ground.track?url";
 import trainingMap from "../../../../content/tracks/training-ground/circuit-map.json?url";
 import trainingLine from "../../../../content/tracks/training-ground/racing-line.json?url";
+import trainingCameras from "../../../../content/tracks/training-ground/cameras.json?url";
 import trainingTrack from "../../../../content/tracks/training-ground/track.json?url";
 import trainingDome from "../../../../content/tracks/training-ground/sky/noon-dome.webp?url";
 import trainingEnv from "../../../../content/tracks/training-ground/sky/noon-env.webp?url";
@@ -120,6 +126,7 @@ export interface Circuit {
   frame: string;
   map: string;
   racingLine: string;
+  cameras: string;
   track: string;
   lessons: Lessons;
   sky: CompactSky | null;
@@ -151,6 +158,7 @@ const circuits: Circuit[] = [
     frame: hillFrame,
     map: hillMap,
     racingLine: hillLine,
+    cameras: hillCameras,
     track: hillTrack,
     lessons: { brake: 1, boost: 11, camera: 12 },
     sky: null,
@@ -219,6 +227,7 @@ const circuits: Circuit[] = [
     frame: boulevardFrame,
     map: boulevardMap,
     racingLine: boulevardLine,
+    cameras: boulevardCameras,
     track: boulevardTrack,
     lessons: { brake: 1, boost: 12, camera: 13 },
     sky: null,
@@ -261,6 +270,7 @@ const circuits: Circuit[] = [
     frame: duneFrame,
     map: duneMap,
     racingLine: duneLine,
+    cameras: duneCameras,
     track: duneTrack,
     lessons: { brake: 1, boost: 16, camera: 2 },
     sky: null,
@@ -312,6 +322,7 @@ const circuits: Circuit[] = [
     frame: oasisFrame,
     map: oasisMap,
     racingLine: oasisLine,
+    cameras: oasisCameras,
     track: oasisTrack,
     lessons: { brake: 1, boost: 15, camera: 2 },
     sky: null,
@@ -351,6 +362,7 @@ const circuits: Circuit[] = [
     frame: monzaFrame,
     map: monzaMap,
     racingLine: monzaLine,
+    cameras: monzaCameras,
     track: monzaTrack,
     lessons: { brake: 1, boost: 7, camera: 8 },
     sky: null,
@@ -417,6 +429,7 @@ const circuits: Circuit[] = [
     frame: trainingFrame,
     map: trainingMap,
     racingLine: trainingLine,
+    cameras: trainingCameras,
     track: trainingTrack,
     lessons: { brake: 1, boost: 4, camera: 5 },
     sky: {
@@ -451,6 +464,7 @@ export function circuitFiles(circuit: Circuit): string[] {
     circuit.frame,
     circuit.map,
     circuit.racingLine,
+    circuit.cameras,
     circuit.track,
     ...(circuit.city ? [circuit.city] : []),
     ...(circuit.plan ? [circuit.plan] : []),

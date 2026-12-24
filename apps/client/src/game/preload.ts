@@ -260,6 +260,49 @@ export function showLater(scene: THREE.Object3D): () => void {
   return reveal(scene, "later");
 }
 
+export function showWhole(root: THREE.Object3D): () => void {
+  return reveal(root, "all");
+}
+
+function holdsLight(object: THREE.Object3D): boolean {
+  return object instanceof THREE.Light || object.children.some(holdsLight);
+}
+
+export function showOnly(
+  scene: THREE.Object3D,
+  shown: readonly THREE.Object3D[],
+): () => void {
+  const undo: (() => void)[] = [];
+  const see = (object: THREE.Object3D, visible: boolean) => {
+    if (object.visible === visible) return;
+    object.visible = visible;
+    undo.push(() => {
+      object.visible = !visible;
+    });
+  };
+  const path = new Set<THREE.Object3D>();
+  const kept = new Set<THREE.Object3D>(shown);
+  for (const object of shown) {
+    object.traverseAncestors((above) => path.add(above));
+    const { frustumCulled } = object;
+    object.frustumCulled = false;
+    undo.push(() => {
+      object.frustumCulled = frustumCulled;
+    });
+  }
+  const visit = (object: THREE.Object3D) => {
+    if (kept.has(object)) see(object, true);
+    else if (path.has(object)) {
+      see(object, true);
+      object.children.forEach(visit);
+    } else if (!holdsLight(object)) see(object, false);
+  };
+  visit(scene);
+  return () => {
+    for (const back of undo.reverse()) back();
+  };
+}
+
 function drawEverything(
   scene: THREE.Scene,
   draw: () => void,
@@ -324,14 +367,18 @@ async function fencePassed(gl: WebGL2RenderingContext): Promise<void> {
   gl.deleteSync(fence);
 }
 
+export async function gpuIdle(renderer: THREE.WebGPURenderer): Promise<void> {
+  const { device, gl } = renderer.backend as unknown as GpuBackend;
+  if (device) await device.queue.onSubmittedWorkDone();
+  else if (gl) await fencePassed(gl);
+}
+
 export async function settleView(
   renderer: THREE.WebGPURenderer,
   draw: () => void,
 ): Promise<void> {
   for (let frame = 0; frame < settleFrames; frame += 1) draw();
-  const { device, gl } = renderer.backend as unknown as GpuBackend;
-  if (device) await device.queue.onSubmittedWorkDone();
-  else if (gl) await fencePassed(gl);
+  await gpuIdle(renderer);
 }
 
 interface NodeFrames {
@@ -342,19 +389,31 @@ function freshFrame(renderer: THREE.WebGPURenderer): void {
   (renderer as unknown as NodeFrames)._nodes.nodeFrame.update();
 }
 
-export async function uploadLater(
+export function rehearseShown(
   renderer: THREE.WebGPURenderer,
-  scene: THREE.Scene,
   draw: () => void,
   refresh: () => void,
+  show: () => () => void,
 ): Promise<void> {
   refresh();
   freshFrame(renderer);
-  const ready = startPipelines(renderer, () => {
-    drawEverything(scene, draw, "later");
-  });
-  refresh();
-  freshFrame(renderer);
+  const hide = show();
+  try {
+    return startPipelines(renderer, draw);
+  } finally {
+    hide();
+    refresh();
+    freshFrame(renderer);
+  }
+}
+
+export async function uploadShown(
+  renderer: THREE.WebGPURenderer,
+  draw: () => void,
+  refresh: () => void,
+  show: () => () => void,
+): Promise<void> {
+  const ready = rehearseShown(renderer, draw, refresh, show);
   draw();
   await ready;
 }

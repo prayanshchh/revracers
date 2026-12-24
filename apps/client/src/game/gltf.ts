@@ -299,6 +299,7 @@ export class GltfCar {
   private steeringWheel: THREE.Object3D | null = null;
   private driver: Driver | null = null;
   private driverHead: THREE.Object3D | null = null;
+  private seatEmpty = false;
   private visualAxleMid = 0;
   private visualWheelHeight = 0;
   private offsetReady = false;
@@ -609,8 +610,24 @@ export class GltfCar {
       for (const part of this.cockpitParts) part.visible = wheel;
     this.wheelShown = wheel;
     this.onboard = onboard;
-    if (this.driverHead) this.driverHead.visible = driver;
-    this.driver?.show(driver || onboard);
+    this.showDriver(driver, driver || onboard);
+  }
+
+  private showDriver(head: boolean, body: boolean): void {
+    if (this.driverHead) this.driverHead.visible = head && !this.seatEmpty;
+    this.driver?.show(body && !this.seatEmpty);
+  }
+
+  get shell(): THREE.Object3D {
+    return this.axes;
+  }
+
+  get helmet(): THREE.Object3D | null {
+    return this.driverHead;
+  }
+
+  emptySeat(empty: boolean): void {
+    this.seatEmpty = empty;
   }
 
   useRide(ride: KerbRide): void {

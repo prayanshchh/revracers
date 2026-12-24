@@ -18,6 +18,10 @@ export class LoadBar {
     this.paint();
   }
 
+  get value(): number {
+    return this.shown;
+  }
+
   set(fraction: number): void {
     this.stop();
     this.advance(fraction);

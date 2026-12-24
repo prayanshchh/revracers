@@ -35,7 +35,7 @@ import { expectDownloads } from "./asset-store.ts";
 import { releaseOnceUploaded } from "./preload.ts";
 import { alphaTestedOrder } from "./road.ts";
 import type { DayLook, NightLook, SkyLook } from "./circuits.ts";
-import { sessionLight } from "./daylight.ts";
+import { askedSky, sessionLight } from "./daylight.ts";
 import { cloudShadowMap } from "./scenery-look.ts";
 import { prime, primed } from "./prime.ts";
 import {
@@ -395,7 +395,10 @@ function chooseSky(
     if (["afternoon", "dusk", "late"].includes(name)) return afternoon;
     return true;
   };
-  const usable = metas.filter((sky) => fits(sky.name));
+  const asked = askedSky();
+  const usable = metas.filter(({ name }) =>
+    asked ? name === asked : fits(name),
+  );
   return usable.reduce((best, sky) =>
     Math.abs(sky.meta.elevation - elevation) <
     Math.abs(best.meta.elevation - elevation)

@@ -76,33 +76,8 @@ async function runningSession(page: Page) {
   });
 }
 
-async function centreOffset(page: Page): Promise<number> {
-  await page.locator(".ev-carousel").evaluate(async (carousel) => {
-    const sliding = () =>
-      carousel.getAnimations({ subtree: true }).filter((animation) => {
-        const target =
-          animation.effect instanceof KeyframeEffect
-            ? animation.effect.target
-            : null;
-        return (
-          animation.playState !== "finished" &&
-          target instanceof Element &&
-          target.matches(".ev-carousel, .ev-belt, .ev-slide")
-        );
-      });
-    for (let running = sliding(); running.length > 0; running = sliding())
-      await Promise.all(
-        running.map((animation) =>
-          animation.finished.then(
-            () => undefined,
-            () => undefined,
-          ),
-        ),
-      );
-  });
-  const box = await page.locator(".ev-slide.active").boundingBox();
-  const width = page.viewportSize()?.width ?? 0;
-  return box ? Math.abs(box.x + box.width / 2 - width / 2) : Infinity;
+function circuit(page: Page, id: string): Locator {
+  return page.locator(`.cp-spot[data-track="${id}"]`);
 }
 
 async function shown(shot: Locator): Promise<boolean> {
@@ -116,7 +91,7 @@ async function shown(shot: Locator): Promise<boolean> {
 test.describe("race event screens", () => {
   test.setTimeout(240_000);
 
-  test("arrow keys slide between circuits, every condition shows that circuit in it, and each step keeps its picks", async ({
+  test("arrow keys move between circuits on the map, every condition shows that circuit in it, and each step keeps its picks", async ({
     page,
     context,
   }) => {
@@ -124,38 +99,26 @@ test.describe("race event screens", () => {
     await pastSchool(context);
     await page.addInitScript(practiceAtHillCountry);
     await openEvent(page);
-    const active = page.locator(".ev-slide.active");
+    const shownCard = page.locator(".cp-card");
     const hero = page.locator(".ev-hero");
     const card = (row: string, option: string) =>
       page.locator(`[data-row=${row}] [data-option="${option}"]`);
 
-    await expect(active).toHaveAttribute("data-track", "hill-country");
-    expect(await centreOffset(page)).toBeLessThan(30);
-    await page.keyboard.press("ArrowRight");
-    await expect(active).toHaveAttribute("data-track", "neon-boulevard");
-    expect(await centreOffset(page)).toBeLessThan(30);
-    await page.keyboard.press("ArrowRight");
-    await expect(active).toHaveAttribute("data-track", "dune-bay");
-    expect(await centreOffset(page)).toBeLessThan(30);
-    await page.keyboard.press("ArrowRight");
-    await expect(active).toHaveAttribute("data-track", "pearl-oasis");
-    expect(await centreOffset(page)).toBeLessThan(30);
-    await page.keyboard.press("ArrowRight");
-    await expect(active).toHaveAttribute("data-track", "monza");
-    expect(await centreOffset(page)).toBeLessThan(30);
-    await expect(page.locator(".ev-count")).toHaveText("5 / 5");
-    await page.keyboard.press("ArrowRight");
-    await expect(active).toHaveAttribute("data-track", "monza");
-    await page.keyboard.press("ArrowLeft");
-    await expect(active).toHaveAttribute("data-track", "pearl-oasis");
-    await page.keyboard.press("ArrowLeft");
-    await expect(active).toHaveAttribute("data-track", "dune-bay");
-    await page.keyboard.press("ArrowLeft");
-    await expect(active).toHaveAttribute("data-track", "neon-boulevard");
-    await page.keyboard.press("ArrowLeft");
-    await expect(active).toHaveAttribute("data-track", "hill-country");
-    expect(await centreOffset(page)).toBeLessThan(30);
-    await page.keyboard.press("ArrowRight");
+    await expect(shownCard).toHaveAttribute("data-track", "hill-country");
+    for (const [key, id] of [
+      ["ArrowRight", "monza"],
+      ["ArrowRight", "pearl-oasis"],
+      ["ArrowRight", "dune-bay"],
+      ["ArrowRight", "dune-bay"],
+      ["ArrowLeft", "pearl-oasis"],
+      ["ArrowUp", "monza"],
+      ["ArrowLeft", "hill-country"],
+      ["ArrowLeft", "neon-boulevard"],
+    ] as const) {
+      await page.keyboard.press(key);
+      await expect(shownCard).toHaveAttribute("data-track", id);
+      await expect(circuit(page, id)).toHaveClass(/active/);
+    }
     await page.keyboard.press("Enter");
 
     await expect(page.locator(".ev-conditions")).toBeVisible();
@@ -230,7 +193,7 @@ test.describe("race event screens", () => {
     await page.keyboard.press("Escape");
     await card("weather", "heavy rain").click();
     await page.keyboard.press("Escape");
-    await expect(active).toHaveAttribute("data-track", "neon-boulevard");
+    await expect(shownCard).toHaveAttribute("data-track", "neon-boulevard");
     await page.keyboard.press("Escape");
     await expect(page.locator(".front-hub")).toContainText(
       "Set up a session at Las Vegas Circuit",
@@ -241,6 +204,77 @@ test.describe("race event screens", () => {
       "Set up a session at Las Vegas Circuit",
       { timeout: 60_000 },
     );
+  });
+
+  test("resting the mouse on a circuit shows its card, passing over one does not, and a click picks it", async ({
+    page,
+    context,
+  }) => {
+    await seedPlayer(context);
+    await pastSchool(context);
+    await page.addInitScript(practiceAtHillCountry);
+    await openEvent(page);
+    const card = page.locator(".cp-card");
+    const seen = await card.evaluateHandle((node: HTMLElement) => {
+      const list: string[] = [];
+      new MutationObserver(() => {
+        list.push(node.dataset["track"] ?? "");
+      }).observe(node, { attributeFilter: ["data-track"] });
+      return list;
+    });
+    const centre = (id: string) =>
+      circuit(page, id).evaluate(async (label) => {
+        await Promise.all(label.getAnimations().map((each) => each.finished));
+        const { x, y, width, height } = label.getBoundingClientRect();
+        return { x: x + width / 2, y: y + height / 2 };
+      });
+    const monza = await centre("monza");
+    const qatar = await centre("dune-bay");
+    await page.mouse.move(monza.x, 20);
+    await page.evaluate(
+      ([x, y]) => {
+        const at = (clientX: number, clientY: number) =>
+          document.elementFromPoint(clientX, clientY)?.dispatchEvent(
+            new PointerEvent("pointermove", {
+              clientX,
+              clientY,
+              bubbles: true,
+              pointerType: "mouse",
+            }),
+          );
+        at(x, y);
+        at(x, 20);
+      },
+      [monza.x, monza.y] as const,
+    );
+    await page.mouse.move(qatar.x, qatar.y);
+    await expect(card).toHaveAttribute("data-track", "dune-bay");
+    await page.mouse.move(qatar.x, 20);
+    await expect(card.locator("h2")).toHaveText("Qatar");
+    expect(await seen.jsonValue()).toEqual(["dune-bay"]);
+    await circuit(page, "monza").click();
+    await expect(page.locator(".ev-cond-head")).toContainText("Monza Circuit");
+  });
+
+  test.describe("on a touch screen", () => {
+    test.use({ hasTouch: true });
+
+    test("the first tap shows a circuit and the second tap picks it", async ({
+      page,
+      context,
+    }) => {
+      await seedPlayer(context);
+      await pastSchool(context);
+      await page.addInitScript(practiceAtHillCountry);
+      await openEvent(page);
+      await circuit(page, "monza").tap();
+      await expect(page.locator(".cp-card h2")).toHaveText("Monza");
+      await expect(page.locator(".ev-circuits")).toBeVisible();
+      await circuit(page, "monza").tap();
+      await expect(page.locator(".ev-cond-head")).toContainText(
+        "Monza Circuit",
+      );
+    });
   });
 
   if (lfsCheckedOut)
@@ -254,7 +288,7 @@ test.describe("race event screens", () => {
       await page.addInitScript(practiceAtHillCountry);
       await openEvent(page, "&debug");
 
-      await page.keyboard.press("ArrowRight");
+      await page.keyboard.press("ArrowLeft");
       await page.keyboard.press("Enter");
       await page
         .locator('[data-row=weather] [data-option="heavy rain"]')
@@ -285,7 +319,7 @@ test.describe("race event screens", () => {
     });
 
   if (lfsCheckedOut)
-    test("Monza is picked as the fifth circuit, survives a reload and runs its own afternoon lap without another circuit's files", async ({
+    test("Monza is picked on the map, survives a reload and runs its own afternoon lap without another circuit's files", async ({
       page,
       context,
     }) => {
@@ -293,13 +327,16 @@ test.describe("race event screens", () => {
       await seedPlayer(context);
       await pastSchool(context);
       await page.addInitScript(practiceAtHillCountry);
+      const paths: string[] = [];
+      page.on("request", (request) => {
+        paths.push(new URL(request.url()).pathname);
+      });
       await openEvent(page, "&debug");
-      const active = page.locator(".ev-slide.active");
-      for (let press = 0; press < 4; press++)
-        await page.keyboard.press("ArrowRight");
+      const active = page.locator(".cp-card");
+      await page.keyboard.press("ArrowRight");
       await expect(active).toHaveAttribute("data-track", "monza");
       await expect(active.locator("h2")).toHaveText("Monza");
-      await expect(page.locator(".ev-count")).toHaveText("5 / 5");
+      await expect(page.locator(".cp-spot.active")).toHaveText("Monza");
       await page.keyboard.press("Enter");
       await expect(page.locator(".ev-cond-head")).toContainText(
         "Monza Circuit",
@@ -316,10 +353,7 @@ test.describe("race event screens", () => {
         "Set up a session at Monza Circuit",
       );
 
-      const paths: string[] = [];
-      page.on("request", (request) => {
-        paths.push(new URL(request.url()).pathname);
-      });
+      const visited = paths.length;
       await page.reload();
       await expect(page.locator(".front-hub")).toContainText(
         "Set up a session at Monza Circuit",
@@ -327,7 +361,6 @@ test.describe("race event screens", () => {
       );
       await page.getByRole("button", { name: /^Race/ }).click();
       await expect(active).toHaveAttribute("data-track", "monza");
-      expect(await centreOffset(page)).toBeLessThan(30);
       await page.locator("[data-event=next]").click();
       await page.locator("[data-event=next]").click();
       await page.locator("[data-event=start]").click();
@@ -338,7 +371,9 @@ test.describe("race event screens", () => {
       expect(session.rain).toBe(0);
       expect(session.timeOfDay).toBe(15 * 3600);
       expect(paths.some((path) => monzaTrackFile.test(path))).toBe(true);
-      expect(paths.filter((path) => otherCircuitFile.test(path))).toEqual([]);
+      expect(
+        paths.slice(visited).filter((path) => otherCircuitFile.test(path)),
+      ).toEqual([]);
     });
 
   if (lfsCheckedOut)

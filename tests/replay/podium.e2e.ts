@@ -11,7 +11,7 @@ interface Debugged {
 }
 
 if (process.platform !== "linux") {
-  test("a player win gets a parc ferme celebration, then the podium, and Enter skips back to the race", async ({
+  test("a player win gets the winner card, the team and the podium, and Enter skips one part at a time", async ({
     page,
   }) => {
     test.setTimeout(420_000);
@@ -57,12 +57,17 @@ if (process.platform !== "linux") {
     );
     expect(started).toBe(true);
     const podium = page.locator("[data-podium-root]");
-    const label = podium.locator("[data-podium=label]");
+    const showing = (screen: string) =>
+      expect(podium).toHaveAttribute("data-show", screen, { timeout: 20_000 });
     await expect(podium).toBeVisible();
-    await expect(label).toHaveText("Race Winner");
     await expect(page.locator("[data-testid=hud]")).toBeHidden();
-    await expect(label).toHaveText("Podium", { timeout: 15_000 });
-    await expect(label).toHaveText("Third", { timeout: 10_000 });
+    await showing("winner");
+    await expect(podium.locator("[data-podium=winner] h2")).toBeVisible();
+    await page.keyboard.press("Enter");
+    await showing("none");
+    await page.keyboard.press("Enter");
+    await showing("three");
+    await expect(podium.locator("[data-podium=three] li")).toHaveCount(3);
     await page.keyboard.press("Enter");
     await expect(podium).toBeHidden();
     await expect(page.locator("[data-testid=hud]")).toBeVisible();

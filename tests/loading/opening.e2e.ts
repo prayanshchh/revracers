@@ -8,7 +8,9 @@ interface LoadScreen {
   received: number;
   total: number;
   bar: number;
-  slide: string;
+  still: string;
+  clip: string;
+  circuit: string;
   music: string;
 }
 
@@ -33,34 +35,42 @@ function music(page: Page): Promise<string> {
 }
 
 async function loadScreen(page: Page): Promise<LoadScreen> {
-  const screen = await page.evaluate(() => {
-    const status = document.querySelector("[data-testid=drive-status]");
-    const slides = Array.from(
-      document.querySelectorAll<HTMLImageElement>(".show-slide.on"),
-    ).filter((image) => image.naturalWidth > 0);
-    return {
-      showing:
-        status !== null &&
-        !status.hasAttribute("hidden") &&
-        status.classList.contains("showing"),
-      bytes:
-        document.querySelector("[data-testid=load-bytes]")?.textContent ?? "",
-      bar:
-        document
-          .querySelector("[data-testid=load-line]")
-          ?.getAttribute("aria-valuenow") ?? null,
-      slide: slides[0]?.getAttribute("src") ?? "",
-      music: document.body.dataset["music"] ?? "",
-    };
+  const status = page.getByTestId("drive-status");
+  const read = (selector: string, name: string) =>
+    page
+      .locator(selector)
+      .first()
+      .getAttribute(name, { timeout: 1_000 })
+      .catch(() => null);
+  const text = (selector: string) =>
+    page.evaluate(
+      (query) => document.querySelector(query)?.textContent ?? "",
+      selector,
+    );
+  const drawn = await page.evaluate(() => {
+    const still = document.querySelector<HTMLImageElement>(".show img");
+    return (still?.naturalWidth ?? 0) > 0;
   });
-  const bytes = /([\d.]+) MB \/ ([\d.]+) MB/.exec(screen.bytes) ?? [];
+  const clip = await page.evaluate(
+    () =>
+      Array.from(document.querySelectorAll<HTMLVideoElement>(".show video"))
+        .find((film) => !film.paused && film.currentTime > 0)
+        ?.getAttribute("src") ?? "",
+  );
+  const bytes = /([\d.]+) MB \/ ([\d.]+) MB/.exec(
+    await text("[data-testid=load-bytes]"),
+  );
   return {
-    showing: screen.showing,
-    received: Number(bytes[1] ?? 0),
-    total: Number(bytes[2] ?? 0),
-    bar: Number(screen.bar ?? 0),
-    slide: screen.slide,
-    music: screen.music,
+    showing:
+      (await status.isVisible()) &&
+      (await page.locator(".status.showing").count()) === 1,
+    received: Number(bytes?.[1] ?? 0),
+    total: Number(bytes?.[2] ?? 0),
+    bar: Number(await read("[data-testid=load-line]", "aria-valuenow")),
+    still: drawn ? ((await read(".show img", "src")) ?? "") : "",
+    clip,
+    circuit: await text(".circuit .show-card h2"),
+    music: await music(page),
   };
 }
 
@@ -96,7 +106,7 @@ test.describe("opening", () => {
     expect(trailers).toEqual([]);
   });
 
-  test("a returning driver sees the screenshots before the game's main script has downloaded", async ({
+  test("a returning driver sees racing footage before the game's main script has downloaded", async ({
     page,
     context,
   }) => {
@@ -111,14 +121,14 @@ test.describe("opening", () => {
     });
     await page.goto("/", { waitUntil: "commit" });
     await expect
-      .poll(async () => (await loadScreen(page)).slide, { timeout: 8_000 })
-      .toMatch(/^\/loading\/\d+\.jpg$/);
+      .poll(async () => (await loadScreen(page)).still, { timeout: 8_000 })
+      .toBe("/loading/reel.webp");
     expect(asked).toBe(true);
     expect(released).toBe(false);
   });
 
   if (process.platform !== "linux") {
-    test("a returning driver's slow loads show game screenshots at once, then a fresh count of a steady total and a thin bar that fills to the end when a race loads", async ({
+    test("a returning driver's slow loads show racing footage at once, then the chosen circuit's own reel with a fresh count of a steady total and a lap that fills to the end", async ({
       page,
       context,
     }) => {
@@ -130,8 +140,8 @@ test.describe("opening", () => {
       const trailers = watchTrailer(page);
       await page.goto("/");
       await expect
-        .poll(async () => (await loadScreen(page)).slide, { timeout: 30_000 })
-        .toMatch(/^\/loading\/\d+\.jpg$/);
+        .poll(async () => (await loadScreen(page)).still, { timeout: 30_000 })
+        .toBe("/loading/reel.webp");
       await expect(page.locator(".front-hub")).toBeVisible({
         timeout: 180_000,
       });
@@ -154,9 +164,12 @@ test.describe("opening", () => {
       expect(samples.length).toBeGreaterThan(10);
       expect(samples[0]?.received).toBeLessThan((samples[0]?.total ?? 0) / 2);
       expect(samples[0]?.bar).toBeLessThan(50);
-      expect(
-        new Set(samples.map((sample) => sample.slide)).size,
-      ).toBeGreaterThan(1);
+      expect(new Set(samples.map((sample) => sample.circuit))).toEqual(
+        new Set(["Austin"]),
+      );
+      const clips = samples.map((sample) => sample.clip).filter(Boolean);
+      expect(clips.length).toBeGreaterThan(samples.length * 0.75);
+      expect(new Set(clips).size).toBeGreaterThan(1);
       expect(samples.every((sample) => sample.music === "menu")).toBe(true);
       expect(rising(samples.map((sample) => sample.received))).toBe(true);
       expect(rising(samples.map((sample) => sample.bar))).toBe(true);
@@ -164,10 +177,10 @@ test.describe("opening", () => {
       expect(Math.max(...totals)).toBeGreaterThan(50);
       expect(Math.max(...totals) / Math.min(...totals)).toBeLessThan(1.1);
       const counted = await page.evaluate(() => window.loadBytesLog.at(-1));
-      const [, received, total, percent] =
-        /([\d.]+) MB \/ ([\d.]+) MB · (\d+)%/.exec(counted ?? "") ?? [];
+      const [, received, total] =
+        /([\d.]+) MB \/ ([\d.]+) MB/.exec(counted ?? "") ?? [];
+      expect(received).toBeDefined();
       expect(received).toBe(total);
-      expect(percent).toBe("100");
       expect(trailers).toEqual([]);
 
       await page.waitForFunction(

@@ -71,6 +71,8 @@ export const dustField = {
   stride: 6,
 } as const;
 export const dustStride = 4 * dustField.stride;
+export const gravelFields = 2;
+export const gravelStride = 4 * gravelFields;
 
 export const pitStateSize = 7;
 export const aiPit = {

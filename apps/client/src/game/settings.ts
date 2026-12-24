@@ -62,7 +62,13 @@ export const tutorialTrack = {
   length: 3432,
 } as const;
 
-type TrackChoice = (typeof tracks)[number] | typeof tutorialTrack;
+export type Track = (typeof tracks)[number];
+
+type TrackChoice = Track | typeof tutorialTrack;
+
+export function trackName(track: Track): string {
+  return track.label.replace(/ Circuit$/, "");
+}
 
 export const cars = teams.map((team) => ({
   id: team.id,

@@ -297,6 +297,7 @@ const shadowSoftness = 1.5;
 const floodShadow = 0.45;
 const cascadeEnds = [24, 90, 340, 1600];
 const cascadePeriods = [1, 2, 4, 8];
+const nearCascades = 2;
 const cascadeTurns = [0, 1, 2, 5];
 const busyMirrorTurns = [0, 1, 3, 5];
 const cascadePixels = [4096, 4096, 2048, 2048];
@@ -1810,6 +1811,7 @@ export class Sunlight {
   readonly direction = new THREE.Vector3();
   private readonly cascades: CSMShadowNode;
   tick = 0;
+  followed: number | null = null;
   private scale = 1;
   private readonly reach = new THREE.Sphere();
 
@@ -1925,13 +1927,20 @@ export class Sunlight {
       if (shadow) shadow.needsUpdate = true;
   }
 
+  private follows(cascade: number): boolean {
+    if (this.followed === null) return false;
+    const from = cascadeEnds[cascade - 1] ?? 0;
+    return cascade < nearCascades || from < this.followed;
+  }
+
   private schedule(mirrorEvery: number): void {
     this.tick++;
     const turns = mirrorEvery > 2 ? cascadeTurns : busyMirrorTurns;
     this.cascades.lights.forEach(({ shadow }, index) => {
       if (!shadow) return;
       const period = cascadePeriods[index] ?? 1;
-      shadow.autoUpdate = this.tick % period === turns[index];
+      shadow.autoUpdate =
+        this.follows(index) || this.tick % period === turns[index];
     });
   }
 

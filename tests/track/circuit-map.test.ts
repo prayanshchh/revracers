@@ -14,6 +14,7 @@ interface CourseMap {
   track: { length: number };
   sectors: number[];
   turns: Turn[];
+  straights: [number, number][];
   speedTrap: number;
 }
 
@@ -78,4 +79,24 @@ test("the Strip ends with a left-right-left and an inside kerb at the first two 
   expect(kerbed).toEqual([true, true, false]);
   expect(map.sectors[0]).toBeCloseTo((map.turns[4]?.distance ?? 0) + 90, 1);
   expect(map.sectors[1]).toBeCloseTo((map.turns[11]?.distance ?? 0) + 140, 1);
+});
+
+test("Austin turns the right way at every corner", () => {
+  const { turns } = content(austin, "circuit-map.json") as CourseMap;
+  const lefts = turns.filter((turn) => turn.side === "left");
+  expect(lefts.map((turn) => turn.number)).toEqual([
+    1, 3, 5, 7, 9, 10, 11, 12, 15, 19, 20,
+  ]);
+});
+
+test("Austin's straights and speed trap sit on the long straights", () => {
+  const map = content(austin, "circuit-map.json") as CourseMap;
+  const turn = (n: number) => map.turns[n - 1]?.distance ?? 0;
+  const [main = [0, 0], back = [0, 0]] = map.straights;
+  expect(back[0]).toBeGreaterThan(turn(11));
+  expect(back[1]).toBeLessThan(turn(12));
+  expect(main[0]).toBeGreaterThan(turn(20));
+  expect(main[1]).toBeLessThan(turn(1));
+  expect(map.speedTrap).toBeGreaterThan(back[0]);
+  expect(map.speedTrap).toBeLessThan(back[1]);
 });

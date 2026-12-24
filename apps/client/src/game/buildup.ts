@@ -1,43 +1,37 @@
 import * as THREE from "three/webgpu";
-import { ordinal } from "./buildup-ordinal.ts";
+import { Convoy } from "./buildup-convoy.ts";
+import { factText } from "./buildup-facts.ts";
+import { type BuildUpScenes, buildUpScenes } from "./buildup-scenes.ts";
+import {
+  type CameraPose,
+  type Course,
+  landingAt,
+  leadTime,
+  poseAt,
+  type Shot,
+} from "./buildup-shots.ts";
 import {
   buildUpStages,
   type Stage,
   stageAt,
-  type StageId,
   type StagePosition,
-  skipTarget,
 } from "./buildup-timeline.ts";
-import {
-  type CameraPose,
-  type GridSpot,
-  gridPairShot,
-  poseAt,
-  type TrackPoint,
-  walkShot,
-} from "./buildup-shots.ts";
-import { GridBoard } from "./buildup-board.ts";
-import type { BuildUpVenue, MapStage } from "./buildup-venues.ts";
-import { CircuitMap, mixPose } from "./circuit-map.ts";
-import { disposeDisplay, renderDisplay } from "./display.ts";
 import { el, prompt } from "./dom.ts";
-import { loadPortraits } from "./driver-portraits.ts";
-import { flagUrl } from "./flags.ts";
-import { putStyle } from "./hud-dom.ts";
+import { frameIndex } from "./frame-layout.ts";
 import type { Scene } from "./scene.ts";
-import { teamLogo } from "./team-logos.ts";
-import type { GridEntry } from "./teams.ts";
-import { teams } from "./teams.ts";
-import { WavingFlag } from "./waving-flag.ts";
 
-const fadeSeconds = 0.4;
-const stageEase = 1.1;
-const partners = 10;
-const miles = 0.621371;
-const tagHeight = 1.2;
-const tagMargin = 1.15;
-const boardOpens = 2.5;
-const signShows = 0.8;
+const longestStep = 0.1;
+const cutGap = 1;
+const seatReach = 12;
+const titleIn = 0.3;
+const calloutIn = 0.12;
+const calloutOut = 0.12;
+const warmLooks = [0, 0.5, 0.98];
+const dimmest = 0.68;
+const sprayLead = 1.5;
+const sprayStep = 1 / 20;
+const cutJump = 0.2;
+const filmSpray = 0.4;
 
 export interface Weather {
   temperature: number;
@@ -46,188 +40,103 @@ export interface Weather {
 }
 
 export interface BuildUpOptions {
-  venue: BuildUpVenue;
-  mapUrl: string;
+  circuit: string;
+  title: string;
+  course: Course;
   renderer: THREE.WebGPURenderer;
   world: Scene;
   drawWorld: () => void;
   frame: Float64Array;
-  track: TrackPoint;
-  kind: "practice" | "race";
-  grid: GridEntry[];
-  spots: GridSpot[];
   field: Float64Array | null;
-  onStage?: (id: StageId) => void;
-  playerDistance: number;
-  playerLateral: number;
-  playerSlot: number;
   weather: Weather;
+  timeOfDay: string;
   seek: number;
 }
 
-function logoMark(): HTMLElement {
-  const box = el("div", "bu-card-logo");
-  box.innerHTML =
-    '<svg class="brand-mark"><use href="#brand-logo" /></svg><b>26</b>';
-  return box;
-}
+const icons: Record<Weather["icon"], string> = {
+  moon: '<path d="M38 6a26 26 0 1 0 20 42A21 21 0 0 1 38 6Z"/>',
+  sun: '<circle cx="32" cy="32" r="14"/><g stroke-width="5" stroke-linecap="round"><path d="M32 4v8M32 52v8M4 32h8M52 32h8M12 12l6 6M46 46l6 6M12 52l6-6M46 18l6-6"/></g>',
+  cloud:
+    '<path d="M18 50a12 12 0 0 1-1-24 16 16 0 0 1 30 3 10.500 10.500 0 0 1-1 21Z"/>',
+  rain: '<path d="M18 42a12 12 0 0 1-1-24 16 16 0 0 1 30 3 10.500 10.500 0 0 1-1 21Z"/><g stroke-width="4" stroke-linecap="round"><path d="M22 49l-3 8M34 49l-3 8M46 49l-3 8"/></g>',
+};
 
-function chevrons(): [HTMLElement, HTMLElement] {
-  return [el("i", "bu-chevron top"), el("i", "bu-chevron bottom")];
-}
-
-function weatherIcon(icon: Weather["icon"]): HTMLElement {
-  const box = el("div", `bu-weather-icon ${icon}`);
-  box.innerHTML =
-    icon === "moon"
-      ? '<svg viewBox="0 0 64 64"><path d="M38 6a26 26 0 1 0 20 42A21 21 0 0 1 38 6Z"/></svg>'
-      : icon === "sun"
-        ? '<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="14"/><g stroke-width="5" stroke-linecap="round"><path d="M32 4v8M32 52v8M4 32h8M52 32h8M12 12l6 6M46 46l6 6M12 52l6-6M46 18l6-6"/></g></svg>'
-        : '<svg viewBox="0 0 64 64"><path d="M18 46a12 12 0 0 1-1-24 16 16 0 0 1 30 3 10.500 10.500 0 0 1-1 21Z"/><g stroke-width="4" stroke-linecap="round"><path d="M22 52l-3 7M34 52l-3 7M46 52l-3 7"/></g></svg>';
-  return box;
+function seatPose(frame: Float64Array): CameraPose {
+  const at = frameIndex.camera;
+  const world = new THREE.Matrix4().fromArray(frame, at).invert();
+  const eye = new THREE.Vector3().setFromMatrixPosition(world);
+  const target = new THREE.Vector3(0, 0, -seatReach).applyMatrix4(world);
+  const level = new THREE.Matrix4().lookAt(
+    eye,
+    target,
+    new THREE.Vector3(0, 0, 1),
+  );
+  const up = new THREE.Vector3()
+    .setFromMatrixColumn(world, 1)
+    .applyMatrix4(level.transpose());
+  return {
+    eye: eye.toArray(),
+    target: target.toArray(),
+    fov: frame[at + 16] ?? 60,
+    roll: Math.atan2(-up.x, up.y),
+  };
 }
 
 class BuildUpView {
   readonly root = el("div", "buildup");
-  readonly stage = el("div", "stage");
-  readonly title = el("section", "bu-card title");
-  readonly weather = el("section", "bu-card weather");
-  readonly mapUi = el("div", "bu-map-ui");
-  readonly tags = el("div", "bu-tags");
-  readonly partners = el("div", "bu-partners");
-  readonly stats = el("div", "bu-stats");
-  readonly flagSign = el("div", "bu-flag-sign");
-  readonly gridBox = el("section", "bu-grid");
-  readonly gridTags = [el("div", "bu-car-tag"), el("div", "bu-car-tag")];
-  readonly caption = el("section", "bu-caption");
-  readonly fade = el("div", "bu-fade");
-  readonly wipe = el("div", "bu-wipe");
-  readonly skip: HTMLElement;
+  readonly opening = el("header", "bu-opening");
+  readonly callout = el("section", "bu-callout");
+  private readonly name = el("b");
+  private readonly fact = el("span");
 
   constructor(host: HTMLElement, options: BuildUpOptions, skip: () => void) {
-    const { stage } = this;
-    this.title.append(
-      ...chevrons(),
-      logoMark(),
-      el("h1", "", options.venue.event.toUpperCase()),
+    const stage = el("div", "stage");
+    const { temperature, label, icon } = options.weather;
+    const chip = el("div", `bu-weather ${icon}`);
+    chip.innerHTML = `<svg viewBox="0 0 64 64">${icons[icon]}</svg>`;
+    chip.append(el("b", "", `${String(temperature)}°`), el("span", "", label));
+    const title = el("h1");
+    title.append(
+      ...Array.from(options.title, (letter, k) => {
+        const box = el("i", "", letter);
+        box.style.setProperty("--k", String(k));
+        return box;
+      }),
     );
-    const reading = el("div", "bu-weather");
-    const numbers = el("div", "");
-    numbers.append(
-      el("b", "", `${String(options.weather.temperature)}°C`),
-      el("span", "", options.weather.label),
-    );
-    reading.append(weatherIcon(options.weather.icon), numbers);
-    this.weather.append(...chevrons(), logoMark(), reading);
-    const place = el("header", "bu-place");
-    const flag = el("img", "flag");
-    flag.src = flagUrl(options.venue.country);
-    flag.alt = "";
-    place.append(el("b", "", options.venue.place.toUpperCase()), flag);
-    this.buildPartners();
-    this.mapUi.append(place, this.tags, this.stats, this.partners);
-    this.flagSign.append(el("small", "", "Starting"), el("b", "", "Grid"));
-    const heading = el("header", "bu-grid-event");
-    heading.append(
-      el("b", "", options.venue.event.toUpperCase()),
-      el("small", "", "Starting Grid"),
-    );
-    this.gridBox.append(heading, ...this.gridTags);
+    title.ariaLabel = options.title;
+    this.opening.append(title, chip);
+    this.callout.append(this.name, this.fact);
     const skipper = prompt("↵", "Skip");
     skipper.classList.add("bu-skip");
     skipper.addEventListener("click", skip);
-    this.skip = skipper;
-    stage.append(
-      this.title,
-      this.weather,
-      this.mapUi,
-      this.flagSign,
-      this.gridBox,
-      this.caption,
-      this.skip,
-    );
-    this.wipe.innerHTML =
-      '<i></i><i></i><svg class="brand-mark"><use href="#brand-logo" /></svg>';
-    this.root.append(this.fade, stage, this.wipe);
+    stage.append(this.opening, this.callout, skipper);
+    this.root.append(stage);
     host.append(this.root);
   }
 
-  buildStats(length: number, turnCount: number): void {
-    const km = length / 1000;
-    const distance = el("div", "");
-    distance.append(
-      el("b", "", "Track Distance"),
-      el(
-        "strong",
-        "",
-        `${km.toFixed(3)} KM / ${(km * miles).toFixed(3)} MILES`,
-      ),
-    );
-    const turns = el("div", "");
-    turns.append(el("b", "", "Turns"), el("strong", "", String(turnCount)));
-    this.stats.append(distance, turns);
-  }
-
-  private buildPartners(): void {
-    const names = teams.flatMap((team) => team.sponsors.slice(0, 1));
-    const row = el("div", "bu-partner-row");
-    row.append(...names.slice(0, partners).map((name) => el("span", "", name)));
-    this.partners.append(el("small", "", "Global Partners"), row);
-  }
-
-  dispose(): void {
-    this.root.remove();
+  write(name: string, fact: string | null): void {
+    this.name.textContent = fact === null ? "" : name;
+    this.fact.textContent = fact ?? name;
   }
 }
 
 function setOn(node: HTMLElement, on: boolean): void {
-  node.classList.toggle("on", on);
-}
-
-function isOn(node: HTMLElement): boolean {
-  return node.classList.contains("on");
-}
-
-function fillTag(tag: HTMLElement, entry: GridEntry | undefined): void {
-  tag.hidden = !entry;
-  if (!entry) return;
-  const place = el("div", "bu-car-tag-place");
-  place.append(
-    el("b", "", String(entry.position)),
-    el("sup", "", ordinal(entry.position)),
-  );
-  const names = el("div", "bu-car-tag-names");
-  names.append(
-    el("span", "", entry.first),
-    el("b", "", entry.last.toUpperCase()),
-    el("small", "", `#${String(entry.number)} · ${entry.team.name}`),
-  );
-  const brand = el("div", "bu-car-tag-brand");
-  const flag = el("img", "flag");
-  flag.src = flagUrl(entry.nationality);
-  flag.alt = "";
-  brand.append(teamLogo(entry.team.id, entry.team.brand), flag);
-  tag.replaceChildren(place, names, brand);
-  tag.classList.remove("in");
-  void tag.getBoundingClientRect();
-  tag.classList.add("in");
+  if (node.classList.contains("on") !== on) node.classList.toggle("on", on);
 }
 
 class Director {
-  private readonly stages: Stage[];
+  private readonly stages: Stage[] = buildUpStages();
+  private readonly end = this.stages.at(-1)?.end ?? 0;
+  private readonly convoy: Convoy;
+  private readonly seat: CameraPose;
+  private readonly start: number;
+  private readonly view: BuildUpView;
+  private readonly scenes: BuildUpScenes;
   private clock: number;
   private lastNow = 0;
-  private shownPair = -1;
-  private shownCaption = -1;
-  private readonly lit = new Set<HTMLElement>();
-  private readonly labels = new Map<string, HTMLElement>();
-  private readonly handlers: Record<StageId, (at: StagePosition) => void>;
-  private map: CircuitMap | null = null;
-  private flag: WavingFlag | null = null;
-  private board: GridBoard | null = null;
-  private shownStage: StageId | null = null;
-  private readonly probe = new THREE.Vector3();
-  readonly view: BuildUpView;
+  private shown = -1;
+  private brightest = 0;
+  private filmedAt = Number.NEGATIVE_INFINITY;
   private resolve: () => void = () => undefined;
   private readonly onKey = (event: KeyboardEvent): void => {
     if (!["Enter", " ", "Escape"].includes(event.key)) return;
@@ -240,372 +149,157 @@ class Director {
     private readonly options: BuildUpOptions,
     host: HTMLElement,
   ) {
-    this.stages = buildUpStages(
-      options.kind,
-      Math.ceil(options.grid.length / 2),
-      options.venue.featureSeconds,
-    );
+    const { circuit, course, frame, field, timeOfDay } = options;
     this.clock = options.seek;
+    this.convoy = new Convoy(course, frame, field);
+    this.scenes = buildUpScenes(circuit, course, timeOfDay);
+    this.seat = seatPose(frame);
+    this.start = frame[frameIndex.time] ?? 0;
     this.view = new BuildUpView(host, options, () => {
       this.skip();
     });
-    this.handlers = {
-      black: () => {
-        this.drawBlack();
-      },
-      title: (at) => {
-        this.world(poseAt(options.venue.title, at.progress, options.track));
-        this.show(this.view.title, at.time > 1.8 && at.time < 8.2);
-      },
-      weather: (at) => {
-        this.world(poseAt(options.venue.weather, at.progress, options.track));
-        this.show(this.view.weather, at.time > 2.6 && at.time < 7);
-      },
-      "map-sectors": (at) => {
-        this.mapStage("map-sectors", at);
-      },
-      "map-zones": (at) => {
-        this.mapStage("map-zones", at);
-      },
-      "map-turns": (at) => {
-        this.mapStage("map-turns", at);
-      },
-      feature: (at) => {
-        this.world(poseAt(options.venue.feature, at.progress, options.track));
-      },
-      flag: (at) => {
-        this.drawFlag();
-        const opening = this.board !== null && at.time > boardOpens;
-        this.show(this.view.flagSign, at.time > signShows && !opening);
-        if (this.board && opening) this.show(this.board.root, true);
-      },
-      grid: (at) => {
-        if (this.board) {
-          this.drawFlag();
-          this.boardStage(this.board, at);
-          return;
-        }
-        this.world(this.gridShot(at));
-        this.gridStage(at);
-      },
-      walk: (at) => {
-        const shot = walkShot(
-          at.stage.index,
-          options.playerDistance,
-          options.playerLateral,
-          options.playerSlot,
-        );
-        this.world(poseAt(shot, at.progress, options.track));
-        this.captionStage(at);
-      },
-      wipe: (at) => {
-        this.wipeStage(at);
-      },
-    };
   }
 
   async prepare(): Promise<void> {
-    const { options } = this;
-    const cards = options.venue.gridCards && options.kind === "race";
-    const [map, flag, portraits] = await Promise.all([
-      CircuitMap.load(options.mapUrl, options.venue.mapLook),
-      WavingFlag.load(flagUrl(options.venue.country)),
-      cards ? loadPortraits(options.grid) : null,
-    ]);
-    this.map = map;
-    this.flag = flag;
-    this.view.buildStats(map.data.track.length, options.venue.turns);
-    this.buildLabels(map);
-    if (portraits) {
-      this.board = new GridBoard(options.venue.event, options.grid, portraits);
-      this.view.stage.insertBefore(this.board.root, this.view.caption);
-    }
+    const { backend } = this.options.renderer as unknown as {
+      backend: { device?: GPUDevice };
+    };
+    this.options.world.sprayShare = filmSpray;
+    for (const stage of [...this.stages].reverse())
+      for (const progress of [...warmLooks].reverse()) {
+        this.film({ stage, progress, time: 0 });
+        await backend.device?.queue.onSubmittedWorkDone();
+      }
+    this.shown = -1;
   }
 
   private skip(): void {
-    this.clock = skipTarget(this.stages, this.clock);
+    this.clock = this.end;
   }
 
-  private tag(id: string, text: string, className: string): HTMLElement {
-    const node = el("div", `bu-tag ${className}`);
-    node.append(el("span", "", text));
-    this.labels.set(id, node);
-    return node;
-  }
-
-  private buildLabels(map: CircuitMap): void {
-    const { tags } = this.view;
-    tags.append(
-      this.tag("start", "Start / Finish", "big"),
-      this.tag("s1", "Sector 1", ""),
-      this.tag("s2", "Sector 2", ""),
-      this.tag("s3", "Sector 3", ""),
-      this.tag("detect", "Overtake Detection", ""),
-      this.tag("trap", "Speed Trap", ""),
-    );
-    for (const index of map.data.straights.keys()) {
-      const number = String(index + 1);
-      tags.append(this.tag(`mode${number}`, `Straight Mode ${number}`, ""));
-    }
-    for (const turn of map.data.turns) {
-      const disc = el("b", "bu-turn", String(turn.number));
-      this.labels.set(`t${String(turn.number)}`, disc);
-      tags.append(disc);
-    }
-  }
-
-  private labelPlaces(map: CircuitMap): Record<string, [string, number]> {
-    const { sectors, straights, speedTrap, track } = map.data;
-    const [a = 0, b = 0] = sectors;
-    const places: Record<string, [string, number]> = {
-      start: ["map-sectors", 0],
-      s1: ["map-sectors", a / 2],
-      s2: ["map-sectors", (a + b) / 2],
-      s3: ["map-sectors", (b + track.length) / 2],
-      detect: ["map-zones", track.length * 0.94],
-      trap: ["map-zones", speedTrap],
-    };
-    straights.forEach(([from, to], index) => {
-      const span = (to - from + track.length) % track.length;
-      places[`mode${String(index + 1)}`] = [
-        "map-zones",
-        (from + span / 2) % track.length,
-      ];
-    });
-    return places;
-  }
-
-  private placeLabel(node: HTMLElement, map: CircuitMap, world: THREE.Vector3) {
-    const spot = map.project(world);
-    node.style.left = `${(spot.x * 1920).toFixed(1)}px`;
-    node.style.top = `${(spot.y * 1080).toFixed(1)}px`;
-    return spot;
-  }
-
-  private updateLabels(id: string, map: CircuitMap, progress: number): void {
-    for (const [name, [stage, distance]] of Object.entries(
-      this.labelPlaces(map),
-    )) {
-      const node = this.labels.get(name);
-      if (!node) continue;
-      const on = stage === id && progress > 0.08 && progress < 0.93;
-      setOn(node, on);
-      if (on) this.placeLabel(node, map, map.raisedAt(distance));
-    }
-    map.data.turns.forEach((turn, index) => {
-      const node = this.labels.get(`t${String(turn.number)}`);
-      if (!node) return;
-      const reveal = 0.18 + (index / map.data.turns.length) * 0.32;
-      const on = id === "map-turns" && progress > reveal && progress < 0.95;
-      setOn(node, on);
-      if (!on) return;
-      const spot = this.placeLabel(
-        node,
-        map,
-        map.raisedAt(turn.distance).add(new THREE.Vector3(0, 38, 0)),
+  private film(at: StagePosition): void {
+    const { stage, progress } = at;
+    const { landing, corners, opening } = this.scenes;
+    const seconds = stage.end - stage.start;
+    const left = this.stages.length - 1 - stage.index;
+    const now =
+      this.start -
+      (this.end - stage.start - seconds * progress) -
+      left * cutGap;
+    if (stage.kind === "landing") {
+      const from = this.options.frame[frameIndex.distFromStart] ?? 0;
+      this.draw(
+        landingAt(landing, progress, this.options.course, from, this.seat),
+        this.options.frame,
+        this.options.field,
+        now,
+        1 - progress,
       );
-      const size = Math.min(1.5, 1900 / spot.depth);
-      node.style.setProperty("--size", size.toFixed(3));
-      node.style.zIndex = String(Math.round(10000 - spot.depth));
-    });
-  }
-
-  private mapStage(id: MapStage, at: StagePosition): void {
-    const map = this.map;
-    const poses = this.options.venue.maps[id];
-    if (!map) return;
-    const lifting = id === "map-turns";
-    map.lift.value = lifting
-      ? Math.min(1, Math.max(0, (at.time - 0.2) / stageEase))
-      : 0;
-    map.zones.value = id === "map-zones" ? Math.min(1, at.time / 0.7) : 0;
-    const canvas = this.options.renderer.domElement;
-    map.setPose(
-      mixPose(poses[0], poses[1], at.progress),
-      canvas.clientWidth / canvas.clientHeight,
-    );
-    this.updateLabels(id, map, at.progress);
-    this.show(this.view.mapUi, true);
-    this.show(this.view.stats, !lifting);
-    this.show(this.view.partners, lifting && at.time > 0.9);
-    renderDisplay(this.options.renderer, map.scene, map.camera);
-  }
-
-  private world(pose: CameraPose): void {
-    if (this.options.field) this.options.world.updateField(this.options.field);
-    this.options.world.setCinematic(pose);
-    this.options.world.update(this.options.frame);
-    this.options.drawWorld();
-  }
-
-  private drawBlack(): void {
-    const { renderer } = this.options;
-    renderer.setClearColor(0x000000);
-    renderer.clear();
-  }
-
-  private drawFlag(): void {
-    if (this.flag)
-      renderDisplay(this.options.renderer, this.flag.scene, this.flag.camera);
-  }
-
-  private gridShot(at: StagePosition): CameraPose {
-    const { spots, track } = this.options;
-    const front = spots[at.stage.index * 2] ?? { distance: 0, lateral: 0 };
-    const back = spots[at.stage.index * 2 + 1] ?? front;
-    return poseAt(gridPairShot(front, back), at.progress, track);
-  }
-
-  private gridStage(at: StagePosition): void {
-    const { grid } = this.options;
-    const pair = at.stage.index;
-    if (pair !== this.shownPair) {
-      this.shownPair = pair;
-      this.view.gridTags.forEach((tag, k) => {
-        fillTag(tag, grid[pair * 2 + k]);
-      });
-    }
-    this.placeTags(pair);
-    const pairCount = Math.ceil(grid.length / 2);
-    this.show(this.view.gridBox, pair < pairCount - 1 || at.progress < 0.92);
-    this.view.gridBox.classList.toggle("leaving", at.progress > 0.9);
-  }
-
-  private boardStage(board: GridBoard, at: StagePosition): void {
-    board.update(at.stage.index, at.time);
-    const last = at.stage.index === Math.ceil(this.options.grid.length / 2) - 1;
-    this.show(board.root, !last || at.progress < 0.92);
-  }
-
-  private placeTags(pair: number): void {
-    const { spots, track, world } = this.options;
-    const across = this.view.gridTags.map((tag, k) => {
-      const spot = spots[pair * 2 + k];
-      if (!spot) return 0;
-      const [x, y, z] = track(spot.distance, spot.lateral);
-      const p = this.probe.set(x, y, z + tagHeight).project(world.camera);
-      const inView =
-        p.z < 1 && Math.abs(p.x) < tagMargin && Math.abs(p.y) < tagMargin;
-      tag.classList.toggle("off", !inView);
-      putStyle(tag, "left", `${((p.x + 1) * 960).toFixed(1)}px`);
-      putStyle(tag, "top", `${((1 - p.y) * 540).toFixed(1)}px`);
-      return p.x;
-    });
-    const [first = 0, second = 0] = across;
-    this.view.gridTags.forEach((tag, k) => {
-      const mine = k === 0 ? first : second;
-      const other = k === 0 ? second : first;
-      tag.classList.toggle("lean", mine < other);
-    });
-  }
-
-  private captionStage(at: StagePosition): void {
-    if (at.stage.index !== this.shownCaption) {
-      this.shownCaption = at.stage.index;
-      this.renderCaption(at.stage.index);
-    }
-    this.show(this.view.caption, at.time > 0.6 && at.progress < 0.93);
-  }
-
-  private renderCaption(index: number): void {
-    const { grid } = this.options;
-    const box = this.view.caption;
-    box.className = "bu-caption";
-    if (index === 0) {
-      box.classList.add("fact");
-      const head = el("header", "");
-      const flag = el("img", "flag");
-      flag.src = flagUrl(this.options.venue.country);
-      flag.alt = "";
-      head.append(el("b", "", this.options.venue.city.toUpperCase()), flag);
-      box.replaceChildren(head, el("p", "", this.options.venue.fact));
       return;
     }
-    const slot = this.options.playerSlot;
-    const neighbour = grid[slot > 0 ? slot - 1 : slot + 1];
-    const entry = index === 1 ? neighbour : grid[slot];
-    if (!entry) return;
-    const names = el("h3", "");
-    names.append(
-      el("span", "", `${entry.first} `),
-      el("b", "", entry.last.toUpperCase()),
-    );
-    box.replaceChildren(
-      el("small", "", `${String(entry.position)}${ordinal(entry.position)}`),
-      names,
-      el("span", "", entry.team.fullName),
-    );
+    const shot =
+      stage.kind === "opening" ? opening : corners[stage.index - 1]?.shot;
+    if (shot) this.filmShot(shot, progress, seconds, now);
   }
 
-  private wipeStage(at: StagePosition): void {
-    const { world } = this.options;
-    setOn(this.view.wipe, true);
-    if (at.progress > 0.5) world.setCinematic(null);
-    else
-      world.setCinematic(
-        poseAt(this.options.venue.feature, 1, this.options.track),
-      );
-    world.update(this.options.frame);
-    this.options.drawWorld();
-  }
-
-  private show(node: HTMLElement, on: boolean): void {
-    if (on) this.lit.add(node);
-  }
-
-  private applyVisibility(): void {
-    const v = this.view;
-    for (const node of [
-      v.title,
-      v.weather,
-      v.mapUi,
-      v.stats,
-      v.partners,
-      v.flagSign,
-      v.gridBox,
-      v.caption,
-      ...(this.board ? [this.board.root] : []),
-    ]) {
-      const on = this.lit.has(node);
-      if (isOn(node) !== on) setOn(node, on);
+  private filmShot(
+    shot: Shot,
+    progress: number,
+    seconds: number,
+    now: number,
+  ): void {
+    const { course, frame, field } = this.options;
+    if (!shot.cars) {
+      this.draw(poseAt(shot, progress, course), frame, field, now);
+      return;
     }
-    this.lit.clear();
+    const { at, follow } = shot.cars;
+    const time = leadTime(shot, progress, seconds, field === null);
+    const lead = this.convoy.lead(at, time);
+    const from = this.convoy.behind(lead, field ? (follow ?? 0) : 0);
+    const pose = poseAt(shot, progress, course, from);
+    if (Math.abs(now - this.filmedAt) > cutJump)
+      this.raiseSpray(pose, at, time, now);
+    this.filmedAt = now;
+    const moved = this.convoy.place(lead);
+    this.convoy.hideBehind(pose);
+    this.draw(pose, moved.frame, moved.cars, now);
   }
 
-  private fade(at: StagePosition): void {
-    const left = at.stage.end - at.stage.start - at.time;
-    const { id, index } = at.stage;
-    const cards = this.board !== null;
-    const pairs = Math.ceil(this.options.grid.length / 2);
-    const fadesIn = id !== "wipe" && id !== "grid";
-    const fadesOut =
-      (id === "grid" ? cards && index === pairs - 1 : id !== "wipe") &&
-      !(cards && id === "flag");
-    const edge = Math.min(
-      fadesIn ? at.time : Infinity,
-      fadesOut ? left : Infinity,
-    );
-    this.view.fade.style.opacity = String(
-      Math.max(0, 1 - Math.min(1, edge / fadeSeconds)),
-    );
+  private raiseSpray(
+    pose: CameraPose,
+    at: number,
+    time: number,
+    now: number,
+  ): void {
+    const { world } = this.options;
+    if (world.atmosphere.reflections === 0) return;
+    world.clearGround(pose.eye);
+    for (let back = sprayLead; back > 0; back -= sprayStep) {
+      const { frame, cars } = this.convoy.place(
+        this.convoy.lead(at, time - back),
+      );
+      frame[frameIndex.time] = now - back;
+      world.leadIn(frame, cars);
+    }
+  }
+
+  private draw(
+    pose: CameraPose,
+    frame: Float64Array,
+    cars: Float64Array | null,
+    now: number,
+    lift = 1,
+  ): void {
+    const { world, drawWorld, timeOfDay } = this.options;
+    const { atmosphere } = world;
+    const moving = Float64Array.from(frame);
+    moving[frameIndex.time] = now;
+    world.setCinematic(pose);
+    world.update(moving);
+    if (cars) world.updateField(cars);
+    this.brightest = Math.max(this.brightest, atmosphere.exposure);
+    const light = 1 + ((this.scenes.light?.[timeOfDay] ?? 1) - 1) * lift;
+    atmosphere.exposure =
+      Math.max(atmosphere.exposure, this.brightest * dimmest * lift) * light;
+    drawWorld();
+  }
+
+  private write(at: StagePosition): void {
+    const { stage, time } = at;
+    const { opening, callout } = this.view;
+    const left = stage.end - stage.start - time;
+    const corner =
+      stage.kind === "corner" ? this.scenes.corners[stage.index - 1] : null;
+    if (corner && this.shown !== stage.index)
+      this.view.write(
+        corner.name,
+        corner.fact ? factText(corner.fact, this.options.course) : null,
+      );
+    this.shown = stage.index;
+    setOn(opening, stage.kind === "opening" && time > titleIn);
+    setOn(callout, corner !== null && time > calloutIn && left > calloutOut);
+  }
+
+  showAt(clock: number): boolean {
+    const at = stageAt(this.stages, clock);
+    if (!at) return false;
+    this.film(at);
+    this.write(at);
+    return true;
   }
 
   private tick(now: number): void {
-    const dt = Math.min(0.1, (now - this.lastNow) / 1000);
+    this.clock += Math.min(longestStep, (now - this.lastNow) / 1000);
     this.lastNow = now;
-    this.clock += dt;
-    const at = stageAt(this.stages, this.clock);
-    if (!at) {
-      this.resolve();
-      return;
-    }
-    if (at.stage.id !== this.shownStage) {
-      this.shownStage = at.stage.id;
-      this.options.onStage?.(at.stage.id);
-    }
-    this.fade(at);
-    this.handlers[at.stage.id](at);
-    this.applyVisibility();
+    if (this.showAt(this.clock)) return;
+    this.land();
+    this.resolve();
+  }
+
+  private land(): void {
+    const stage = this.stages.at(-1);
+    if (stage) this.film({ stage, progress: 1, time: stage.end - stage.start });
   }
 
   play(): Promise<void> {
@@ -623,10 +317,8 @@ class Director {
     window.removeEventListener("keydown", this.onKey, true);
     void this.options.renderer.setAnimationLoop(null);
     this.options.world.setCinematic(null);
-    this.map?.dispose();
-    this.flag?.dispose();
-    disposeDisplay();
-    this.view.dispose();
+    this.options.world.sprayShare = 1;
+    this.view.root.remove();
   }
 }
 

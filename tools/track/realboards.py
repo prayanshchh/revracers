@@ -127,11 +127,10 @@ def chrono(fonts):
 
 def event(fonts):
     image = blank("#0b0b0d")
-    draw = ImageDraw.Draw(image)
-    word(image, WORD, font(fonts, "montserrat", 200, 300), "#f4f4f4", (330, 128), 62, 1.0, 10, 560)
-    word(image, TITLE, font(fonts, "greatvibes", 260), "#e1c15a", (1010, 134), 146, 1.0, 0, 560)
-    draw.polygon([(1490, 168), (1700, 168), (1780, 88), (1570, 88)], fill="#e10600")
-    draw.polygon([(1724, 168), (1782, 168), (1862, 88), (1804, 88)], fill="#e10600")
+    plain = font(fonts, "montserrat", 200, 300)
+    word(image, TITLE, font(fonts, "greatvibes", 260), "#e1c15a", (CENTRE, 134), 146, 1.0, 0, 560)
+    for x in (360, 1688):
+        word(image, WORD, plain, "#f4f4f4", (x, 128), 62, 1.0, 10, 560)
     return image
 
 

@@ -1,0 +1,398 @@
+.cp {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+}
+
+.cp::before,
+.cp::after {
+  position: absolute;
+  inset: -600px;
+  background: #0b0308;
+  content: "";
+  pointer-events: none;
+}
+
+.cp::after {
+  z-index: 1;
+  background:
+    radial-gradient(
+      2300px 1400px at 930px 1730px,
+      rgb(214 20 48 / 62%),
+      rgb(214 20 48 / 56%) 14%,
+      rgb(214 20 48 / 43%) 28%,
+      rgb(214 20 48 / 27%) 42%,
+      rgb(214 20 48 / 14%) 56%,
+      rgb(214 20 48 / 6%) 69%,
+      rgb(214 20 48 / 2%) 83%,
+      transparent
+    ),
+    radial-gradient(
+      2000px 1150px at 2500px 720px,
+      rgb(206 20 54 / 44%),
+      rgb(206 20 54 / 40%) 14%,
+      rgb(206 20 54 / 30%) 28%,
+      rgb(206 20 54 / 19%) 42%,
+      rgb(206 20 54 / 10%) 56%,
+      rgb(206 20 54 / 4%) 69%,
+      rgb(206 20 54 / 1%) 83%,
+      transparent
+    ),
+    rgb(150 12 38 / 13%);
+  mix-blend-mode: screen;
+}
+
+.cp-map-picture {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  mask-image:
+    linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent),
+    linear-gradient(transparent, #000 7%, #000 93%, transparent);
+  mask-composite: intersect;
+  opacity: 0;
+  transition: opacity 0.5s;
+}
+
+.cp-map-picture.in {
+  opacity: 1;
+}
+
+.cp-wires,
+.cp-link {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: #fff;
+  pointer-events: none;
+}
+
+.cp-wires path {
+  stroke-width: 1.5;
+  opacity: 0.6;
+  animation: cp-fade 0.3s calc(0.2s + var(--wait)) backwards;
+}
+
+.cp-wires path.active {
+  stroke-width: 2;
+  opacity: 1;
+}
+
+.cp-link {
+  animation: cp-fade 0.3s 0.6s backwards;
+}
+
+.cp-link path {
+  stroke-width: 2;
+  stroke-dasharray: 1;
+  animation: cp-draw 0.35s var(--ease) both;
+}
+
+.cp-spot {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5em;
+  box-sizing: border-box;
+  height: var(--h);
+  padding: 0 0.7em 0 0.4em;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  background: rgb(20 14 18 / 80%);
+  color: #fff;
+  font-size: calc(var(--h) * 0.41);
+  font-weight: 800;
+  font-stretch: 112%;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  backdrop-filter: blur(10px);
+  animation: cp-land 0.35s calc(0.2s + var(--wait, 0s)) var(--ease) backwards;
+}
+
+.cp-shape,
+.cp-shape .ev-outline {
+  display: block;
+  width: calc(var(--h) * 0.78);
+  height: calc(var(--h) * 0.78);
+  filter: none;
+}
+
+.cp-shape .casing,
+.cp-shape .car {
+  display: none;
+}
+
+.cp-shape .line {
+  stroke: currentcolor;
+  stroke-width: 58;
+}
+
+.cp-dot {
+  position: absolute;
+  left: calc(var(--x) - 13px);
+  top: calc(var(--y) - 13px);
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+}
+
+.cp-dot::before,
+.cp-dot::after {
+  grid-area: 1 / 1;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 2px rgb(12 6 10 / 70%);
+  content: "";
+}
+
+.cp-dot::after {
+  display: none;
+}
+
+.cp-spot.active {
+  z-index: 4;
+  background: #fff;
+  color: #101014;
+  box-shadow: 0 0 24px rgb(255 255 255 / 28%);
+}
+
+.cp-spot.active .cp-dot::before {
+  width: 13px;
+  height: 13px;
+  background: #e10600;
+  box-shadow: 0 0 0 2px #fff;
+}
+
+.cp-spot.active .cp-dot::after {
+  display: block;
+  width: 17px;
+  height: 17px;
+  background: none;
+  box-shadow: 0 0 0 2px #ff4a40;
+  pointer-events: none;
+  animation: cp-pulse 1.8s ease-out infinite;
+}
+
+.cp-card {
+  position: absolute;
+  z-index: 5;
+  box-sizing: border-box;
+  padding: 0;
+  overflow: hidden;
+  border: 2px solid #fff;
+  border-radius: 8px;
+  background: #150c12;
+  box-shadow:
+    0 0 24px rgb(255 255 255 / 22%),
+    0 24px 70px rgb(0 0 0 / 45%);
+  color: #fff;
+  cursor: pointer;
+  animation: cp-rise 0.5s 0.45s var(--ease) backwards;
+}
+
+.cp-film {
+  position: absolute;
+  inset: 0 0 98px;
+  overflow: hidden;
+}
+
+.cp-film::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    0deg,
+    rgb(16 8 13 / 92%),
+    rgb(16 8 13 / 66%) 22%,
+    rgb(16 8 13 / 30%) 40%,
+    transparent 58%
+  );
+  content: "";
+}
+
+.cp-take {
+  position: absolute;
+  inset: 0;
+  background: #150c12 center / cover;
+}
+
+.cp-take img,
+.cp-take video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cp-take video:not(.on) {
+  visibility: hidden;
+}
+
+.cp-map {
+  position: absolute;
+  right: 16px;
+  top: 16px;
+  box-sizing: border-box;
+  width: 132px;
+  height: 132px;
+  padding: 12px;
+  border-radius: 6px;
+  background: rgb(14 8 12 / 58%);
+  backdrop-filter: blur(10px);
+}
+
+.cp-map .ev-outline {
+  filter: none;
+}
+
+.cp-map .line {
+  stroke-width: 30;
+  stroke-dasharray: 1;
+  animation: cp-draw 0.9s var(--ease) both;
+}
+
+.cp-map .car {
+  stroke-width: 84;
+  opacity: 1;
+  animation: cp-lap 11s linear infinite;
+}
+
+.cp-board {
+  position: absolute;
+  left: 16px;
+  top: 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 16px 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: rgb(14 8 12 / 72%);
+  backdrop-filter: blur(10px);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 750;
+  transition: background-color 0.15s;
+}
+
+.cp-board:hover {
+  background: #e10600;
+}
+
+.cp-words {
+  position: absolute;
+  left: 22px;
+  right: 22px;
+  bottom: 112px;
+}
+
+.cp-words > div {
+  animation: cp-rise 0.22s var(--ease) both;
+}
+
+.cp-words .ev-place {
+  font-size: 18px;
+}
+
+.cp-words h2 {
+  margin: 6px 0 0 -3px;
+  font-size: 76px;
+  font-weight: 850;
+  font-stretch: 125%;
+  line-height: 0.95;
+  letter-spacing: -0.01em;
+  text-transform: uppercase;
+}
+
+.cp-facts {
+  position: absolute;
+  inset: auto 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-sizing: border-box;
+  height: 98px;
+  margin: 0;
+  padding: 0 24px;
+  background: #150c12;
+}
+
+.cp-facts dt {
+  color: rgb(255 255 255 / 74%);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.cp-facts dd {
+  margin: 2px 0 0;
+  font-size: 23px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+@keyframes cp-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes cp-land {
+  from {
+    opacity: 0;
+    visibility: hidden;
+    translate: 0 10px;
+  }
+}
+
+@keyframes cp-rise {
+  from {
+    opacity: 0;
+    translate: 0 16px;
+  }
+}
+
+@keyframes cp-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes cp-lap {
+  to {
+    stroke-dashoffset: -1;
+  }
+}
+
+@keyframes cp-pulse {
+  from {
+    transform: scale(0.7);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(2.4);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cp *,
+  .cp *::before,
+  .cp *::after {
+    animation: none !important;
+  }
+}

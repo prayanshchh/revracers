@@ -4,8 +4,9 @@ import { carStride, frameIndex } from "./frame-layout.ts";
 import { putHidden, putText } from "./hud-dom.ts";
 import { startPipelines } from "./preload.ts";
 import type { ReplayTape } from "./replay.ts";
-import { ReplayCamera, type Station } from "./replay-camera.ts";
+import { ReplayCamera } from "./replay-camera.ts";
 import type { Scene } from "./scene.ts";
+import type { TvCoverage } from "./tv-cameras.ts";
 
 const leadIn = 2.5;
 const runOut = 1.5;
@@ -64,8 +65,7 @@ export class IncidentCam {
     private readonly renderer: THREE.WebGPURenderer,
     private readonly scene: Scene,
     private readonly tape: ReplayTape,
-    stations: Station[],
-    trackLength: number,
+    coverage: TvCoverage,
   ) {
     const canvas = root.querySelector("canvas");
     if (!canvas) throw new Error("incident replay needs a canvas");
@@ -79,7 +79,7 @@ export class IncidentCam {
       renderer,
       pass(scene.scene, this.camera, { samples: insetSamples }),
     );
-    this.view = new ReplayCamera(stations, trackLength);
+    this.view = new ReplayCamera(tape, coverage);
     this.view.use("heli");
     this.cars = new Float64Array(tape.carCount * carStride);
     this.camera.up.set(0, 0, 1);
@@ -120,16 +120,14 @@ export class IncidentCam {
     }
     const wall = performance.now();
     const due = wall - this.drawnAt >= drawEvery;
-    if (
-      !due ||
-      !this.tape.sample(Math.min(t, clip.to), this.frame, this.cars)
-    ) {
+    const shown = Math.min(t, clip.to);
+    if (!due || !this.tape.sample(shown, this.frame, this.cars)) {
       this.scene.showInset(null);
       return;
     }
     this.drawnAt = wall;
     if (!this.fitted) this.fit();
-    this.aim();
+    this.aim(shown);
     this.scene.showInset(this.frustum);
     this.ready = true;
   }
@@ -200,8 +198,8 @@ export class IncidentCam {
     this.fitted = true;
   }
 
-  private aim(): void {
-    const pose = this.view.pose(this.frame, this.cars);
+  private aim(time: number): void {
+    const pose = this.view.pose(time);
     const { camera } = this;
     camera.position.set(...pose.eye);
     camera.lookAt(...pose.target);

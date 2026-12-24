@@ -2,6 +2,7 @@ import * as THREE from "three/webgpu";
 import { RainLens } from "./rain-lens.ts";
 import { rearCentre, rearHigh, rearWide } from "./rear-mirror.ts";
 import { ReflectedLights, waterSurface } from "./rain-film.ts";
+import { SprayLight } from "./spray-light.ts";
 import { bloom } from "three/examples/jsm/tsl/display/BloomNode.js";
 import {
   Break,
@@ -158,6 +159,8 @@ export class Atmosphere {
   private readonly depthGrid = uniform(new THREE.Vector2());
   private readonly reflections = uniform(0);
   private readonly glowMirror = uniform(0);
+  private readonly sprayShown = uniform(0);
+  private readonly sprayLight: SprayLight;
   private readonly sheen = uniform(0);
   private readonly depthNear = uniform(0);
   private readonly depthFar = uniform(0);
@@ -179,6 +182,7 @@ export class Atmosphere {
     private readonly renderer: THREE.WebGPURenderer,
     scene: THREE.Scene,
     private readonly camera: THREE.PerspectiveCamera,
+    puffs: THREE.InstancedMesh,
     rear: THREE.Texture | null = null,
   ) {
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -190,6 +194,12 @@ export class Atmosphere {
     this.scenePass = scenePass;
     const resolved = scenePass.getTextureNode("output");
     const depthTexture = scenePass.getTextureNode("depth");
+    this.sprayLight = new SprayLight(
+      puffs,
+      camera,
+      (at) => depthTexture.sample(at).r,
+    );
+    const sprayLight = this.sprayLight.getTextureNode();
     const inverse = uniform(camera.projectionMatrixInverse);
     const onGrid = (at: THREE.Node<"vec2">) =>
       select(
@@ -318,7 +328,11 @@ export class Atmosphere {
       this.depthFar.negate().div(depthTexture.sample(at).r.add(this.depthNear));
     const viewMatrix = uniform(camera.matrixWorldInverse);
     const wetRoad = Fn(() => {
-      const colour = crisp.mul(contact).toVar();
+      const creased = contact.toVar();
+      const colour = crisp.mul(creased).toVar();
+      If(this.sprayShown.greaterThan(0), () => {
+        colour.addAssign(sprayLight.sample(uv()).rgb.mul(creased.oneMinus()));
+      });
       If(this.reflections.greaterThan(0), () => {
         const share = float(1).sub(resolved.a).clamp(0, 1).toVar();
         colour.assign(
@@ -653,6 +667,7 @@ export class Atmosphere {
     this.lift.value = state.lift;
     this.scatter.value = state.scatter;
     this.veil.value = state.veil;
+    this.sprayShown.value = Number(this.sprayLight.shown);
     this.lensWater.value = this.lens.update(
       state.time,
       state.lensWater,

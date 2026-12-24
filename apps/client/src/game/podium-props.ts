@@ -21,8 +21,7 @@ interface Pose {
 
 const zAxis = new THREE.Vector3(0, 0, 1);
 const shakeRate = 29;
-const trophyGrip = { height: 0.62, half: 0.28 };
-const bottleGrip = { base: 0.11, neck: 0.31, radius: 0.05 };
+const bottleGrip = { base: 0.12, neck: 0.35, radius: 0.05 };
 
 const unit = (v: V3): V3 => {
   const length = Math.hypot(v[0], v[1], v[2]) || 1;
@@ -44,8 +43,38 @@ const across = (axis: V3, side: V3): V3 =>
 const placeOf = (place: Place, now: number): V3 =>
   typeof place === "function" ? place(now) : place;
 
+export interface Hold {
+  height: number;
+  half: number;
+}
+
+export const cupHold: Hold = { height: 0.74, half: 0.27 };
+export const stemHold: Hold = { height: 0.27, half: 0.1 };
+export const baseHold: Hold = { height: 0.16, half: 0.17 };
+
+export const carriedBy =
+  (body: Celebrant, at: V3 | ((now: number) => V3)): Place =>
+  (now) =>
+    body.stage(body.bust(placeOf(at, now)));
+
+export const held =
+  (body: Celebrant, at: V3 | ((now: number) => V3)): Place =>
+  (now) =>
+    body.stage(placeOf(at, now));
+
+export const pointed =
+  (body: Celebrant, axis: V3 | ((now: number) => V3)): Place =>
+  (now) =>
+    body.turnOut(placeOf(axis, now));
+
+export const aimed =
+  (from: Place, to: Place, loft: (now: number) => number): Place =>
+  (now) => {
+    const way = unit(add(placeOf(to, now), placeOf(from, now), -1));
+    return [way[0], way[1], way[2] + loft(now)];
+  };
+
 export class Prop {
-  holder: Celebrant | null = null;
   keys: PropKey[] = [];
   at: V3;
   axis: V3 = [0, 0, 1];
@@ -56,11 +85,17 @@ export class Prop {
 
   constructor(
     readonly object: THREE.Object3D,
-    readonly rest: V3,
+    private rest: V3,
     readonly length: number,
   ) {
     this.at = rest;
     this.object.position.set(...rest);
+  }
+
+  play(rest: V3, keys: PropKey[]): void {
+    this.rest = rest;
+    this.keys = keys;
+    this.fresh = true;
   }
 
   update(now: number, dt: number): void {
@@ -108,33 +143,33 @@ export class Prop {
   }
 
   private poseOf(key: PropKey, now: number): Pose {
-    const holder = this.holder;
-    if (!key.where || !holder)
-      return { at: this.rest, axis: [0, 0, 1], shake: 0 };
     return {
-      at: holder.stage(placeOf(key.where, now)),
-      axis: unit(holder.turnOut(placeOf(key.axis ?? [0, 0, 1], now))),
+      at: key.where ? placeOf(key.where, now) : this.rest,
+      axis: unit(placeOf(key.axis ?? [0, 0, 1], now)),
       shake: key.shake ?? 0,
     };
   }
 }
 
-function held(k: number): number {
-  return k * k * (3 - 2 * k);
-}
+const firm = (k: number) => k * k * (3 - 2 * k);
 
-export function gripTrophy(prop: Prop): Move {
-  return (draft, _t, k, body) => {
+export function gripTrophy(
+  prop: Prop,
+  holdAt: (now: number) => Hold,
+  hands: readonly number[] = [1, -1],
+): Move {
+  return (draft, now, k, body) => {
+    const hold = holdAt(now);
     const side = across(prop.axis, body.turnOut([0, 1, 0]));
     const ahead = across(prop.axis, body.turnOut([1, 0, 0]));
     const fingers = body.turnIn(
       unit(add(add([0, 0, 0], prop.axis, 0.85), ahead, 0.4)),
     );
-    for (const s of [1, -1]) {
+    for (const s of hands) {
       const at = add(
-        add(prop.at, prop.axis, trophyGrip.height * prop.length),
+        add(prop.at, prop.axis, hold.height * prop.length),
         side,
-        s * trophyGrip.half * prop.length,
+        s * hold.half * prop.length,
       );
       setHand(
         draft,
@@ -145,7 +180,7 @@ export function gripTrophy(prop: Prop): Move {
           fingers: [fingers[0], fingers[1] - s * 0.25, fingers[2]],
           palm: body.turnIn(add([0, 0, 0], side, -s)),
           grip: 0.6,
-          hold: held(k),
+          hold: firm(k),
         },
         k,
       );
@@ -153,14 +188,14 @@ export function gripTrophy(prop: Prop): Move {
   };
 }
 
-export function gripBottle(prop: Prop): Move {
-  return (draft, _t, k, body) => {
+export function gripBottle(prop: Prop, neckHand: number): Move {
+  return (draft, _t, fade, body) => {
     const side = across(prop.axis, body.turnOut([0, 1, 0]));
-    const spots: [number, number][] = [
-      [1, bottleGrip.neck],
-      [-1, bottleGrip.base],
+    const spots: [number, number, number][] = [
+      [1, bottleGrip.neck, fade * neckHand],
+      [-1, bottleGrip.base, fade],
     ];
-    for (const [s, along] of spots) {
+    for (const [s, along, k] of spots) {
       const palm = add([0, 0, 0], side, -s);
       const at = add(
         add(prop.at, prop.axis, along),
@@ -178,7 +213,7 @@ export function gripBottle(prop: Prop): Move {
           ),
           palm: body.turnIn(palm),
           grip: 0.75,
-          hold: held(k),
+          hold: firm(k),
         },
         k,
       );

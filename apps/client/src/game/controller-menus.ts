@@ -31,6 +31,7 @@ export const screenKeys: KeyMap = {
   Y: "Backspace",
   LB: "q",
   RB: "e",
+  View: "l",
 };
 
 const pausedKeys: KeyMap = {

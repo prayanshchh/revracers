@@ -116,6 +116,7 @@ export interface FootDraft {
   heel: number;
   yaw: number;
   pole: V3;
+  raise?: number;
 }
 
 export interface Draft {

@@ -27,13 +27,17 @@ const carsCheckedOut = !readFileSync(
 
 function sampleLoadBars(): void {
   window.loadSamples = [];
+  const labelOf = (box: Element) => {
+    const label =
+      box.querySelector("[data-status-text]") ?? box.querySelector("span");
+    return label?.textContent.trim() ?? "";
+  };
   const record = (box: Element | null) => {
     const bar = box?.querySelector("[role=progressbar]");
     if (!box?.isConnected || !bar) return;
     const fill = bar.querySelector("i");
     window.loadSamples.push({
-      label:
-        box.querySelector("[data-status-text], span")?.textContent.trim() ?? "",
+      label: labelOf(box),
       value: Number(bar.getAttribute("aria-valuenow")),
       colour: fill
         ? (/rgb\([^)]*\)/.exec(getComputedStyle(fill).backgroundImage)?.[0] ??

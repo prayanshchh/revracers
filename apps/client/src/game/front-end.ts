@@ -1,10 +1,10 @@
 import { api, type Driver, type DriverProfile, rememberDriver } from "./api.ts";
 import { ControlsScreen } from "./controls-panel.ts";
 import { CreditsScreen } from "./credits-screen.ts";
+import { warmWorldMap } from "./circuit-picker.ts";
 import { button, el, loading, prompt } from "./dom.ts";
 import { countries, countryName, flagImage, guessCountry } from "./flags.ts";
 import { playerMessage } from "./player-error.ts";
-import { LeaderboardScreen } from "./leaderboard-screen.ts";
 import {
   type EventMode,
   type EventPick,
@@ -12,7 +12,7 @@ import {
   type FrontScreen,
   RaceEvent,
 } from "./race-event.ts";
-import { carOf, type Settings, trackOf } from "./settings.ts";
+import { type Settings, trackOf } from "./settings.ts";
 import { LoadBar } from "./load-bar.ts";
 import { framings, type Studio } from "./studio.ts";
 import type { EventStep } from "./warm-cache.ts";
@@ -108,7 +108,7 @@ export class FrontEnd {
   private room: RoomEntry | null = null;
   private readonly keyHandler = (event: KeyboardEvent): void => {
     const action = this.keys[event.key];
-    if (!action) return;
+    if (!action || event.metaKey || event.ctrlKey || event.altKey) return;
     const typing = event.target instanceof HTMLInputElement;
     if (
       typing &&
@@ -152,6 +152,7 @@ export class FrontEnd {
       this.carBar.set(1);
       this.carLoader.remove();
       this.picked("hub");
+      warmWorldMap();
     };
     this.studio.select(team, enter).then(done, done);
   }
@@ -731,21 +732,6 @@ export class FrontEnd {
         detail: "Learn the basics in one lap",
         run: () => {
           done({ action: "tutorial", driver });
-        },
-      },
-      {
-        label: "Leaderboards",
-        detail: "Every driver's fastest lap at each circuit",
-        run: () => {
-          void new LeaderboardScreen(
-            carOf(this.settings).car,
-            this.settings.track,
-          )
-            .run()
-            .then(() => {
-              reopen(driver);
-            });
-          this.keys = {};
         },
       },
       {

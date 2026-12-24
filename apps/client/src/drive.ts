@@ -6,15 +6,20 @@ import {
   type PitDrive,
   type PitLayout,
 } from "./game/pitstop.ts";
+import headsUrl from "../../../content/cars/shared/heads.glb?url";
+import officialsUrl from "../../../content/cars/shared/officials.glb?url";
 import crewUrl from "../../../content/tracks/hill-country/crew.glb?url";
 import "@fontsource-variable/saira/wdth.css";
 import "./drive.css";
 import "./front.css";
 import "./event.css";
+import "./circuit-picker.css";
+import "./circuit-leaderboard.css";
 import "./buildup.css";
 import "./tutorial.css";
 import "./controls.css";
 import "./lobby.css";
+import "./podium.css";
 import * as THREE from "three/webgpu";
 import {
   boostMode,
@@ -52,7 +57,6 @@ import {
   type BuildUpVenue,
   buildUpVenue,
 } from "./game/buildup-venues.ts";
-import type { GridSpot } from "./game/buildup-shots.ts";
 import { FrontEnd } from "./game/front-end.ts";
 import { hostRace, joinRace } from "./game/lobby-flow.ts";
 import { type RaceLink, raceLink } from "./game/race-link.ts";
@@ -89,7 +93,9 @@ import { type PadCommands, type PadInput, PadLink } from "./game/pad.ts";
 import { PhotoMode } from "./game/photo-mode.ts";
 import { PitWall, type PitWallContext } from "./game/pit-wall.ts";
 import { playerMessage } from "./game/player-error.ts";
-import { PodiumCeremony, type PodiumPlace } from "./game/podium.ts";
+import { fastestOf } from "./game/field-timing.ts";
+import { type Ceremony, PodiumCeremony } from "./game/podium.ts";
+import { winnerResult } from "./game/podium-result.ts";
 import { Radio } from "./game/radio.ts";
 import { readyCard, type StrategyChoice } from "./game/ready-card.ts";
 import { Atmosphere } from "./game/atmosphere.ts";
@@ -109,15 +115,7 @@ import {
 } from "./game/stewards.ts";
 import { surname } from "./game/tower.ts";
 import { Studio } from "./game/studio.ts";
-import {
-  fieldGrid,
-  type GridEntry,
-  gridOrder,
-  type PlayerSeat,
-  seatDriver,
-  startingGrid,
-  teams,
-} from "./game/teams.ts";
+import { type PlayerSeat, seatDriver, teams } from "./game/teams.ts";
 import {
   applySettings,
   carOf,
@@ -131,6 +129,7 @@ import {
   weatherOf,
 } from "./game/settings.ts";
 import type { CourseTurn } from "./game/tutorial.ts";
+import type { TvPlan } from "./game/tv-cameras.ts";
 import {
   type TutorialHooks,
   type TutorialLive,
@@ -224,11 +223,12 @@ import {
   warmEvent,
   warmGame,
 } from "./game/warm-cache.ts";
-import { loadShow } from "./game/opening.ts";
+import { loadShow, openingScore } from "./game/opening.ts";
+import { loadCard } from "./game/load-card.ts";
 import { showActions } from "./game/weekend-ui.ts";
 import { FrameGovernor, RefreshProbe } from "./game/frame-governor.ts";
 
-const nightEnds = 6.5;
+const nightEnds = 6;
 const nightStarts = 19;
 const canvas = document.querySelector<HTMLCanvasElement>(
   "[data-testid=drive-canvas]",
@@ -268,6 +268,8 @@ function menuMusic(music: Music): void {
 }
 
 function scoreLoadShow(music: Music): void {
+  loadShow?.follow(() => statusBar.value);
+  if (!openingScore) return;
   loadShow?.attach({
     get blocked() {
       return music.blocked;
@@ -435,6 +437,7 @@ function drawer(renderer: THREE.WebGPURenderer, scene: Scene): () => void {
     renderer,
     scene.scene,
     scene.camera,
+    scene.puffs,
     scene.rearView,
   );
   return () => {
@@ -633,12 +636,19 @@ function withStrategies(
   };
 }
 
+function raceSeed(): number {
+  const asked = Number(new URLSearchParams(location.search).get("seed"));
+  return import.meta.env.DEV && asked > 0
+    ? asked
+    : Math.floor(Math.random() * 1_000_000);
+}
+
 function sessionPlan(
   settings: Settings,
   stage: Stage,
   field: WeekendPlan,
 ): SessionPlan {
-  const seed = Math.floor(Math.random() * 1_000_000);
+  const seed = raceSeed();
   return {
     kind: stage === "race" ? sessionKinds.race : sessionKinds.qualifying,
     laps: settings.laps,
@@ -806,32 +816,36 @@ function prepareSession(settings: Settings): SessionSetup {
   };
 }
 
-function podiumPlaces(
+function ceremonyOf(
   engine: Engine,
   field: WeekendPlan | null,
   seat: PlayerSeat,
-): PodiumPlace[] {
-  if (!field) return [];
-  return engine
+): Ceremony {
+  if (!field) return { places: [], result: null };
+  const top = engine
     .timing()
     .filter((row) => !row.retired && !row.disqualified)
     .sort((a, b) => a.position - b.position)
-    .slice(0, 3)
-    .flatMap((row) => {
-      const entrant = field.entrants[row.index];
-      if (!entrant) return [];
-      const driver = seatDriver(seat, entrant);
-      return [
-        {
-          car: row.index,
-          name: `${driver.first} ${driver.last.toUpperCase()}`.trim(),
-          team: entrant.team,
-          teamId: entrant.car,
-          colour: entrant.colour,
-          player: entrant.player,
-        },
-      ];
-    });
+    .slice(0, 3);
+  const places = top.flatMap((row) => {
+    const entrant = field.entrants[row.index];
+    if (!entrant) return [];
+    const { first, last, number } = seatDriver(seat, entrant);
+    return [
+      {
+        car: row.index,
+        first,
+        last,
+        number,
+        team: entrant.team,
+        teamId: entrant.car,
+        colour: entrant.colour,
+        player: entrant.player,
+      },
+    ];
+  });
+  const fastest = fastestOf(engine.fieldSectors());
+  return { places, result: winnerResult(top, field.slots, fastest) };
 }
 
 function replayNames(field: WeekendPlan | null, seat: PlayerSeat): string[] {
@@ -1081,17 +1095,15 @@ interface LiveInput {
 }
 
 interface BuildUpContext {
-  circuit: Circuit;
+  title: string;
+  turns: CourseTurn[];
   renderer: THREE.WebGPURenderer;
   scene: Scene;
   draw: () => void;
   engine: Engine;
   settings: Settings;
-  seat: PlayerSeat;
   seek: string | null;
-  kind: "practice" | "race";
-  slot: number;
-  field: WeekendPlan | null;
+  field: boolean;
   music: Music;
 }
 
@@ -1105,64 +1117,35 @@ function parkedCars(live: Float64Array): Float64Array {
   return cars;
 }
 
-function gridLineup(
-  seat: PlayerSeat,
-  slot: number,
-  field: WeekendPlan | null,
-  frame: Float64Array,
-  cars: Float64Array | null,
-): { grid: GridEntry[]; spots: GridSpot[] } {
-  if (!field || !cars) return { grid: startingGrid(seat, slot), spots: [] };
-  const spotOf = (index: number): GridSpot =>
-    index === 0
-      ? {
-          distance: frame[frameIndex.distFromStart] ?? 0,
-          lateral: frame[frameIndex.toMiddle] ?? 0,
-        }
-      : {
-          distance: cars[index * carStride + carField.distance] ?? 0,
-          lateral: cars[index * carStride + carField.toMiddle] ?? 0,
-        };
-  return {
-    grid: fieldGrid(seat, field.entrants, field.slots),
-    spots: gridOrder(field.slots).map(spotOf),
-  };
-}
-
 async function runBuildUp(context: BuildUpContext): Promise<void> {
-  const { renderer, scene, draw, engine, settings, seat, seek, kind, slot } =
-    context;
-  const { field, music, circuit } = context;
-  const venue = buildUpVenue(circuit.id);
+  const { renderer, scene, draw, engine, settings, seek, field } = context;
+  const { music, title, turns } = context;
+  const venue = buildUpVenue(settings.track);
   setStatus("Preparing the grid…");
   statusBar.followDownloads(0, 0.95);
   const opening = engine.update(performance.now() / 1000);
   scene.updateTyres(opening, engine.tyreInfo());
   scene.update(opening);
   const length = engine.trackLength();
-  const cars = field ? parkedCars(engine.cars()) : null;
-  const lineup = gridLineup(seat, slot, field, opening, cars);
   scene.atmosphere.detail = true;
   await playBuildUp(
     {
-      venue,
-      mapUrl: circuit.map,
+      circuit: settings.track,
+      title,
+      course: {
+        length,
+        point: (d, l) => engine.trackPoint(((d % length) + length) % length, l),
+        lateral: engine.racingLine().map(({ line }) => line),
+        speed: scene.racingLineData.profile.speed,
+        turns,
+      },
       renderer,
       world: scene,
       drawWorld: draw,
       frame: Float64Array.from(opening),
-      track: (d, l) => engine.trackPoint(((d % length) + length) % length, l),
-      kind,
-      grid: lineup.grid,
-      spots: lineup.spots,
-      field: cars,
-      onStage: (id) => {
-        if (id === "wipe") music.stop();
-      },
-      playerDistance: opening[frameIndex.distFromStart] ?? 0,
-      playerLateral: opening[frameIndex.toMiddle] ?? 0,
-      playerSlot: slot,
+      field: field ? parkedCars(engine.cars()) : null,
       weather: weatherFor(settings, engine.trackLocal(), venue),
+      timeOfDay: settings.timeOfDay,
       seek: Number(seek ?? 0) || 0,
     },
     document.body,
@@ -1217,13 +1200,8 @@ function weatherFor(
   const overcast = ["many clouds", "full cover"].includes(settings.clouds);
   const clear = night ? "moon" : "sun";
   return {
-    temperature: airTemperature(
-      venue,
-      seasonOf(settings.season, venue.season),
-      rain,
-      overcast,
-    ),
-    label: `${weatherOf(settings).label} (${wet ? "Wet" : "Dry"})`,
+    temperature: airTemperature(venue, settings.season, rain, overcast),
+    label: weatherOf(settings).label,
     icon: wet ? "rain" : overcast ? "cloud" : clear,
   };
 }
@@ -1256,6 +1234,7 @@ function frontEnd(
     settings,
     (step) => {
       warmEvent(settings);
+      if (step !== "hub") loadShow?.prepare(settings.track);
       primeEvent(renderer, settings, step);
     },
   );
@@ -1415,10 +1394,6 @@ function markBuildUpPlayed(setup: SessionSetup): void {
   if (setup.weekend) saveWeekend({ ...setup.weekend, buildUpPlayed: true });
 }
 
-function gridSlot(setup: SessionSetup, scene: Scene): number {
-  return setup.field ? (setup.field.slots[0] ?? 0) : scene.playerSlot;
-}
-
 function readyFirst(
   params: URLSearchParams,
   coach: TutorialRun | null,
@@ -1488,6 +1463,7 @@ function showLoading(shown: boolean, label: string): void {
 function showRaceLoading(tutorial: boolean, settings: Settings): void {
   if (tutorial) return;
   showLoading(true, trackOf(settings).label);
+  loadShow?.circuit(loadCard(settings));
   claimDownloads(loadingFiles(settings));
 }
 
@@ -1616,9 +1592,10 @@ async function main(): Promise<void> {
     { clouds: settings.clouds, rain: settings.rain },
     circuit,
   );
-  const [scene, { turns }, sound] = await Promise.all([
+  const [scene, { turns }, tv, sound] = await Promise.all([
     sceneLoad,
     fetchJson<{ turns: CourseTurn[] }>(circuit.map),
+    fetchJson<TvPlan>(circuit.cameras),
     GameSound.start(gameAudio()),
   ]);
   dropPrimes();
@@ -1779,19 +1756,25 @@ async function main(): Promise<void> {
   const podium = new PodiumCeremony({
     engine,
     scene,
+    renderer,
+    draw,
     root: element("[data-podium-root]"),
-    rigUrl: crewUrl,
-    event: track.label,
+    crewUrl,
+    headsUrl,
+    officialsUrl,
+    mapUrl: circuit.map,
+    track: track.id,
+    place: track.label,
   });
   const playPodium = async (done: () => void): Promise<boolean> => {
+    const bare = hudRoot.hidden;
     const shown = (on: boolean) => {
-      hudRoot.hidden = !on;
+      hudRoot.hidden = bare || !on;
       radio.mute(!on);
     };
     shown(false);
     const started = await podium.play(
-      podiumPlaces(engine, setup.field, seat),
-      performance.now() / 1000,
+      ceremonyOf(engine, setup.field, seat),
       () => {
         shown(true);
         done();
@@ -1967,9 +1950,11 @@ async function main(): Promise<void> {
     trace,
     root: element("[data-replay-root]"),
     reelRoot: element("[data-reel-root]"),
-    hidden: [hudRoot],
+    hidden: [hudRoot, element("[data-radio-root]")],
     names,
     totalLaps: stage === "race" ? settings.laps : null,
+    tv,
+    pit: layout,
     onTrack: () =>
       pitPhase === "track" && !finished() && (flow?.flashbackAllowed ?? true),
     rewound: () => {
@@ -1989,8 +1974,7 @@ async function main(): Promise<void> {
     renderer,
     scene,
     replay.tape,
-    replay.stations,
-    engine.trackLength(),
+    replay.coverage,
   );
   const showIncidents = (messages: StewardMessage[]) => {
     const name = (car: number) => driverName(setup.field, car);
@@ -2093,7 +2077,7 @@ async function main(): Promise<void> {
       servedTyre = tyre;
       replay.pitStop(
         frame[frameIndex.time] ?? 0,
-        `Pit stop - ${compounds[tyre]?.label ?? ""} tyres`,
+        `${compounds[tyre]?.label ?? ""} tyres`,
       );
       engine.setPitCompound(tyre);
       engine.pitService(startFuel, control.wingChange);
@@ -2205,17 +2189,22 @@ async function main(): Promise<void> {
       stage,
       field,
       restart,
-      podium: playPodium,
+      flagged: () => {
+        hudRoot.hidden = true;
+        hudRoot.style.display = "none";
+        scene.rearMirror = 0;
+      },
+      podium: async (done) => {
+        await replay.flagged();
+        return playPodium(done);
+      },
+      preparePodium: () => void podium.prepare(),
       onTiming: (timing) => {
         pitWall.receive(timing);
       },
       highlights: (done) =>
         replay.highlightsReel(
-          {
-            label: "Race Highlights",
-            name: `${seat.first} ${seat.last.toUpperCase()}`.trim(),
-            detail: track.label,
-          },
+          { label: "Race Highlights", place: track.label },
           done,
         ),
     });
@@ -2290,7 +2279,7 @@ async function main(): Promise<void> {
     pitPhase = control.phase;
     if (flow) flow.update(now);
     else armOvertake(frame);
-    replay.record(frame, scene.fieldCars);
+    replay.record(frame, scene.fieldCars, { control, tyre: freshTyre() });
     const tyres = engine.tyreInfo();
     const energy = engine.energyInfo();
     scene.watchButtons(energy.mode, energy.overtakeActive);
@@ -2355,23 +2344,22 @@ async function main(): Promise<void> {
     const frame = engine.update(now);
     flow?.update(now);
     scene.update(frame);
+    replay.record(frame, scene.fieldCars);
     incident.prepare(frame);
   };
   if (wantsBuildUp(settings, setup, autostart, seek)) {
     buildingUp = true;
     sound.mute(true);
     await runBuildUp({
-      circuit,
+      title: track.label.replace(/ Circuit$/, ""),
+      turns,
       renderer,
       scene,
       draw,
       engine,
       settings,
-      seat,
       seek,
-      kind: stage === "race" ? "race" : "practice",
-      slot: gridSlot(setup, scene),
-      field,
+      field: field !== null,
       music,
     });
     markBuildUpPlayed(setup);
@@ -2477,6 +2465,7 @@ async function main(): Promise<void> {
     }
     frameStale = false;
     canvas.style.transform = scene.mirrored ? "scaleX(-1)" : "";
+    podium.rehearse();
     incident.beforeMain();
     draw();
     incident.afterMain();

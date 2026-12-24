@@ -36,8 +36,8 @@ describe("game hosted under another site's folder", () => {
 
   test("site-root paths stay inside the game's folder", () => {
     expect(hostedPath("/", site, server)).toBe("/games/abc123/");
-    expect(hostedPath("/loading/01.jpg", site, server)).toBe(
-      "/games/abc123/loading/01.jpg",
+    expect(hostedPath("/loading/reel.webp", site, server)).toBe(
+      "/games/abc123/loading/reel.webp",
     );
   });
 
@@ -68,7 +68,9 @@ describe("game hosted under another site's folder", () => {
   });
 
   test("at the site root nothing moves", () => {
-    expect(hostedPath("/loading/01.jpg", "/", server)).toBe("/loading/01.jpg");
+    expect(hostedPath("/loading/reel.webp", "/", server)).toBe(
+      "/loading/reel.webp",
+    );
     expect(rehomeSizes({ "/assets/road.glb": 100 }, "/")).toEqual({
       "/assets/road.glb": 100,
     });

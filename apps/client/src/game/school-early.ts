@@ -82,6 +82,22 @@ export function schoolFirst(): boolean {
   return schoolAhead(params) && !params.has("autostart");
 }
 
+export function footageShow(): boolean {
+  const params = new URLSearchParams(location.search);
+  return params.get("intro") !== "off" && mayDraw();
+}
+
+export function restartedTrack(): string {
+  const params = new URLSearchParams(location.search);
+  const again =
+    !onRaceLink() &&
+    (params.has("autostart") ||
+      stored(sessionStorage, "revracers.autostart") === "1");
+  const track =
+    params.get("track") ?? storedObject("revracers.settings")["track"];
+  return again && typeof track === "string" ? track : "";
+}
+
 export function openingShow(): boolean {
   const params = new URLSearchParams(location.search);
   const school = schoolAhead(params);
@@ -91,8 +107,7 @@ export function openingShow(): boolean {
     stored(sessionStorage, openingKey) !== "1" &&
     stored(sessionStorage, "revracers.autostart") !== "1" &&
     !params.has("autostart") &&
-    params.get("intro") !== "off" &&
-    mayDraw();
+    footageShow();
   if (school) remember(openingKey);
   return show;
 }

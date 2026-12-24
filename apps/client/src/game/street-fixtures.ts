@@ -2,6 +2,7 @@ import { loosePart } from "./hung-print.ts";
 import { facing, type StreetPole, wallAt } from "./street-layout.ts";
 import { type RigBay, rigCentre } from "./street-rig-plan.ts";
 import {
+  box,
   Builder,
   gantryFrame,
   type TrainingTrack,
@@ -10,6 +11,7 @@ import {
   rectangle,
   type Station,
   stationAt,
+  up,
 } from "./training-layout.ts";
 import { boardRow, wrapV } from "./trackside-plan.ts";
 
@@ -85,13 +87,15 @@ const distances = [200, 150, 100, 50];
 const width = 1.32;
 const bottom = 3.12;
 const high = bottom + width / 2;
+const boardThick = 0.025;
 
 export function brakingBoards(
   list: Station[],
   length: number,
   turns: Corner[],
-): Part {
+): Part[] {
   const builder = new Builder(1);
+  const backs = new Builder(1);
   const row = boardRow("distance");
   for (const turn of turns) {
     if (!brakingZones.has(turn.number)) continue;
@@ -116,9 +120,22 @@ export function brakingBoards(
         [station.lz, 0, -station.lx],
         [uv(0, 0), uv(1, 0), uv(1, 1), uv(0, 1)],
       );
+      const { lx, lz } = station;
+      const ahead = [-lz, 0, lx];
+      box(
+        backs,
+        corner(0.5, (bottom + high) / 2).map(
+          (v, axis) => v + (ahead[axis] ?? 0) * boardThick,
+        ),
+        [width / 2 + 0.02, (high - bottom) / 2 + 0.02, boardThick * 0.8],
+        [[lx, 0, lz], up, ahead],
+      );
     });
   }
-  return loosePart(builder.part("braking boards", "track wall wraps"));
+  return [
+    loosePart(builder.part("braking boards", "track wall wraps")),
+    backs.part("braking board backs", "track pole steel"),
+  ];
 }
 
 export function crosswalks(
@@ -154,20 +171,23 @@ export function startBanner(list: Station[], track: TrainingTrack): Part {
   const board = new Builder(1);
   const row = boardRow("boulevard prix");
   const top = clear + 1.8;
-  const at = (side: number, lift: number) =>
-    place(station, side * reach, lift).map(
-      (v, i) => v - (forward[i] ?? 0) * (deep / 2 + 0.02),
+  for (const way of [-1, 1]) {
+    const normal = forward.map((v) => v * way);
+    const at = (side: number, lift: number) =>
+      place(station, -way * side * reach, lift).map(
+        (v, i) => v + (normal[i] ?? 0) * (deep / 2 + 0.02),
+      );
+    facing(
+      board,
+      [at(1, clear), at(-1, clear), at(-1, top), at(1, top)],
+      normal,
+      [
+        [[0, wrapV(row, 0)]],
+        [[1, wrapV(row, 0)]],
+        [[1, wrapV(row, 1)]],
+        [[0, wrapV(row, 1)]],
+      ],
     );
-  facing(
-    board,
-    [at(1, clear), at(-1, clear), at(-1, top), at(1, top)],
-    forward.map((v) => -v),
-    [
-      [[0, wrapV(row, 0)]],
-      [[1, wrapV(row, 0)]],
-      [[1, wrapV(row, 1)]],
-      [[0, wrapV(row, 1)]],
-    ],
-  );
+  }
   return loosePart(board.part("start banner", "track wall wraps"));
 }

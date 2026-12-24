@@ -18,7 +18,9 @@ import {
   dangerLine,
   GarageScreen,
   hideClassification,
+  hideFinish,
   showClassification,
+  showFinish,
   showGrid,
   updateClassificationRows,
 } from "./weekend-ui.ts";
@@ -26,6 +28,8 @@ import {
 const fastForward = 8;
 const timingPeriod = 0.2;
 const resultsRefresh = 1000;
+const patience = 6;
+const shortestPage = 2.5;
 
 export interface WeekendContext {
   engine: Engine;
@@ -41,7 +45,9 @@ export interface WeekendContext {
   stage: Stage;
   field: WeekendPlan;
   restart: (autostart: boolean) => void;
+  flagged: () => void;
   podium: (done: () => void) => Promise<boolean>;
+  preparePodium: () => void;
   onTiming: (timing: CarTiming[]) => void;
   highlights: (done: () => void) => boolean;
 }
@@ -54,6 +60,8 @@ export class WeekendFlow {
   private readonly garage: GarageScreen;
   private refresh = 0;
   private podiumNext: (() => void) | null = null;
+  private flagAt = 0;
+  private pageUntil = 0;
 
   constructor(private readonly ctx: WeekendContext) {
     this.timing = ctx.engine.timing();
@@ -113,6 +121,12 @@ export class WeekendFlow {
     if (this.ctx.stage === "qualifying") this.updateQualifying();
     else if (!this.finished && this.playerDone()) this.raceFinished();
     else if (this.podiumNext) this.watchPodium(this.podiumNext);
+    else if (this.scale !== 1 && this.everyoneHome()) this.setScale(1);
+  }
+
+  private everyoneHome(): boolean {
+    const { phase } = this.ctx.engine.session();
+    return phase === sessionPhase.complete || phase === sessionPhase.done;
   }
 
   private penalties(): string[] {
@@ -255,6 +269,9 @@ export class WeekendFlow {
   private raceFinished(): void {
     const { engine, sound, music } = this.ctx;
     this.finished = true;
+    this.flagAt = this.timingClock;
+    this.ctx.flagged();
+    this.ctx.preparePodium();
     engine.autopilot(true);
     sound.mute(true);
     this.timing = engine.timing();
@@ -275,28 +292,38 @@ export class WeekendFlow {
   }
 
   private watchPodium(next: () => void): void {
-    const { engine } = this.ctx;
-    const { phase } = engine.session();
-    const over = phase === sessionPhase.complete || phase === sessionPhase.done;
-    if (!podiumSettled(engine.timing(), over)) {
-      if (!this.podiumNext) {
-        this.setScale(fastForward);
-        this.raceResults();
-      }
+    const { engine, resultsRoot, field } = this.ctx;
+    const timing = engine.timing();
+    const settled = podiumSettled(timing, this.everyoneHome());
+    const waiting = resultsRoot.hidden;
+    if (waiting) showFinish(field.entrants[0], timing);
+    if (!settled || (this.podiumNext && this.timingClock < this.pageUntil)) {
       this.podiumNext = next;
+      if (waiting) this.waitForTop();
       return;
     }
-    if (this.podiumNext) this.setScale(1);
+    this.setScale(1);
     this.podiumNext = null;
     hideClassification();
     void this.ctx.podium(next).then((started) => {
+      hideFinish();
       if (!started) next();
     });
+  }
+
+  private waitForTop(): void {
+    const mine = this.timing.find((row) => row.index === 0);
+    const waited = this.timingClock - this.flagAt;
+    if (mine?.finished && waited < patience) return;
+    this.pageUntil = this.timingClock + shortestPage;
+    this.raceResults();
   }
 
   private raceResults(): void {
     const { engine, field, trackLabel, restart } = this.ctx;
     this.timing = engine.timing();
+    hideFinish();
+    if (!this.everyoneHome()) this.setScale(fastForward);
     showClassification(
       `${trackLabel} - Race`,
       "Race Result",
@@ -342,6 +369,7 @@ export class WeekendFlow {
   }
 
   private watchHighlights(): void {
+    this.setScale(1);
     hideClassification();
     const back = () => {
       this.raceResults();
