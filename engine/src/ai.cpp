@@ -233,6 +233,13 @@ const double crawlRivalSpeed = 1.5;
 const double reverseClear = 9.0;
 const double rejoinLook = 70.0;
 const double rejoinWait = 2.5;
+const double wrongWayFrom = 1.2;
+const double turnedEnough = 0.5;
+const double soakedSpin = 6.0;
+const double soakedCircle = 8.0;
+const double soakedSlow = 8.0;
+const double soakedRough = 3.0;
+const double crawlPatience = 3.0;
 const double slideCatchFrom = 0.15;
 const double slideCatchSpan = 0.15;
 const double slideCatchGain = 1.2;
@@ -2410,13 +2417,23 @@ double tailRoom(int index, tCarElt *car, tSituation *s)
     return room;
 }
 
+double soakedPush(tCarElt *car)
+{
+    double right = fabs(car->_wheelSpinVel(REAR_RGT) * car->_wheelRadius(REAR_RGT));
+    double left = fabs(car->_wheelSpinVel(REAR_LFT) * car->_wheelRadius(REAR_LFT));
+    double spin = std::max(right, left) - fabs((double)car->_speed_x);
+    return std::max(0.0, std::min(1.0, 1.0 - spin / soakedSpin));
+}
+
 bool recover(int index, Driver &driver, tCarElt *car, tSituation *s, double dt, double beyond)
 {
     double angle = relativeYaw(car);
     double v = (double)car->_speed_x;
-    bool wrongWay = fabs(angle) > 1.2;
+    bool soaked = driver.water > 0;
+    double push = soaked ? soakedPush(car) : 1.0;
+    bool wrongWay = fabs(angle) > (soaked && driver.rejoinClock > 0 ? turnedEnough : wrongWayFrom);
     bool stopped = fabs(v) < 2.0 && sdRaceControlSinceSignal(s) > 0;
-    driver.stuckClock = stopped || wrongWay ? driver.stuckClock + dt : 0.0;
+    driver.stuckClock = stopped || (wrongWay && !soaked) ? driver.stuckClock + dt : 0.0;
     bool lost = wrongWay || (driver.reverseClock > 0);
     driver.rejoinClock = lost ? driver.rejoinClock + dt : 0.0;
     if (lost && driver.rejoinClock < rejoinWait && fabs(v) < 6.0 && trafficComing(index, car, s))
@@ -2431,9 +2448,9 @@ bool recover(int index, Driver &driver, tCarElt *car, tSituation *s, double dt, 
         driver.wedgeClock = 0;
         car->ctrl.singleWheelBrakeMode = 0;
         car->_gearCmd = -1;
-        car->_accelCmd = 0.45f;
+        car->_accelCmd = (tdble)(0.45 * push);
         car->_brakeCmd = 0.0f;
-        car->_steerCmd = (tdble)std::max(-1.0, std::min(1.0, angle * 1.2));
+        car->_steerCmd = (tdble)std::max(-1.0, std::min(1.0, angle * (soaked && v > 0.5 ? -1.2 : 1.2)));
         return true;
     }
     bool wedged = driver.wedgeClock > wedgeHold && tailRoom(index, car, s) > tailStart && (driver.wedgeClock > wedgeWait || !trafficComing(index, car, s));
@@ -2447,11 +2464,17 @@ bool recover(int index, Driver &driver, tCarElt *car, tSituation *s, double dt, 
     {
         car->ctrl.singleWheelBrakeMode = 0;
         car->_gearCmd = 1;
-        car->_accelCmd = 0.35f;
+        bool rollsBack = soaked && v < -0.5;
+        bool tooFast = soaked && v > sqrt(driver.grip * G * soakedCircle);
+        car->_accelCmd = tooFast ? 0.0f : (tdble)(0.35 * push);
         car->_brakeCmd = 0.0f;
-        car->_steerCmd = (tdble)(angle > 0 ? -1.0 : 1.0);
+        car->_steerCmd = (tdble)((angle > 0) == rollsBack ? 1.0 : -1.0);
         return true;
     }
+    if (soaked && beyond > soakedRough)
+        driver.crawlClock = std::max(driver.crawlClock, crawlPatience + dt);
+    if (soaked && fabs(v) < soakedSlow && (beyond > 1.0 || fabs(angle) > turnedEnough))
+        driver.tractionLimit = std::min(driver.tractionLimit, push);
     return false;
 }
 
@@ -3637,7 +3660,7 @@ void sdAiDrive(int index, tCarElt *car, tSituation *s)
         driver.crawlClock += dt;
     else
         driver.crawlClock = 0;
-    if (driver.crawlClock > 3.0)
+    if (driver.crawlClock > crawlPatience)
         safe = std::max(safe, 7.0);
     target = std::min(target, safe);
     upcoming = std::min(upcoming, safe);
