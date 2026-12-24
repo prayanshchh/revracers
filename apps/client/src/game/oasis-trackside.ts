@@ -1,4 +1,10 @@
-import { Builder, type Station, place, type Part } from "./training-layout.ts";
+import {
+  Builder,
+  type Station,
+  place,
+  type Part,
+  roadEdge,
+} from "./training-layout.ts";
 import { Kit, type Vec, type Coat } from "./oasis-stands-kit.ts";
 import {
   dark,
@@ -7,8 +13,10 @@ import {
   redSeat,
   yellow,
 } from "./oasis-stands-paint.ts";
+import { barrierDistance } from "./open-corner.ts";
 import type { OasisSite } from "./oasis-site.ts";
 import { wallAt } from "./street-layout.ts";
+import { drum } from "./street-pit.ts";
 
 const orange: Coat = { colour: [0.93, 0.157, 0.012], glow: 0.16 };
 const lens: Coat = {
@@ -17,6 +25,22 @@ const lens: Coat = {
   gloss: 1,
   light: 0.02,
 };
+const postRed: Coat = { colour: [0.8, 0.03, 0.04], glow: 0.12 };
+const postRadius = 0.06;
+const postBands: [number, Coat][] = [
+  [0.22, postRed],
+  [0.18, white],
+  [0.2, postRed],
+  [0.18, white],
+  [0.34, postRed],
+];
+const apexes: [number, number][] = [
+  [743, -9.9],
+  [840, 10.4],
+  [1533, -15.2],
+  [2276, -9.4],
+  [2744, 8],
+];
 const optic: Coat = { colour: [0.12, 0.85, 0.55], glow: 1.1 };
 
 class Frame {
@@ -190,12 +214,13 @@ function markers(site: OasisSite, kit: Kit, faces: Builder) {
         );
     }
   };
+  const barrier = barrierDistance(site.track);
   for (const turn of site.track.turns ?? []) {
     const sign = turn.side === "right" ? 1 : -1;
     const station = site.at(turn.distance - 23);
     panel(
       station,
-      sign * (wallAt(station, sign) - 0.19),
+      sign * (barrier(station, sign) - 0.19),
       1.91,
       1.53,
       0.82,
@@ -205,7 +230,7 @@ function markers(site: OasisSite, kit: Kit, faces: Builder) {
       const far = site.at(turn.distance - 300);
       panel(
         far,
-        sign * Math.min(far.half + 4.4, wallAt(far, sign) - 1.4),
+        sign * Math.min(roadEdge(far, sign) + 4.4, wallAt(far, sign) - 1.4),
         0.85,
         1.48,
         0.83,
@@ -221,6 +246,19 @@ function markers(site: OasisSite, kit: Kit, faces: Builder) {
       f.rail([0, 5.7, -0.43], [0, 6.73, -0.43], 0.087);
     }
   }
+}
+
+function apexPosts(site: OasisSite): Part {
+  const mesh = new Builder(3);
+  for (const [s, lateral] of apexes) {
+    const [x = 0, , z = 0] = place(site.at(s), lateral);
+    let height = site.ground(x, z);
+    for (const [size, paint] of postBands) {
+      drum(mesh, [x, height, z], postRadius, size, paint);
+      height += size;
+    }
+  }
+  return mesh.part("oasis apex posts", "track oasis stands");
 }
 
 export function fieldEquipment(
@@ -255,5 +293,6 @@ export function fieldEquipment(
   return [
     kit.mesh.part("oasis broadcast and safety", "track oasis stands"),
     faces.part("oasis course signs", "track oasis numbers"),
+    apexPosts(site),
   ];
 }

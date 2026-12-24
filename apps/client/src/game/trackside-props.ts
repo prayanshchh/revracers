@@ -7,6 +7,7 @@ import {
   Builder,
   type Part,
   place,
+  roadEdge,
   type Station,
   stationAt,
   up,
@@ -417,8 +418,9 @@ export function markerParts(
       shape,
     );
     const room = wallAt(station, marker.side) - markerInside;
-    if (room < station.half + markerClear) continue;
-    const out = Math.min(station.half + reach, room);
+    const edge = roadEdge(station, marker.side);
+    if (room < edge + markerClear) continue;
+    const out = Math.min(edge + reach, room);
     const [x = 0, , z = 0] = place(station, marker.side * out, 0);
     const base = [x, ground(x, z) ?? station.y, z];
     const across = [station.lx, 0, station.lz];
@@ -794,6 +796,7 @@ export interface Post {
   side: number;
   shelter?: boolean;
   raised?: number;
+  wall?: number;
 }
 
 interface Spot {
@@ -956,7 +959,7 @@ export function postParts(
   for (const post of posts) {
     const spot = (ahead: number, back: number) => {
       const station = stationAt(list, length, post.at + ahead);
-      const wall = wallAt(station, post.side);
+      const wall = post.wall ?? wallAt(station, post.side);
       const [x = 0, , z = 0] = place(station, post.side * (wall + back), 0);
       const base = [x, ground(x, z) ?? station.y, z];
       const axes = [

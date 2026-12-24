@@ -311,6 +311,7 @@ describe.runIf(existsSync(wasm))("race weekend on the real engine", () => {
       plan,
       autopilot: false,
     });
+    m._sdStewardsTrackLimits(0);
     runUntilComplete(m, 2);
     const first = sessionOf(m).onTrack;
     expect(first).toBeGreaterThan(0);

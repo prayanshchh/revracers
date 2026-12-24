@@ -1,4 +1,5 @@
 import { type APIRequestContext, expect } from "@playwright/test";
+import { roadVersion } from "../../apps/road-version.ts";
 
 export async function bestLap(
   request: APIRequestContext,
@@ -16,6 +17,7 @@ export async function bestLap(
       team,
       kind: "practice",
       startedAt: new Date().toISOString(),
+      road: roadVersion(track),
     },
   });
   expect(opened.ok()).toBe(true);

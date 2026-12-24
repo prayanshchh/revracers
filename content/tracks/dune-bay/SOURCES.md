@@ -7,7 +7,7 @@ physics track stay aligned.
 
 ## Sources
 
-- Lap, pit lane, start line, barriers, buildings, car parks, roads, gardens and
+- Lap, start line, barriers, buildings, car parks, roads, gardens and
   tree rows: OpenStreetMap, © OpenStreetMap contributors, ODbL. Saved in
   `source/osm.json` by `tools/track/dunebay_fetch.py`; see
   `source/LICENSE.md`.
@@ -19,16 +19,37 @@ physics track stay aligned.
 - Run-off paint (`source/paint.json`) and its colours: shapes, patterns and
   lettering places measured in track metres from 2026 race and onboard footage
   that is not in the repo.
-- Distance boards (`markers`) and the corner-exit kerbs with a white band and a
-  thin teal line (`exitKerbs`), both in `venue.json`: read from the same onboard
-  lap. The 100 m boards are blue and the others white. Positions are within about
-  10 m.
+- Distance boards (`markers` in `venue.json`) and the corner-exit kerbs with a
+  white band and a thin teal line (`lined` in `kerb-ends.ts`): read from the same
+  onboard lap. The 100 m boards are blue and the others white. Their positions
+  are within about 10 m.
 - Barrier board colours by section, the stretches of bare steel rail
   (`"bare"` in `boards`), the tall fences (`fences`), the small foam boards at
   the corners (`apexBoards`), the palms behind the wall (`palmRows`), the
   yellow line across the road (`crossLines`) and the overhead signs
   (`gantries`), all in `venue.json`: read from the same footage. All lettering
   is our own.
+- Pit lane: the entry and exit lines, the speed limit lines, the platform behind the
+  pit wall and the painted fast lane, measured from the same aerial imagery and
+  checked against the [2025 FIA pit lane maps](https://www.fia.com/system/files/decision-document/2025_lusail_event_-_f2_lusail_pit_lane_maps_2025.pdf).
+  The dotted lines at the entry, the plum fields on both sides of it, the drain
+  beside the platform and the banners on it follow race pictures that are not in
+  the repo.
+  The tables are in `tools/track/dunebay.py` (`PIT_LANE_PATH`, `PIT_LINES`,
+  `PIT_DASHES`, `PIT_LIMITS`, `PIT_DRAIN`, `PIT_MOUTH`, `PIT_OUTER_WALL`). Measured from the centre line: wall 9.9 m,
+  platform 2.4 m deep, fast lane 12.9 to 17.1 m, garages from 24 m. The error is
+  about 0.4 m across the road and 1.5 m along it.
+- The masks hold no ground under the kerbs, because the imagery cannot show it.
+  `uv run --project tools/track python tools/track/kerb_ground.py
+content/tracks/dune-bay` carries the ground behind each kerb to the white
+  line. Run it after replacing a mask. Running it again changes nothing.
+- Kerbs: ends, widths and blocks read from aerial photos of 2024 and 2025, which
+  agree on the first and last block to about 0.3 m and on the tips to about 1 m,
+  and checked against 2026 onboard footage that is not in the repo. Inside kerbs
+  are 1.0 m wide and ribbed, exit kerbs 1.65 m wide and smooth, blocks 2.43 m
+  long. The ends, ribs and coloured lines per kerb are in
+  `apps/client/src/game/kerb-ends.ts`, keyed by the rounded lap distance of the
+  kerb end.
 - Corner numbers and sector lines: published circuit maps.
 
 ## Venue architecture
@@ -68,8 +89,8 @@ the lap its colours.
 ## Pipeline
 
 1. `python3 tools/track/dunebay_fetch.py` writes `source/osm.json`.
-2. `python3 tools/track/dunebay.py` builds `track.json` from the survey, OSM
-   barriers and the pit lane.
+2. `python3 tools/track/dunebay.py` builds `track.json` from the survey, the OSM
+   barriers and the pit lane tables.
 3. `node tools/sd-track.mjs content/tracks/dune-bay` writes `dune-bay.xml`,
    `sd-frame.json` and `circuit-map.json`.
 4. `python3 tools/track/dunebay_map.py` writes `venue.json` (stands, paddock,

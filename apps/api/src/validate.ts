@@ -118,6 +118,10 @@ function checkFlag(value: unknown, field: string): boolean | undefined {
   return value;
 }
 
+function checkRoad(value: unknown): number {
+  return value === undefined ? 1 : checkInteger(value, "road", 1, 1000);
+}
+
 function checkSectors(value: unknown, timeMs: number): (number | null)[] {
   if (!Array.isArray(value) || value.length === 0 || value.length > maxSectors)
     throw new Invalid("sectorsMs must list each sector.", "sectorsMs");
@@ -154,6 +158,7 @@ export interface ReferenceBody {
   timeMs: number;
   sectorsMs: number[];
   trace: string;
+  road: number;
 }
 
 export function checkReference(body: Body): ReferenceBody {
@@ -165,7 +170,12 @@ export function checkReference(body: Body): ReferenceBody {
   const trace =
     typeof deltas === "string" ? expandTrace(deltas) : body["trace"];
   if (!validTrace(trace)) throw new Invalid("trace is not valid.", "trace");
-  return { timeMs, sectorsMs: sectorsMs as number[], trace };
+  return {
+    timeMs,
+    sectorsMs: sectorsMs as number[],
+    trace,
+    road: checkRoad(body["road"]),
+  };
 }
 
 export interface SessionBody {
@@ -176,6 +186,7 @@ export interface SessionBody {
   plannedLaps: number | null;
   conditions: Record<string, unknown>;
   startedAt: string;
+  road: number;
 }
 
 function checkKind(value: unknown): "practice" | "race" {
@@ -206,5 +217,6 @@ export function checkSession(body: Body): SessionBody {
         : checkInteger(planned, "plannedLaps", 1, 200),
     conditions: checkConditions(body["conditions"]),
     startedAt: checkDate(body["startedAt"], "startedAt"),
+    road: checkRoad(body["road"]),
   };
 }

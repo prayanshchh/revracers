@@ -1,3 +1,4 @@
+import { roadVersion } from "../../../road-version.ts";
 import type { LapResult } from "./laptrace.ts";
 
 export interface PendingCall {
@@ -161,7 +162,7 @@ export class RaceLog {
     this.outbox.add({
       method: "PUT",
       path: `/api/sessions/${id}`,
-      body: session,
+      body: { ...session, road: roadVersion(session.track) },
     });
   }
 
@@ -189,7 +190,7 @@ export class RaceLog {
     this.outbox.add({
       method: "PUT",
       path: `/api/references/${this.race.track}/${this.race.car}`,
-      body: reference,
+      body: { ...reference, road: roadVersion(this.race.track) },
     });
   }
 

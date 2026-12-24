@@ -21,6 +21,7 @@ import {
 } from "three/tsl";
 import { screenBump } from "./track-surface.ts";
 import type { AreaMaterials, OasisLook } from "./oasis-site.ts";
+import { pitGroundMaterials } from "./oasis-pit-ground.ts";
 import { SkyLitMaterial } from "./sky-ambient.ts";
 import { cityGlow } from "./street-city.ts";
 import { towerGlow } from "./tower-light.ts";
@@ -761,8 +762,10 @@ export function garageWear(
   material.roughnessNode = mix(float(0.62), float(0.2).add(stain), floor);
   material.normalNode = screenBump(mark.g.mul(floor).mul(0.012), 1);
 }
-export function oasisPitMaterials({ maps }: OasisLook): AreaMaterials {
+export function oasisPitMaterials(look: OasisLook): AreaMaterials {
+  const { maps } = look;
   return {
+    ...pitGroundMaterials(look),
     special: {
       "track oasis pit paint": paint(maps.pavement, maps.grass),
       "track oasis pit membrane": membrane(maps.pavement),

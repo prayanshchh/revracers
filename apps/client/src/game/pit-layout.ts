@@ -7,28 +7,31 @@ import {
   up,
   wrap,
 } from "./training-layout.ts";
+import { cornerRise, type OpenCorner } from "./open-corner.ts";
+import type { LanePaintData } from "./pit-lane-paint.ts";
+import type { PlatformData } from "./pit-wall-stand.ts";
 import { type Team, teams } from "./weekend.ts";
 import { firstTeamBay, type CrewSpot } from "./street-pit.ts";
 
 export interface PitTrack extends TrainingTrack {
   id: string;
+  openCorners?: OpenCorner[];
   centerline: (TrainingTrack["centerline"][number] & { camber: number })[];
-  pitLane: {
-    garageStart: number;
-    garageEnd: number;
-    garageFront: number;
-    baySpacing?: number;
-    entry: number;
-    exit: number;
-    rejoin?: number;
-    centerline: { x: number; z: number }[];
-    wallStart: number;
-    wallEnd: number;
-    pitWall: number;
-    fastLane: number;
-    boxLateral: number;
-    speedLimit: number;
-  };
+  pitLane: PlatformData &
+    LanePaintData & {
+      garageFront: number;
+      baySpacing?: number;
+      entry: number;
+      exit: number;
+      rejoin?: number;
+      centerline: { x: number; z: number }[];
+      wallStart: number;
+      wallEnd: number;
+      entryRoad?: { nose: [number, number, number] };
+      fastLane: number;
+      boxLateral: number;
+      speedLimit: number;
+    };
 }
 
 export interface TeamBox {
@@ -78,10 +81,11 @@ export const tiles = {
   welcome: 22,
   box: 24,
   strip: 26,
-  merge: 28,
   limit: 29,
   chevron: 31,
 };
+
+const plateReach = 40;
 
 export class PitLayout {
   readonly lane: PitTrack["pitLane"];
@@ -134,36 +138,47 @@ export class PitLayout {
     }
     this.paint.grid(rows + 1, 2, first);
   }
+  private floor(middle: number) {
+    const rise = cornerRise(this.track.openCorners);
+    const near = Array.from({ length: 2 * plateReach + 1 }, (_, k) =>
+      this.at(middle + k - plateReach),
+    );
+    return (x: number, z: number) => {
+      const lateral = (at: Station) => (x - at.x) * at.lx + (z - at.z) * at.lz;
+      const apart = (at: Station) => Math.hypot(x - at.x, z - at.z);
+      const at = near.reduce((a, b) => (apart(b) < apart(a) ? b : a));
+      return at.y + rise(at.s, lateral(at));
+    };
+  }
   plate(
     tile: number,
     start: number,
     end: number,
-    lateral: number,
-    width: number,
+    { lateral, width, turn }: { lateral: number; width: number; turn: number },
   ) {
     const middle = (start + end) / 2;
-    const [x = 0, , z = 0] = this.point(this.at(middle), lateral, 0);
-    const [ax = 0, , az = 0] = this.point(this.at(middle - 2), lateral, 0);
-    const [bx = 0, , bz = 0] = this.point(this.at(middle + 2), lateral, 0);
-    const chord = Math.hypot(bx - ax, bz - az);
-    const fx = (bx - ax) / chord;
-    const fz = (bz - az) / chord;
+    const at = this.at(middle);
+    const [x = 0, , z = 0] = this.point(at, lateral, 0);
+    const fx = -at.lz * Math.cos(turn) - at.lx * Math.sin(turn);
+    const fz = at.lx * Math.cos(turn) - at.lz * Math.sin(turn);
+    const floor = this.floor(middle);
     const rows = Math.ceil((end - start) / 0.65);
+    const columns = Math.ceil(width / 0.65);
     const first = this.paint.count;
     for (let i = 0; i <= rows; i++) {
       const t = i / rows;
       const u = (end - start) * (t - 0.5);
-      const height = this.at(middle + u).y + 0.009;
-      for (const j of [0, 1]) {
+      for (let k = 0; k <= columns; k++) {
+        const j = k / columns;
         const v = width * (0.5 - j);
-        this.paint.vertex(
-          [x + fx * u - fz * v, height, z + fz * u + fx * v],
-          up,
-          [tileUv(tile, t, 1 - j)],
-        );
+        const px = x + fx * u - fz * v;
+        const pz = z + fz * u + fx * v;
+        this.paint.vertex([px, floor(px, pz) + 0.009, pz], up, [
+          tileUv(tile, t, 1 - j),
+        ]);
       }
     }
-    this.paint.grid(rows + 1, 2, first);
+    this.paint.grid(rows + 1, columns + 1, first);
   }
   panel(
     tile: number,

@@ -32,6 +32,7 @@ const cellShape = 4;
 
 export const cornerWord = { long: 27.2, wide: 2.2, tall: 1.6, letters: 26 };
 export const cornerSwatch = { green: 0.06, olive: 0.94 };
+export const runoffGreen = "#1f9059";
 
 function beyondGrass(x: number, z: number): number {
   const [dx, dz] = [x - origin[0], z - origin[1]];

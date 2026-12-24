@@ -11,6 +11,8 @@ interface Point {
   z: number;
   width: number;
   camber: number;
+  left?: number;
+  right?: number;
 }
 
 const directory = path.join(repoRoot, "content/tracks/hill-country");
@@ -88,12 +90,11 @@ describe.skipIf(lfsPointer)("Hill Country road.glb", () => {
       if (!p) continue;
       const left = vertex(2 * i, columns - 1);
       const right = vertex(2 * i, 0);
-      const half = p.width / 2;
-      expect(Math.hypot(left.x - p.x, left.z - p.z)).toBeCloseTo(half, 1);
-      expect(Math.hypot(right.x - p.x, right.z - p.z)).toBeCloseTo(half, 1);
-      const edge = half * p.camber;
-      expect(left.h).toBeCloseTo(p.y + edge, 2);
-      expect(right.h).toBeCloseTo(p.y - edge, 2);
+      const { left: toLeft = p.width / 2, right: toRight = p.width / 2 } = p;
+      expect(Math.hypot(left.x - p.x, left.z - p.z)).toBeCloseTo(toLeft, 1);
+      expect(Math.hypot(right.x - p.x, right.z - p.z)).toBeCloseTo(toRight, 1);
+      expect(left.h).toBeCloseTo(p.y + toLeft * p.camber, 2);
+      expect(right.h).toBeCloseTo(p.y - toRight * p.camber, 2);
     }
   });
 });

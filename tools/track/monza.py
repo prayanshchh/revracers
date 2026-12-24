@@ -44,6 +44,7 @@ from scipy.ndimage import median_filter
 from scipy.sparse.linalg import splu
 from shapely import LineString, Point, Polygon
 
+import monza_behind
 import monza_pit
 import oasis
 import open_corner
@@ -409,6 +410,9 @@ def build(root):
     open_corners, free = open_corner.opened(corners, xy, values, length)
     surfaces = oasis.kerb_spans(survey, at, length)
     sealed, gravel = runoff(ground, s, xy, values, surfaces, length, pit, paved, pocket, free)
+    beside = lambda name, scale=1.0: lambda metre: float(np.interp(metre, s, values[name], period=length)) * scale
+    walls = {side: beside(side) for side in ("left", "right")}
+    sealed, gravel, painted = monza_behind.laid(survey["behind"], sealed, gravel, beside("width", 0.5), walls, at, length)
     track = {
         "id": root.name,
         "name": "Monza Circuit",
@@ -423,6 +427,7 @@ def build(root):
         "surfaces": surfaces,
         "gravel": gravel,
         "sealed": sealed,
+        "painted": painted,
         "openCorners": open_corners,
         "pitLane": pit,
         "sectors": list(SECTORS),
@@ -447,6 +452,7 @@ def build(root):
         "kerbs": len(surfaces),
         "sealed": len(sealed),
         "gravel": len(gravel),
+        "painted": len(painted),
     }
     return track, report
 

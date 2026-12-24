@@ -127,6 +127,7 @@ function poleAt(
   const nx = (tz / length) * side;
   const nz = (-tx / length) * side;
   const wall = side === 1 ? point.wallLeft : point.wallRight;
+  if (!Number.isFinite(wall)) return null;
   const lateral = Math.min(wall + style.clearance, style.farthest);
   const height = Math.min(
     style.tallest,

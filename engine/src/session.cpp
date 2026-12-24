@@ -930,7 +930,7 @@ void followRun(tSituation *s, int i)
     bool crossed = car->_laps != t.lastLaps;
     t.lastLaps = car->_laps;
     t.laps = car->_laps;
-    if (crossed && t.run == RUN_OUT && !sdAiInPitLaneAt(car->_distFromStartLine, car->_trkPos.toMiddle))
+    if (crossed && t.run == RUN_OUT && !sdAiInPitLaneAt(car))
     {
         if (flagShown(s, t))
         {
@@ -1076,7 +1076,7 @@ void trackContacts(tSituation *s)
             if (now - t.lastWall > contactWindow)
             {
                 stats.wallHits++;
-                if (sdAiInPitLane(i) || sdAiInPitLaneAt(mine->_distFromStartLine, mine->_trkPos.toMiddle))
+                if (sdAiInPitLane(i) || sdAiInPitLaneAt(mine))
                     stats.pitWallHits++;
             }
             t.lastWall = now;

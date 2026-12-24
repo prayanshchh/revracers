@@ -13,6 +13,7 @@ import {
 import { MemoryLobbies, type Peer } from "../../apps/api/src/lobby-room.ts";
 import { migrations } from "../../apps/api/src/schema.ts";
 import { rankingScore } from "../../apps/api/src/store.ts";
+import { roadVersion } from "../../apps/road-version.ts";
 
 const realPostgres = process.env["TEST_DATABASE_URL"];
 
@@ -113,8 +114,9 @@ describe.each(backends)("api on %s", (_name, open) => {
     return client(key);
   };
 
-  const session = (overrides: object = {}) => ({
+  const session = (overrides: { track?: string; team?: string } = {}) => ({
     track: "hill-country",
+    road: roadVersion(overrides.track ?? "hill-country"),
     car: "revracer-26",
     team: "velza",
     kind: "race",
@@ -716,6 +718,74 @@ describe.each(backends)("api on %s", (_name, open) => {
         [3, "Sato", 95_000],
       ]);
       expect(result.drivers).toBe(3);
+    });
+
+    test("laps from before Neon Boulevard was rebuilt never count again, however late they arrive, and stay in the history", async () => {
+      const track = "neon-boulevard";
+      const car = freshCar();
+      const url = `/api/references/${track}/${car}`;
+      const driver = await racer("Ferrante");
+      const { driver: me } = await driver.json<{ driver: { id: string } }>(
+        "GET",
+        "/api/me",
+      );
+      const best = (timeMs: number, sectorsMs: number[], road?: number) => ({
+        timeMs,
+        sectorsMs,
+        trace: Buffer.from(new Float32Array([0, 1]).buffer).toString("base64"),
+        road,
+      });
+      const old = await startSession(driver, { track, car });
+      const send = (id: string, number: number, body: object) =>
+        driver.json("PUT", `/api/sessions/${id}/laps/${String(number)}`, body);
+      await send(old, 1, lap(80_000, [26_000, 27_000, 27_000]));
+      await driver.json(
+        "PUT",
+        url,
+        best(80_000, [26_000, 27_000, 27_000], roadVersion(track)),
+      );
+      await db.exec(migrations[5] ?? "");
+
+      await send(old, 2, lap(79_000, [26_000, 26_000, 27_000]));
+      const openTab = await startSession(driver, {
+        track,
+        car,
+        road: undefined,
+      });
+      await send(openTab, 1, lap(78_000, [26_000, 26_000, 26_000]));
+      await driver.json("PUT", url, best(78_000, [26_000, 26_000, 26_000]));
+
+      const night = () =>
+        client().json<Board>("GET", `/api/leaderboards/${track}/${car}`);
+      const summary = () =>
+        driver.json<{
+          totals: { laps: number };
+          bests: { timeMs: number; bestSectorsMs: number[] }[];
+        }>("GET", "/api/profile");
+      expect((await night()).entries).toEqual([]);
+      expect(await driver.json("GET", url)).toEqual({ reference: null });
+      expect(await summary()).toMatchObject({ totals: { laps: 3 }, bests: [] });
+      expect(await rankingScore(db, me.id)).toBe(0);
+
+      const now = await startSession(driver, { track, car });
+      await send(now, 1, lap(84_000, [28_000, 28_000, 28_000]));
+      await driver.json(
+        "PUT",
+        url,
+        best(84_000, [28_000, 28_000, 28_000], roadVersion(track)),
+      );
+      expect(order((await night()).entries)).toEqual([[1, "Ferrante", 84_000]]);
+      expect(await driver.json("GET", url)).toMatchObject({
+        reference: {
+          timeMs: 84_000,
+          bestSectorsMs: [28_000, 28_000, 28_000],
+        },
+      });
+      expect(await summary()).toMatchObject({
+        totals: { laps: 4 },
+        bests: [{ timeMs: 84_000, bestSectorsMs: [28_000, 28_000, 28_000] }],
+      });
+      expect(await rankingScore(db, me.id)).toBe(1);
     });
 
     test("equal times rank whoever set theirs first", async () => {

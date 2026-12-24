@@ -15,6 +15,7 @@ import {
   wrapV,
   type BoardSpan,
 } from "./trackside-plan.ts";
+import { fencedRuns } from "./monza-pit-lane.ts";
 import { barrierLines } from "./open-corner.ts";
 import { armcoParts, type Armco } from "./venue-barriers.ts";
 import { gantryParts } from "./trackside-gantry.ts";
@@ -84,7 +85,13 @@ function walls({ track, list }: MonzaKit, boards: BoardSpan[]) {
   return [
     ...faces.flatMap((face) => hungWall(face, list)),
     ...barrierBody(list, track, runs, parkClimate, boards),
-    ...cageParts(list, track, runs, parkClimate.rust, boards),
+    ...cageParts(
+      list,
+      track,
+      fencedRuns(runs, track),
+      parkClimate.rust,
+      boards,
+    ),
     armco.rails.part("armco rails", "monza rails"),
     armco.posts.part("armco posts", "track fence steel"),
   ];

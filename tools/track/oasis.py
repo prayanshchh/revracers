@@ -29,27 +29,26 @@ GRID_SLOTS = 22
 GRID_SPACING = 8.0
 GRID_LATERAL = 3.5
 GRID_NOSE = 2.6
-PIT_ENTRY = 5117.0
-PIT_WALL_START = 5212.0
-GARAGE_START = 5373.0
-PIT_WALL_END = 385.0
-PIT_EXIT = 458.0
-PIT_WALL = 10.0
-PIT_WALL_DECK = 0.6
+PIT_ENTRY = 5184.5
+PIT_WALL_START = 5367.0
+GARAGE_START = 56.581
+PIT_WALL_END = 410.0
+PIT_EXIT = 560.0
+PIT_WALL = 8.86
+PIT_WALL_DECK = 3.35
+PIT_DECK = (5383.0, 382.0)
+PIT_DECK_RAMP = 12.0
 PIT_LANE_SIGN = 16.0
 PIT_SPEED = 80
-GARAGE_FRONT = 24.0
+GARAGE_FRONT = 28.0
 GARAGE_BAYS = 25
 BAY_SPACING = 12.2
-FAST_LANE = 14.2
-BOX_LATERAL = 20.1
+FAST_LANE = 14.56
+BOX_LATERAL = 23.3
 PLAYER_BAY = 7
 ENTRY_LANE = 4.4
-ENTRY_OUTER = 3.2
-LANE = (
-    (5117.0, 9.4), (5160.0, 10.4), (5190.0, 11.6), (5212.0, 13.0), (5235.0, 14.2), (5270.0, 15.1), (5300.0, 15.4),
-    (5412.0 + 330.0, 15.4), (5412.0 + 385.0, 15.0), (5412.0 + 420.0, 10.2), (5412.0 + 458.0, 9.8),
-)
+LANE_HALF = 3.05
+BARRIER_JOIN = 12.0
 KERB_WIDTH = 1.5
 RUNOFF = 0.25
 TURN_SNAP = 40.0
@@ -338,24 +337,40 @@ def behind_masts(root, xy, values, step):
         values[side] = np.minimum(values[side], limited(cap, MAST_SLOPE * step))
 
 
-def lane_profile(s, half, at, length):
-    inside, lane = profile(s, LANE, at, length)
-    return np.maximum(np.where(inside, lane, LANE[-1][1]), half + ENTRY_LANE / 2)
+def road_rows(s, rows, length):
+    first = rows[0][0]
+    along = np.array([(row[0] - first) % length for row in rows])
+    at = (s - first) % length
+    return at <= along[-1], [np.interp(at, along, [row[k] for row in rows]) for k in range(1, len(rows[0]))]
 
 
-def pit_side(s, right, lane, length, pit):
-    entry, exit_, start, end = pit
-    inside = on_arc(s, entry, exit_, length)
-    opening = eased(((s - entry) % length) / 40.0)
-    closing = eased(((exit_ - s) % length) / 40.0)
-    ramp = np.where(inside, np.minimum(opening, closing), 0.0)
-    walled = on_arc(s, (start - 60.0) % length, (end + 60.0) % length, length)
-    grow = eased(((s - (start - 60.0)) % length) / 60.0)
-    shrink = eased((((end + 60.0) - s) % length) / 60.0)
-    building = np.where(walled, np.minimum(grow, shrink), 0.0)
-    outer = lane + ENTRY_LANE / 2 + ENTRY_OUTER
-    wall = outer + (GARAGE_FRONT + 0.5 - outer) * building
-    return right + (wall - right) * ramp
+def lane_profile(s, half, edges, length):
+    inside, (inner, outer) = road_rows(s, edges, length)
+    centre = np.minimum((inner + outer) / 2, inner + LANE_HALF)
+    return np.maximum(np.where(inside, centre, 0.0), half + ENTRY_LANE / 2)
+
+
+def pit_side(s, right, barrier, length):
+    inside, (wall,) = road_rows(s, barrier, length)
+    first, last = barrier[0][0], barrier[-1][0]
+    join = eased(np.minimum((s - first) % length, (last - s) % length) / BARRIER_JOIN)
+    return np.where(inside, right + (wall - right) * join, right)
+
+
+def beyond_width(root, s):
+    found = json.loads((root / "source" / "road-edges.json").read_text())
+    return {
+        side: np.max([np.interp(s, *np.array(rows, float).T, left=0.0, right=0.0) for rows in found[side]], 0)
+        for side in ("left", "right")
+    }
+
+
+def with_edges(rows, half, beyond):
+    for side, extra in beyond.items():
+        moved = (extra > 0) | (np.roll(extra, 1) > 0) | (np.roll(extra, -1) > 0)
+        for i in np.flatnonzero(moved):
+            rows[i][side] = round(float(half[i] + extra[i]), 3)
+    return rows
 
 
 def numbered(kappa, step, at):
@@ -428,7 +443,6 @@ def runoff(root, s, xy, values, surfaces, length, pit, at, corners, free):
     ground = Ground(root, xy)
     ground.pave(open_corner.paved(corners))
     normal = left_normals(xy)
-    half = values["width"] / 2
     step = length / len(s)
     kerbed = {side: np.zeros(len(s), bool) for side in ("left", "right")}
     for span in surfaces:
@@ -443,7 +457,7 @@ def runoff(root, s, xy, values, surfaces, length, pit, at, corners, free):
     lawn = {"left": [], "right": []}
     for i in rows:
         for side, sign in (("left", 1), ("right", -1)):
-            edge = half[i] + (KERB_WIDTH if kerbed[side][i] else RUNOFF)
+            edge = values[f"{side}Edge"][i] + (KERB_WIDTH if kerbed[side][i] else RUNOFF)
             limit = values[side][i] - (0.0 if free[side][i] else WALL_GAP)
             if side == "right" and pit_rows[i]:
                 limit = min(limit, values["lane"][i] - ENTRY_LANE / 2 - 0.5)
@@ -486,21 +500,25 @@ def build(root):
     s, xy, values = resample(
         path, {"width": width, "left": left, "right": right, "kappa": kappa, "level": fine["level"]}, length
     )
+    beyond = beyond_width(root, s)
+    for side in ("left", "right"):
+        values[f"{side}Edge"] = values["width"] / 2 + beyond[side]
+        values[side] = np.maximum(values[side], values[f"{side}Edge"] + KERB_WIDTH + 1.0)
     values["left"] = stand_wall(s, values["left"], at, length)
-    values["lane"] = lane_profile(s, values["width"] / 2, at, length)
-    entry, exit_ = at(PIT_ENTRY), at(PIT_EXIT)
-    wall_start, wall_end = at(PIT_WALL_START), at(PIT_WALL_END)
-    values["right"] = pit_side(s, values["right"], values["lane"], length, (entry, exit_, wall_start, wall_end))
+    road = json.loads((root / "pit-lane.json").read_text())["road"]
+    values["lane"] = lane_profile(s, values["width"] / 2, road["edges"], length)
+    values["right"] = pit_side(s, values["right"], road["barrier"], length)
     behind_masts(root, xy, values, length / len(s))
     layout = {
-        "garageStart": at(GARAGE_START), "bays": GARAGE_BAYS, "baySpacing": BAY_SPACING, "wallStart": wall_start,
-        "wallEnd": wall_end, "pitWall": PIT_WALL, "speedLimit": PIT_SPEED, "garageFront": GARAGE_FRONT,
+        "garageStart": GARAGE_START, "bays": GARAGE_BAYS, "baySpacing": BAY_SPACING, "wallStart": PIT_WALL_START,
+        "wallEnd": PIT_WALL_END, "pitWall": PIT_WALL, "speedLimit": PIT_SPEED, "garageFront": GARAGE_FRONT,
         "pitWallDeck": PIT_WALL_DECK, "pitLaneSign": PIT_LANE_SIGN, "playerBay": PLAYER_BAY,
         "boxLateral": BOX_LATERAL, "fastLane": FAST_LANE,
     }
-    pit = right_pit_lane(s, xy, values, length, entry, exit_, layout)
-    lane_rows = np.flatnonzero(on_arc(s, entry, exit_, length))
-    lane_rows = lane_rows[np.argsort((s[lane_rows] - entry) % length)]
+    pit = right_pit_lane(s, xy, values, length, PIT_ENTRY, PIT_EXIT, layout)
+    pit.update({"deckStart": PIT_DECK[0], "deckEnd": PIT_DECK[1], "deckRamp": PIT_DECK_RAMP})
+    lane_rows = np.flatnonzero(on_arc(s, PIT_ENTRY, PIT_EXIT, length))
+    lane_rows = lane_rows[np.argsort((s[lane_rows] - PIT_ENTRY) % length)]
     for point, row in zip(pit["centerline"], lane_rows):
         point["y"] = round(float(values["level"][row]), 3)
     turns = numbered(kappa, step, at)
@@ -526,9 +544,11 @@ def build(root):
         "sideSurface": "asphalt-lines",
         "maxRadius": MAX_RADIUS,
         "local": {"station": "OBBI", "precipitation": 70, "timeOfDay": 20.0, "latitude": 26.0325, "longitude": 50.5106, "altitude": 7},
-        "centerline": [
-            {**row, "y": round(float(level), 3)} for row, level in zip(centerline_rows(xy, values), values["level"])
-        ],
+        "centerline": with_edges(
+            [{**row, "y": round(float(level), 3)} for row, level in zip(centerline_rows(xy, values), values["level"])],
+            values["width"] / 2,
+            beyond,
+        ),
         "surfaces": surfaces,
         "gravel": [],
         "sealed": sealed,

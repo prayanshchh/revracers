@@ -1,6 +1,6 @@
 import { terrain } from "./desert-layout.ts";
 import type { LaneEdges } from "./desert-pitlane.ts";
-import { apronLettering } from "./oasis-aprons.ts";
+import { apronLettering, linkRoadLines } from "./oasis-aprons.ts";
 import { roadDust } from "./oasis-surface-road.ts";
 import { barrierDistance, cornerRise, groundEdge } from "./open-corner.ts";
 import type { OasisSite } from "./oasis-site.ts";
@@ -14,6 +14,7 @@ import {
   place,
   rectangle,
   road,
+  roadEdge,
   type Station,
   stationAt,
   up,
@@ -36,6 +37,15 @@ const box = {
 const beyondWall = 1.5;
 const sink = -0.003;
 
+function acrossBand(near: number, far: number, clear: number, columns: number) {
+  const even = far - (far - near) / (columns - 1);
+  const foot = clear > near && clear < far ? clear : even;
+  return (column: number) =>
+    column === columns - 1
+      ? far
+      : near + ((foot - near) * column) / (columns - 2);
+}
+
 function band(
   site: OasisSite,
   mesh: Builder,
@@ -44,23 +54,23 @@ function band(
   span: (station: Station) => [number, number],
 ) {
   const reach = Math.max(...rows.map((row) => span(row)[1] - span(row)[0]));
-  const columns = Math.max(2, Math.ceil(reach / columnSpacing) + 1);
+  const columns = Math.max(3, Math.ceil(reach / columnSpacing) + 1);
   const first = mesh.count;
   const rise = cornerRise(site.track.openCorners);
   const barrier = barrierDistance(site.track);
   for (const station of rows) {
     const [near, far] = span(station);
     const clear = barrier(station, sign);
+    const across = acrossBand(near, far, clear, columns);
     for (let k = 0; k < columns; k++) {
-      const t = sign > 0 ? k / (columns - 1) : 1 - k / (columns - 1);
-      const lateral = sign * (near + (far - near) * t);
+      const lateral = sign * across(sign > 0 ? k : columns - 1 - k);
       const p = place(station, lateral, sink + rise(station.s, lateral));
       const wall = clear - Math.abs(lateral);
       if (wall < 0) p[1] = site.ground(p[0] ?? 0, p[2] ?? 0) + sink;
       mesh.vertex(p, up, [
         [(p[0] ?? 0) / 3, (p[2] ?? 0) / 3],
         [lateral, station.s],
-        [wall, Math.abs(lateral) - station.half],
+        [wall, Math.abs(lateral) - roadEdge(station, sign)],
       ]);
     }
   }
@@ -72,9 +82,10 @@ function runoffGround(site: OasisSite, edges: LaneEdges): Part {
   const mesh = new Builder(3);
   const rows = closedRows(list, track.length);
   const pit = pitSign(track);
-  const kerbside = (station: Station) => station.half + track.runoff;
   const edge = groundEdge(track, beyondWall);
   for (const sign of [1, -1]) {
+    const kerbside = (station: Station) =>
+      roadEdge(station, sign) + track.runoff;
     const far = (station: Station) => edge(station, sign);
     if (sign !== pit) {
       band(site, mesh, rows, sign, (station) => [
@@ -100,10 +111,10 @@ function runoffGround(site: OasisSite, edges: LaneEdges): Part {
 type Span = [number, number];
 
 function fullWidth(site: OasisSite, s: number, width: number): [Span, Span] {
-  const span = stationAt(site.list, site.track.length, s).half - edgeLine;
+  const station = stationAt(site.list, site.track.length, s);
   return [
     [s - width / 2, s + width / 2],
-    [-span, span],
+    [edgeLine - roadEdge(station, -1), roadEdge(station, 1) - edgeLine],
   ];
 }
 
@@ -262,6 +273,7 @@ export function oasisSurfaceParts(site: OasisSite): Part[] {
     pitMarkings(list, track, false),
     ...kerbParts(list, track, blockKerbs),
     runoffGround(site, edges),
+    linkRoadLines(site),
     terrain(list),
     ...apronLettering(site),
   ];

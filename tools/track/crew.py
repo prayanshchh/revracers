@@ -47,8 +47,16 @@ UAL_CLIPS = {
     "Interact": "interact",
     "Walk_Loop": "walk",
     "Crouch_Idle_Loop": "crouch",
+    "Sitting_Idle_Loop": "seated",
+    "Sitting_Talking_Loop": "seated_talking",
 }
-STATIC_POSES = (("ready", 12), ("talking", 20), ("interact", 16), ("arms_folded", 0), ("hands_hips", 0))
+STATIC_POSES = (("ready", 12), ("talking", 20), ("interact", 16), ("arms_folded", 0), ("hands_hips", 0), ("seated", 10), ("seated_talking", 30))
+STATIC_ONLY = ("seated", "seated_talking")
+EAR_BELOW_CROWN = 0.125
+EAR_CUP = (0.036, 0.036, 0.026)
+HEADBAND_ARC = 6
+HEADBAND_SIZE = 0.008
+MIC_REACH = (0.45, 0.1, 0.055)
 SPINE_SHARE = {"pelvis": 0.25, "spine_01": 0.45, "spine_02": 0.75, "spine_03": 1.0}
 FINGERS = ("index", "middle", "ring", "pinky")
 GRIP_CURL = (35, 50, 35)
@@ -167,7 +175,7 @@ def primitive(bm, kind, matrix, **options):
     if kind == "sphere":
         result = bmesh.ops.create_uvsphere(bm, u_segments=options.get("u", 14), v_segments=options.get("v", 10), radius=1.0)
     else:
-        result = bmesh.ops.create_cone(bm, cap_ends=True, segments=options.get("u", 8), radius1=options["r0"], radius2=options["r1"], depth=options["depth"])
+        result = bmesh.ops.create_cone(bm, cap_ends=options.get("caps", True), segments=options.get("u", 8), radius1=options["r0"], radius2=options["r1"], depth=options["depth"])
     bmesh.ops.transform(bm, matrix=matrix, verts=result["verts"])
 
 
@@ -214,6 +222,40 @@ def make_helmet(centre=Vector(HELMET_CENTRE)):
         bpy.context.scene.collection.objects.link(obj)
         result.append((obj, "Head"))
     return result
+
+
+def make_headset(skin, arm):
+    heads = [v.co for v in skin.data.vertices if v.co.z > NECK_LINE + 0.05 and abs(v.co.x) < SLEEVE_END / 2]
+    crown = max(co.z for co in heads)
+    ear = crown - EAR_BELOW_CROWN
+    level = [co for co in heads if abs(co.z - ear) < 0.025]
+    half = max(abs(co.x) for co in level)
+    front = min(co.y for co in level)
+    middle = (front + max(co.y for co in level)) / 2 + 0.01
+    bm = bmesh.new()
+    for sign in (1, -1):
+        cup = Matrix.Translation((sign * (half + 0.004), middle, ear)) @ Matrix.Rotation(math.radians(90), 4, "Y")
+        primitive(bm, "cone", cup, r0=EAR_CUP[0], r1=EAR_CUP[1], depth=EAR_CUP[2], u=8)
+    rise = crown + 0.02 - ear
+    arc = [Vector(((half + 0.008) * math.cos(t), middle, ear + rise * math.sin(t))) for t in (math.pi * k / HEADBAND_ARC for k in range(HEADBAND_ARC + 1))]
+    mouth = Vector((half * MIC_REACH[0], front + 0.005, ear - MIC_REACH[1]))
+    links = [*zip(arc, arc[1:]), (Vector((half + 0.006, middle - 0.02, ear - 0.02)), mouth)]
+    for start, end in links:
+        matrix, depth = along(start, end)
+        primitive(bm, "cone", matrix, r0=HEADBAND_SIZE, r1=HEADBAND_SIZE, depth=depth + 0.004, u=4, caps=False)
+    data = bpy.data.meshes.new("headset")
+    bm.to_mesh(data)
+    bm.free()
+    data.uv_layers.new(name="UVMap")
+    obj = bpy.data.objects.new("headset", data)
+    bpy.context.scene.collection.objects.link(obj)
+    obj.matrix_world = skin.matrix_world
+    group = obj.vertex_groups.new(name="Head")
+    group.add(list(range(len(data.vertices))), 1.0, "REPLACE")
+    obj.parent = arm
+    modifier = obj.modifiers.new("rig", "ARMATURE")
+    modifier.object = arm
+    return obj
 
 
 def two_bone(root, target, upper, lower, hint):
@@ -651,6 +693,7 @@ def static_figures(source, gender, hair_name):
     project_uvs(cloth.data)
     skin = copy_object(body, "static skin")
     keep_vertices(skin, lambda co: co.z > NECK_LINE + STATIC_GAP or abs(co.x) > SLEEVE_END + STATIC_GAP)
+    headset = make_headset(skin, arm)
     hair = hair_for(source, hair_name, arm)
     decimate(cloth, STATIC_CLOTH_RATIO)
     decimate(skin, STATIC_SKIN_RATIO)
@@ -658,7 +701,7 @@ def static_figures(source, gender, hair_name):
     decimate(parts["eyes"], STATIC_FACE_RATIO)
     decimate(parts["brows"], STATIC_FACE_RATIO)
     bpy.data.objects.remove(body)
-    pieces = [(cloth, "cloth"), (skin, "skin"), (parts["eyes"], "eyes"), (parts["brows"], "hair"), (hair, "hair")]
+    pieces = [(cloth, "cloth"), (skin, "skin"), (parts["eyes"], "eyes"), (parts["brows"], "hair"), (hair, "hair"), (headset, "headset")]
     arrays = {}
     arm.animation_data_create()
     for pose, frame in STATIC_POSES:
@@ -702,6 +745,8 @@ def main():
     for gender, hair_name in (("Male", "Hair_Buzzed"), ("Female", "Hair_Buns")):
         statics.update(static_figures(source, gender, hair_name))
     np.savez(textures.parent / "crew_static.npz", **statics)
+    for name in STATIC_ONLY:
+        bpy.data.actions.remove(bpy.data.actions[name])
     race_crew(parts, textures, source)
     for action in bpy.data.actions:
         use_action(parts["arm"], action.name) if action.slots else None

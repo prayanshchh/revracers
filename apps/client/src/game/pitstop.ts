@@ -10,6 +10,9 @@ export interface PitLayout {
   entry: number;
   wallStart: number;
   wallEnd: number;
+  limitStart?: number;
+  roadEdge?: [number, number][];
+  shiftEnd?: number;
   exit: number;
   pitWall: number;
   shift: number;
@@ -37,6 +40,7 @@ export interface PitCarState {
   laneClear?: boolean;
   boxTaken?: boolean;
   sideBlocked?: boolean;
+  grip?: number;
 }
 
 export interface PitDrive {
@@ -141,6 +145,7 @@ export class PitStop {
   private stopTime: number | null = null;
   private laneAt: number | null = null;
   private releaseAt = 0;
+  private releaseRun = releaseRun;
   private garageMode = false;
   private waiting = false;
   private garageReleased = false;
@@ -204,17 +209,27 @@ export class PitStop {
 
   shiftAt(distance: number): number {
     const { wallStart, wallEnd, shift, ramp } = this.layout;
-    if (this.onArc(distance, wallStart, wallEnd)) return shift;
+    const shiftEnd = this.layout.shiftEnd ?? wallEnd;
+    if (this.onArc(distance, wallStart, shiftEnd)) return shift;
     const before = this.ahead(distance, wallStart);
-    const after = this.ahead(wallEnd, distance);
+    const after = this.ahead(shiftEnd, distance);
     return shift * ease(Math.max(1 - before / ramp, 1 - after / ramp, 0));
   }
 
+  private laneEdge(distance: number): number {
+    const { pitWall, roadEdge = [] } = this.layout;
+    const next = roadEdge.findIndex(([at]) => at > distance);
+    const [from, to] = [roadEdge[next - 1], roadEdge[next]];
+    if (!from || !to) return pitWall;
+    const share = (distance - from[0]) / (to[0] - from[0]);
+    return Math.max(pitWall, from[1] + (to[1] - from[1]) * share);
+  }
+
   private inLane(car: PitCarState): boolean {
-    const { entry, wallStart, ramp, pitWall } = this.layout;
+    const { entry, wallStart, ramp } = this.layout;
     if (!this.onArc(car.distance, entry + entryClear, wallStart + ramp))
       return false;
-    return this.laneLateral(car) > pitWall + lanePad;
+    return this.laneLateral(car) > this.laneEdge(car.distance) + lanePad;
   }
 
   private leftLane(car: PitCarState): boolean {
@@ -290,7 +305,6 @@ export class PitStop {
     look: number,
     now: number,
   ): PitDrive | null {
-    const { speedLimit } = this.layout;
     const boxLateral = this.side * this.layout.boxLateral;
     const taken = car.boxTaken === true;
     if (this.queued && !taken) this.stopping = this.queued = false;
@@ -310,8 +324,15 @@ export class PitStop {
     return {
       lateral: this.turnLateral + (boxLateral - this.turnLateral) * blend,
       lookahead: look,
-      speed: Math.min(speedLimit / 3.6, Math.sqrt(2 * stopDecel * toBox) + 0.5),
+      speed: Math.min(this.turnSpeed(car), this.slowing(car, 0, toBox) + 0.5),
     };
+  }
+
+  private release(car: PitCarState): void {
+    this.serviced = true;
+    this.phase = "release";
+    this.releaseAt = car.distance;
+    this.releaseRun = releaseRun / Math.sqrt(car.grip ?? 1);
   }
 
   private updateGarage(car: PitCarState): number {
@@ -320,9 +341,7 @@ export class PitStop {
     if (!this.garageReleased || car.laneClear === false) return 0;
     this.garageReleased = false;
     this.waiting = false;
-    this.serviced = true;
-    this.phase = "release";
-    this.releaseAt = car.distance;
+    this.release(car);
     return 1;
   }
 
@@ -332,20 +351,19 @@ export class PitStop {
     const elapsed = now - this.serviceAt;
     if (elapsed >= duration && car.laneClear !== false) {
       this.stopTime = elapsed;
-      this.serviced = true;
-      this.phase = "release";
-      this.releaseAt = car.distance;
+      this.release(car);
     }
     return Math.min(1, elapsed / duration);
   }
 
   private updateRelease(car: PitCarState): PitDrive | null {
-    const { boxLateral, fastLane, speedLimit } = this.layout;
+    const { boxLateral, fastLane } = this.layout;
+    const run = this.releaseRun;
     const look = Math.max(releaseLook, car.speed * releaseLookTime);
     const reached = this.ahead(this.releaseAt, car.distance + look);
-    const blend = ease((reached - releaseStraight) / releaseRun);
+    const blend = ease((reached - releaseStraight) / run);
     const settled =
-      this.ahead(this.releaseAt, car.distance) > releaseRun + releaseSettle;
+      this.ahead(this.releaseAt, car.distance) > run + releaseSettle;
     if (settled && Math.abs(this.laneLateral(car) - fastLane) < releaseDone) {
       this.phase = "lane";
       return null;
@@ -353,14 +371,42 @@ export class PitStop {
     return {
       lateral: this.side * (boxLateral + (fastLane - boxLateral) * blend),
       lookahead: look,
-      speed: speedLimit / 3.6,
+      speed: this.turnSpeed(car),
     };
   }
 
+  private get limit(): number {
+    return this.layout.speedLimit / 3.6;
+  }
+
+  private turnSpeed(car: PitCarState): number {
+    return this.limit * (car.grip ?? 1);
+  }
+
+  private slowing(car: PitCarState, to: number, run: number): number {
+    return Math.sqrt(to ** 2 + 2 * stopDecel * (car.grip ?? 1) * run);
+  }
+
+  private laneLimit(car: PitCarState): number {
+    const { boxDistance, length } = this.layout;
+    const run = this.ahead(car.distance, boxDistance - turnInLead);
+    const stopping = this.phase === "lane" && !this.serviced;
+    const through = this.serving.kind === "drive-through";
+    if (!stopping || through || run > length / 2) return this.limit;
+    return Math.min(this.limit, this.slowing(car, this.turnSpeed(car), run));
+  }
+
   private inLimiter(car: PitCarState): boolean {
-    const { entry, wallEnd } = this.layout;
+    const { entry, limitStart = entry } = this.layout;
+    return this.inPits(car, limitStart);
+  }
+
+  private inPits(car: PitCarState, from: number): boolean {
     if (this.phase === "track") return false;
-    return this.phase !== "lane" || this.onArc(car.distance, entry, wallEnd);
+    return (
+      this.phase !== "lane" ||
+      this.onArc(car.distance, from, this.layout.wallEnd)
+    );
   }
 
   private boxRemaining(car: PitCarState): number | null {
@@ -370,8 +416,8 @@ export class PitStop {
   }
 
   private startTimer(car: PitCarState, now: number): void {
-    const { wallStart, wallEnd } = this.layout;
-    const crossed = this.onArc(car.distance, wallStart, wallEnd);
+    const { wallStart, wallEnd, limitStart = wallStart } = this.layout;
+    const crossed = this.onArc(car.distance, limitStart, wallEnd);
     if (this.laneAt === null && this.phase !== "track" && crossed)
       this.laneAt = now;
   }
@@ -438,7 +484,7 @@ export class PitStop {
     const control: PitControl = {
       ...state,
       phase: this.phase,
-      limit: inLimit ? this.layout.speedLimit / 3.6 : 0,
+      limit: inLimit ? this.laneLimit(car) : 0,
       grade: this.grade,
       pitTime: this.laneAt === null ? null : now - this.laneAt,
       stopTime: this.stopTime,
@@ -453,12 +499,13 @@ export class PitStop {
       penalty: this.phase === "track" ? this.owed : this.serving,
       penaltyLeft: this.penaltyLeft(now),
     };
-    if (this.leaving(car, inLimit)) this.reset();
+    if (this.leaving(car)) this.reset();
     return control;
   }
 
-  private leaving(car: PitCarState, inLimit: boolean): boolean {
-    return this.phase === "lane" && (!inLimit || this.leftLane(car));
+  private leaving(car: PitCarState): boolean {
+    const inside = this.inPits(car, this.layout.entry);
+    return this.phase === "lane" && (!inside || this.leftLane(car));
   }
 
   abort(): void {

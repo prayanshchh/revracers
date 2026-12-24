@@ -19,6 +19,7 @@ import {
   subset,
   type Weekend,
 } from "../support/race-weekend.ts";
+import { Pilot } from "../support/pilot.ts";
 import { repoRoot } from "../support/repo.ts";
 import { wasm } from "../support/speed-dreams.ts";
 
@@ -81,9 +82,7 @@ async function placed(
   m._sdCarPlace(0, distance, 0, speed);
   m._sdStep(1);
   const energy = energyReader(m);
-  const sample = (throttle: number) => {
-    m._sdInputAnalog(1, 0, throttle, 0);
-    m._sdStep(1);
+  const read = () => {
     const frame = new Float64Array(
       m.HEAPF64.buffer,
       m._sdFrame(),
@@ -99,7 +98,12 @@ async function placed(
       lowGrip: now.lowGrip,
     };
   };
-  return { m, sample };
+  const sample = (throttle: number) => {
+    m._sdInputAnalog(1, 0, throttle, 0);
+    m._sdStep(1);
+    return read();
+  };
+  return { m, read, sample };
 }
 
 function carsOf(m: Weekend, memory: number) {
@@ -141,10 +145,12 @@ function leaderOutsideZones(cars: { distance: number }[]): number {
 
 describe.runIf(existsSync(wasm))("2026 Straight Mode activation zones", () => {
   test("flat out down the main straight the wings open only once fully inside the zone and are shut before it ends, without braking", async () => {
-    const { sample } = await placed(mainZone.start - 40, 55);
+    const { m, read } = await placed(mainZone.start - 40, 55);
+    const flatOut = new Pilot(m, 2);
     const run = [];
     for (let tick = 0; tick < 12000; tick++) {
-      const now = sample(1);
+      flatOut.tick();
+      const now = read();
       const along = wrap(now.distance - (mainZone.start - 40)) - 40;
       if (along > mainZone.span + 20) break;
       run.push({ ...now, along });

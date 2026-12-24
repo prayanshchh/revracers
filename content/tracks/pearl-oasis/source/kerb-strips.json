@@ -1,0 +1,11 @@
+[
+  { "side": "left", "from": 728, "to": 757, "width": 5, "ground": "asphalt" },
+  { "side": "left", "from": 604, "to": 729, "width": 5, "ground": "turf" },
+  { "side": "left", "from": 758, "to": 858, "width": 2.4, "ground": "turf" },
+  { "side": "right", "from": 855, "to": 953, "width": 2.4, "ground": "turf" },
+  { "side": "left", "from": 1639, "to": 1694.5, "width": 1.7, "colour": [172, 152, 96] },
+  { "side": "right", "from": 2764, "to": 2832, "width": 1.7, "colour": [172, 152, 96] },
+  { "side": "left", "from": 3949, "to": 4125, "width": 1.7, "colour": [172, 152, 96] },
+  { "side": "left", "from": 4173, "to": 4368, "width": 1.7, "colour": [172, 152, 96] },
+  { "side": "left", "from": 5018, "to": 5171.5, "width": 1.7, "colour": [172, 152, 96] }
+]

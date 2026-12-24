@@ -2,6 +2,7 @@ export interface BoardSpan {
   from: number;
   left: string;
   right: string;
+  beyond?: { over: number; board: string };
 }
 
 export interface GantrySpec {
@@ -68,7 +69,7 @@ export function wrapV(row: number, rise: number): number {
 export function boardNameAt(
   spans: BoardSpan[],
   s: number,
-  sign: number,
+  lateral: number,
 ): string {
   let found = spans[spans.length - 1];
   for (const span of spans) {
@@ -76,7 +77,9 @@ export function boardNameAt(
     found = span;
   }
   if (!found) return boards[0] ?? "";
-  return sign > 0 ? found.left : found.right;
+  const { beyond, left, right } = found;
+  if (beyond && lateral > beyond.over) return beyond.board;
+  return lateral > 0 ? left : right;
 }
 
 export function boardAt(spans: BoardSpan[], s: number, sign: number): number {

@@ -24,11 +24,13 @@ const strayLane = 1.4;
 const endFade = 6;
 const leftAtEnds = 0.4;
 const shortKerb = 0.34;
+const usualWidth = 1.5;
 
 export function kerbSpan(trace: KerbTrace | undefined): {
   from: number;
   to: number;
   fade: number;
+  width: number;
 } {
   const first = trace?.rows[0]?.along ?? 0;
   const last = trace?.rows.at(-1)?.along ?? 0;
@@ -38,18 +40,26 @@ export function kerbSpan(trace: KerbTrace | undefined): {
     from,
     to,
     fade: Math.max(0.5, Math.min(endFade, (to - from) * shortKerb)),
+    width: Math.max(
+      ...(trace?.rows ?? []).map((row) => row.inner.distanceTo(row.outer)),
+      0,
+    ),
   };
 }
 
-const span = uniform(new THREE.Vector3());
+const span = uniform(new THREE.Vector4());
 span.onObjectUpdate(({ object }) => {
   if (!(object instanceof THREE.Mesh)) return;
   const { userData } = object.geometry as THREE.BufferGeometry;
-  const { from, to, fade } = kerbSpan(
+  const { from, to, fade, width } = kerbSpan(
     userData["kerb"] as KerbTrace | undefined,
   );
-  span.value.set(from, to, fade);
+  span.value.set(from, to, fade, width / usualWidth);
 });
+
+export function acrossUsualKerb(across: Share): Share {
+  return across.mul(span.w);
+}
 
 export function awayFromEnds(metres: Share): Share {
   const reach = metres.sub(span.x).min(span.y.sub(metres));

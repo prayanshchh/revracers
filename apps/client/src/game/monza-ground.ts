@@ -52,6 +52,9 @@ import {
 import { groundGrain, type LawnLook, wornLawn } from "./ground-wear.ts";
 import { monzaPoles } from "./monza-lights.ts";
 import { monzaParts } from "./monza-layout.ts";
+import { pitArtMaterial } from "./monza-pit-art.ts";
+import { pitFloor } from "./monza-pit-floor.ts";
+import { runoffGreen } from "./monza-corner-paint.ts";
 import { monzaSigns } from "./monza-signs.ts";
 import { monzaWalls } from "./monza-walls.ts";
 import { runoffPaintMaterial } from "./monza-runoff-material.ts";
@@ -67,6 +70,7 @@ import {
 
 const edgeReach = 0.16;
 const parkVerge: [number, number, number] = [0.115, 0.118, 0.052];
+const coat = new THREE.Color(runoffGreen);
 const monzaEdge: EdgeLook = {
   soil: vec3(0.098, 0.076, 0.048),
   grit: vec3(0.2, 0.188, 0.15),
@@ -93,6 +97,7 @@ function vergeMaterial(
   const within = (pair: THREE.Node<"vec2">) => l.sub(pair.x).min(pair.y.sub(l));
   const loose = within(uv(1));
   const paved = within(uv(2));
+  const coated = within(uv(3));
   const bed = gravelBed(
     gravel,
     loose.add(0.5).clamp(0, 1),
@@ -138,12 +143,9 @@ function vergeMaterial(
   );
   const natural = mix(green, bed.colour, bed.cover);
   const shoulder = l;
-  const width = uv().y.max(0);
-  const besidePit = step(0.5, uv().y.negate());
+  const besidePit = step(0.5, uv().y).mul(step(l, uv(2).y));
   const fade = fwidth(l).max(0.04).mul(0.6);
   const mask = (d: THREE.Node<"float">) => smoothstep(fade.negate(), fade, d);
-  const lip = width.add(0.82).sub(shoulder);
-  const lipped = smoothstep(0.05, 0.45, width);
   const span = uv(2);
   const rim = mix(
     float(-9),
@@ -152,7 +154,7 @@ function vergeMaterial(
       .add(step(span.x, inset + 0.3).mul(9))
       .min(span.y.sub(l)),
     step(0.05, span.y.sub(span.x)),
-  ).max(lip.sub(lipped.oneMinus().mul(9)));
+  );
   const noise = edgeNoise();
   const open = besidePit.oneMinus();
   const rimmed = metricEdge(rim, edgeReach, noise);
@@ -166,14 +168,16 @@ function vergeMaterial(
   };
   const verge = vergeBands(l.sub(inset), noise);
   const trackside = verge.soil.mul(turfed);
-  const edging = mask(lip.add(nudge)).mul(lipped);
-  const sealed = mask(paved.add(nudge)).max(edging).max(besidePit);
+  const sealed = mask(paved.add(nudge))
+    .mul(bed.cover.oneMinus())
+    .max(besidePit);
   const speck = texture(maps.pavement, positionWorld.xy.div(3.4)).r;
   const speckled = speck.sub(0.5).mul(0.48).add(1);
-  const strip = mask(width.add(2.8).sub(shoulder)).max(edging);
-  const border = mask(lip.abs().negate().add(0.065)).mul(step(0.65, width));
-  const lane = mix(vec3(0.107, 0.107, 0.103), vec3(0.012, 0.265, 0.145), strip);
-  const paint = mix(lane, vec3(0.72, 0.725, 0.68), border).mul(speckled);
+  const paint = mix(
+    vec3(0.107, 0.107, 0.103),
+    vec3(coat.r, coat.g, coat.b),
+    mask(coated.add(nudge)),
+  ).mul(speckled);
   const apron = pitShoulder(shoulder, speckled);
   const earth = monzaEdge.soil.mul(noise.wobble.mul(0.2).add(1));
   const beaten = mix(natural, earth, trackside.mul(0.88)).mul(
@@ -216,50 +220,6 @@ function textureRunningMarks(d: THREE.Node<"float">) {
   return smoothstep(0.02, 0.22, fract(d.mul(0.357)).sub(0.5).abs())
     .mul(0.15)
     .add(0.85);
-}
-
-function pitSurface(
-  m: THREE.MeshStandardNodeMaterial,
-  track: StreetTrack,
-  maps: Maps,
-) {
-  const x = uv().x.mul(-2),
-    s = uv().y.mul(2).mod(track.length);
-  const pit = track.pitLane;
-  const start = pit.garageStart,
-    end = pit.garageEnd;
-  const apron = smoothstep(start - 4, start, s).mul(
-    smoothstep(end + 4, end, s),
-  );
-  const bay = s.sub(start).div(pit.baySpacing * 2);
-  const along = fract(bay.add(0.5))
-    .sub(0.5)
-    .abs()
-    .mul(pit.baySpacing * 2);
-  const across = x.sub(pit.boxLateral).abs();
-  const line = (a: THREE.Node<"float">, centre: number, r: number) =>
-    smoothstep(r + 0.025, r, a.sub(centre).abs());
-  const pitEdge = pit.fastLane + 2.45;
-  const band = line(x, pitEdge, 0.45);
-  const outer = line(x, pitEdge, 0.56);
-  const boundary = line(x, pit.fastLane - 2.2, 0.1);
-  const marble = texture(maps.streaks, vec2(x.mul(0.2), s.mul(0.05))).r;
-  const tyres = line(across, 0.87, 0.23)
-    .mul(smoothstep(5, 2.4, along))
-    .mul(marble);
-  const road = (m.colorNode ?? vec3(0.19)) as THREE.Node<"vec3">;
-  const pavement = road.mul(
-    mix(vec3(0.55, 0.58, 0.61), vec3(0.88, 0.9, 0.94), step(pitEdge, x)),
-  );
-  const guide = line(across, 0, 0.061).mul(step(along, 4.5));
-  const stop = line(along, 2.94, 0.12).mul(step(across, 1.42));
-  const stripe = outer
-    .max(boundary)
-    .max(line(across, 1.32, 0.08).mul(step(along, 3)));
-  const white = mix(pavement, vec3(0.78, 0.78, 0.73), stripe);
-  const jade = mix(white, vec3(0.002, 0.235, 0.123), band);
-  const gold = mix(jade, vec3(0.95, 0.49, 0.026), guide.max(stop));
-  m.colorNode = mix(road, gold.mul(tyres.mul(-0.68).add(1)), apron);
 }
 
 const parkland: LawnLook = {
@@ -311,11 +271,19 @@ function meadowMaterial(
 const kerb: KerbPaint = {
   red: [0.65, 0.015, 0.026],
   white: [0.76, 0.75, 0.71],
-  edge: [0.006, 0.28, 0.115],
-  edgeWidth: 0.172,
-  border: 0.046,
-  block: 2.3,
-  sand: [0.13, 0.26, 0.14],
+  green: [0.015, 0.47, 0.15],
+  tinted: 0.455,
+  edge: [0.76, 0.75, 0.71],
+  edgeWidth: 0.05,
+  line: [0.15, 0.45, 0.56],
+  lineWidth: 0.09,
+  frame: [0.1, 0.2],
+  sand: [0.125, 0.135, 0.055],
+  behind: {
+    gravel: [0.43, 0.42, 0.385],
+    asphalt: [0.12, 0.118, 0.11],
+    paint: [coat.r * 1.15, coat.g * 1.15, coat.b * 1.15],
+  },
   soil: [0.17, 0.135, 0.083],
 };
 
@@ -380,7 +348,8 @@ export async function buildMonzaCircuit(
   const materialOf = materialPicker(
     base,
     (made, source) => {
-      if (source.name === "track runoff asphalt") pitSurface(made, track, maps);
+      if (source.name === "track runoff asphalt")
+        pitFloor(made, track, maps, anisotropy);
       else decorations[source.name]?.(made, source);
     },
     {
@@ -410,6 +379,7 @@ export async function buildMonzaCircuit(
           sky,
         ),
         ...monzaWalls(maps),
+        "monza pit art": pitArtMaterial(track, anisotropy),
         "track service road": roadMaterial(maps.pavement, parkVerge),
         "track lot asphalt": lotMaterial(maps.pavement),
         "track vehicle shade": vehicleShade(),

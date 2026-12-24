@@ -1,4 +1,6 @@
-import { axesOf, painted, type Paint } from "./street-pit.ts";
+import { axesOf, painted, type Paint } from "./pit-kit.ts";
+import { standFascia, standScreens, wallPlatform } from "./pit-wall-stand.ts";
+import { firstTeamBay, standCrew } from "./street-pit.ts";
 import { box, wrap } from "./training-layout.ts";
 import { type PitLayout, type TeamBox, tileUv, tiles } from "./pit-layout.ts";
 
@@ -49,106 +51,21 @@ function operator(
   });
 }
 
-function platform(
-  g: PitLayout,
-  unit: TeamBox,
-  colour: Paint,
-  edge: number,
-  span: number,
-) {
+function wallStand(g: PitLayout, unit: TeamBox) {
   const { s, team } = unit;
-  const skirt = edge + 1.92;
-  block(g, colour, s, skirt, 0.76, span, 0.07, 0.105);
-  block(g, alloy, s, skirt, 0.055, span, 0.065, 0.05);
-  for (const dir of [-1, 1]) {
-    const x = s + dir * 2.55;
-    block(g, carbon, x, skirt, 0.15, 1.83, 0.06, 0.55);
-    for (let row = 0; row < 5; row++)
-      block(g, alloy, x, skirt + 0.04, 0.24 + row * 0.083, 1.24, 0.025, 0.021);
-    block(g, ready, x - 0.76, skirt + 0.04, 0.53, 0.067, 0.02, 0.048);
+  const platform = wallPlatform(g.lane);
+  if (!platform) return;
+  for (const face of standScreens(platform)) {
+    const tile = (team.index + face.row * 3 + face.column) % 8;
+    const { along, lateral, low, width, height } = face;
+    const phase = face.column * 0.12;
+    g.panel(tile, s + along, lateral + 0.012, low, width, height, true, phase);
   }
-  g.panel(tiles.garage + team.garage, s, skirt + 0.054, 0.16, 2.91, 0.54, true);
-  for (let i = 1; i <= 4; i++) {
-    const x = s + span / 2 + 0.285 * i - 0.14;
-    const h = 0.9 - 0.18 * i;
-    block(g, carbon, x, edge + 1.21, 0, 0.28, 1.12, h);
-    block(g, alloy, x, edge + 1.21, h, 0.29, 1.12, 0.034);
-  }
-}
-
-function controlDesk(g: PitLayout, unit: TeamBox, colour: Paint) {
-  const { s, team } = unit;
-  const spec = g.vegas
-    ? {
-        edge: 0.65,
-        slots: 5,
-        span: 7.4,
-        desk: 1.9,
-        screen: 0.469,
-        height: 1.98,
-        w: 1.27,
-        h: 0.38,
-        rim: 2.561,
-        top: 3.3,
-      }
-    : {
-        edge: 0.45,
-        slots: 7,
-        span: 7,
-        desk: 2.05,
-        screen: 0.376,
-        height: 2.13,
-        w: 0.86,
-        h: 0.39,
-        rim: 2.02,
-        top: 3.55,
-      };
-  const { slots, span, desk, top } = spec;
-  const edge = g.lane.pitWall + spec.edge;
-  for (let k = 0; k < slots; k++) {
-    const x = s - span / 2 + ((k + 0.5) * span) / slots;
-    for (const row of [0, 1]) {
-      const l = edge + spec.screen - row * 0.05;
-      const h = spec.height + 0.5 * row;
-      const tile = (team.index + row * 3 + k) % 8;
-      g.panel(tile, x, l, h, spec.w, spec.h, true, k * 0.12);
-    }
-    block(g, carbon, x, edge + 0.64, desk, 0.48, 0.19, 0.032);
-    block(g, alloy, x, edge + 0.64, desk + 0.033, 0.41, 0.12, 0.01);
-    block(g, ready, x + 0.31, edge + 0.65, desk, 0.052, 0.055, 0.03);
-  }
-  const rim = edge + spec.rim;
-  block(g, lamp, s, edge + 1.16, top - 0.06, span - 0.35, 0.065, 0.045);
-  block(g, colour, s, rim - 0.04, top - 0.2, span + 0.1, 0.075, 0.33);
-  g.panel(
-    tiles.garage + team.garage,
-    s,
-    rim + 0.011,
-    top - 0.19,
-    2.1,
-    0.31,
-    true,
-  );
-  if (!g.vegas) return;
-  platform(g, unit, colour, edge, span);
-  for (const x of [s - 2.24, s + 0.3, s + 2.21])
-    operator(
-      g,
-      unit,
-      x,
-      edge + 1.01,
-      0.915,
-      x > s ? "interact" : "talking",
-      -0.09,
-    );
-  for (const dir of [-1, 1]) {
-    const x = s + dir * 3.55;
-    block(g, alloy, x, edge + 1.75, top, 0.045, 0.045, 1.22);
-    block(g, alloy, x, edge + 1.75, top + 0.97, 0.36, 0.036, 0.034);
-    block(g, white, x, edge + 1.83, 0.91, 0.064, 0.062, 1.03);
-  }
-  for (const h of [1.28, 1.91])
-    block(g, alloy, s, edge + 1.84, h, 7.08, 0.052, 0.052);
+  const { lateral, low, tall } = standFascia(platform);
+  g.panel(tiles.garage + team.garage, s, lateral + 0.006, low, 2.2, tall, true);
+  const bay = firstTeamBay + 2 * team.garage;
+  const at = (x: number) => g.at(x);
+  g.crew.push(...standCrew(at, platform, s, team.car, bay));
 }
 
 function cart(g: PitLayout, s: number, l: number, colour: Paint, tile: number) {
@@ -258,7 +175,7 @@ export function workshop(g: PitLayout, unit: TeamBox) {
     colour: [16, 8, 0].map((shift) => ((value >> shift) & 255) / 255),
     glow: 0.55,
   };
-  controlDesk(g, unit, colour);
+  if (g.vegas) wallStand(g, unit);
   const support = unit.s + (g.vegas ? 2.7 : 3.2);
   const centre = g.lane.boxLateral;
   block(g, carbon, support, centre, 3.64, 0.066, 0.07, 1.02);
@@ -277,9 +194,10 @@ export function workshop(g: PitLayout, unit: TeamBox) {
     block(g, carbon, x, front - 0.41, 6, 4.9, 0.65, 0.22);
     block(g, lamp, x, front - 0.42, 5.94, 4.7, 0.56, 0.06);
     const arm = unit.s + sign * 2.7;
-    block(g, carbon, arm, front - 2.1, 4.91, 0.34, 4.22, 0.22);
-    block(g, lamp, arm, front - 2.1, 4.64, 0.158, 3.53, 0.06);
-    for (let k = 0; k < 4; k++)
+    const reach = front - centre + 0.72;
+    block(g, carbon, arm, front - reach / 2, 4.91, 0.34, reach, 0.22);
+    block(g, lamp, arm, front - reach / 2, 4.64, 0.158, reach - 0.69, 0.06);
+    for (let k = 0; k < reach - 0.2; k++)
       block(g, alloy, arm, front - 0.5 - k, 4.67, 0.26, 0.082, 0.47);
   }
   if (!g.vegas) {
@@ -295,19 +213,22 @@ export function workshop(g: PitLayout, unit: TeamBox) {
   }
 }
 
+const noseSign = [5369.6, 12.1] as const;
+
 export function signals(g: PitLayout) {
-  const { wallStart, wallEnd, pitWall, entry } = g.lane;
-  for (const [s, tile] of [
-    [wallStart, tiles.entry],
-    [wallEnd - 9, tiles.release],
+  const { wallStart, wallEnd, pitWall, garageStart } = g.lane;
+  const entry = g.lane.entryRoad ? noseSign : ([wallStart, pitWall] as const);
+  for (const [s, wall, tile] of [
+    [...entry, tiles.entry],
+    [wallEnd - 9, pitWall, tiles.release],
   ] as const) {
-    const l = pitWall + (g.vegas ? 1.12 : 0.92);
-    block(g, alloy, s, pitWall + 0.38, 0.03, 0.095, 0.095, 4.35);
+    const l = wall + (g.vegas ? 1.12 : 0.92);
+    block(g, alloy, s, wall + 0.38, 0.03, 0.095, 0.095, 4.35);
     block(g, alloy, s, l - 0.24, 4.25, 0.12, 1.5, 0.11);
     upright(g, s, l, 3.38, 1.65, 0.84, tile);
   }
   if (!g.vegas) return;
-  const s = entry + 83;
+  const s = garageStart + 20;
   const l = g.lane.garageFront - 0.78;
   block(g, carbon, s, l, 10.1, 15.4, 0.62, 3.9);
   g.panel(tiles.welcome, s, l - 0.39, 10.18, 15.22, 3.74);

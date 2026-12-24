@@ -91,17 +91,18 @@ interface Files {
   };
 }
 
-function installTrack(m: Files, track: string): void {
+function installTrack(m: Files, track: string, root: string): void {
   for (const [from, to] of trackFiles[track] ?? []) {
     const target = `/sd/data/${to}`;
     m.FS.mkdirTree(target.slice(0, target.lastIndexOf("/")));
-    m.FS.writeFile(target, readFileSync(path.join(repoRoot, from)));
+    m.FS.writeFile(target, readFileSync(path.join(root, from)));
   }
 }
 
 export async function startCircuit<M extends SpeedDreams = SpeedDreams>(
   prepare?: (module: M) => void,
   track = "hill-country",
+  root = repoRoot,
 ): Promise<M> {
   const url = pathToFileURL(wasm).href;
   const loaded = (await import(url)) as {
@@ -112,7 +113,7 @@ export async function startCircuit<M extends SpeedDreams = SpeedDreams>(
     printErr: () => undefined,
   });
   prepare?.(m);
-  installTrack(m as unknown as Files, track);
+  installTrack(m as unknown as Files, track, root);
   m.cwrap("sdInit", "number", [
     "string",
     "string",

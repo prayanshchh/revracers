@@ -71,11 +71,8 @@ ISLAND_STOOLS = 4
 SPARE_JACK = (1.65, 2.5)
 TEAM_COUNT = len(TEAMS)
 TEAM_BAYS = 2
-STATION_LENGTH = 7.0
 RAIL_HEIGHT = 1.05
-RAIL_POST_SPACING = 3.0
 RAIL_SIZE = 0.05
-STEP_COUNT = 5
 TYRE_WIDTH = 0.36
 BOTTLE_RADIUS = 0.115
 BOTTLE_HEIGHT = 1.4
@@ -84,7 +81,7 @@ BRIDGE_DEPTH = 1.0
 BRIDGE_BANNER = 3.0
 V_SPREAD = 5.0
 V_SIZE = 0.55
-MARSHAL_COUNT = 34
+MARSHAL_COUNT = 14
 TOWER_WIDTH = 1.6
 TOWER_LEVEL = 1.8
 TOWER_POST = 0.11
@@ -94,12 +91,11 @@ GARAGE_GRID = (4, 3)
 BLANKET_RADIUS = 0.37
 BAND_HEIGHT = 0.07
 COMPOUNDS = ("soft", "medium", "hard")
-MONITORS = 7
-CHAIRS = 6
 CALM = ("arms_folded", "hands_hips", "talking")
-STAND_ROOF = 3.55
-STAND_DECK = 1.0
-MAST_HEIGHT = 2.4
+WALL_TOP = 1.0
+STAND_CLEAR = 4.0
+FIGURE_SEAT = 0.5
+FIGURE_HIPS = 0.25
 
 
 class Frame:
@@ -201,15 +197,15 @@ class Figures:
     def __init__(self, path):
         self.data = np.load(path)
 
-    def add(self, parts, origin, heading, tile, tone, pose):
+    def add(self, parts, origin, heading, tile, tone, pose, headset=False):
         gender = "Female" if tone % 3 == 2 else "Male"
         forward = np.array([np.cos(heading), np.sin(heading)])
         left = np.array([-forward[1], forward[0]])
         columns, rows = 4, 3
         tile_u, tile_v = tile % columns, rows - 1 - tile // columns
-        for tag in ("cloth", "skin", "hair", "eyes"):
+        for tag in ("cloth", "skin", "hair", "eyes", *(("headset",) if headset else ())):
             key = f"{gender}_{pose}_{tag}"
-            batch = parts[f"people {tag}"] if tag != "skin" else parts[f"people skin {gender} {tone % 2}"]
+            batch = parts["headsets"] if tag == "headset" else parts[f"people {tag}"] if tag != "skin" else parts[f"people skin {gender} {tone % 2}"]
             for corners, coords in zip(self.data[f"{key}_tri"], self.data[f"{key}_uv"]):
                 world = [
                     (origin[0] + c[0] * left[0] - c[1] * forward[0], origin[1] + c[0] * left[1] - c[1] * forward[1], origin[2] + c[2])
@@ -217,6 +213,8 @@ class Figures:
                 ]
                 if tag == "cloth":
                     mapped = [((tile_u + c[0]) / columns, (tile_v + c[1]) / rows) for c in coords]
+                elif tag == "headset":
+                    mapped = flat("dark")[: len(world)]
                 else:
                     mapped = [tuple(c) for c in coords]
                 batch.add(world, mapped)
@@ -618,92 +616,45 @@ def crew(frame, pit, parts, rng, figures):
             figures.add(parts, place, heading + rng.uniform(-0.25, 0.25), team, int(rng.integers(0, 6)), pose)
 
 
+def stand_centres(track):
+    all_bays = bays(track)
+    first = (len(all_bays) - TEAM_COUNT * TEAM_BAYS) // 2
+    return [all_bays[first + team * TEAM_BAYS][0] + all_bays[first][1] for team in range(TEAM_COUNT)]
+
+
 def marshals(frame, pit, parts, rng, figures):
-    length = frame.track.length
-    deck = pit["pitWall"] + pit["pitWallDeck"] / 2
-    span = (pit["garageEnd"] - pit["garageStart"]) % length
-    tangent_heading = np.arctan2(*frame.basis(pit["garageStart"])[0][::-1])
-    for _ in range(MARSHAL_COUNT):
-        s = pit["garageStart"] + rng.uniform(5.0, span - 5.0)
-        figures.add(parts, frame.at(s, deck + rng.uniform(-0.6, 0.6), 1.02), tangent_heading - np.pi / 2 + rng.uniform(-0.8, 0.8), MARSHAL_TILE, int(rng.integers(0, 6)), str(rng.choice(CALM)))
+    step = pit["pitWallStep"]
+    span = (pit["garageEnd"] - pit["garageStart"]) % frame.track.length
+    centres = stand_centres(frame.track)
+    placed = 0
+    while placed < MARSHAL_COUNT:
+        s = pit["garageStart"] + rng.uniform(25.0, span - 25.0)
+        if min(abs(s - centre) for centre in centres) < STAND_CLEAR:
+            continue
+        _, normal = frame.basis(s)
+        track_side = np.arctan2(-normal[1], -normal[0])
+        figures.add(parts, frame.at(s, pit["pitWall"] + rng.uniform(1.1, 1.7), step), track_side + rng.uniform(-0.5, 0.5), MARSHAL_TILE, int(rng.integers(0, 6)), str(rng.choice(CALM)), True)
+        placed += 1
 
 
-def pit_stand(frame, parts, rng, figures, team, centre, front, deck):
-    team_parts, steel, screens = parts["team"], parts["steel"], parts["screens"]
-    brand, base = flat(f"team {team}"), flat("white")
-    s0, s1 = centre - STATION_LENGTH / 2, centre + STATION_LENGTH / 2
-    l0, l1 = front + 0.45, front + deck - 0.15
-    floor = STAND_DECK + 0.15
-    box(team_parts, frame, s0, s1, l0, l1, STAND_DECK, floor, flat("dark"))
-    box(team_parts, frame, s0, s1, l0 + 0.05, l0 + 0.75, floor, 2.0, base)
-    box(team_parts, frame, s0 - 0.01, s1 + 0.01, l0 + 0.04, l0 + 0.76, 2.0, 2.05, flat("dark"))
-    box(team_parts, frame, s0 - 0.01, s1 + 0.01, l0 + 0.03, l0 + 0.05, 1.45, 1.6, brand)
-    width = STATION_LENGTH / MONITORS
-    for row, (bottom, top) in enumerate(((2.1, 2.55), (2.6, 3.05))):
-        for k in range(MONITORS):
-            a, b = s0 + k * width + 0.04, s0 + (k + 1) * width - 0.04
-            lean = 0.05 * row
-            box(team_parts, frame, a, b, l0 + 0.3 - lean, l0 + 0.36 - lean, bottom, top, flat("monitor"))
-            screens.add([frame.at(a + 0.03, l0 + 0.365 - lean, bottom + 0.03), frame.at(b - 0.03, l0 + 0.365 - lean, bottom + 0.03), frame.at(b - 0.03, l0 + 0.365 - lean, top - 0.03), frame.at(a + 0.03, l0 + 0.365 - lean, top - 0.03)], UNIT)
-    for k in range(CHAIRS):
-        seat_s = s0 + (k + 0.5) * STATION_LENGTH / CHAIRS
-        seat_l = l0 + 1.15
-        limb(steel, frame.at(seat_s, seat_l, floor), frame.at(seat_s, seat_l, 1.72), 0.03, 0.03, UNIT, 6)
-        box(team_parts, frame, seat_s - 0.24, seat_s + 0.24, seat_l - 0.22, seat_l + 0.22, 1.72, 1.8, flat("chair"))
-        box(team_parts, frame, seat_s - 0.23, seat_s + 0.23, seat_l + 0.2, seat_l + 0.26, 1.8, 2.35, flat("chair"))
-        box(team_parts, frame, seat_s - 0.235, seat_s + 0.235, seat_l + 0.195, seat_l + 0.265, 2.22, 2.35, brand)
-    roof_l0, roof_l1 = l0 - 0.6, l1 + 0.5
-    box(team_parts, frame, s0 - 0.5, s1 + 0.5, roof_l0, roof_l1, STAND_ROOF, STAND_ROOF + 0.16, base)
-    for lateral in (roof_l0 - 0.03, roof_l1 - 0.01):
-        box(team_parts, frame, s0 - 0.52, s1 + 0.52, lateral, lateral + 0.04, STAND_ROOF - 0.28, STAND_ROOF + 0.18, brand)
-    parts["lights"].add([frame.at(s0, l0 + 0.2, STAND_ROOF - 0.01), frame.at(s1, l0 + 0.2, STAND_ROOF - 0.01), frame.at(s1, l0 + 0.45, STAND_ROOF - 0.01), frame.at(s0, l0 + 0.45, STAND_ROOF - 0.01)], UNIT)
-    for post_s in (s0 + 0.1, centre, s1 - 0.1):
-        for post_l in (l0 + 0.1, l1 - 0.1):
-            limb(steel, frame.at(post_s, post_l, floor), frame.at(post_s, post_l, STAND_ROOF), 0.045, 0.045, UNIT, 6)
-    for edge in (s0 - 0.02, s1 - 0.02):
-        box(team_parts, frame, edge, edge + 0.04, l0 + 0.05, l0 + 0.95, 2.05, STAND_ROOF, base)
-    mast = frame.at(s1 + 0.2, l1, STAND_ROOF + 0.16)
-    top = mast + np.array([0, 0, MAST_HEIGHT])
-    limb(steel, mast, top, 0.035, 0.025, UNIT, 6)
-    for lift, reach in ((0.6, 0.45), (1.5, 0.3)):
-        a, b = frame.at(s1 + 0.2 - reach, l1, STAND_ROOF + 0.16 + lift), frame.at(s1 + 0.2 + reach, l1, STAND_ROOF + 0.16 + lift)
-        limb(steel, a, b, 0.015, 0.015, UNIT, 4)
-    dish = frame.at(s0 + 0.6, l0 + 0.6, STAND_ROOF + 0.45)
-    cylinder(steel, dish, frame.at(s0 + 0.6, l0 + 0.1, STAND_ROOF + 0.7) - frame.at(s0 + 0.6, l0 + 0.6, STAND_ROOF + 0.45), 0.32, 0.05, UNIT, 16)
-    limb(steel, frame.at(s0 + 0.6, l0 + 0.6, STAND_ROOF + 0.16), dish, 0.03, 0.03, UNIT, 6)
-    heading = np.arctan2(*frame.basis(s0)[1][::-1])
-    for seat in (1, 3, 4):
-        seat_s = s0 + (seat + 0.5) * STATION_LENGTH / CHAIRS
-        figures.add(parts, frame.at(seat_s, l0 + 1.6, floor), heading + np.pi, team, int(rng.integers(0, 6)), str(rng.choice(CALM)))
-
-
-def pit_wall(frame, pit, parts, rng, figures):
-    length = frame.track.length
-    front = pit["pitWall"]
-    deck = pit["pitWallDeck"]
-    back = front + deck
-    start = pit["garageStart"]
-    span = (pit["garageEnd"] - start) % length
-    steel = parts["steel"]
-    margin = 24.0
-    post = margin
-    while post < span - margin:
-        s = start + post
-        limb(steel, frame.at(s, back - 0.08, 1.0), frame.at(s, back - 0.08, 1.0 + RAIL_HEIGHT), RAIL_SIZE, RAIL_SIZE, UNIT, 6)
-        limb(steel, frame.at(s, back - 0.08, 1.0 + RAIL_HEIGHT), frame.at(s + RAIL_POST_SPACING, back - 0.08, 1.0 + RAIL_HEIGHT), RAIL_SIZE, RAIL_SIZE, UNIT, 6)
-        limb(steel, frame.at(s, back - 0.08, 1.0 + RAIL_HEIGHT / 2), frame.at(s + RAIL_POST_SPACING, back - 0.08, 1.0 + RAIL_HEIGHT / 2), RAIL_SIZE * 0.7, RAIL_SIZE * 0.7, UNIT, 6)
-        post += RAIL_POST_SPACING
-    all_bays = bays(frame.track)
-    for team in range(TEAM_COUNT):
-        first = (len(all_bays) - TEAM_COUNT * TEAM_BAYS) // 2 + team * TEAM_BAYS
-        s, spacing = all_bays[first]
-        pit_stand(frame, parts, rng, figures, team, s + spacing, front, deck)
-    for stairs in (0.2, 0.5, 0.8):
-        s = start + span * stairs
-        step_depth = 0.2
-        for step in range(STEP_COUNT):
-            lift = 1.0 * (STEP_COUNT - step) / STEP_COUNT
-            box(parts["concrete"], frame, s, s + 1.6, back + step * step_depth, back + (step + 1) * step_depth, 0.0, lift)
+def engineers(frame, pit, parts, rng, figures):
+    stand = pit["stand"]
+    width, seats = stand["width"], stand["seats"]
+    seat = pit["pitWallStep"] + stand["seatHeight"] - FIGURE_SEAT
+    for team, centre in enumerate(stand_centres(frame.track)):
+        _, normal = frame.basis(centre)
+        track_side = np.arctan2(-normal[1], -normal[0])
+        empty = int(rng.integers(0, seats))
+        for k in range(seats):
+            if k == empty:
+                continue
+            s = centre + ((k + 0.5) / seats - 0.5) * width
+            pose = "seated_talking" if (k + team) % 3 == 1 else "seated"
+            place = frame.at(s, pit["pitWall"] + stand["seatLateral"] - FIGURE_HIPS, seat)
+            figures.add(parts, place, track_side + rng.uniform(-0.12, 0.12), team, int(rng.integers(0, 6)), pose, True)
+        side = 1 if team % 2 else -1
+        place = frame.at(centre + side * (width / 2 + 0.9), pit["pitWall"] + 1.35, pit["pitWallStep"])
+        figures.add(parts, place, track_side + side * 0.3, team, int(rng.integers(0, 6)), str(rng.choice(CALM)), True)
 
 
 def lattice(batch, frame, s, lateral, top):
@@ -724,7 +675,7 @@ def v_bridge(frame, pit, parts, s, right_reach):
     front = pit["garageFront"]
     steel, white, banner = parts["steel"], parts["white"], parts["banner"]
     for sign in (1, -1):
-        limb(white, frame.at(s, deck_lat, 1.0), frame.at(s + sign * V_SPREAD, deck_lat, BRIDGE_HEIGHT), V_SIZE * 0.55, V_SIZE, flat("white"), 10)
+        limb(white, frame.at(s, deck_lat, pit["pitWallStep"]), frame.at(s + sign * V_SPREAD, deck_lat, BRIDGE_HEIGHT), V_SIZE * 0.55, V_SIZE, flat("white"), 10)
     limb(white, frame.at(s - V_SPREAD, deck_lat, BRIDGE_HEIGHT), frame.at(s + V_SPREAD, deck_lat, BRIDGE_HEIGHT), V_SIZE, V_SIZE, flat("white"), 10)
     far = -right_reach
     box(steel, frame, s - BRIDGE_DEPTH / 2, s + BRIDGE_DEPTH / 2, far, front, BRIDGE_HEIGHT - 0.25, BRIDGE_HEIGHT + 0.25, UNIT)
@@ -745,15 +696,17 @@ def v_bridge(frame, pit, parts, s, right_reach):
 
 
 def entry_signs(frame, pit, parts):
-    signs = parts["signs"]
+    signs, steel = parts["signs"], parts["steel"]
     start = pit["wallStart"]
     wall = pit["pitWall"]
-    for lateral in (wall + 1.0, pit["pitLaneSign"]):
-        s = start + 1.0
-        box(parts["white"], frame, s, s + 0.2, lateral, lateral + 1.0, 0.0, 1.5, flat("white"))
-        signs.add([frame.at(s - 0.02, lateral + 1.0, 0.25), frame.at(s - 0.02, lateral, 0.25), frame.at(s - 0.02, lateral, 1.25), frame.at(s - 0.02, lateral + 1.0, 1.25)], [(0, 0.5), (1, 0.5), (1, 1), (0, 1)])
+    s = start + 1.0
+    for lateral, foot in ((wall - 0.62, WALL_TOP), (pit["pitLaneSign"], 0.0)):
+        low = WALL_TOP + 0.3
+        limb(steel, frame.at(s + 0.1, lateral + 0.8, foot), frame.at(s + 0.1, lateral + 0.8, low), 0.04, 0.04, UNIT, 6)
+        box(parts["white"], frame, s, s + 0.06, lateral, lateral + 1.0, low, low + 1.0, flat("white"))
+        signs.add([frame.at(s - 0.02, lateral + 1.0, low), frame.at(s - 0.02, lateral, low), frame.at(s - 0.02, lateral, low + 1.0), frame.at(s - 0.02, lateral + 1.0, low + 1.0)], [(0, 0.5), (1, 0.5), (1, 1), (0, 1)])
     arrow_s = start - 1.0
-    limb(parts["steel"], frame.at(arrow_s, wall + 0.2, 0.0), frame.at(arrow_s, wall + 0.2, 3.2), 0.06, 0.06, UNIT, 6)
+    limb(steel, frame.at(arrow_s, wall + 0.2, 0.0), frame.at(arrow_s, wall + 0.2, 3.2), 0.06, 0.06, UNIT, 6)
     signs.add([frame.at(arrow_s, wall + 0.85, 2.0), frame.at(arrow_s, wall - 0.45, 2.0), frame.at(arrow_s, wall - 0.45, 3.3), frame.at(arrow_s, wall + 0.85, 3.3)], [(0, 0), (1, 0), (1, 0.5), (0, 0.5)])
 
 
@@ -761,14 +714,14 @@ def build(track, figure_path):
     frame = Frame(track)
     figures = Figures(figure_path)
     pit = track.pit
-    names = ("panels", "facade", "fascia", "banner", "canopy", "floor", "inner", "back", "lights", "steel", "team", "tyres", "metal", "screens", "people cloth", "people hair", "people eyes", "people skin Male 0", "people skin Male 1", "people skin Female 0", "people skin Female 1", "white", "signs", "concrete", "tower")
+    names = ("panels", "facade", "fascia", "banner", "canopy", "floor", "inner", "back", "lights", "steel", "team", "tyres", "metal", "screens", "people cloth", "people hair", "people eyes", "people skin Male 0", "people skin Male 1", "people skin Female 0", "people skin Female 1", "headsets", "white", "signs", "concrete", "tower")
     parts = {name: Batch() for name in names}
     rng = np.random.default_rng(SEED)
     garage_front(frame, pit, parts)
     equipment(frame, pit, parts)
     crew(frame, pit, parts, rng, figures)
     marshals(frame, pit, parts, rng, figures)
-    pit_wall(frame, pit, parts, rng, figures)
+    engineers(frame, pit, parts, rng, figures)
     start = pit["garageStart"]
     span = (pit["garageEnd"] - start) % track.length
     for position, reach in ((0.25, float(track.walls[0, 1]) + 2.0), (0.68, None)):

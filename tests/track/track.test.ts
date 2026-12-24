@@ -12,6 +12,8 @@ interface Point {
   camber: number;
   wallLeft: number;
   wallRight: number;
+  left?: number;
+  right?: number;
 }
 
 interface Track {
@@ -26,11 +28,13 @@ interface Track {
     wallEnd: number;
     pitWall: number;
     centerline: { x: number; z: number }[];
+    entryRoad: { nose: [number, number, number] };
   };
   sectors: number[];
   grid: { distance: number }[];
   gravel: [number, number, number][];
   sealed: [number, number, number][];
+  openCorners: { side: string; rows: number[][] }[];
 }
 
 const directory = path.join(repoRoot, "content/tracks/hill-country");
@@ -107,8 +111,8 @@ describe("Hill Country track.json", () => {
       expect(p.width).toBeGreaterThan(11);
       expect(p.width).toBeLessThan(35);
       expect(Math.abs(p.camber)).toBeLessThanOrEqual(0.07);
-      expect(p.wallLeft).toBeGreaterThan(p.width / 2);
-      expect(p.wallRight).toBeGreaterThan(p.width / 2);
+      expect(p.wallLeft).toBeGreaterThan(p.left ?? p.width / 2);
+      expect(p.wallRight).toBeGreaterThan(p.right ?? p.width / 2);
     }
   });
 
@@ -176,14 +180,49 @@ describe("Hill Country Speed Dreams track", () => {
     .filter((line) => line.startsWith('<section name="s'));
   const border = (line: string, side: string) =>
     new RegExp(`name="${side} Border">(.*?)</section>`).exec(line)?.[1] ?? "";
-  const heights = (side: string) =>
-    segments
-      .map((line) => border(line, side))
-      .filter((text) => !text.includes('val="wall"'))
-      .map((text) => Number(/name="height"[^>]*val="([^"]+)"/.exec(text)?.[1]));
+  const ownRows = (side: string) =>
+    [...xml.matchAll(/name="sign" val="(-?1)"(.*?)<\/section>/g)]
+      .filter(([, sign]) => Number(sign) > 0 === (side === "Left"))
+      .flatMap(([, , text = ""]) =>
+        [...text.matchAll(/name="rows \d+" val="([^"]*)"/g)].flatMap(
+          ([, rows = ""]) => rows.split(";"),
+        ),
+      )
+      .map((row) => row.split(",").map(Number));
+  const heights = (side: string) => {
+    const own = ownRows(side);
+    return segments.flatMap((line, i) => {
+      const middle = ((i + 0.5) * track.length) / segments.length;
+      const row = own.find(([s = 0]) => Math.abs(s - middle) < 0.3);
+      const text = border(line, side);
+      if (text.includes('val="wall"')) return [];
+      return [
+        row?.[4] ?? Number(/name="height"[^>]*val="([^"]+)"/.exec(text)?.[1]),
+      ];
+    });
+  };
 
-  test("has a physics barrier on both sides of every segment", () => {
-    expect(xml).not.toContain("no barrier");
+  test("has a physics barrier on both sides of every segment, except on the left inside Turn 1 and where the pit entry road opens", () => {
+    const open = segments.filter((line) => line.includes("no barrier"));
+    const [noseX, noseZ] = track.pitLane.entryRoad.nose;
+    const toNose = points.map(({ x, z }) => Math.hypot(x - noseX, z - noseZ));
+    const nose = toNose.indexOf(Math.min(...toNose)) * step;
+    const turnOne = track.openCorners[1]?.rows
+      .filter((row) => row[5] === 1)
+      .map(([s = 0]) => s) ?? [0];
+    const spans = [
+      [track.pitLane.entry, nose],
+      [Math.min(...turnOne), Math.max(...turnOne)],
+    ];
+    for (const line of open) {
+      const s = Number(/name="s(\d+)"/.exec(line)?.[1]);
+      const allowed = spans.some(
+        ([from = 0, to = 0]) => s > from - step && s < to + step,
+      );
+      expect(allowed, `open at ${String(s)}`).toBe(true);
+      expect(line.split('name="Right Border"')[1]).not.toContain("no barrier");
+    }
+    expect(xml.split("no barrier").length - 1).toBe(open.length);
   });
 
   test("has one solid pit wall between the track and the pit lane", () => {

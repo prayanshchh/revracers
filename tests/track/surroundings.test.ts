@@ -39,6 +39,8 @@ interface Point {
   camber: number;
   wallLeft: number;
   wallRight: number;
+  left?: number;
+  right?: number;
 }
 
 const directory = path.join(repoRoot, "content/tracks/hill-country");
@@ -47,22 +49,32 @@ const track = JSON.parse(
 ) as {
   length: number;
   centerline: Point[];
-  surfaces: { kind: string; from: number; to: number; width: number }[];
+  surfaces: {
+    kind: string;
+    side: string;
+    from: number;
+    to: number;
+    width: number;
+  }[];
   pitLane: {
+    side: string;
     entry: number;
+    wallStart: number;
+    entryRoad: { lineGap: [number, number] };
     exit: number;
     garageStart: number;
     garageEnd: number;
     garageFront: number;
   };
 };
-function widthAt(share: number): number {
+function roadEdgeAt(share: number, side: "left" | "right"): number {
   const points = track.centerline.length;
   const at = share * points;
   const index = Math.floor(at);
   const blend = at - index;
-  const here = track.centerline[index]?.width ?? 0;
-  const next = track.centerline[(index + 1) % points]?.width ?? 0;
+  const edge = (row?: Point) => row?.[side] ?? (row?.width ?? 0) / 2;
+  const here = edge(track.centerline[index]);
+  const next = edge(track.centerline[(index + 1) % points]);
   return here * (1 - blend) + next * blend;
 }
 
@@ -266,9 +278,11 @@ describe.skipIf(lfsPointer)("Hill Country surroundings", () => {
     const step = (2 * reach) / (image.width - 1);
     const painted: number[] = [];
     for (let row = 0; row < image.height; row++) {
-      const limit = widthAt(row / image.height) / 2 - 0.5;
+      const left = roadEdgeAt(row / image.height, "left") - 0.5;
+      const right = roadEdgeAt(row / image.height, "right") - 0.5;
       for (let column = 0; column < image.width; column++) {
-        if (Math.abs(-reach + column * step) > limit) continue;
+        const lateral = -reach + column * step;
+        if (lateral > left || lateral < -right) continue;
         const texel = (row * image.width + column) * 4;
         const first = image.data[texel] ?? 0;
         const second = image.data[texel + 2] ?? 0;
@@ -282,13 +296,16 @@ describe.skipIf(lfsPointer)("Hill Country surroundings", () => {
   test("kerbs stay out of the pit lane mouth and on the track", () => {
     const kerbs = track.surfaces.filter((span) => span.kind === "kerb");
     expect(kerbs.length).toBeGreaterThan(10);
-    const inPit = (s: number) =>
-      s > track.pitLane.entry || s < track.pitLane.exit;
+    const { wallStart, exit, entryRoad } = track.pitLane;
+    const [opens, closes] = entryRoad.lineGap;
+    const inPit = (s: number) => s > wallStart || s < exit;
     for (const kerb of kerbs) {
       expect(kerb.from).toBeGreaterThanOrEqual(0);
       expect(kerb.to).toBeLessThanOrEqual(track.length);
       expect(kerb.width).toBeGreaterThan(0.5);
+      if (kerb.side !== track.pitLane.side) continue;
       expect(inPit((kerb.from + kerb.to) / 2)).toBe(false);
+      expect(kerb.to < opens || kerb.from > closes).toBe(true);
     }
   });
 

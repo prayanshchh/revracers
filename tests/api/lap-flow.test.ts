@@ -16,6 +16,10 @@ import {
   lapReference,
   RaceLog,
 } from "../../apps/client/src/game/race-log.ts";
+import {
+  loadReference,
+  rememberReference,
+} from "../../apps/client/src/game/reference.ts";
 
 const length = 5478;
 const boundaries = [1577, 3769];
@@ -83,7 +87,7 @@ describe("a lap from the game reaches the database and comes back as a delta", (
       const store = memoryStore();
       const id = crypto.randomUUID();
       const key = "revracers.outbox.player";
-      const track = "dune-bay";
+      const track = "neon-boulevard";
       const car = "revracer-26";
       store.setItem("revracers.player", authorization.slice(7));
       const calls: string[] = [];
@@ -136,6 +140,12 @@ describe("a lap from the game reaches the database and comes back as a delta", (
         expect(await read(`/api/references/${track}/${car}`)).toMatchObject({
           reference: best,
         });
+        const board = await read<{ entries: { timeMs: number }[] }>(
+          `/api/leaderboards/${track}/${car}`,
+        );
+        expect(board.entries.map((entry) => entry.timeMs)).toEqual([
+          best.timeMs,
+        ]);
       } finally {
         vi.unstubAllGlobals();
       }
@@ -149,7 +159,7 @@ describe("a lap from the game reaches the database and comes back as a delta", (
     if (!best) throw new Error("missing reference lap");
     const { trace, ...timing } = lapReference(best);
     const traceDeltas = compactTrace(trace);
-    const url = "/api/references/neon-boulevard/revracer-26";
+    const url = "/api/references/monza/revracer-26";
     const upload = (data: string | null) =>
       app.request(url, {
         method: "PUT",
@@ -168,6 +178,30 @@ describe("a lap from the game reaches the database and comes back as a delta", (
     expect(JSON.stringify(small).length).toBeLessThan(
       JSON.stringify(original).length / 3,
     );
+  });
+
+  test("a best lap the browser kept from the old Neon Boulevard is not raced against", async () => {
+    const store = memoryStore();
+    vi.stubGlobal("localStorage", store);
+    try {
+      const track = new LapTrace(length, boundaries);
+      driveLap(track, 1, 1);
+      const best = track.reference;
+      if (!best) throw new Error("missing reference lap");
+      const car = "revracer-26";
+      const kept = lapReference(best);
+      store.setItem(
+        `revracers.reference.guest.neon-boulevard.${car}`,
+        JSON.stringify({ ...kept, bestSectorsMs: kept.sectorsMs }),
+      );
+      expect(await loadReference(null, "neon-boulevard", car)).toBeNull();
+      rememberReference(null, "neon-boulevard", car, best);
+      expect(
+        (await loadReference(null, "neon-boulevard", car))?.sectors,
+      ).toEqual(kept.sectorsMs.map((ms) => ms / 1000));
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   test("second session starts with the stored best and shows real sector gaps", async () => {

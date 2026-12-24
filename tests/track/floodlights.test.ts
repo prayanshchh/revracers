@@ -7,6 +7,8 @@ import {
   sampleFlood,
   type TrackPoint,
 } from "../../apps/client/src/game/floodlights.ts";
+import { rowsToBarriers } from "../../apps/client/src/game/open-corner.ts";
+import { openCorner, readTrack } from "../support/open-corner.ts";
 
 const gltfToSdWorld = new THREE.Matrix4().makeBasis(
   new THREE.Vector3(1, 0, 0),
@@ -59,6 +61,15 @@ describe("floodlights", () => {
         Math.hypot(pole.base.x, pole.base.z) > Math.hypot(point.x, point.z);
       expect(gap).toBeGreaterThan(outside ? point.wallLeft : point.wallRight);
     }
+  });
+
+  test("no pole stands alone on the ground inside Austin's Turn 1", () => {
+    const track = readTrack("hill-country");
+    const corner = openCorner(track, 1);
+    const poles = layoutPoles(rowsToBarriers(track), track.pitLane);
+    const inside = poles.filter(({ base }) => corner.inside([base.x, base.z]));
+    expect(poles.length).toBeGreaterThan(50);
+    expect(inside).toEqual([]);
   });
 
   test("pit straight poles move off the pit side to the far side", () => {

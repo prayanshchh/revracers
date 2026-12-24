@@ -24,8 +24,8 @@ export function oasisParts(
 } {
   const site = oasisSite(track, line, venue);
   const parts = [
-    ...oasisSurfaceParts(site),
     ...oasisPitParts(site),
+    ...oasisSurfaceParts(site),
     ...oasisBarrierParts(site),
     ...oasisLightParts(site),
     ...oasisStandParts(site),

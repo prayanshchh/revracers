@@ -3,7 +3,8 @@ import math
 
 import numpy as np
 from PIL import Image, ImageDraw
-from scipy.ndimage import distance_transform_edt
+from scipy.ndimage import distance_transform_edt, maximum_filter1d
+from scipy.spatial import cKDTree
 
 from brands import font
 from palette import word_key
@@ -14,6 +15,10 @@ SUPERSAMPLE = 3
 WORD_PIXELS = 360
 WALL_CLEAR = 0.3
 STAR_INNER = 0.382
+SQUARE_SPAN = 40.0
+SQUARE_STEP = 0.1
+SQUARE_FROM = 1e-3
+SQUARE_NEAR = 31
 FACES = {
     "serif": ("playfair", 800),
     "sans": ("montserrat", 800),
@@ -30,15 +35,23 @@ def load(source):
     return json.loads(path.read_text())
 
 
+def beyond_road(lateral, half):
+    return np.abs(lateral)[None, :] - np.where(lateral[None, :] >= 0, half[:, :1], half[:, 1:])
+
+
 class Space:
-    def __init__(self, rows, lateral, half, walls, row_metres):
-        self.rows = rows
+    def __init__(self, lateral, half, walls, row_metres, points, normal):
+        self.rows = len(half)
         self.lateral = lateral
         self.half = half
         self.walls = walls
         self.row_metres = row_metres
+        self.points = points
+        self.normal = normal
         self.step = float(lateral[1] - lateral[0])
-        self.length = rows * row_metres
+        self.length = self.rows * row_metres
+        self.slanted = maximum_filter1d(np.abs(half[:, 0] - half[:, 1]), SQUARE_NEAR, mode="wrap") > SQUARE_FROM
+        self.squares = {}
 
     def row(self, s):
         return np.asarray(s, float) / self.row_metres
@@ -48,7 +61,26 @@ class Space:
 
     def edge(self, s, side):
         rows = np.clip(np.round(self.row(s)).astype(int) % self.rows, 0, self.rows - 1)
-        return self.half[rows] * side
+        return self.half[rows, 0 if side > 0 else 1] * side
+
+    def square(self, row, side):
+        if (row, side) not in self.squares:
+            column = 0 if side > 0 else 1
+            around = (row + np.arange(-int(SQUARE_SPAN / self.row_metres), int(SQUARE_SPAN / self.row_metres) + 1)) % self.rows
+            line = self.points[around] + self.normal[around] * side * self.half[around, column][:, None]
+            fine = np.linspace(0, len(line) - 1, len(line) * 8)
+            line = np.stack([np.interp(fine, np.arange(len(line)), axis) for axis in line.T], 1)
+            out = np.arange(0, SQUARE_SPAN, SQUARE_STEP)
+            ray = self.points[row] + self.normal[row] * side * (self.half[row, column] + out)[:, None]
+            away = np.maximum.accumulate(cKDTree(line).query(ray)[0])
+            self.squares[row, side] = away + out * 1e-6, out
+        return self.squares[row, side]
+
+    def beyond(self, s, side, metres):
+        row = int(round(float(self.row(s)))) % self.rows
+        if metres <= 0 or not self.slanted[row]:
+            return metres
+        return float(np.interp(metres, *self.square(row, side)))
 
     def wall(self, s, side):
         rows = np.clip(np.round(self.row(s)).astype(int) % self.rows, 0, self.rows - 1)
@@ -58,7 +90,7 @@ class Space:
 def lateral_of(space, s, side, value):
     if value == "wall":
         return space.wall(s, side)
-    return space.edge(s, side) + side * float(value)
+    return space.edge(s, side) + side * space.beyond(s, side, float(value))
 
 
 def anchor(space, design, s):
@@ -244,11 +276,10 @@ def shape(space, design, fonts):
     raise ValueError(f"unknown run-off design {kind}")
 
 
-def recolour(source, rows, lateral, half, walls, row_metres, shown):
+def recolour(source, space, shown):
     data = load(source)
     if data is None:
         return
-    space = Space(rows, lateral, half, walls, row_metres)
     for design in data["designs"]:
         if design["kind"] != "recolour":
             continue
@@ -347,16 +378,15 @@ def design_field(space, design, offroad, sealed_field):
     return field
 
 
-def clearing(source, rows, lateral, half, walls, row_metres, fonts, sealed):
+def clearing(source, space, fonts, sealed):
     data = load(source)
-    shape_ = (rows, len(lateral))
+    shape_ = (space.rows, len(space.lateral))
     clears = np.zeros(shape_, bool)
     grounds = np.zeros(shape_, bool)
     pavings = np.zeros(shape_, bool)
     if data is None:
         return clears, grounds, pavings
-    space = Space(rows, lateral, half, walls, row_metres)
-    road = np.abs(lateral)[None, :] <= half[:, None]
+    road = beyond_road(space.lateral, space.half) <= 0
     for design in data["designs"]:
         if design["kind"] in ("recolour", "stain") or design["colour"] not in GROUNDS:
             continue
@@ -367,9 +397,9 @@ def clearing(source, rows, lateral, half, walls, row_metres, fonts, sealed):
     return clears, grounds, pavings
 
 
-def paint(source, rows, lateral, half, walls, row_metres, sealed_field):
+def paint(source, space, sealed_field):
     data = load(source)
-    shape_ = (rows, len(lateral))
+    shape_ = (space.rows, len(space.lateral))
     fields = np.zeros((LAYERS,) + shape_, np.float32)
     index = np.zeros((LAYERS,) + shape_, np.int16)
     channels = {name: np.zeros(shape_, np.float32) for name in CHANNELS}
@@ -377,8 +407,7 @@ def paint(source, rows, lateral, half, walls, row_metres, sealed_field):
     if data is None:
         return fields, index, channels, hidden
     names = [entry["name"] for entry in data["palette"]]
-    space = Space(rows, lateral, half, walls, row_metres)
-    offroad = np.clip(0.5 + (np.abs(lateral)[None, :] - half[:, None]) / (2 * REACH), 0, 1).astype(np.float32)
+    offroad = np.clip(0.5 + beyond_road(space.lateral, space.half) / (2 * REACH), 0, 1).astype(np.float32)
     for design in data["designs"]:
         if design["kind"] in ("recolour", "word", "stain") or design["colour"] in GROUNDS:
             continue

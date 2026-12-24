@@ -318,6 +318,8 @@ function lineShape(line: StandLine, ground: Ground | null = null): Shape {
     lx: -(along[1] ?? 0),
     lz: along[0] ?? 0,
     half: 0,
+    left: 0,
+    right: 0,
     wallLeft: 0,
     wallRight: 0,
     line: 0,

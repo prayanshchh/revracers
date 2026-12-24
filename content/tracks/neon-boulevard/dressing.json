@@ -16,131 +16,131 @@
       "right": "northwind"
     },
     {
-      "from": 880,
+      "from": 881,
       "left": "boulevard tag",
       "right": "boulevard tag"
     },
     {
-      "from": 1080,
+      "from": 1081,
       "left": "voltara",
       "right": "voltara"
     },
     {
-      "from": 1450,
+      "from": 1452,
       "left": "maison",
       "right": "maison"
     },
     {
-      "from": 1680,
+      "from": 1663,
       "left": "torqua",
       "right": "torqua"
     },
     {
-      "from": 1900,
+      "from": 1886,
       "left": "cordave",
       "right": "cordave"
     },
     {
-      "from": 2200,
+      "from": 2188,
       "left": "kestrel",
       "right": "kestrel"
     },
     {
-      "from": 2450,
+      "from": 2460,
       "left": "marlowe",
       "right": "marlowe"
     },
     {
-      "from": 2750,
+      "from": 2764,
       "left": "torqua",
       "right": "torqua"
     },
     {
-      "from": 3200,
+      "from": 3205,
       "left": "aurenne",
       "right": "aurenne"
     },
     {
-      "from": 3750,
+      "from": 3763,
       "left": "kestrel",
       "right": "kestrel"
     },
     {
       "left": "cordave",
       "right": "cordave",
-      "from": 4130
+      "from": 4144
     },
     {
-      "from": 4300,
+      "from": 4314,
       "left": "maison",
       "right": "maison"
     },
     {
       "left": "northwind",
       "right": "northwind",
-      "from": 4740
+      "from": 4755
     },
     {
-      "from": 4950,
+      "from": 4966,
       "left": "aurenne",
       "right": "aurenne"
     },
     {
-      "from": 5300,
+      "from": 5311,
       "left": "marlowe",
       "right": "northwind"
     },
     {
-      "from": 5750,
+      "from": 5759,
       "left": "verdale",
       "right": "verdale"
     }
   ],
   "gantries": [
     {
-      "at": 955,
+      "at": 956,
       "board": "voltara",
       "kind": "truss",
       "margin": 7.5,
       "height": 4.2
     },
     {
-      "at": 1150,
+      "at": 1151,
       "board": "kestrel",
       "kind": "truss",
       "margin": 7.5,
       "height": 4.2
     },
     {
-      "at": 1750,
+      "at": 1735,
       "board": "torqua",
       "kind": "truss",
       "margin": 7.5,
       "height": 4.2
     },
     {
-      "at": 3420,
+      "at": 3432,
       "board": "revracers 26",
       "kind": "truss",
       "margin": 7.5,
       "height": 4.2
     },
     {
-      "at": 4000,
+      "at": 4013,
       "board": "cordave",
       "kind": "truss",
       "margin": 7.5,
       "height": 4.2
     },
     {
-      "at": 4800,
+      "at": 4816,
       "board": "boulevard prix",
       "kind": "truss",
       "margin": 7.5,
       "height": 4.2
     },
     {
-      "at": 5650,
+      "at": 5659,
       "board": "verdale",
       "kind": "truss",
       "margin": 7.5,
@@ -156,29 +156,29 @@
       "floors": 4
     },
     {
-      "from": 846,
-      "to": 930,
+      "from": 847,
+      "to": 931,
       "side": 1,
       "back": 3,
       "floors": 3
     },
     {
-      "from": 1290,
-      "to": 1452,
+      "from": 1292,
+      "to": 1454,
       "side": 1,
       "back": 3,
       "floors": 3
     },
     {
-      "from": 1200,
-      "to": 1300,
+      "from": 1202,
+      "to": 1302,
       "side": -1,
       "back": 4,
       "floors": 2
     },
     {
-      "from": 2604,
-      "to": 2700,
+      "from": 2615,
+      "to": 2713,
       "side": 1,
       "back": 3,
       "floors": 2
@@ -187,37 +187,37 @@
   "flags": [
     {
       "from": 500,
-      "to": 1555,
+      "to": 1557,
       "side": 1,
       "every": 30
     },
     {
       "from": 760,
-      "to": 1555,
+      "to": 1557,
       "side": -1,
       "every": 30
     },
     {
-      "from": 2050,
-      "to": 2380,
+      "from": 2035,
+      "to": 2390,
       "side": 1,
       "every": 30
     },
     {
-      "from": 2580,
-      "to": 3000,
+      "from": 2591,
+      "to": 3012,
       "side": 1,
       "every": 30
     },
     {
-      "from": 2700,
-      "to": 3600,
+      "from": 2713,
+      "to": 3612,
       "side": -1,
       "every": 36
     },
     {
-      "from": 4880,
-      "to": 5080,
+      "from": 4896,
+      "to": 5096,
       "side": -1,
       "every": 30
     }

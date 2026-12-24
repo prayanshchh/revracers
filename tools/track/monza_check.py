@@ -10,6 +10,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 import monza_check_lines
+from boulevard import eased
 from monza_check_base import box, lap, on_arc
 from monza_check_report import FAIL, INFO, PASS, SKIP, WARN, Report
 
@@ -84,6 +85,7 @@ PIT_SIDE_ROOM = 1.5
 GARAGE_ROUNDING = 0.01
 LONG_CORNER_SPAN = 50.0
 LONG_CORNER_BEND = 12.0
+PIT_WALL_THIN = 0.4
 PIT_WALL_CLEAR = 2.4
 PIT_GAP_ROWS = 40
 BAYS_LEAST = 25
@@ -729,6 +731,13 @@ def check_marks(report, lap_, table):
     section.add(INFO, "straights (Straight Mode candidates)", "; ".join(f"{a:.0f}-{b:.0f} ({lap(b - a, lap_.length):.0f} m)" for a, b in zones))
 
 
+def deck_depth(pit, s, length):
+    room = np.minimum(lap(s - pit["deckStart"], length), lap(pit["deckEnd"] - s, length))
+    on_deck = on_arc(s, pit["deckStart"], pit["deckEnd"], length)
+    grown = eased(np.where(on_deck, room, 0.0) / pit["deckRamp"])
+    return PIT_WALL_THIN + (pit["pitWallDeck"] - PIT_WALL_THIN) * grown
+
+
 def check_pit(report, lap_, frame):
     section = report.section("2h. Pit lane")
     track = lap_.track
@@ -796,12 +805,12 @@ def check_pit(report, lap_, frame):
     barrier = np.minimum(lap_.wall[pit["side"]][rows], pit["pitBarrier"])
     outer = barrier - sign * lateral - CAR_HALF_WIDTH
     walled = on_arc(s, pit["wallStart"], pit["wallEnd"], length)
-    inner = np.where(walled, sign * lateral - pit["pitWall"] - pit["pitWallDeck"] - CAR_HALF_WIDTH, np.inf)
+    inner = np.where(walled, sign * lateral - pit["pitWall"] - deck_depth(pit, s, length) - CAR_HALF_WIDTH, np.inf)
     section.add(
         PASS if min(outer.min(), inner.min()) >= PIT_SIDE_ROOM else FAIL,
         "car on the pit path clears the physics walls",
         f"least {outer.min():.2f} m to the outer wall (s {s[np.argmin(outer)]:.0f}, lane {sign * lateral[np.argmin(outer)]:.2f}, wall {barrier[np.argmin(outer)]:.2f}), least {inner.min():.2f} m to the pit wall (s {s[np.argmin(inner)]:.0f})",
-        f"entry to rejoin, car half width {CAR_HALF_WIDTH} m, needs {PIT_SIDE_ROOM} m; the physics wall is wallRight capped at pitBarrier and the pit wall with its {pit['pitWallDeck']} m deck",
+        f"entry to rejoin, car half width {CAR_HALF_WIDTH} m, needs {PIT_SIDE_ROOM} m; the physics wall is wallRight capped at pitBarrier and the pit wall with its solid deck, {pit['pitWallDeck']} m deep",
     )
     for end in ("wallStart", "wallEnd"):
         near = np.abs(lap(s - pit[end] + length / 2, length) - length / 2) <= lap_.step
@@ -814,7 +823,7 @@ def check_pit(report, lap_, frame):
         PASS if np.abs(lane - np.median(lane)).max() < 0.5 and pit["pitWall"] + PIT_WALL_CLEAR < np.median(lane) < pit["boxLateral"] else WARN,
         "lane lateral along the garages",
         f"{lane.min():.2f}-{lane.max():.2f} m (fastLane {pit['fastLane']})",
-        "the AI drives 1.2 m nearer the track than this line along the garages",
+        "the AI drives on fastLane along the garages",
     )
     chord = points[1:] - points[:-1]
     heading = np.arctan2(chord[:, 1], chord[:, 0])

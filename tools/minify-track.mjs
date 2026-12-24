@@ -13,6 +13,7 @@ const sideParts = [
   "style",
   "kerb start",
   "kerb width",
+  "kerb inside",
 ];
 const parts = {
   startWidth: ["Side", "start width"],

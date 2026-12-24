@@ -1,7 +1,7 @@
-import { Kit, lane as detail } from "./oasis-pit-kit.ts";
+import { lane as detail } from "./oasis-pit-kit.ts";
 import { finish, plan } from "./oasis-pit-plan.ts";
-import { graphicFace } from "./oasis-pit-signs.ts";
-import type { OasisSite } from "./oasis-site.ts";
+import type { PitGround } from "./oasis-pit-road.ts";
+import { spanRows } from "./street-layout.ts";
 import { axesOf, firstTeamBay, type PitSide, teamOfBay } from "./street-pit.ts";
 import {
   box,
@@ -11,11 +11,13 @@ import {
   sided,
   type Station,
   stationAt,
+  up,
   wrap,
 } from "./training-layout.ts";
 
 const marks = plan.boxes;
 const lift = 0.03;
+const stripLift = 0.027;
 const { carpet } = detail;
 
 interface Lane {
@@ -78,24 +80,20 @@ export function pitBoxes(
   return lane.out.part("pit boxes", "track oasis pit paint");
 }
 
-export function pitCarpet(site: OasisSite, sign: number, mesh: Builder) {
-  const pit = site.track.pitLane;
-  const start = pit.wallStart + carpet.afterEntry;
-  const run = wrap(pit.wallEnd - carpet.beforeExit - start, site.length);
-  const kit = new Kit(site.list, site.length, sign);
-  const inner = pit.fastLane + carpet.inset;
-  const outer = inner + carpet.width;
-  for (let d = 0; d < run; d += carpet.panel) {
-    const a = start + d;
-    const b = Math.min(start + run, a + carpet.panel);
-    const point = (s: number, l: number) => kit.point([s, l, 0.025]);
-    graphicFace(
-      mesh,
-      sign > 0
-        ? [point(b, outer), point(a, outer), point(a, inner), point(b, inner)]
-        : [point(b, inner), point(a, inner), point(a, outer), point(b, outer)],
-      Math.floor(d / carpet.panel) % 2 === 0 ? "laneBlue" : "laneGreen",
-      (b - a) / carpet.panel,
-    );
+export function pitStrip({ site, sign, lane }: PitGround): Part {
+  const mesh = new Builder(1);
+  const { afterEntry, end, seam, block, width } = carpet;
+  const from = site.track.pitLane.wallStart + afterEntry;
+  const first = from + wrap(seam - from, site.length);
+  const run = wrap(end - from, site.length);
+  const rows = spanRows(site.list, site.length, from, run, 1);
+  for (const station of rows) {
+    const inner = lane(station.s)?.[1] ?? 0;
+    for (const v of sign > 0 ? [0, 1] : [1, 0])
+      mesh.vertex(place(station, sign * (inner + v * width), stripLift), up, [
+        [(first - station.s) / (2 * block), v],
+      ]);
   }
+  mesh.grid(rows.length, 2, 0);
+  return mesh.part("pit strip", "track oasis band paint");
 }

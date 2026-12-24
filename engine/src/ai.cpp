@@ -12,6 +12,7 @@
 
 #include "sim.h"
 #include "ai.h"
+#include "entry-road.h"
 #include "race-control.h"
 #include "stewards.h"
 #include "game.h"
@@ -36,6 +37,7 @@ const double openingManage = 0.93;
 const double openingPush = 0.98;
 const double openingDefend = 0.6;
 const double wetTrack = 0.05;
+const double besideLine = 9.0;
 const double overdrive = 0.025;
 const double defendGap = 0.6;
 const double defendEdge = 0.5;
@@ -46,6 +48,15 @@ const double hotBackOff = 0.12;
 const double boostPush = 0.7;
 const double squeezeRoom = 0.3;
 const double squeezeLift = 0.985;
+const double squeezeCrawl = 6.0;
+const double besideAhead = 3.0;
+const double bendAhead = 1.0;
+const double bendHold = 0.5;
+const double bendRadius = 60.0;
+const double straightRadius = 90.0;
+const double bendLeast = 0.001;
+const int bendWindow = 8;
+const int bendSmoothing = 4;
 const double offLineCost = 0.9;
 const double laneChangeCost = 1.0;
 const double keepLaneMargin = 6.0;
@@ -93,7 +104,16 @@ const double passBase = 16.0;
 const double passGain = 10.0;
 const double passDecel = 9.0;
 const double passFloor = 6.0;
+const double passTight = 0.35;
+const double passCluster = 14.0;
 const int passSteps = 6;
+const double haltHold = 0.5;
+const double wedgeHold = 2.5;
+const double wedgeWait = 10.0;
+const double tailStart = 0.8;
+const double tailStop = 0.3;
+const double tailBraking = 0.3;
+const double tailSide = 0.3;
 const double mirrorReach = 0.4;
 const double racerClearance = 0.5;
 const double levelRoom = 0.6;
@@ -158,8 +178,18 @@ const double outLapHoldFrom = 0.7;
 const double outLapGapDistance = 320.0;
 const double outLapHoldSpeed = 0.68;
 const double pitPendingDistance = 160.0;
+const double pitLateCall = 20.0;
+const double pitLateOffset = 1.5;
+const double pitLateShift = 1.0;
 const double pitRampBefore = 60.0;
 const double pitRampAfter = 25.0;
+const double pitLaneAfter = 2.0;
+const double gateAfter = 12.0;
+const double limiterLead = 40.0;
+const double roadLimiterLead = 12.0;
+const double gateClear = 1.0;
+const double wetRoadCare = 0.5;
+const double wetQueueGap = 3.0;
 const double approachCheck = 60.0;
 const double approachSlope = 0.32;
 const double laneJoin = 40.0;
@@ -178,6 +208,7 @@ const double releaseStraight = 8.6;
 const double releaseRun = 26.0;
 const double tightRelease = 13.0;
 const double stopDecel = 7.0;
+const double pitBraking = 26.0;
 const double overlapRear = 0.3;
 const double overlapBackOff = 0.94;
 const double mergeFloor = 0.7;
@@ -185,11 +216,13 @@ const double pitClearance = 0.15;
 const double pitEntryGrace = 15.0;
 const double longMouth = 80.0;
 const double mouthClear = 1.0;
-const double fastLaneOffset = 1.2;
 const double fastLaneRamp = 40.0;
+const double pitWallThin = 0.4;
+const double approachClear = 0.2;
 const int pitMergeSamples = 40;
 const double pitMergeLook = 60.0;
 const double pitMergeChord = 6.0;
+const double boxChord = 2.0;
 const int garageBays = 25;
 const double openingLapTime = 45.0;
 const double lineBlendTime = 4.0;
@@ -200,6 +233,13 @@ const double crawlRivalSpeed = 1.5;
 const double reverseClear = 9.0;
 const double rejoinLook = 70.0;
 const double rejoinWait = 2.5;
+const double wrongWayFrom = 1.2;
+const double turnedEnough = 0.5;
+const double soakedSpin = 6.0;
+const double soakedCircle = 8.0;
+const double soakedSlow = 8.0;
+const double soakedRough = 3.0;
+const double crawlPatience = 3.0;
 const double slideCatchFrom = 0.15;
 const double slideCatchSpan = 0.15;
 const double slideCatchGain = 1.2;
@@ -211,6 +251,10 @@ const double turnWarning = 90.0;
 const double contestMargin = 10.0;
 const double tailGap = 6.0;
 const double pitGripFloor = 0.3;
+const double soundGrip = 0.8;
+const double pullSlow = 4.0;
+const double pullFast = 10.0;
+const double boxCareFull = 0.5;
 const double pitSkew = 1.0;
 const double pitStuckSpeed = 2.0;
 const double pitStuckTime = 1.2;
@@ -230,6 +274,8 @@ const double laneBand = 1.5;
 struct PitLayout
 {
     double entry, wallStart, wallEnd, exit, pitWall, shift, ramp, fastLane, speedLimit, boxLateral, garageStart, spacing, firstBay, side = 1.0;
+    double deck = pitWallThin, deckStart = 0.0, deckEnd = 0.0, deckRamp = 1.0, shiftEnd = 0.0;
+    double limitStart = 0.0, rampBefore = pitRampBefore, rampAfter = pitRampAfter, laneAfter = pitLaneAfter;
 };
 
 struct LaneSet
@@ -257,6 +303,7 @@ struct TrackModel
     std::vector<double> leftLimit;
     std::vector<double> rightLimit;
     std::vector<double> kappa;
+    std::vector<double> bend;
     std::vector<double> centreKappa;
     std::vector<double> pitLateral;
     std::vector<double> gain;
@@ -341,6 +388,8 @@ struct Driver
     double wet = 1.0;
     double wetLine = 1.0;
     double wetOff = 1.0;
+    bool rain = false;
+    double turnStretch = 1.0;
     double aero = 1.0;
     double leak = 0.0;
     double gripClock = 0;
@@ -365,6 +414,10 @@ struct Driver
     double wakeClock = 0.0;
     double wakePlanned = 1.0;
     double wakeRatio[wakeSamples] = {};
+    int waits = -1;
+    unsigned long long beside = 0;
+    double haltClock = 0;
+    double wedgeClock = 0;
 };
 
 enum HumanPhase
@@ -481,6 +534,9 @@ double laneLateralAt(double s, double d)
 
 tTrkLocPos locate(double s, double l)
 {
+    tTrkLocPos onRoad;
+    if (sdEntryRoadPlace(wrap(s), l, &onRoad))
+        return onRoad;
     int index = sampleIndex(s);
     tTrackSeg *seg = model.segments[index];
     double d = wrap(s);
@@ -543,7 +599,12 @@ double cornerSpeed(double k, double boost, double aero = 1.0)
     double size = std::max(fabs(k), 1e-6);
     double v = topSpeed;
     for (int i = 0; i < 30; i++)
-        v = std::min(topSpeed, sqrt(cornerGrip(v, boost, aero) / size));
+    {
+        double next = std::min(topSpeed, sqrt(cornerGrip(v, boost, aero) / size));
+        if (next == v)
+            break;
+        v = next;
+    }
     return v;
 }
 
@@ -617,6 +678,21 @@ void buildLaneSet(const std::vector<double> &raw, const std::vector<double> &gai
     }
 }
 
+void markBends()
+{
+    int n = model.count;
+    model.bend.assign(n, 0.0);
+    for (int i = 0; i < n; i++)
+    {
+        double tightest = 0.0;
+        for (int k = -bendWindow; k <= bendWindow; k++)
+            tightest = std::max(tightest, fabs(model.kappa[((i + k) % n + n) % n]));
+        double share = (tightest - 1.0 / straightRadius) / (1.0 / bendRadius - 1.0 / straightRadius);
+        model.bend[i] = std::max(0.0, std::min(1.0, share));
+    }
+    smooth(model.bend, bendSmoothing);
+}
+
 void applyBlend(double w)
 {
     model.blend = w;
@@ -630,6 +706,7 @@ void applyBlend(double w)
         model.line[i] = a.line[i] + (b.line[i] - a.line[i]) * w;
         model.kappa[i] = a.kappa[i] + (b.kappa[i] - a.kappa[i]) * w;
     }
+    markBends();
     for (int j = 0; j < laneCount; j++)
     {
         model.laneLateral[j].resize(model.count);
@@ -693,7 +770,7 @@ Projected project(tTrackSeg **hint, double wx, double wy)
     RtTrackGlobal2Local(*hint, (tdble)wx, (tdble)wy, &pos, TR_LPOS_MAIN);
     *hint = pos.seg;
     double along = pos.seg->type == TR_STR ? pos.toStart : pos.toStart * pos.seg->radius;
-    return {pos.seg->lgfromstart + along, pos.toMiddle};
+    return {pos.seg->lgfromstart + along + sdEntryRoadStretch(pos), pos.toMiddle};
 }
 
 tTrackSeg *nearestSegment(double wx, double wy)
@@ -778,11 +855,11 @@ double pitShift(double s)
 {
     const PitLayout &p = model.pit;
     double fromStart = wrap(s - p.wallStart);
-    double span = wrap(p.wallEnd - p.wallStart);
+    double span = wrap(p.shiftEnd - p.wallStart);
     if (fromStart <= span)
         return p.shift;
     double before = wrap(p.wallStart - s);
-    double after = wrap(s - p.wallEnd);
+    double after = wrap(s - p.shiftEnd);
     double t = std::max({1.0 - before / p.ramp, 1.0 - after / p.ramp, 0.0});
     return p.shift * t * t * (3.0 - 2.0 * t);
 }
@@ -802,6 +879,15 @@ double ease(double t)
 {
     double c = std::max(0.0, std::min(1.0, t));
     return c * c * (3.0 - 2.0 * c);
+}
+
+double pitSolid(double s)
+{
+    const PitLayout &p = model.pit;
+    if (!onArc(s, p.deckStart, p.deckEnd))
+        return p.pitWall + pitWallThin;
+    double inside = std::min(wrap(s - p.deckStart), wrap(p.deckEnd - s));
+    return p.pitWall + pitWallThin + (p.deck - pitWallThin) * ease(inside / p.deckRamp);
 }
 
 double garageDistance(int halfBay)
@@ -826,6 +912,52 @@ double boxLateralAt(double box)
     return model.pit.side * model.pit.boxLateral - pitShift(box);
 }
 
+double pitGripOf(double water, double tyres, bool rain)
+{
+    return rain ? std::max(pitGripFloor, std::min(1.0, water) * std::min(1.0, tyres / soundGrip)) : 1.0;
+}
+
+double pitWater(double at)
+{
+    return sdWeatherWaterAt(at, model.ready ? sampled(model.line, at) + besideLine : 0.0);
+}
+
+double wheelGrip(int index)
+{
+    double water = std::max(pitGripFloor, sdTyresWetShare(index));
+    return pitGripOf(water, sdTyresWeakestAxle(index) * sdCarDamageGrip(index) / std::min(1.0, water), pitWater(ReInfo->s->cars[index]->_distFromStartLine) > 0.0);
+}
+
+double pitGrip(const Driver &driver)
+{
+    return pitGripOf(driver.wetOff, driver.grip / driver.wet, driver.rain);
+}
+
+void readGrip(int index, Driver &driver, tCarElt *car)
+{
+    double at = car->_distFromStartLine;
+    double line = sampled(model.line, at);
+    driver.grip = sdTyresWeakestAxle(index) * sdCarDamageGrip(index);
+    driver.aero = std::max(0.2, std::min(1.0, sdCarAeroShare(index)));
+    driver.leak = sdTyresWorstLeak(index);
+    driver.wet = std::max(0.3, std::min(1.0, sdTyresWetShare(index)));
+    driver.wetLine = std::max(0.3, std::min(1.0, sdTyresWetShareAt(index, sdWeatherWaterAt(at, line))));
+    double water = pitWater(at);
+    driver.wetOff = std::max(0.3, std::min(1.0, sdTyresWetShareAt(index, water)));
+    driver.rain = water > 0.0;
+    driver.water = sdWeatherWaterAt(at, line);
+}
+
+double stretchOf(double grip)
+{
+    return 1.0 / sqrt(grip);
+}
+
+double releaseLength(const Driver &driver)
+{
+    return driver.tightExit ? tightRelease * driver.turnStretch : releaseStraight + releaseRun * driver.turnStretch;
+}
+
 double boxingPath(const Driver &driver, double at)
 {
     double box = stopBox(driver);
@@ -840,7 +972,7 @@ double releasePath(const Driver &driver, double at)
 {
     double box = stopBox(driver);
     double run = delta(box, at);
-    double blend = run < 0 ? 0.0 : driver.tightExit ? ease(run / tightRelease) : ease((run - releaseStraight) / releaseRun);
+    double blend = run < 0 ? 0.0 : driver.tightExit ? ease(run / (tightRelease * driver.turnStretch)) : ease((run - releaseStraight) / (releaseRun * driver.turnStretch));
     double laneAt = sampled(model.pitLateral, at);
     return boxLateralAt(box) + (laneAt - boxLateralAt(box)) * blend;
 }
@@ -848,13 +980,30 @@ double releasePath(const Driver &driver, double at)
 double approachPath(double at)
 {
     const PitLayout &p = model.pit;
-    if (onArc(at, p.entry + pitRampAfter, p.wallEnd))
+    if (onArc(at, p.entry + p.rampAfter, p.wallEnd))
         return sampled(model.pitLateral, at);
-    if (!onArc(at, p.entry - pitRampBefore, p.entry + pitRampAfter))
+    if (!onArc(at, p.entry - p.rampBefore, p.entry + p.rampAfter))
         return sampled(model.line, at);
-    double t = ease(1.0 - wrap(p.entry + pitRampAfter - at) / (pitRampAfter + pitRampBefore));
-    double laneAt = sampled(model.pitLateral, std::max(wrap(at), p.entry + 2.0));
+    double t = ease(1.0 - wrap(p.entry + p.rampAfter - at) / (p.rampAfter + p.rampBefore));
+    double laneAt = sampled(model.pitLateral, std::max(wrap(at), p.entry + p.laneAfter));
     return sampled(model.line, at) + (laneAt - sampled(model.line, at)) * t;
+}
+
+double toLimiter(double from, double further = 0.0)
+{
+    const PitLayout &p = model.pit;
+    if (!sdEntryRoadSpans(p.entry))
+        return wrap(p.limitStart - limiterLead - from - further);
+    from += further;
+    double ahead = wrap(p.limitStart - from);
+    if (ahead > model.length / 2)
+        return 0.0;
+    return ahead - sdEntryRoadExtra(from, ahead) - roadLimiterLead;
+}
+
+double realRun(double from, double ahead)
+{
+    return ahead - sdEntryRoadExtra(from, ahead);
 }
 
 double clampLateral(double s, double l)
@@ -1036,6 +1185,11 @@ double relativeYaw(tCarElt *car)
 
 double trackBeyond(tCarElt *car);
 
+double limiterCap(double limit, double grip, double run)
+{
+    return sqrt(limit * limit + 2.0 * pitBraking * grip * std::max(0.0, run));
+}
+
 double pitSpeedCap(const Driver &driver, double s)
 {
     if (driver.pit == PIT_NONE)
@@ -1045,7 +1199,7 @@ double pitSpeedCap(const Driver &driver, double s)
     if (driver.pit == PIT_STOPPED)
         return 0;
     if (driver.pit == PIT_APPROACH)
-        return sqrt(limit * limit + 2.0 * 26.0 * std::max(0.0, wrap(p.wallStart - 40.0 - s)));
+        return limiterCap(limit, 1.0, toLimiter(s));
     if (driver.pit == PIT_EXIT && !onArc(s, p.entry, p.wallEnd))
         return 60.0;
     return limit;
@@ -1129,8 +1283,8 @@ void updateForecasts(tSituation *s)
         double d = lateral - lineHere;
         double angle = relativeYaw(car);
         bool lost = trackBeyond(car) > 1.5 && driver.pit == PIT_NONE;
-        bool ai = !human(i) && !lost && fabs(angle) < 1.0;
-        bool still = human(i) && v < stillSpeed && car->_accel_x < stillAccel;
+        bool ai = !human(i) && !strickenCar(i) && !lost && fabs(angle) < 1.0;
+        bool still = (human(i) || strickenCar(i)) && v < stillSpeed && car->_accel_x < stillAccel;
         double vl = v * sin(angle);
         double decelNow = std::min(0.0, (double)car->_accel_x);
         double startSpeed = v;
@@ -1153,7 +1307,7 @@ void updateForecasts(tSituation *s)
             if (still)
                 next = std::max(0.0, startSpeed + decelNow * t);
             v = std::max(0.0, next);
-            f.s[k] = f.s[k - 1] + v * planStep;
+            f.s[k] = f.s[k - 1] + v * planStep * sdEntryRoadScale(f.s[k - 1], f.l[k - 1]);
             if (ai && driver.pit != PIT_NONE)
             {
                 if (driver.pit == PIT_APPROACH)
@@ -1229,6 +1383,9 @@ double trackBeyond(tCarElt *car)
 
 double alongScale(double s, double l)
 {
+    double road = sdEntryRoadScale(s, l);
+    if (road != 1.0)
+        return 1.0 / road;
     return std::max(0.45, 1.0 - sampled(model.centreKappa, s) * l);
 }
 
@@ -1495,80 +1652,160 @@ void updateStricken(tSituation *s)
     {
         tCarElt *car = s->cars[i];
         double speed = hypot(car->_speed_x, car->_speed_y);
-        bool watched = human(i) && activeCar(s, i) && speed < strickenSpeed && !sdRaceControlRacingHeld() && !sdAiInPitLaneAt(car->_distFromStartLine, car->_trkPos.toMiddle);
-        bool halted = speed < crawlSpeed && sdRaceControlSinceSignal(s) > strickenGrace;
-        if (watched && (halted || sdStewardsTrouble(i) > 0))
+        bool racing = human(i) ? !sdRaceControlRacingHeld() : drivers[i].pit == PIT_NONE && !ghostCar(i) && (!sdRaceControlRacingHeld() || sdRaceControlNeutralised());
+        bool watched = racing && activeCar(s, i) && speed < strickenSpeed && !sdAiInPitLaneAt(car);
+        bool halted = human(i) ? speed < crawlSpeed && sdRaceControlSinceSignal(s) > strickenGrace : drivers[i].haltClock > haltHold;
+        if (watched && (halted || (human(i) && sdStewardsTrouble(i) > 0)))
             strickenUntil[i] = s->currentTime + strickenHold;
         stricken[i] = watched && s->currentTime < strickenUntil[i];
     }
 }
 
-bool planPass(int index, int h, Driver &driver, tCarElt *car, tSituation *s, double wanted, double *goal, double *cap)
+struct Wreck
+{
+    int index;
+    double gap;
+    double reach;
+    double low;
+    double high;
+    double moving;
+    double right;
+    double left;
+};
+
+struct Corridor
+{
+    double low;
+    double high;
+    bool carBelow;
+    bool carAbove;
+};
+
+bool wreckAhead(int index, int h, tCarElt *car, tSituation *s, Wreck &wreck)
 {
     const Forecast &me = forecasts[index];
     const Forecast &f = forecasts[h];
-    double pos = car->_distFromStartLine;
     double v = std::max(0.0, (double)car->_speed_x);
-    double gap = delta(pos, f.s[0]);
-    double reach = me.halfLong[0] + f.halfLong[0];
-    if (gap < -reach || gap > std::max(passLookMin, v * passLook))
+    wreck = {h, delta(car->_distFromStartLine, f.s[0]), me.halfLong[0] + f.halfLong[0], 1e9, -1e9, std::max(0.0, -(double)s->cars[h]->_speed_x), -1e9, 1e9};
+    if (wreck.gap < -wreck.reach || wreck.gap > std::max(passLookMin, v * passLook))
         return false;
-    double lo = 1e9, hi = -1e9;
     for (int k = 0; k <= passSteps; k++)
     {
-        lo = std::min(lo, f.l[k] - f.halfLat[k]);
-        hi = std::max(hi, f.l[k] + f.halfLat[k]);
+        wreck.low = std::min(wreck.low, f.l[k] - f.halfLat[k]);
+        wreck.high = std::max(wreck.high, f.l[k] + f.halfLat[k]);
     }
-    double span = f.halfLong[0] + 4.0;
-    double high = 1e9, low = -1e9;
     for (int j = -1; j <= 1; j++)
     {
-        high = std::min(high, sampled(model.leftBound, f.s[0] + j * span));
-        low = std::max(low, sampled(model.rightBound, f.s[0] + j * span));
+        double at = f.s[0] + j * (f.halfLong[0] + 4.0);
+        wreck.left = std::min(wreck.left, sampled(model.leftBound, at));
+        wreck.right = std::max(wreck.right, sampled(model.rightBound, at));
     }
     double half = car->_dimension_y * 0.5;
-    if (lo > high + half || hi < low - half)
-        return false;
-    double need = half + passClearance + passMoving * std::max(0.0, -(double)s->cars[h]->_speed_x);
-    double left = hi + need, right = lo - need;
-    bool canLeft = left <= high, canRight = right >= low;
-    if (!canLeft && !canRight)
-        return false;
-    int side = driver.passSide;
-    if (side == 0 || (side > 0 && !canLeft) || (side < 0 && !canRight))
+    return wreck.low <= wreck.left + half && wreck.high >= wreck.right - half;
+}
+
+void gatherWrecks(int index, tCarElt *car, tSituation *s, std::vector<Wreck> &wrecks)
+{
+    wrecks.clear();
+    Wreck wreck;
+    for (int h = 0; h < (int)stricken.size(); h++)
+        if (h != index && stricken[h] && wreckAhead(index, h, car, s, wreck))
+            wrecks.push_back(wreck);
+    std::sort(wrecks.begin(), wrecks.end(), [](const Wreck &a, const Wreck &b) { return a.gap < b.gap; });
+    size_t count = 1;
+    while (count < wrecks.size() && wrecks[count].gap - wrecks[count - 1].gap < passCluster)
+        count++;
+    wrecks.resize(std::min(count, wrecks.size()));
+}
+
+void findCorridors(const std::vector<Wreck> &wrecks, double half, double clearance, std::vector<Corridor> &corridors)
+{
+    corridors.assign(1, {-1e9, 1e9, false, false});
+    for (const Wreck &wreck : wrecks)
+        corridors[0] = {std::max(corridors[0].low, wreck.right), std::min(corridors[0].high, wreck.left), false, false};
+    for (const Wreck &wreck : wrecks)
     {
-        double shiftLeft = std::max(0.0, left - wanted);
-        double shiftRight = std::max(0.0, wanted - right);
-        side = canLeft && (!canRight || shiftLeft <= shiftRight) ? 1 : -1;
+        double need = half + clearance + passMoving * wreck.moving;
+        std::vector<Corridor> split;
+        for (const Corridor &c : corridors)
+        {
+            if (wreck.low - need >= c.low)
+                split.push_back({c.low, std::min(c.high, wreck.low - need), c.carBelow, c.carAbove || wreck.low - need < c.high});
+            if (wreck.high + need <= c.high)
+                split.push_back({std::max(c.low, wreck.high + need), c.high, c.carBelow || wreck.high + need > c.low, c.carAbove});
+        }
+        corridors = split;
     }
-    driver.passSide = side;
-    double spare = side > 0 ? high - left : right - low;
-    double edge = side > 0 ? left + std::min(spare, passSpare) : right - std::min(spare, passSpare);
-    *goal = side > 0 ? std::min(high, std::max(wanted, edge)) : std::max(low, std::min(wanted, edge));
-    double clear = (side > 0 ? *goal - hi : lo - *goal) - half;
-    double run = std::max(0.0, gap - reach - 2.0);
-    double mine = car->_trkPos.toMiddle;
-    double shift = side > 0 ? hi + half + passMargin - mine : mine - (lo - half - passMargin);
+}
+
+double corridorShift(const Corridor &c, double from)
+{
+    return std::max(0.0, std::max(c.low - from, from - c.high));
+}
+
+const Corridor *chooseCorridor(const std::vector<Corridor> &corridors, const Driver &driver, const Wreck &nearest, double wanted)
+{
+    const Corridor *best = nullptr;
+    double least = 1e18;
+    double middle = 0.5 * (nearest.low + nearest.high);
+    for (const Corridor &c : corridors)
+    {
+        int side = 0.5 * (c.low + c.high) > middle ? 1 : -1;
+        double cost = corridorShift(c, wanted) + (driver.passSide != 0 && side != driver.passSide ? passLookMin : 0.0);
+        if (cost < least || (cost == least && side > 0))
+        {
+            least = cost;
+            best = &c;
+        }
+    }
+    return best;
+}
+
+double passSpeed(const Wreck &wreck, double goal, double mine, double half, double clearance)
+{
+    bool left = goal > 0.5 * (wreck.low + wreck.high);
+    double clear = (left ? goal - wreck.high : wreck.low - goal) - half;
+    double run = std::max(0.0, wreck.gap - wreck.reach - 2.0);
+    double shift = left ? wreck.high + half + passMargin - mine : mine - (wreck.low - half - passMargin);
     double steer = shift > 0.0 ? passFloor + run * passRate / shift : 1e9;
-    double speed = passBase + passGain * std::max(0.0, clear - passClearance);
-    *cap = std::min(steer, sqrt(speed * speed + 2.0 * passDecel * run));
+    double speed = clearance < passClearance ? passFloor : passBase + passGain * std::max(0.0, clear - passClearance);
+    return std::min(steer, sqrt(speed * speed + 2.0 * passDecel * run));
+}
+
+bool planPass(const std::vector<Wreck> &wrecks, Driver &driver, tCarElt *car, double wanted, double *goal, double *cap)
+{
+    static std::vector<Corridor> corridors;
+    double half = car->_dimension_y * 0.5;
+    double clearance = passClearance;
+    findCorridors(wrecks, half, clearance, corridors);
+    if (corridors.empty())
+    {
+        clearance = passTight;
+        findCorridors(wrecks, half, clearance, corridors);
+    }
+    const Corridor *c = chooseCorridor(corridors, driver, wrecks[0], wanted);
+    if (!c)
+        return false;
+    driver.passSide = 0.5 * (c->low + c->high) > 0.5 * (wrecks[0].low + wrecks[0].high) ? 1 : -1;
+    double spare = std::min(passSpare, (c->high - c->low) * (c->carBelow && c->carAbove ? 0.5 : 1.0));
+    *goal = std::max(c->low + (c->carBelow ? spare : 0.0), std::min(c->high - (c->carAbove ? spare : 0.0), wanted));
+    for (const Wreck &wreck : wrecks)
+        *cap = std::min(*cap, passSpeed(wreck, *goal, car->_trkPos.toMiddle, half, clearance));
     return true;
 }
 
 double passStricken(int index, Driver &driver, tCarElt *car, tSituation *s, double wanted, double dt, double *cap)
 {
+    static std::vector<Wreck> wrecks;
     double goal = wanted;
     driver.passing = -1;
-    int victim = -1;
-    for (int h = 0; h < (int)stricken.size() && victim < 0; h++)
-        if (h != index && stricken[h] && planPass(index, h, driver, car, s, wanted, &goal, cap))
-            victim = h;
-    if (victim >= 0)
+    gatherWrecks(index, car, s, wrecks);
+    if (!wrecks.empty() && planPass(wrecks, driver, car, wanted, &goal, cap))
     {
         if (!driver.passOn)
             driver.passLateral = car->_trkPos.toMiddle;
         driver.passOn = true;
-        driver.passing = victim;
+        driver.passing = wrecks[0].index;
     }
     else
         driver.passSide = 0;
@@ -1582,9 +1819,34 @@ double passStricken(int index, Driver &driver, tCarElt *car, tSituation *s, doub
     return driver.passLateral;
 }
 
+bool passingBy(int index, int i)
+{
+    return drivers[index].passing >= 0 && strickenCar(i);
+}
+
+bool besideMe(int index, int i, tCarElt *car, tCarElt *other, double gap, double bodies)
+{
+    double pos = car->_distFromStartLine;
+    double bend = sampled(model.bend, pos);
+    unsigned long long bit = 1ull << i;
+    unsigned long long &beside = drivers[index].beside;
+    bool bends = bend > bendLeast;
+    double hold = bends && beside & bit ? bendHold : 0.0;
+    bool near = fabs(gap) <= (bodies + besideAhead + hold) / alongScale(pos, car->_trkPos.toMiddle);
+    if (near && bends)
+    {
+        double dx = other->_pos_X - car->_pos_X;
+        double dy = other->_pos_Y - car->_pos_Y;
+        double along = fabs(dx * cos(car->_yaw) + dy * sin(car->_yaw));
+        near = along <= bodies + besideAhead + (bendAhead - besideAhead) * bend + hold;
+    }
+    beside = near ? beside | bit : beside & ~bit;
+    return near;
+}
+
 double lateralSafety(int index, tCarElt *car, tSituation *s, double wanted, double *speedFactor, bool *held)
 {
-    int skip = drivers[index].passing;
+    bool passing = drivers[index].passing >= 0;
     double pos = car->_distFromStartLine;
     double mine = car->_trkPos.toMiddle;
     double low = sampled(model.rightBound, pos);
@@ -1596,7 +1858,7 @@ double lateralSafety(int index, tCarElt *car, tSituation *s, double wanted, doub
     bool beside = false;
     for (int i = 0; i < s->_ncars; i++)
     {
-        if (i == index || i == skip || !activeCar(s, i) || ghostCar(i))
+        if (i == index || passingBy(index, i) || !activeCar(s, i) || ghostCar(i))
             continue;
         if (drivers[i].pit != PIT_NONE && drivers[i].pit != PIT_APPROACH && drivers[i].pit != PIT_EXIT)
             continue;
@@ -1605,8 +1867,8 @@ double lateralSafety(int index, tCarElt *car, tSituation *s, double wanted, doub
         double gap = delta(pos, other->_distFromStartLine);
         if (attackerBehind(s, index, i, gap))
             continue;
-        double reach = (me.halfLong[0] + f.halfLong[0] + (skip >= 0 ? 0.0 : 3.0)) / alongScale(pos, mine);
-        if (fabs(gap) > reach)
+        double bodies = me.halfLong[0] + f.halfLong[0];
+        if (passing ? fabs(gap) > bodies / alongScale(pos, mine) : !besideMe(index, i, car, other, gap, bodies))
             continue;
         bool racer = racingHuman(s, index, i);
         double side = me.halfLat[0] + f.halfLat[0] + hardClearance + (racer ? 0.0 : slowMargin(me.v[0]));
@@ -1628,6 +1890,8 @@ double lateralSafety(int index, tCarElt *car, tSituation *s, double wanted, doub
     else if (lift || (crowded && high - low < squeezeRoom))
         *speedFactor = std::min(*speedFactor, squeezeLift);
     double chosen = low > high ? (low + high) * 0.5 : std::max(low, std::min(high, wanted));
+    if (me.v[0] < squeezeCrawl && clampLateral(pos, mine) != mine)
+        chosen = clampLateral(pos, chosen);
     *held = beside && chosen != wanted;
     return chosen;
 }
@@ -1652,6 +1916,11 @@ bool holdsInside(int index, tCarElt *car, tSituation *s)
     return false;
 }
 
+bool behindPitWall(tCarElt *car)
+{
+    return model.pit.side * (car->_trkPos.toMiddle + pitShift(car->_distFromStartLine)) > model.pit.pitWall;
+}
+
 bool inBoxRow(tCarElt *car)
 {
     const PitLayout &p = model.pit;
@@ -1663,7 +1932,7 @@ bool crewOutFor(int i, tSituation *s)
 {
     tCarElt *car = s->cars[i];
     if (human(i))
-        return sdAiInPitLaneAt(car->_distFromStartLine, car->_trkPos.toMiddle);
+        return sdAiInPitLaneAt(car);
     return drivers[i].pit >= PIT_LANE && drivers[i].pit <= PIT_RELEASE && !drivers[i].driveThrough;
 }
 
@@ -1689,12 +1958,12 @@ bool sameBox(int a, int b)
     return fabs(delta(stopBox(drivers[a]), stopBox(drivers[b]))) < 1.0;
 }
 
-bool merged(tCarElt *car, double box)
+bool merged(tCarElt *car, double box, double stretch)
 {
     double at = car->_distFromStartLine;
     double row = boxLateralAt(box);
     double out = fabs(car->_trkPos.toMiddle - row);
-    return out > fabs(row - sampled(model.pitLateral, at)) - mergedLateral || delta(box, at) > releaseStraight + releaseRun + clearPast;
+    return out > fabs(row - sampled(model.pitLateral, at)) - mergedLateral || delta(box, at) > releaseStraight + releaseRun * stretch + clearPast;
 }
 
 bool releasing(int j, tSituation *s, double *box, double *left)
@@ -1709,14 +1978,14 @@ bool releasing(int j, tSituation *s, double *box, double *left)
         const HumanPit &pit = pitOf(j);
         if (pit.phase == HUMAN_SERVICE)
             *left = pit.left;
-        return (pit.phase == HUMAN_SERVICE && pit.left < 1e8) || (pit.phase == HUMAN_RELEASE && !merged(s->cars[j], *box));
+        return (pit.phase == HUMAN_SERVICE && pit.left < 1e8) || (pit.phase == HUMAN_RELEASE && !merged(s->cars[j], *box, d.turnStretch));
     }
     if (d.pit == PIT_STOPPED && d.autoRelease)
     {
         *left = d.serviced ? std::max(0.0, d.holdClock) : std::max(0.0, d.pitClock) + releaseSettle;
         return true;
     }
-    return d.pit == PIT_RELEASE && !merged(s->cars[j], *box);
+    return d.pit == PIT_RELEASE && !merged(s->cars[j], *box, d.turnStretch);
 }
 
 double headingTo(int i)
@@ -1744,9 +2013,24 @@ bool passes(int i, tSituation *s, double box)
     return gap > -clearPast && delta(pos, to) > gap + 1.0;
 }
 
-double pitGrip(const Driver &driver)
+double wetLimp(const Driver &driver)
 {
-    return std::max(pitGripFloor, std::min(1.0, driver.wetOff));
+    return limping(driver) && driver.rain ? limpGrip : 1.0;
+}
+
+double entryLimp(const Driver &driver)
+{
+    return limping(driver) && !driver.rain && sdEntryRoadSpans(model.pit.entry) ? limpGrip : 1.0;
+}
+
+double pathGrip(const Driver &driver)
+{
+    return pitGrip(driver) * wetLimp(driver);
+}
+
+double roadGrip(const Driver &driver)
+{
+    return pathGrip(driver) * entryLimp(driver);
 }
 
 double pitLimit(const Driver &driver, tCarElt *car)
@@ -1842,7 +2126,16 @@ double conflictSpeed(int index, tCarElt *car, tSituation *s, double target)
     const Forecast &me = forecasts[index];
     double v = me.v[0];
     double limit = target;
+    int waits = -1;
+    const auto lower = [&](int i, double next) {
+        if (next < limit)
+            waits = i;
+        limit = std::min(limit, next);
+    };
+    bool passing = drivers[index].passing >= 0;
     bool inPit = drivers[index].pit != PIT_NONE;
+    double grip = inPit ? roadGrip(drivers[index]) : 1.0;
+    double wetGap = wetQueueGap * (1.0 - grip);
     bool opening = !inPit && drivers[index].task == AI_RACE && drivers[index].opening && car->_distFromStartLine < firstLapDistance;
     for (int i = 0; i < s->_ncars; i++)
     {
@@ -1852,14 +2145,15 @@ double conflictSpeed(int index, tCarElt *car, tSituation *s, double target)
             continue;
         const Forecast &f = forecasts[i];
         double gap = delta(me.s[0], f.s[0]);
-        bool rivalLeads = gap > 0.6 || (gap > -0.6 && i < index);
+        double tie = passing ? 0.0 : 0.6;
+        bool rivalLeads = gap > tie || (gap >= -tie && i < index);
         if (!rivalLeads || gap > 200.0)
             continue;
-        bool hazard = i == drivers[index].passing;
+        bool hazard = passingBy(index, i);
         double stopGap = hazard ? passStopGap : 0.0;
         bool racer = !inPit && !hazard && racingHuman(s, index, i);
         bool level = racer && roomFor(s, index, i);
-        bool rivalGivesRoom = !inPit && (!human(i) || level) && drivers[i].pit == PIT_NONE && sdRaceControlSinceSignal(s) > openingLapTime;
+        bool rivalGivesRoom = !inPit && !passing && (!human(i) || level) && drivers[i].pit == PIT_NONE && sdRaceControlSinceSignal(s) > openingLapTime;
         double claimReach = (me.halfLong[0] + f.halfLong[0] + 3.0) / alongScale(f.s[0], f.l[0]);
         double claimSide = me.halfLat[0] + f.halfLat[0] + hardClearance + (level ? 0.0 : slowMargin(f.v[0]));
         if (rivalGivesRoom && gap < claimReach && fabs(f.l[0] - me.l[0]) >= claimSide)
@@ -1872,7 +2166,7 @@ double conflictSpeed(int index, tCarElt *car, tSituation *s, double target)
             double side = me.halfLat[k] + f.halfLat[k] + (inPit ? pitClearance : hazard ? passMargin : hardClearance + (level || (opening && k == 0) ? 0.0 : slowMargin(me.v[k])));
             if (fabs(f.l[k] - me.l[k]) >= side)
                 continue;
-            double reach = (me.halfLong[k] + f.halfLong[k] + 0.8 + v * 0.015) / alongScale(me.s[k], opening ? (me.l[k] + f.l[k]) * 0.5 : me.l[k]) + stopGap;
+            double reach = (me.halfLong[k] + f.halfLong[k] + 0.8 + v * 0.015) / alongScale(me.s[k], opening ? (me.l[k] + f.l[k]) * 0.5 : me.l[k]) + stopGap + wetGap;
             if (ahead - travelled > reach && k > 0)
                 continue;
             double room = ahead - reach;
@@ -1880,41 +2174,77 @@ double conflictSpeed(int index, tCarElt *car, tSituation *s, double target)
             {
                 bool blocked = fabs(f.l[0] - me.l[0]) < me.halfLat[0] + f.halfLat[0] + 0.2 && f.v[0] <= crawlRivalSpeed && !(hazard && (room + stopGap > passTouch || fabs(drivers[index].passGoal - f.l[0]) > fabs(me.l[0] - f.l[0]) + passTouch));
                 double backOff = racer || (opening && f.v[0] > v) ? v : v * overlapBackOff;
-                limit = std::min(limit, room <= 0 ? std::max(std::min(f.v[0] - 0.5, backOff), blocked ? 0.0 : crawlSpeed) : sqrt(std::max(0.0, f.v[0] * f.v[0] + 30.0 * room)));
+                lower(i, room <= 0 ? std::max(std::min(f.v[0] - 0.5, backOff), blocked ? 0.0 : crawlSpeed) : sqrt(std::max(0.0, f.v[0] * f.v[0] + 30.0 * grip * room)));
                 break;
             }
             double average = std::max(0.0, room) / t;
             if (average < v)
             {
                 double decel = 2.0 * (v - average) / t;
-                limit = std::min(limit, std::max(v - decel * 0.25, opening ? mergeFloor * f.v[k] : 0.0));
+                lower(i, std::max(v - decel * 0.25, opening ? mergeFloor * f.v[k] : 0.0));
             }
             break;
         }
     }
+    drivers[index].waits = limit <= crawlSpeed ? waits : -1;
     return std::max(0.0, limit);
 }
 
-template <class Path>
-double pathSpeedCap(double pos, Path pathAt)
+double dryness(double grip)
 {
-    double cap = 1e9;
-    for (double d = 0.0; d <= pitMergeLook; d += 4.0)
+    return std::max(0.0, (grip - boxCareFull) / (1.0 - boxCareFull));
+}
+
+double mergeChord(double grip)
+{
+    return boxChord + (pitMergeChord - boxChord) * dryness(grip);
+}
+
+template <class Path>
+double pathSpeedCap(double limit, double pos, Path pathAt, double grip, double chord, double limp = 1.0)
+{
+    double cap = limit;
+    double held = grip * limp;
+    double bend = sqrt(limp) * (1.0 - wetRoadCare * (1.0 - limp));
+    double care = 1.0 - wetRoadCare * (1.0 - grip);
+    double share = grip * care * care;
+    for (double d = 0.0; d <= pitMergeLook / held; d += 4.0)
     {
+        double run = realRun(pos, d);
+        if (2.0 * brakeFloor * held * held * run >= limit * limit)
+            break;
         double at = pos + d;
         double ax, ay, bx, by, cx, cy;
-        globalPoint(at - pitMergeChord, pathAt(at - pitMergeChord), &ax, &ay);
+        globalPoint(at - chord, pathAt(at - chord), &ax, &ay);
         globalPoint(at, pathAt(at), &bx, &by);
-        globalPoint(at + pitMergeChord, pathAt(at + pitMergeChord), &cx, &cy);
-        double corner = cornerSpeed(curvatureOf(ax, ay, bx, by, cx, cy), slowGrip);
-        cap = std::min(cap, sqrt(corner * corner + 2.0 * brakeLimit(corner, 0.0) * d));
+        globalPoint(at + chord, pathAt(at + chord), &cx, &cy);
+        double corner = cornerSpeed(curvatureOf(ax, ay, bx, by, cx, cy) / share, slowGrip) * bend;
+        cap = std::min(cap, sqrt(corner * corner + 2.0 * brakeLimit(corner, 0.0) * held * held * run));
     }
     return cap;
 }
 
-double mergeSpeedCap(double pos)
+double approachCap(const Driver &driver, double wanted, double limit, double pos, double run)
 {
-    return pathSpeedCap(pos, [](double at) { return sampled(model.pitLateral, at); });
+    double grip = pathGrip(driver);
+    double limp = entryLimp(driver);
+    return pathSpeedCap(std::min(wanted, limiterCap(limit, grip * limp, run)), pos, approachPath, grip, mergeChord(grip), limp);
+}
+
+double mergeSpeedCap(const Driver &driver, double pos)
+{
+    double grip = pitGrip(driver);
+    return pathSpeedCap(topSpeed, pos, [](double at) { return sampled(model.pitLateral, at); }, grip, mergeChord(grip));
+}
+
+template <class Path>
+double laneCap(const Driver &driver, double limit, double pos, Path pathAt)
+{
+    double grip = pitGrip(driver);
+    if (grip >= 1.0)
+        return limit;
+    double cap = pathSpeedCap(limit, pos, pathAt, grip, boxChord);
+    return cap + (limit - cap) * dryness(grip);
 }
 
 template <class Path>
@@ -1922,8 +2252,9 @@ double steerFor(Driver &driver, tCarElt *car, double targetLateral, Path pathAt,
 {
     double v = std::max(2.0, (double)car->_speed_x);
     double pos = car->_distFromStartLine;
-    double preview = pos + v * previewTime;
-    double spread = std::max(2.0, v * 0.05);
+    double road = driver.pit == PIT_NONE ? 1.0 : sdEntryRoadScale(pos, car->_trkPos.toMiddle);
+    double preview = pos + v * previewTime * road;
+    double spread = std::max(2.0, v * 0.05) * road;
     double ax, ay, bx, by, cx, cy;
     globalPoint(preview - spread, pathAt(preview - spread), &ax, &ay);
     globalPoint(preview, pathAt(preview), &bx, &by);
@@ -1935,8 +2266,11 @@ double steerFor(Driver &driver, tCarElt *car, double targetLateral, Path pathAt,
     NORM_PI_PI(error);
     double lateralError = targetLateral - car->_trkPos.toMiddle;
     double feed = atan(wheelbase * k);
-    double angle = feed + headingGain * error + atan(stanleyGain * lateralError / (v + stanleySoft)) - yawDamping * (car->_yaw_rate - v * k) / std::max(v, 10.0) * 10.0;
-    double reach = atan(wheelbase * lateralLimit(v) * 1.3 / std::max(v * v, 1.0)) + 6.0 * PI / 180.0;
+    double grip = driver.pit == PIT_NONE ? 1.0 : pathGrip(driver);
+    double limp = driver.pit == PIT_APPROACH ? entryLimp(driver) : 1.0;
+    double slow = std::max(0.0, std::min(1.0, (pullFast - v) / (pullFast - pullSlow)));
+    double angle = feed + headingGain * error + atan(stanleyGain * limp * (grip + (1.0 - grip) * slow) * lateralError / (v + stanleySoft)) - yawDamping * (car->_yaw_rate - v * k) / std::max(v, 10.0) * 10.0;
+    double reach = atan(wheelbase * lateralLimit(v) * grip * 1.3 / std::max(v * v, 1.0)) + 6.0 * PI / 180.0;
     angle = std::max(-reach, std::min(reach, angle));
     bool rotatingAway = car->_yaw_rate * beta < 0 && (double)car->_speed_x > slideCatchSpeed;
     driver.slide = rotatingAway ? std::max(0.0, std::min(1.0, (fabs(beta) - slideCatchFrom) / slideCatchSpan)) : 0.0;
@@ -2062,13 +2396,44 @@ bool carBehindTail(int index, tCarElt *car, tSituation *s, double reach = revers
     return false;
 }
 
+double tailRoom(int index, tCarElt *car, tSituation *s)
+{
+    double hx = cos(car->_yaw), hy = sin(car->_yaw);
+    double half = car->_dimension_x * 0.5;
+    double room = 1e9;
+    for (int i = 0; i < s->_ncars; i++)
+    {
+        if (i == index || !activeCar(s, i) || ghostCar(i))
+            continue;
+        tCarElt *other = s->cars[i];
+        double dx = other->_pos_X - car->_pos_X;
+        double dy = other->_pos_Y - car->_pos_Y;
+        double back = -(dx * hx + dy * hy);
+        double halfSide, halfBack;
+        bodyExtent(other->_yaw - car->_yaw, other->_dimension_x, other->_dimension_y, &halfSide, &halfBack);
+        if (back > 0 && fabs(dy * hx - dx * hy) < halfSide + car->_dimension_y * 0.5 + tailSide)
+            room = std::min(room, back - half - halfBack);
+    }
+    return room;
+}
+
+double soakedPush(tCarElt *car)
+{
+    double right = fabs(car->_wheelSpinVel(REAR_RGT) * car->_wheelRadius(REAR_RGT));
+    double left = fabs(car->_wheelSpinVel(REAR_LFT) * car->_wheelRadius(REAR_LFT));
+    double spin = std::max(right, left) - fabs((double)car->_speed_x);
+    return std::max(0.0, std::min(1.0, 1.0 - spin / soakedSpin));
+}
+
 bool recover(int index, Driver &driver, tCarElt *car, tSituation *s, double dt, double beyond)
 {
     double angle = relativeYaw(car);
     double v = (double)car->_speed_x;
-    bool wrongWay = fabs(angle) > 1.2;
+    bool soaked = driver.water > 0;
+    double push = soaked ? soakedPush(car) : 1.0;
+    bool wrongWay = fabs(angle) > (soaked && driver.rejoinClock > 0 ? turnedEnough : wrongWayFrom);
     bool stopped = fabs(v) < 2.0 && sdRaceControlSinceSignal(s) > 0;
-    driver.stuckClock = stopped || wrongWay ? driver.stuckClock + dt : 0.0;
+    driver.stuckClock = stopped || (wrongWay && !soaked) ? driver.stuckClock + dt : 0.0;
     bool lost = wrongWay || (driver.reverseClock > 0);
     driver.rejoinClock = lost ? driver.rejoinClock + dt : 0.0;
     if (lost && driver.rejoinClock < rejoinWait && fabs(v) < 6.0 && trafficComing(index, car, s))
@@ -2078,15 +2443,18 @@ bool recover(int index, Driver &driver, tCarElt *car, tSituation *s, double dt, 
     }
     if (driver.reverseClock > 0)
     {
-        driver.reverseClock -= dt;
+        driver.reverseClock = tailRoom(index, car, s) < tailStop + tailBraking * fabs(v) ? 0.0 : driver.reverseClock - dt;
+        driver.stuckClock = 0;
+        driver.wedgeClock = 0;
         car->ctrl.singleWheelBrakeMode = 0;
         car->_gearCmd = -1;
-        car->_accelCmd = 0.45f;
+        car->_accelCmd = (tdble)(0.45 * push);
         car->_brakeCmd = 0.0f;
-        car->_steerCmd = (tdble)std::max(-1.0, std::min(1.0, angle * 1.2));
+        car->_steerCmd = (tdble)std::max(-1.0, std::min(1.0, angle * (soaked && v > 0.5 ? -1.2 : 1.2)));
         return true;
     }
-    if (driver.stuckClock > 2.5 && (wrongWay || beyond > 0.5) && !carBehindTail(index, car, s))
+    bool wedged = driver.wedgeClock > wedgeHold && tailRoom(index, car, s) > tailStart && (driver.wedgeClock > wedgeWait || !trafficComing(index, car, s));
+    if (wedged || (driver.stuckClock > 2.5 && (wrongWay || beyond > 0.5) && !carBehindTail(index, car, s)))
     {
         driver.stuckClock = 0;
         driver.reverseClock = 2.2;
@@ -2096,11 +2464,17 @@ bool recover(int index, Driver &driver, tCarElt *car, tSituation *s, double dt, 
     {
         car->ctrl.singleWheelBrakeMode = 0;
         car->_gearCmd = 1;
-        car->_accelCmd = 0.35f;
+        bool rollsBack = soaked && v < -0.5;
+        bool tooFast = soaked && v > sqrt(driver.grip * G * soakedCircle);
+        car->_accelCmd = tooFast ? 0.0f : (tdble)(0.35 * push);
         car->_brakeCmd = 0.0f;
-        car->_steerCmd = (tdble)(angle > 0 ? -1.0 : 1.0);
+        car->_steerCmd = (tdble)((angle > 0) == rollsBack ? 1.0 : -1.0);
         return true;
     }
+    if (soaked && beyond > soakedRough)
+        driver.crawlClock = std::max(driver.crawlClock, crawlPatience + dt);
+    if (soaked && fabs(v) < soakedSlow && (beyond > 1.0 || fabs(angle) > turnedEnough))
+        driver.tractionLimit = std::min(driver.tractionLimit, push);
     return false;
 }
 
@@ -2152,8 +2526,8 @@ void boxIn(int index, Driver &driver, tCarElt *car, tSituation *s, double limit,
     double box = stopBox(driver);
     bool queued = boxTaken(index, s, false);
     double toMark = wrap(box - (queued ? stackGap : 0.0) - pos);
-    double cap = std::min(limit, yieldCap(index, car, s));
     const auto path = [&](double at) { return boxingPath(driver, at); };
+    double cap = std::min(laneCap(driver, limit, pos, path), yieldCap(index, car, s));
     double decel = stopDecel * pitGrip(driver);
     double speed = std::min(cap, sqrt(2.0 * decel * std::max(0.0, toMark)) + 0.4);
     steerAndGo(index, driver, car, s, path, speed, std::min(cap, sqrt(2.0 * decel * std::max(0.0, toMark - v * 0.25))), dt);
@@ -2177,6 +2551,8 @@ void serveStop(int index, Driver &driver, tCarElt *car, tSituation *s, double dt
         driver.serviced = true;
         if (!driver.noService)
             sdServiceCar(index, driver.pitCompound);
+        if (driver.rain)
+            readGrip(index, driver, car);
         driver.pitDone = true;
         driver.holdClock = releaseSettle;
     }
@@ -2185,9 +2561,31 @@ void serveStop(int index, Driver &driver, tCarElt *car, tSituation *s, double dt
     driver.holdClock -= dt;
     if (driver.holdClock <= 0 && releaseClear(index, s))
     {
-        driver.tightExit = boxesBusy(index, s, stopBox(driver), busyAhead);
+        driver.turnStretch = stretchOf(pitGrip(driver));
+        driver.tightExit = boxesBusy(index, s, stopBox(driver), busyAhead * driver.turnStretch);
         driver.pit = PIT_RELEASE;
     }
+}
+
+bool turnsIn(const Driver &driver, tCarElt *car, double pos)
+{
+    double left = wrap(model.pit.entry - pos);
+    if (left >= pitPendingDistance || trackBeyond(car) >= 1.0 || fabs(relativeYaw(car)) >= 0.5 || car->_speed_x <= 5.0)
+        return false;
+    if (left > pitPendingDistance - pitLateCall)
+        return true;
+    double cap = approachCap(driver, topSpeed, pitLimit(driver, car), pos, toLimiter(pos));
+    double time = left / car->_speed_x;
+    double reach = pitLateOffset + pitLateShift * roadGrip(driver) * time * time;
+    return fabs(car->_trkPos.toMiddle - approachPath(pos)) < reach && car->_speed_x < cap;
+}
+
+void stayOut(Driver &driver, tCarElt *car)
+{
+    driver.pit = PIT_NONE;
+    driver.pitPending = true;
+    driver.lane = car->_trkPos.toMiddle - sampled(model.line, car->_distFromStartLine);
+    driver.laneTarget = 0;
 }
 
 void drivePit(int index, Driver &driver, tCarElt *car, tSituation *s, double dt)
@@ -2205,27 +2603,36 @@ void drivePit(int index, Driver &driver, tCarElt *car, tSituation *s, double dt)
     {
         const auto path = [&](double at) { return approachPath(at); };
         double ahead = pos + std::max(4.0, v * 0.25);
-        double braking = sqrt(limit * limit + 2.0 * 26.0 * std::max(0.0, wrap(p.wallStart - 40.0 - pos)));
-        double speed = std::min({targetSpeedAt(driver, pos, 0.0), braking, pathSpeedCap(pos, path)});
-        double soon = std::min({targetSpeedAt(driver, ahead, 0.0), sqrt(limit * limit + 2.0 * 26.0 * std::max(0.0, wrap(p.wallStart - 40.0 - pos - v * 0.25))), pathSpeedCap(ahead, path)});
+        double speed = approachCap(driver, targetSpeedAt(driver, pos, 0.0), limit, pos, toLimiter(pos));
+        double soon = approachCap(driver, targetSpeedAt(driver, ahead, 0.0), limit, ahead, toLimiter(pos, v * 0.25));
         steerAndGo(index, driver, car, s, path, speed, soon, dt);
-        double across = p.pitWall + 0.6 - p.side * (car->_trkPos.toMiddle + pitShift(pos));
-        bool reached = across < 0;
-        bool hopeless = onArc(pos, p.wallStart - approachCheck, p.wallStart) && across > wrap(p.wallStart - pos) * approachSlope;
-        if ((onArc(pos, p.wallStart - 18.0, p.wallEnd) && !reached) || hopeless)
+        const auto across = [&](double at) { return pitSolid(at) + approachClear - p.side * (car->_trkPos.toMiddle + pitShift(pos)); };
+        const auto beyond = [&](double at) { return onArc(pos, at - approachCheck, at) && across(at) > wrap(at - pos) * approachSlope; };
+        bool reached = across(onArc(pos, p.wallStart, p.wallEnd) ? pos : p.wallStart) < 0;
+        bool hopeless = beyond(p.wallStart) || beyond(p.deckStart + p.deckRamp);
+        bool missed = onArc(pos, p.wallStart - 18.0, p.wallEnd) && !reached;
+        if (sdEntryRoadSpans(p.entry))
         {
-            driver.pit = PIT_NONE;
-            driver.pitPending = true;
-            driver.lane = car->_trkPos.toMiddle - sampled(model.line, pos);
-            driver.laneTarget = 0;
+            double gate = p.entry + gateAfter;
+            hopeless = onArc(pos, gate - approachCheck, gate) && sdEntryRoadEdge(gate) + gateClear - car->_trkPos.toMiddle > wrap(gate - pos) * approachSlope;
+            missed = onArc(pos, gate, p.wallEnd) && !sdAiInPitLaneAt(car);
+        }
+        if (missed || hopeless)
+        {
+            stayOut(driver, car);
             return;
         }
-        if (onArc(pos, p.wallStart - 6.0, p.wallEnd))
+        if (onArc(pos, p.limitStart - 6.0, p.wallEnd))
             driver.pit = PIT_LANE;
         return;
     }
     if (driver.pit == PIT_LANE)
     {
+        if (onArc(pos, p.wallStart, p.wallEnd) && !behindPitWall(car))
+        {
+            stayOut(driver, car);
+            return;
+        }
         if (driver.driveThrough)
         {
             driver.pit = PIT_EXIT;
@@ -2236,12 +2643,13 @@ void drivePit(int index, Driver &driver, tCarElt *car, tSituation *s, double dt)
         {
             driver.tightEntry = tight;
             driver.stacked = boxTaken(index, s, true);
-            double lead = tight ? tightRun : std::min(turnRun, std::max(tightRun, delta(p.garageStart, box) + garageApproach));
-            driver.turnLead = driver.stacked ? std::max(tightRun, lead - stackGap) : lead;
+            double gap = driver.stacked ? stackGap : 0.0;
+            double lead = std::min(turnRun, std::max(tightRun, delta(p.garageStart, box) + garageApproach));
+            driver.turnLead = tight ? std::min(stopRun - gap, tightRun / pitGrip(driver)) : std::max(tightRun, lead - gap);
             driver.pit = PIT_BOXING;
         }
-        double cap = std::min(limit, yieldCap(index, car, s));
-        steerAndGo(index, driver, car, s, lanePath, cap, std::min(cap, toBox < stopRun + 8.0 ? sqrt(2.0 * stopDecel * std::max(0.0, toBox)) : limit), dt);
+        double cap = std::min(laneCap(driver, limit, pos, lanePath), yieldCap(index, car, s));
+        steerAndGo(index, driver, car, s, lanePath, cap, std::min(cap, toBox < stopRun + 8.0 ? sqrt(2.0 * stopDecel * pitGrip(driver) * std::max(0.0, toBox)) : limit), dt);
         return;
     }
     if (driver.pit == PIT_BOXING)
@@ -2257,20 +2665,20 @@ void drivePit(int index, Driver &driver, tCarElt *car, tSituation *s, double dt)
     if (driver.pit == PIT_RELEASE)
     {
         const auto path = [&](double at) { return releasePath(driver, at); };
-        double cap = std::min(limit, yieldCap(index, car, s));
+        double cap = std::min(laneCap(driver, limit, pos, path), yieldCap(index, car, s));
         steerAndGo(index, driver, car, s, path, cap, cap, dt);
-        if (delta(box, pos) > (driver.tightExit ? tightRelease : releaseStraight + releaseRun))
+        if (delta(box, pos) > releaseLength(driver))
             driver.pit = PIT_EXIT;
         return;
     }
     if (driver.pit == PIT_EXIT)
     {
         bool inLimit = onArc(pos, p.entry, p.wallEnd);
-        double cap = inLimit ? std::min(limit, yieldCap(index, car, s)) : 1e9;
+        double cap = inLimit ? std::min(laneCap(driver, limit, pos, lanePath), yieldCap(index, car, s)) : 1e9;
         double offLine = car->_trkPos.toMiddle - sampled(model.line, pos);
         double ahead = pos + std::max(4.0, v * 0.25);
-        double speed = inLimit ? cap : std::min({45.0, targetSpeedAt(driver, pos, offLine), mergeSpeedCap(pos)});
-        double soon = inLimit ? cap : std::min({45.0, targetSpeedAt(driver, ahead, offLine), mergeSpeedCap(ahead)});
+        double speed = inLimit ? cap : std::min({45.0, targetSpeedAt(driver, pos, offLine), mergeSpeedCap(driver, pos)});
+        double soon = inLimit ? cap : std::min({45.0, targetSpeedAt(driver, ahead, offLine), mergeSpeedCap(driver, ahead)});
         steerAndGo(index, driver, car, s, lanePath, speed, soon, dt);
         bool merged = wrap(pos - p.exit - pitMergeSamples * sampleStep) < 200.0;
         bool astray = wrap(pos - p.exit) < 200.0 && (v < pitStuckSpeed || fabs(relativeYaw(car)) > pitSkew);
@@ -2626,6 +3034,8 @@ bool sdAiLoadTrack(tTrack *track)
     const auto &cx = data["centre_x"];
     const auto &cz = data["centre_z"];
     const auto &cw = data["centre_width"];
+    const auto &el = data["edge_left"];
+    const auto &er = data["edge_right"];
     const auto &kl = data["kerb_left"];
     const auto &kr = data["kerb_right"];
     int centreCount = (int)cx.size();
@@ -2639,15 +3049,16 @@ bool sdAiLoadTrack(tTrack *track)
         fx /= size;
         fz /= size;
         double leftX = fz, leftZ = -fx;
-        double half = cw[i] / 2 - edgeMargin;
+        double left = el.empty() ? cw[i] / 2 : el[i];
+        double right = er.empty() ? cw[i] / 2 : er[i];
         double wx, wy;
-        toWorld(frame, cx[i] + leftX * (half + kl[i] * kerbUse), cz[i] + leftZ * (half + kl[i] * kerbUse), &wx, &wy);
+        toWorld(frame, cx[i] + leftX * (left - edgeMargin + kl[i] * kerbUse), cz[i] + leftZ * (left - edgeMargin + kl[i] * kerbUse), &wx, &wy);
         leftEdge.push_back(project(&hint, wx, wy));
-        toWorld(frame, cx[i] - leftX * (half + kr[i] * kerbUse), cz[i] - leftZ * (half + kr[i] * kerbUse), &wx, &wy);
+        toWorld(frame, cx[i] - leftX * (right - edgeMargin + kr[i] * kerbUse), cz[i] - leftZ * (right - edgeMargin + kr[i] * kerbUse), &wx, &wy);
         rightEdge.push_back(project(&hint, wx, wy));
-        toWorld(frame, cx[i] + leftX * cw[i] / 2, cz[i] + leftZ * cw[i] / 2, &wx, &wy);
+        toWorld(frame, cx[i] + leftX * left, cz[i] + leftZ * left, &wx, &wy);
         leftLine.push_back(project(&hint, wx, wy));
-        toWorld(frame, cx[i] - leftX * cw[i] / 2, cz[i] - leftZ * cw[i] / 2, &wx, &wy);
+        toWorld(frame, cx[i] - leftX * right, cz[i] - leftZ * right, &wx, &wy);
         rightLine.push_back(project(&hint, wx, wy));
     }
     resample(leftEdge, model.leftBound, model.count);
@@ -2670,7 +3081,14 @@ bool sdAiLoadTrack(tTrack *track)
 
     model.garageDistances = data["garage_distances"];
     const auto &pitValues = data["pit"];
-    model.pit = {pitValues[0], pitValues[1], pitValues[2], pitValues[3], pitValues[4], pitValues[5], pitValues[6], pitValues[7], pitValues[8], pitValues[9], pitValues[10], pitValues[11], pitValues[12], pitValues.size() > 13 ? pitValues[13] : 1.0};
+    model.pit = {pitValues[0], pitValues[1], pitValues[2], pitValues[3], pitValues[4], pitValues[5], pitValues[6], pitValues[7], pitValues[8], pitValues[9], pitValues[10], pitValues[11], pitValues[12], pitValues[13], pitValues[14], pitValues[15], pitValues[16], pitValues[17], pitValues[18], pitValues[1]};
+    if (pitValues.size() > 19)
+    {
+        model.pit.limitStart = pitValues[19];
+        model.pit.rampBefore = pitValues[20];
+        model.pit.rampAfter = pitValues[21];
+        model.pit.laneAfter = pitValues[22];
+    }
 
     const auto &gridX = data["grid_x"];
     const auto &gridZ = data["grid_z"];
@@ -2734,13 +3152,17 @@ bool sdAiLoadTrack(tTrack *track)
             int m = (previous + g) % model.count;
             model.pitLateral[m] = model.pitLateral[previous] + (model.line[m] - model.pitLateral[previous]) * ease((double)g / pitMergeSamples);
         }
+    const std::vector<double> centre = model.pitLateral;
     for (int i = 0; i < model.count; i++)
     {
         double at = i * sampleStep;
-        double span = garageBays * model.pit.spacing + 2.0 * fastLaneRamp;
-        double along = wrap(at - model.pit.garageStart + fastLaneRamp);
-        if (along < span)
-            model.pitLateral[i] -= model.pit.side * fastLaneOffset * std::min(ease(along / fastLaneRamp), ease((span - along) / fastLaneRamp));
+        double garages = garageBays * model.pit.spacing;
+        double along = wrap(at - model.pit.garageStart + fastLaneRamp) - fastLaneRamp;
+        if (along >= garages + fastLaneRamp)
+            continue;
+        double beside = wrap(model.pit.garageStart + std::clamp(along, 0.0, garages));
+        double offset = model.pit.side * model.pit.fastLane - pitShift(beside) - sampled(centre, beside);
+        model.pitLateral[i] += offset * std::min(ease(1.0 + along / fastLaneRamp), ease(1.0 + (garages - along) / fastLaneRamp));
     }
 
     buildLanes();
@@ -2842,6 +3264,11 @@ double sdAiPitEntry()
     return model.pit.entry;
 }
 
+double sdAiPitPath(double distance)
+{
+    return model.ready ? approachPath(distance) : 0.0;
+}
+
 double sdAiFastLane(double distance)
 {
     return model.ready ? sampled(model.pitLateral, distance) : 0.0;
@@ -2863,6 +3290,10 @@ void sdAiResetRunning(int index)
     driver.stuckTotal = 0;
     driver.reverseClock = 0;
     driver.rejoinClock = 0;
+    driver.waits = -1;
+    driver.beside = 0;
+    driver.haltClock = 0;
+    driver.wedgeClock = 0;
     driver.slide = 0;
     driver.passing = -1;
     driver.passSide = 0;
@@ -2890,7 +3321,7 @@ double sdAiRacingLine(double distance)
 
 void sdAiPitZone(double *from, double *to, double *limit)
 {
-    *from = model.pit.wallStart;
+    *from = model.pit.limitStart;
     *to = model.pit.wallEnd;
     *limit = model.pit.speedLimit / 3.6;
 }
@@ -3093,12 +3524,16 @@ int sdAiBayOf(int index)
     return drivers[index].bay;
 }
 
-bool sdAiInPitLaneAt(double distance, double toMiddle)
+bool sdAiInPitLaneAt(const tCarElt *car)
 {
     if (!model.ready)
         return false;
+    if (sdEntryRoadSegment(car->_trkPos.seg))
+        return true;
+    double distance = car->_distFromStartLine;
+    double toMiddle = car->_trkPos.toMiddle;
     const PitLayout &p = model.pit;
-    if (onArc(distance, p.entry - pitEntryGrace, p.wallStart))
+    if (!sdEntryRoadSpans(p.entry) && onArc(distance, p.entry - pitEntryGrace, p.wallStart))
     {
         if (wrap(p.wallStart - p.entry) <= longMouth)
             return p.side * toMiddle > 0 || p.side * (toMiddle + pitShift(distance)) > p.pitWall;
@@ -3106,7 +3541,7 @@ bool sdAiInPitLaneAt(double distance, double toMiddle)
         if (p.side * toMiddle > edge + mouthClear)
             return true;
     }
-    return onArc(distance, p.entry, p.exit) && p.side * (toMiddle + pitShift(distance)) > p.pitWall;
+    return onArc(distance, sdEntryRoadSpans(p.entry) ? p.wallStart : p.entry, p.exit) && p.side * (toMiddle + pitShift(distance)) > p.pitWall;
 }
 
 void sdAiDrive(int index, tCarElt *car, tSituation *s)
@@ -3120,13 +3555,7 @@ void sdAiDrive(int index, tCarElt *car, tSituation *s)
     if (driver.gripClock <= 0)
     {
         driver.gripClock = 1.0;
-        driver.grip = sdTyresWeakestAxle(index) * sdCarDamageGrip(index);
-        driver.aero = std::max(0.2, std::min(1.0, sdCarAeroShare(index)));
-        driver.leak = sdTyresWorstLeak(index);
-        driver.wet = std::max(0.3, std::min(1.0, sdTyresWetShare(index)));
-        driver.wetLine = std::max(0.3, std::min(1.0, sdTyresWetShareAt(index, sdWeatherWaterAt(car->_distFromStartLine, sampled(model.line, car->_distFromStartLine)))));
-        driver.wetOff = std::max(0.3, std::min(1.0, sdTyresWetShareAt(index, sdWeatherWaterAt(car->_distFromStartLine, sampled(model.line, car->_distFromStartLine) + 9.0))));
-        driver.water = sdWeatherWaterAt(car->_distFromStartLine, sampled(model.line, car->_distFromStartLine));
+        readGrip(index, driver, car);
         double fuelShare = (double)car->_fuel / std::max(1.0f, car->_tank);
         driver.weight = 1.0 - 0.09 * fuelShare;
     }
@@ -3135,6 +3564,7 @@ void sdAiDrive(int index, tCarElt *car, tSituation *s)
     double sinceSignal = sdRaceControlSinceSignal(s);
     if (sdRaceControlHolding(s) || sinceSignal < driver.reaction)
     {
+        driver.haltClock = 0;
         hold(car);
         car->_accelCmd = sinceSignal > -launchRevs && sinceSignal < driver.reaction ? 0.7f : 0.0f;
         return;
@@ -3145,14 +3575,14 @@ void sdAiDrive(int index, tCarElt *car, tSituation *s)
         return;
     }
     double pos = car->_distFromStartLine;
-    if (driver.pitPending && driver.pit == PIT_NONE && wrap(model.pit.entry - pos) < pitPendingDistance && trackBeyond(car) < 1.0 && fabs(relativeYaw(car)) < 0.5 && car->_speed_x > 5.0)
+    if (driver.pitPending && driver.pit == PIT_NONE && turnsIn(driver, car, pos))
     {
         driver.pitPending = false;
         driver.pit = PIT_APPROACH;
     }
     if (driver.pitPending && driver.pit == PIT_NONE && wrap(model.pit.entry - pos) < pitPendingDistance + 250.0)
         driver.laneTarget = 0;
-    if (driver.pit == PIT_NONE && onArc(pos, model.pit.wallStart, model.pit.wallEnd) && model.pit.side * (car->_trkPos.toMiddle + pitShift(pos)) > model.pit.pitWall)
+    if (driver.pit == PIT_NONE && onArc(pos, model.pit.wallStart, model.pit.wallEnd) && behindPitWall(car))
     {
         bool stopping = driver.pitPending && onArc(pos, model.pit.wallStart, model.pit.wallStart + laneJoin);
         driver.pit = stopping ? PIT_LANE : PIT_EXIT;
@@ -3160,6 +3590,7 @@ void sdAiDrive(int index, tCarElt *car, tSituation *s)
     }
     if (driver.pit != PIT_NONE)
     {
+        driver.haltClock = 0;
         sdEnergySetMode(index, 0);
         drivePit(index, driver, car, s, dt);
         return;
@@ -3200,6 +3631,11 @@ void sdAiDrive(int index, tCarElt *car, tSituation *s)
         driver.lane = lateral - sampled(model.line, pos);
         driver.laneTarget = driver.lane;
     }
+    bool halted = hypot(car->_speed_x, car->_speed_y) < crawlSpeed && driver.waits < 0 && driver.speedCap > crawlSpeed && sinceSignal > strickenGrace;
+    driver.haltClock = halted ? driver.haltClock + dt : 0.0;
+    driver.wedgeClock = halted ? driver.wedgeClock + dt : 0.0;
+    driver.waits = -1;
+    driver.stuckTotal = fabs(v) < 4.0 && sdRaceControlSinceSignal(s) > 1.0 ? driver.stuckTotal + dt : std::max(0.0, driver.stuckTotal - dt);
     if (recover(index, driver, car, s, dt, beyond))
         return;
     double upcomingDistance = pos + std::max(4.0, v * 0.25);
@@ -3224,9 +3660,8 @@ void sdAiDrive(int index, tCarElt *car, tSituation *s)
         driver.crawlClock += dt;
     else
         driver.crawlClock = 0;
-    if (driver.crawlClock > 3.0)
+    if (driver.crawlClock > crawlPatience)
         safe = std::max(safe, 7.0);
-    driver.stuckTotal = fabs(v) < 4.0 && sdRaceControlSinceSignal(s) > 1.0 ? driver.stuckTotal + dt : std::max(0.0, driver.stuckTotal - dt);
     target = std::min(target, safe);
     upcoming = std::min(upcoming, safe);
     double offset = lateral - laneLateralAt(pos, driver.lane);
@@ -3255,11 +3690,18 @@ EMSCRIPTEN_KEEPALIVE int sdAiPlayerSideBlocked()
     return model.ready && (int)drivers.size() >= s->_ncars && sideBlocked(s, sdViewCar()) ? 1 : 0;
 }
 
+EMSCRIPTEN_KEEPALIVE double sdAiPlayerGrip()
+{
+    return wheelGrip(sdViewCar());
+}
+
 EMSCRIPTEN_KEEPALIVE void sdAiCarPit(int index, int phase, double serviceLeft)
 {
     if (index < 0)
         return;
     HumanPit &pit = pitOf(index);
+    if (phase == HUMAN_RELEASE && pit.phase != HUMAN_RELEASE && index < (int)drivers.size())
+        drivers[index].turnStretch = stretchOf(wheelGrip(index));
     pit.phase = std::max((int)HUMAN_TRACK, std::min((int)HUMAN_LEAVING, phase));
     pit.left = std::max(0.0, serviceLeft);
 }

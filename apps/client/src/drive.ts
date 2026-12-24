@@ -971,6 +971,7 @@ function pitInput(frame: Float64Array, engine: Engine) {
     laneClear: engine.pitLaneClear(),
     boxTaken: engine.pitBoxTaken(),
     sideBlocked: engine.pitSideBlocked(),
+    grip: engine.pitGrip(),
   };
 }
 

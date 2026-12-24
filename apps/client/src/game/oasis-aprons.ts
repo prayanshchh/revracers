@@ -1,7 +1,12 @@
 import surface from "../../../../content/tracks/pearl-oasis/surface.json";
 import type { OasisSite } from "./oasis-site.ts";
-import { pitSign } from "./street-layout.ts";
-import { Builder, type Part, type Station, up } from "./training-layout.ts";
+import {
+  Builder,
+  type Part,
+  roadEdge,
+  type Station,
+  up,
+} from "./training-layout.ts";
 
 export interface Pad {
   words: { text: string; at: number; length: number }[];
@@ -15,22 +20,14 @@ export interface Pad {
   box: number[];
 }
 
-export interface Band {
-  text: string;
-  from: number;
-  to: number;
-  block: number;
-  width: number;
-}
-
 export const pads: Pad[] = surface.pads;
-export const band: Band = surface.band;
 const lift = 0.035;
 const rows = 80;
 const columns = 30;
 const margin = 0.15;
-const bandColumns = 4;
 const reachAround = 2;
+const lineLift = 0.02;
+const lineHalf = 0.125;
 
 type Point = [number, number];
 
@@ -60,7 +57,8 @@ function smoothAt(site: OasisSite, s: number): Station {
   const mix = (p: number, q: number) => p + (q - p) * t;
   return {
     ...a,
-    half: mix(a.half, b.half),
+    left: mix(a.left, b.left),
+    right: mix(a.right, b.right),
     lx: mix(a.lx, b.lx),
     lz: mix(a.lz, b.lz),
   };
@@ -68,7 +66,7 @@ function smoothAt(site: OasisSite, s: number): Station {
 
 function edge(site: OasisSite, s: number, side: number) {
   const station = smoothAt(site, s);
-  const reach = station.half + kerbWidth(site, s, side) + margin;
+  const reach = roadEdge(station, side) + kerbWidth(site, s, side) + margin;
   return { station, reach, point: offset(station, side * reach) };
 }
 
@@ -142,31 +140,34 @@ export function apronLettering(site: OasisSite): Part[] {
       }
     mesh.grid(rows + 1, columns + 1, first, pad.side < 0);
   });
-  return [mesh.part("runoff pads", "track oasis pad paint"), pitExitBand(site)];
+  return [mesh.part("runoff pads", "track oasis pad paint")];
 }
 
-function pitExitBand(site: OasisSite): Part {
+export function linkRoadLines(site: OasisSite): Part {
   const mesh = new Builder(1);
-  const sign = pitSign(site.track);
-  const first = mesh.count;
-  let count = 0;
-  for (let s = band.from; s <= band.to + 1e-6; s += 1) {
-    const station = site.at(s);
-    const lane = site.edges(s);
-    const near = station.half;
-    const far = Math.max(
-      near,
-      Math.min(lane ? lane[0] : near, near + band.width),
-    );
-    for (let c = 0; c <= bandColumns; c++) {
-      const across = near + ((far - near) * c) / bandColumns;
-      const [x, z] = offset(station, sign * across);
-      mesh.vertex([x, station.y + lift, z], up, [
-        [(band.from - s) / (2 * band.block), (across - near) / band.width],
-      ]);
+  let along = 0;
+  for (const flat of surface.lines) {
+    const count = flat.length / 2;
+    const at = (k: number): Point => {
+      const i = Math.min(Math.max(k, 0), count - 1) * 2;
+      return [flat[i] ?? 0, flat[i + 1] ?? 0];
+    };
+    const first = mesh.count;
+    for (let k = 0; k < count; k++) {
+      const [x, z] = at(k);
+      const [ax, az] = at(k - 1);
+      const [bx, bz] = at(k + 1);
+      const length = Math.hypot(bx - ax, bz - az);
+      along += Math.hypot(x - ax, z - az);
+      for (const side of [-lineHalf, lineHalf]) {
+        const px = x + ((bz - az) / length) * side;
+        const pz = z - ((bx - ax) / length) * side;
+        mesh.vertex([px, site.ground(px, pz) + lineLift, pz], up, [
+          [side, along],
+        ]);
+      }
     }
-    count++;
+    mesh.grid(count, 2, first);
   }
-  mesh.grid(count, bandColumns + 1, first, sign < 0);
-  return mesh.part("pit exit band", "track oasis band paint");
+  return mesh.part("link road lines", "track road paint");
 }

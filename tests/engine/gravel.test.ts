@@ -1,5 +1,7 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, test } from "vitest";
+import { repoRoot } from "../support/repo.ts";
 import {
   type SpeedDreams,
   startCircuit,
@@ -27,12 +29,22 @@ const gravelBed = { distance: 4600, lateral: 45 };
 const grassVerge = { distance: 850, lateral: -12.4 };
 const paintedRunoff = { distance: 5070, lateral: -21 };
 const road = { distance: 3300, lateral: 0 };
+const halfTrack = 1.05;
+const behindKerbs = [
+  { distance: 2240, side: 1, gap: 0.2, ground: gravel },
+  { distance: 2700, side: 1, gap: 0.2, ground: gravel },
+  { distance: 5500, side: 1, gap: 0.2, ground: gravel },
+  { distance: 4020, side: -1, gap: 0.2, ground: grass },
+  { distance: 4020, side: -1, gap: 3.2, ground: gravel },
+  { distance: 4085, side: -1, gap: 3.2, ground: grass },
+];
 
 async function placed(
   spot: { distance: number; lateral: number },
   speed: number,
+  track?: string,
 ) {
-  const m = await startCircuit<GravelEngine>();
+  const m = await startCircuit<GravelEngine>(undefined, track);
   m._sdStep(1000);
   const place = (at: { distance: number; lateral: number }, pace: number) => {
     m._sdCarPlace(0, at.distance, at.lateral, pace);
@@ -118,5 +130,32 @@ describe.runIf(existsSync(wasm))("gravel traps in the engine", () => {
       asphalt,
       asphalt,
     ]);
+  }, 60_000);
+
+  test("a car just behind Monza's kerbs stands on gravel or grass as at the real circuit", async () => {
+    const file = readFileSync(
+      path.join(repoRoot, "content/tracks/monza/track.json"),
+      "utf8",
+    );
+    const { length, centerline } = JSON.parse(file) as {
+      length: number;
+      centerline: { width: number }[];
+    };
+    const { place, wheels, drive } = await placed(
+      { distance: 2240, lateral: 0 },
+      0,
+      "monza",
+    );
+    for (const { distance, side, gap, ground } of behindKerbs) {
+      const row = Math.round((distance / length) * centerline.length);
+      const kerbEdge = (centerline[row]?.width ?? 0) / 2 + 1.5;
+      const lateral = side * (kerbEdge + gap + halfTrack);
+      place({ distance, lateral }, 0);
+      drive(20, 0, lateral);
+      expect(
+        wheels().map((w) => w.surface),
+        `s ${String(distance)}`,
+      ).toEqual([ground, ground, ground, ground]);
+    }
   }, 60_000);
 });

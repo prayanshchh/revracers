@@ -9,6 +9,7 @@
 #include <track.h>
 #include <robottools.h>
 
+#include "entry-road.h"
 #include "game.h"
 
 extern "C" void __real__Z19RtTrackGlobal2LocalP8trackSegffP9TrkLocPosi(tTrackSeg *seg, tdble x, tdble y, tTrkLocPos *p, int type);
@@ -167,7 +168,7 @@ void sdGravelInit(tTrack *track)
 
 bool sdGravelSealedAt(tTrackSeg *near, double x, double y)
 {
-    if (!beds.surface || !near)
+    if (!beds.surface || !near || sdEntryRoadSegment(near))
         return false;
     tTrkLocPos main;
     __real__Z19RtTrackGlobal2LocalP8trackSegffP9TrkLocPosi(near, (tdble)x, (tdble)y, &main, TR_LPOS_MAIN);
@@ -177,9 +178,12 @@ bool sdGravelSealedAt(tTrackSeg *near, double x, double y)
 
 extern "C" void __wrap__Z19RtTrackGlobal2LocalP8trackSegffP9TrkLocPosi(tTrackSeg *seg, tdble x, tdble y, tTrkLocPos *p, int type)
 {
+    if (sdEntryRoadLocal(x, y, p, type))
+        return;
+    seg = sdEntryRoadBeside(seg);
     __real__Z19RtTrackGlobal2LocalP8trackSegffP9TrkLocPosi(seg, x, y, p, type);
     seg = sdOpenCornerFrom(seg, x, y, p, type);
-    if (type != TR_LPOS_SEGMENT || !p->seg)
+    if (type != TR_LPOS_SEGMENT || !p->seg || sdRoadEdgeSurface(p, onBed))
         return;
     p->seg = sdKerbSeg(p->seg, p->toRight);
     if (!beds.surface)

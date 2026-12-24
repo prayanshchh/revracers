@@ -8,8 +8,11 @@ import concreteUrl from "../../../../content/tracks/hill-country/textures/source
 import asphaltNormalUrl from "../../../../content/tracks/hill-country/textures/source/asphalt_track_normal.jpg?url";
 import { finishCircuit } from "./circuit-materials.ts";
 import * as THREE from "three/webgpu";
+import type { Station } from "./training-layout.ts";
 import { dressVenue, type Frames } from "./venue-dressing.ts";
 import { wearBuildings } from "./landmark-wear.ts";
+import type { EntryTrack } from "./entry-road-site.ts";
+import { drawEntryRoad } from "./hill-entry-road.ts";
 import { loadLandmarks, placeLandmarks } from "./venue-landmarks.ts";
 import { groundNoise } from "./ground-noise.ts";
 import {
@@ -70,6 +73,7 @@ import apronCUrl from "../../../../content/tracks/hill-country/textures/baked/ap
 import runoff from "../../../../content/tracks/hill-country/source/runoff.json";
 import pavementUrl from "../../../../content/tracks/pavement.png?url";
 import { paintedFinish, roadWear, pavementSamples } from "./pavement.ts";
+import { pitConcrete } from "./pit-concrete.ts";
 import streaksUrl from "../../../../content/tracks/hill-country/textures/baked/asphalt_streaks.png?url";
 import terrainUrl from "../../../../content/tracks/hill-country/textures/baked/terrain_albedo.jpg?url";
 import grainUrl from "../../../../content/tracks/hill-country/textures/source/asphalt_track_base_color.jpg?url";
@@ -100,7 +104,12 @@ import {
 import type { RoadHistory } from "./road-history-map.ts";
 import { releaseOnceUploaded } from "./preload.ts";
 import { prime, primed } from "./prime.ts";
-import { reliefKerbs } from "./kerb-relief.ts";
+import {
+  type BankedTrack,
+  drapeMarks,
+  edgeLineGeometry,
+  reliefKerbs,
+} from "./kerb-relief.ts";
 import { cloudShade } from "./scenery-look.ts";
 import { glaze } from "./venue-facade.ts";
 import {
@@ -210,6 +219,7 @@ const hillKerb: KerbPaint = {
   edgeWidth: 0.17,
   soil: [0.3, 0.235, 0.15],
   rubber: 1.6,
+  trueSize: true,
 };
 const hillAsphalt = vec3(0.625, 0.68, 0.735);
 const designStep = 16;
@@ -272,6 +282,8 @@ const mirrorLevels = 2048;
 const mirrorRow = 4099;
 const kerbWetDarkening = 0.235;
 const kerbMaterial = "track road kerb";
+const edgeLines = "edge_lines";
+const tyreMarks = "track track marks";
 const grassWetDarkening = 0.1;
 const gravelWetDarkening = 0.38;
 const sealedWetDarkening = 0.42;
@@ -320,7 +332,7 @@ const groundMaterials =
   /(asphalt|road paint|road kerb|road grass|pit strip|pit red|pit yellow)$/;
 const skyReflecting =
   /(road asphalt|pit asphalt|apron asphalt|road paint|road kerb|pit strip|pit red|pit yellow|track marks|glass|paddock panels)$/;
-const blendedMaterials = new Set(["track track marks"]);
+const blendedMaterials = new Set([tyreMarks]);
 const alphaCutoffs: Record<string, number> = {
   "track debris fence": 0.5,
   "track pit decals": 0.35,
@@ -335,10 +347,16 @@ const depthOffsets: Record<string, number> = {
   "track exit road kerb": -1,
   "track pit decals": -2,
   "track words road paint": -2,
-  "track track marks": -1.5,
+  [tyreMarks]: -1.5,
   "track road grass": 1,
   "track pit asphalt": 0.5,
   "track apron asphalt": 0.25,
+  "track lane asphalt": -0.25,
+  "track slab asphalt": -0.5,
+  "track gore road paint": -1,
+  "track band road paint": -1,
+  "track drain road paint": -1,
+  "track field road paint": -0.75,
   "track pit strip": -1,
   "track pit red": -1,
   "track pit yellow": -1,
@@ -1311,7 +1329,12 @@ function shadeAsphaltSurface(
   baked: BakedGround | null,
 ): void {
   if (baked && source.name.includes("road")) shadeRoad(material, source, baked);
-  else shadePaved(material, source, baked);
+  else if (baked?.natural && source.name === "track apron asphalt") {
+    const slabs = pitConcrete(baked.natural.concrete);
+    material.colorNode = slabs.colour;
+    material.roughnessNode = slabs.roughness;
+    material.normalNode = screenBump(slabs.relief, 1);
+  } else shadePaved(material, source, baked);
 }
 
 const shadersBySuffix: {
@@ -1582,26 +1605,36 @@ function hillMaps(
   if (source.name === hillHorizon) source.map = maps.horizon;
 }
 
-function splitKerbs(root: THREE.Object3D): void {
-  const kerbs: THREE.Mesh<THREE.BufferGeometry, THREE.Material>[] = [];
+type Solid = THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+
+function replaced(old: Solid, geometries: THREE.BufferGeometry[]): void {
+  for (const geometry of geometries) {
+    const piece = new THREE.Mesh(geometry, old.material);
+    piece.name = old.name;
+    piece.matrix.copy(old.matrix);
+    piece.matrix.decompose(piece.position, piece.quaternion, piece.scale);
+    old.parent?.add(piece);
+  }
+  old.removeFromParent();
+  old.geometry.dispose();
+}
+
+function raiseKerbs(
+  root: THREE.Object3D,
+  list: Station[],
+  track: BankedTrack,
+): void {
+  const solids: Solid[] = [];
   root.traverse((object) => {
-    if (object instanceof THREE.Mesh) {
-      const mesh = object as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
-      if (mesh.material.name === kerbMaterial) kerbs.push(mesh);
-    }
+    if (object instanceof THREE.Mesh) solids.push(object as Solid);
   });
-  for (const kerb of kerbs) {
-    const parent = kerb.parent;
-    if (!parent) continue;
-    for (const geometry of reliefKerbs(kerb.geometry)) {
-      const piece = new THREE.Mesh(geometry, kerb.material);
-      piece.name = kerb.name;
-      piece.matrix.copy(kerb.matrix);
-      piece.matrix.decompose(piece.position, piece.quaternion, piece.scale);
-      parent.add(piece);
-    }
-    parent.remove(kerb);
-    kerb.geometry.dispose();
+  for (const solid of solids) {
+    if (solid.material.name === kerbMaterial)
+      replaced(solid, reliefKerbs(list, track));
+    if (solid.name === edgeLines)
+      replaced(solid, [edgeLineGeometry(list, track)]);
+    if (solid.material.name === tyreMarks)
+      drapeMarks(solid.geometry, list, track);
   }
 }
 
@@ -1632,21 +1665,24 @@ export async function loadRoad(
   url: string,
   anisotropy: number,
   textureLimit: number,
-  skyLoad: Promise<SkyRadiance | null> | SkyRadiance | null = null,
-  frames: Promise<Frames> | null = null,
+  skyLoad: Promise<SkyRadiance | null> | SkyRadiance | null,
+  frames: Promise<Frames>,
+  layout: Promise<BankedTrack & EntryTrack>,
   worn: Promise<RoadHistory | null> | null = null,
 ): Promise<THREE.Object3D> {
   const landmarks = loadLandmarks();
-  const [gltf, maps, sky, line, history] = await Promise.all([
+  const [gltf, maps, sky, line, track, history] = await Promise.all([
     primed(roadKey(url), () => gltfLoader().loadAsync(url)),
     primed(groundKey, () => loadBaked(anisotropy, textureLimit)),
     skyLoad,
     frames,
+    layout,
     worn,
   ]);
   const baked = { ...maps, history };
   const surfaces = new Map<THREE.Material, THREE.Material>();
-  splitKerbs(gltf.scene);
+  drawEntryRoad(gltf.scene, line.list, track);
+  raiseKerbs(gltf.scene, line.list, track);
   const later: THREE.Mesh[] = [];
   const paint = (object: THREE.Mesh, ground: BakedGround) => {
     const source = object.material as THREE.MeshStandardMaterial;
@@ -1667,10 +1703,10 @@ export async function loadRoad(
   });
   const dress = (source: THREE.MeshStandardMaterial) =>
     surface(source, anisotropy, baked, sky);
-  if (line) dressVenue(gltf.scene, line, { dress, anisotropy });
+  dressVenue(gltf.scene, line, { dress, anisotropy });
   placeLandmarks(gltf.scene, await landmarks, dress, line);
   wearBuildings(gltf.scene);
-  const used = line ? { ...baked, use: hillUse(gltf.scene, line) } : baked;
+  const used = { ...baked, use: hillUse(gltf.scene, line) };
   for (const mesh of later) paint(mesh, used);
   finishCircuit(gltf.scene, baked.pavement);
   return gltf.scene;

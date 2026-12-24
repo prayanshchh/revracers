@@ -1,5 +1,14 @@
 import * as THREE from "three/webgpu";
 
+import { catmull, edgeBetween, type EdgeSide } from "./edge-curve.ts";
+import {
+  kerbPlace,
+  type KerbRun,
+  kerbRuns,
+  type KerbSpan,
+  kerbSpot,
+  kerbStops,
+} from "./kerb-ends.ts";
 import {
   fieldKerbs,
   type KerbRow,
@@ -14,19 +23,15 @@ interface CentrePoint {
   y: number;
   z: number;
   width: number;
+  left?: number;
+  right?: number;
   wallLeft: number;
   wallRight: number;
-}
-
-interface KerbSpan {
-  kind: string;
-  side: string;
-  from: number;
-  to: number;
-  width: number;
+  camber?: number;
 }
 
 export interface TrainingTrack {
+  id?: string;
   length: number;
   width: number;
   runoff: number;
@@ -53,6 +58,9 @@ export interface Part {
 }
 
 const subdivide = 2;
+const lineStep = 0.1;
+const bentSteps = 4;
+const leastSlant = 0.005;
 const mainColumns = 9;
 const lineWidth = 0.25;
 const paintLift = 0.004;
@@ -61,7 +69,6 @@ const gridHalfWidth = 1.3;
 const gridLeg = 1.0;
 const gridBar = 0.15;
 const gridNose = 2.6;
-const kerbTaper = 16;
 const asphaltTile = 2;
 const grassTile = 3;
 const spaceReach = 60;
@@ -94,24 +101,17 @@ export interface Station {
   lx: number;
   lz: number;
   half: number;
+  left: number;
+  right: number;
   wallLeft: number;
   wallRight: number;
   line: number;
   rubber: number;
+  camber?: number;
 }
 
 export function wrap(value: number, length: number): number {
   return ((value % length) + length) % length;
-}
-
-function catmull(a: number, b: number, c: number, d: number, t: number) {
-  return (
-    0.5 *
-    (2 * b +
-      (-a + c) * t +
-      (2 * a - 5 * b + 4 * c - d) * t * t +
-      (-a + 3 * b - 3 * c + d) * t * t * t)
-  );
 }
 
 function lineOffsets(points: CentrePoint[], line: LinePath | null): number[] {
@@ -127,6 +127,10 @@ function lineOffsets(points: CentrePoint[], line: LinePath | null): number[] {
     const dz = (line.z[i] ?? point.z) - point.z;
     return (dx * tz - dz * tx) / norm;
   });
+}
+
+function camberOf(point: CentrePoint): number {
+  return point.camber ?? 0;
 }
 
 export function stations(
@@ -152,10 +156,13 @@ export function stations(
         lx: 0,
         lz: 0,
         half: lerp(b.width, c.width) / 2,
+        left: edgeBetween(points, i, t, "left"),
+        right: edgeBetween(points, i, t, "right"),
         wallLeft: lerp(b.wallLeft, c.wallLeft),
         wallRight: lerp(b.wallRight, c.wallRight),
         line: lerp(offsets[i] ?? 0, offsets[wrap(i + 1, count)] ?? 0),
         rubber: 0,
+        camber: lerp(camberOf(b), camberOf(c)),
       });
     }
   const n = out.length;
@@ -183,8 +190,14 @@ export function stations(
   return out;
 }
 
+export function roadEdge(station: Station, sign: number): number {
+  return sign > 0 ? station.left : station.right;
+}
+
 export function sided(station: Station, sign: number): Station {
-  return sign > 0 ? station : { ...station, lx: -station.lx, lz: -station.lz };
+  if (sign > 0) return station;
+  const { lx, lz, left, right } = station;
+  return { ...station, lx: -lx, lz: -lz, left: right, right: left };
 }
 
 export function place(station: Station, lateral: number, lift = 0): number[] {
@@ -262,12 +275,12 @@ export function road(list: Station[], track: TrainingTrack): Part {
   const rows = closedRows(list, track.length);
   const border = track.runoff;
   for (const station of rows) {
-    const half = station.half;
+    const { left, right } = station;
     const main = Array.from(
       { length: mainColumns },
-      (_, k) => -half + (2 * half * k) / (mainColumns - 1),
+      (_, k) => -right + ((left + right) * k) / (mainColumns - 1),
     );
-    const lateral = [-(half + border), ...main, half + border];
+    const lateral = [-(right + border), ...main, left + border];
     for (const l of lateral)
       builder.vertex(place(station, l), up, [
         [l / asphaltTile, station.s / asphaltTile],
@@ -297,17 +310,48 @@ export function strip(
   builder.grid(rows.length, 2, first);
 }
 
-export function edgeLines(list: Station[], track: TrainingTrack): Part {
+interface LineGap {
+  sign: number;
+  from: number;
+  to: number;
+}
+
+function linedRows(
+  list: Station[],
+  length: number,
+  gap: LineGap | null,
+): Station[][] {
+  const rows = closedRows(list, length);
+  if (!gap) return [rows];
+  const { from, to } = gap;
+  return [
+    [...rows.filter((row) => row.s < from), stationAt(list, length, from)],
+    [stationAt(list, length, to), ...rows.filter((row) => row.s > to)],
+  ];
+}
+
+export function edgeLines(
+  list: Station[],
+  track: TrainingTrack,
+  gap: LineGap | null = null,
+): Part {
   const builder = new Builder(1);
-  const rows = closedRows(list, track.length);
   for (const sign of [1, -1])
-    strip(
-      builder,
-      rows,
-      (s) => sign * (s.half - lineWidth),
-      (s) => sign * s.half,
-      paintLift,
-    );
+    for (const rows of linedRows(
+      list,
+      track.length,
+      gap?.sign === sign ? gap : null,
+    ))
+      strip(
+        builder,
+        bentRows(rows, list, track.length, sign),
+        (at) =>
+          sign *
+          (roadEdge(at, sign) -
+            lineWidth / besideEdge(list, track.length, at.s, sign, 0).square),
+        (at) => sign * roadEdge(at, sign),
+        paintLift,
+      );
   return builder.part("edge lines", "track road paint");
 }
 
@@ -320,6 +364,14 @@ export function stationAt(list: Station[], length: number, s: number): Station {
   const b = list[(i + 1) % n] ?? a;
   if (!a || !b) throw new Error("track has no stations");
   const mix = (p: number, q: number) => p + (q - p) * t;
+  const edge = (side: EdgeSide) => {
+    if (a[side] === a.half && b[side] === b.half) return mix(a[side], b[side]);
+    const [before, after] = [
+      list[(i - 1 + n) % n] ?? a,
+      list[(i + 2) % n] ?? b,
+    ];
+    return catmull(before[side], a[side], b[side], after[side], t);
+  };
   return {
     ...a,
     s,
@@ -327,6 +379,8 @@ export function stationAt(list: Station[], length: number, s: number): Station {
     y: mix(a.y, b.y),
     z: mix(a.z, b.z),
     half: mix(a.half, b.half),
+    left: edge("left"),
+    right: edge("right"),
   };
 }
 
@@ -349,13 +403,13 @@ export function rectangle(
 export function markings(list: Station[], track: TrainingTrack): Part {
   const builder = new Builder(1);
   const line = track.startLine;
-  const span = stationAt(list, track.length, line).half - lineWidth;
+  const { left, right } = stationAt(list, track.length, line);
   rectangle(
     builder,
     list,
     track.length,
     [line - startLineWidth / 2, line + startLineWidth / 2],
-    [-span, span],
+    [lineWidth - right, left - lineWidth],
   );
   for (const slot of track.grid) {
     const front = slot.distance + gridNose;
@@ -379,27 +433,144 @@ export function markings(list: Station[], track: TrainingTrack): Part {
   return builder.part("markings", "track road paint");
 }
 
-function kerbRows(
+export function edgeAt(
   list: Station[],
-  track: TrainingTrack,
-  span: KerbSpan,
+  length: number,
+  s: number,
+  lateral: (station: Station) => number,
+  banked = false,
+): THREE.Vector3 {
+  const f = (wrap(s, length) / length) * list.length;
+  const at = (i: number) => {
+    const station = list[wrap(i, list.length)];
+    if (!station) throw new Error("track has no stations");
+    const across = lateral(station);
+    const lift = banked ? (station.camber ?? 0) * across : 0;
+    return new THREE.Vector3(...place(station, across, lift));
+  };
+  const i = Math.floor(f);
+  return at(i).lerp(at(i + 1), f - i);
+}
+
+interface Beside {
+  s: number;
+  lateral: number;
+  square: number;
+}
+
+export function besideEdge(
+  list: Station[],
+  length: number,
+  s: number,
+  sign: number,
+  out: number,
+): Beside {
+  const here = stationAt(list, length, s);
+  const edge = roadEdge(here, sign);
+  if (edge === here.half) return { s, lateral: sign * (edge + out), square: 1 };
+  const line = (at: number) => {
+    const lateral = sign * roadEdge(stationAt(list, length, at), sign);
+    return edgeAt(list, length, at, () => lateral);
+  };
+  const walk = line(s + lineStep).sub(line(s - lineStep));
+  const side = edgeAt(list, length, s, () => 1);
+  side.sub(edgeAt(list, length, s, () => 0)).setY(0);
+  const along = (walk.z * side.x - walk.x * side.z) / (2 * lineStep);
+  const away = (sign * (walk.x * side.x + walk.z * side.z)) / (2 * lineStep);
+  const square = along / Math.hypot(along, away);
+  return {
+    s: s - (out * square * away) / along ** 2,
+    lateral: sign * (edge + out * square),
+    square,
+  };
+}
+
+function slants(
+  list: Station[],
+  length: number,
+  s: number,
+  sign: number,
+): boolean {
+  return besideEdge(list, length, s, sign, 0).square < 1 - leastSlant;
+}
+
+function stationBetween(list: Station[], length: number, s: number): Station {
+  const station = stationAt(list, length, s);
+  const f = (wrap(s, length) / length) * list.length;
+  const [a, b] = [list[Math.floor(f)], list[(Math.floor(f) + 1) % list.length]];
+  if (!a || !b) return station;
+  const mix = (p: number, q: number) => p + (q - p) * (f % 1);
+  return {
+    ...station,
+    lx: mix(a.lx, b.lx),
+    lz: mix(a.lz, b.lz),
+    camber: mix(a.camber ?? 0, b.camber ?? 0),
+  };
+}
+
+export function bentRows(
+  rows: Station[],
+  list: Station[],
+  length: number,
+  sign: number,
+): Station[] {
+  const at = (i: number) => rows[i]?.s ?? 0;
+  const bent = (i: number) =>
+    slants(list, length, at(i), sign) || slants(list, length, at(i + 1), sign);
+  return rows.flatMap((row, i) => {
+    if (i + 1 === rows.length || !bent(i)) return [row];
+    const step = (at(i + 1) - row.s) / bentSteps;
+    return Array.from({ length: bentSteps }, (_, k) =>
+      k ? stationBetween(list, length, row.s + k * step) : row,
+    );
+  });
+}
+
+function withBends(
+  stops: number[],
+  bent: (from: number, to: number) => boolean,
+): number[] {
+  return stops.flatMap((from, k) => {
+    const to = stops[k + 1];
+    if (to === undefined || !bent(from, to)) return [from];
+    const step = (to - from) / bentSteps;
+    return Array.from({ length: bentSteps }, (_, i) => from + i * step);
+  });
+}
+
+export function kerbRows(
+  list: Station[],
+  length: number,
+  run: KerbRun,
+  banked = false,
 ): KerbRow[] {
-  const n = list.length;
-  const spacing = track.length / n;
-  const extent = wrap(span.to - span.from, track.length);
-  const count = Math.max(2, Math.round(extent / spacing) + 1);
-  const sign = span.side === "left" ? 1 : -1;
-  return Array.from({ length: count }, (_, k) => {
-    const done = (k * extent) / (count - 1);
-    const s = span.from + done;
-    const station = stationAt(list, track.length, s);
-    const edge = (lateral: number) =>
-      new THREE.Vector3(...place(station, sign * lateral, 0));
+  const sign = run.side === "left" ? 1 : -1;
+  const stops = kerbStops(run, length / list.length);
+  const s = (done: number) => run.from + kerbPlace(run, done).along;
+  const bent = (from: number, to: number) =>
+    slants(list, length, s(from), sign) || slants(list, length, s(to), sign);
+  return withBends(stops, bent).map((done) => {
+    const { along, away, lean } = kerbPlace(run, done);
+    const { share, rise, ...paint } = kerbSpot(run, done);
+    const from = run.from + along;
+    const edge = (out: number) => {
+      const beside = besideEdge(list, length, from, sign, away + out);
+      if (beside.square !== 1)
+        return edgeAt(list, length, beside.s, () => beside.lateral, banked);
+      return edgeAt(
+        list,
+        length,
+        from - out * Math.sin(lean),
+        (at) => sign * (roadEdge(at, sign) + away + out * Math.cos(lean)),
+        banked,
+      );
+    };
     return {
-      inner: edge(station.half),
-      outer: edge(station.half + span.width),
-      taper: Math.min(1, Math.min(done, extent - done) / kerbTaper),
-      along: s,
+      inner: edge(0),
+      outer: edge(run.width * share),
+      taper: rise,
+      along: run.from + done,
+      ...paint,
     };
   });
 }
@@ -409,21 +580,29 @@ export function kerbParts(
   track: TrainingTrack,
   style: KerbStyle = fieldKerbs,
 ): Part[] {
-  return track.surfaces
-    .filter((span) => span.kind === "kerb")
-    .map((span) => {
-      const rows = kerbRows(list, track, span);
-      const mesh = kerbStrip(rows, kerbKindOf(rows, style), style.skirt);
-      return {
-        name: "kerbs",
-        material: "track road kerb",
-        position: mesh.position,
-        normal: mesh.normal,
-        uvs: [mesh.uv, mesh.shape],
-        index: mesh.index,
-        kerb: mesh.trace,
-      };
-    });
+  const runs = kerbRuns(track);
+  const designed = runs.some(
+    ({ lined, framed, pattern }) => lined.length || framed.length || pattern,
+  );
+  return runs.map((run) => {
+    const rows = kerbRows(list, track.length, run);
+    const mesh = kerbStrip(
+      rows,
+      kerbKindOf(rows, style, run.ribbed),
+      style.skirt,
+    );
+    return {
+      name: "kerbs",
+      material: "track road kerb",
+      position: mesh.position,
+      normal: mesh.normal,
+      uvs: designed
+        ? [mesh.uv, mesh.shape, mesh.end, mesh.design]
+        : [mesh.uv, mesh.shape, mesh.end],
+      index: mesh.index,
+      kerb: mesh.trace,
+    };
+  });
 }
 
 function verges(list: Station[], track: TrainingTrack): Part {
@@ -432,7 +611,7 @@ function verges(list: Station[], track: TrainingTrack): Part {
   for (const sign of [1, -1]) {
     const first = builder.count;
     for (const station of rows) {
-      const edge = station.half + track.runoff;
+      const edge = roadEdge(station, sign) + track.runoff;
       const wall =
         (sign > 0 ? station.wallLeft : station.wallRight) + vergeBeyond;
       const columns = Array.from(
@@ -528,7 +707,7 @@ function walls(list: Station[], track: TrainingTrack, tecpro: boolean): Part {
   for (const sign of [1, -1])
     wallFaces(builder, rows, sign, (station) => {
       const wall = sign > 0 ? station.wallLeft : station.wallRight;
-      return wall - station.half >= tecproReach === tecpro;
+      return wall - roadEdge(station, sign) >= tecproReach === tecpro;
     });
   return tecpro
     ? builder.part("wall tecpro", "track wall tecpro")
@@ -643,7 +822,7 @@ export function gantryFrame(list: Station[], track: TrainingTrack) {
     forward,
     left,
     axes: [left, up, forward],
-    reach: station.half + track.runoff + gantryReach,
+    reach: Math.max(station.left, station.right) + track.runoff + gantryReach,
     beam: gantryBeam,
     clear: gantryClear,
   };

@@ -58,6 +58,7 @@ import {
   pitKitMaterial,
   pitSignMaterial,
 } from "./street-materials.ts";
+import { laneAsphalt, type SlabLook, slabs } from "./slab-material.ts";
 import type { CrewSpot, GarageCar } from "./street-pit.ts";
 import {
   type GroundUse,
@@ -89,6 +90,10 @@ const roofLap = 13;
 const roadTile = 2;
 const gutterSilt: [number, number, number] = [0.205, 0.19, 0.165];
 const laneWear = new THREE.Color(0.36, 0.36, 0.35);
+const slabLook = { tone: [2.05, 2.1, 2.2], wear: 0.22, box: 18.2 };
+const laneTone = [0.66, 0.655, 0.67];
+const grating = new THREE.Color(0.03, 0.031, 0.033);
+const goreRed = new THREE.Color(0.5, 0.05, 0.045);
 
 function image(url: string, colour: boolean, anisotropy: number) {
   const map = releaseOnceUploaded(new THREE.TextureLoader().load(url));
@@ -116,6 +121,28 @@ export function streetSources(
       map: maps.asphalt,
       normalMap: maps.asphaltNormal,
       roughnessMap: maps.asphaltRoughness,
+    }),
+    "track lane asphalt": make("track lane asphalt", {
+      map: maps.asphalt,
+      normalMap: maps.asphaltNormal,
+      roughnessMap: maps.asphaltRoughness,
+    }),
+    "track slab asphalt": make("track slab asphalt", {
+      map: maps.asphalt,
+      normalMap: maps.asphaltNormal,
+      roughnessMap: maps.asphaltRoughness,
+    }),
+    "track gore road paint": make("track gore road paint", {
+      map: maps.paint,
+      normalMap: maps.paintNormal,
+      roughnessMap: maps.paintRoughness,
+      color: goreRed,
+    }),
+    "track drain road paint": make("track drain road paint", {
+      map: maps.paint,
+      normalMap: maps.paintNormal,
+      roughnessMap: maps.paintRoughness,
+      color: grating,
     }),
     "track barrier print": make("track barrier print", {
       map: wraps,
@@ -335,6 +362,17 @@ export function materialPicker(
     if (!source) throw new Error(`circuit has no material ${name}`);
     const made = surface(source, look.anisotropy, look.baked, look.sky);
     decorate(made, source);
+    if (name === "track lane asphalt")
+      laneAsphalt(
+        made,
+        (source.userData["tone"] as number[] | undefined) ?? laneTone,
+        look.baked.pavement,
+      );
+    if (name === "track slab asphalt")
+      slabs(
+        made,
+        (source.userData["slabs"] as SlabLook | undefined) ?? slabLook,
+      );
     materials.set(name, made);
     return made;
   };
@@ -347,9 +385,9 @@ function streetReflection() {
     const near = smoothstep(reach, 0, along.sub(centre).abs());
     return near.mul(smoothstep(-5, 7, across.mul(side)));
   };
-  const violet = spill(2130, 275, 1).add(spill(4080, 185, 1));
-  const gold = spill(4580, 260, 1).add(spill(3430, 175, 1));
-  const blue = spill(4590, 280, -1).add(spill(3920, 135, -1));
+  const violet = spill(2122, 275, 1).add(spill(4094, 185, 1));
+  const gold = spill(4595, 260, 1).add(spill(3442, 175, 1));
+  const blue = spill(4605, 280, -1).add(spill(3933, 135, -1));
   const colour = vec3(0.108, 0.005, 0.08)
     .mul(violet)
     .add(vec3(0.11, 0.045, 0.008).mul(gold))
@@ -432,8 +470,11 @@ export async function buildStreetCircuit(
     kerb.userData["kerb"] = {
       red: [0.72, 0.022, 0.025],
       white: [0.82, 0.81, 0.77],
-      edge: [0.9, 0.87, 0.8],
-      edgeWidth: 0.08,
+      line: [0.072, 0.071, 0.07],
+      lineWidth: 0.13,
+      lineRubber: 0.3,
+      suit: [0.03, 0.03, 0.034],
+      faint: [0.1, 0.095, 0.095],
       worn: 0.7,
       soil: [0.21, 0.195, 0.17],
       use,

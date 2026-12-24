@@ -12,12 +12,19 @@ import {
 
 const distanceIndex = 53;
 const pastExit = 300;
+const beforeFirstTurn = 150;
 
 describe.runIf(existsSync(wasm)).each([
-  { track: "neon-boulevard", chicaneSpeed: undefined },
-  { track: "dune-bay", chicaneSpeed: undefined },
-  { track: "monza", chicaneSpeed: 13 },
-])("$track pit exit", ({ track, chicaneSpeed }) => {
+  {
+    track: "hill-country",
+    speeds: { crawl: { from: 600, to: 760, speed: 12 } },
+    reach: pastExit,
+  },
+  { track: "neon-boulevard", speeds: { exitSpeed: 14 }, reach: pastExit },
+  { track: "dune-bay", speeds: {}, reach: pastExit },
+  { track: "pearl-oasis", speeds: {}, reach: beforeFirstTurn },
+  { track: "monza", speeds: { chicaneSpeed: 13 }, reach: pastExit },
+])("$track pit exit", ({ track, speeds, reach }) => {
   test("driving out of the pit lane onto the track is not a track-limits offence", async () => {
     const pit = layoutOf(track);
     const ahead = (from: number, to: number) =>
@@ -26,7 +33,7 @@ describe.runIf(existsSync(wasm)).each([
     const lap = driveStop(m, {
       track,
       driveOn: 24000,
-      ...(chicaneSpeed ? { chicaneSpeed } : {}),
+      ...speeds,
     });
     expect([...lap.phases]).toContain("release");
     const reached = frameOf(m)[distanceIndex] ?? 0;
@@ -36,7 +43,7 @@ describe.runIf(existsSync(wasm)).each([
       (message) =>
         message.offence === offence.trackLimits &&
         ahead(pit.wallStart, message.distance) <
-          ahead(pit.wallStart, pit.exit) + pastExit,
+          ahead(pit.wallStart, pit.exit) + reach,
     );
     expect(atExit).toEqual([]);
   }, 180_000);

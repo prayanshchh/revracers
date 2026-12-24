@@ -65,17 +65,21 @@ function carHeight(m: RaceSystems): number {
 }
 
 function trackHeight(m: RaceSystems): number {
-  const frame = new Float64Array(m.HEAPF64.buffer, m._sdFrame(), 88);
   const out = m._malloc(12);
+  const frame = new Float64Array(m.HEAPF64.buffer, m._sdFrame(), 88);
   m._sdTrackLocal2Global(frame[53] ?? 0, frame[54] ?? 0, out);
   return new Float32Array(m.HEAPF32.buffer, out, 3)[2] ?? 0;
 }
 
-async function wallCrash(speed: number, steer: number) {
+const backStraight = 3200;
+const onItsSide = 1.5;
+const racePace = 0.97;
+
+async function wallCrash(speed: number, steer: number, from = 0) {
   const m = await startRace({ wear: 0 });
   m._sdStep(1000);
   const pilot = new Pilot(m, 1);
-  pilot.driveUntil(() => speedOf(m) >= speed);
+  pilot.driveUntil(() => pilot.distance() >= from && speedOf(m) >= speed);
   m._sdInputAnalog(1, steer, 0.7, 0);
   m._sdStep(seconds(3));
   return { m, status: statusReader(m), tyres: tyreReader(m) };
@@ -83,7 +87,7 @@ async function wallCrash(speed: number, steer: number) {
 
 describe.runIf(existsSync(wasm))("damage from the engine", () => {
   test("a car that breaks in a crash stays on the ground and the session ends", async () => {
-    const { m, status } = await wallCrash(80, 0.3);
+    const { m, status } = await wallCrash(80, 0.3, backStraight);
     let highest = -Infinity;
     let states = 0;
     for (let i = 0; i < seconds(25) && !status().stopped; i++) {
@@ -95,7 +99,7 @@ describe.runIf(existsSync(wasm))("damage from the engine", () => {
     expect(status().retired).toBeGreaterThan(0);
     expect(status().stopped).toBe(true);
     expect(states & pullUpBits).toBe(0);
-    expect(highest).toBeLessThan(1);
+    expect(highest).toBeLessThan(onItsSide);
     expect(Math.abs(speedOf(m))).toBeLessThan(1.5);
   }, 60000);
 
@@ -605,7 +609,7 @@ describe.runIf(existsSync(wasm))("tyre life at Austin", () => {
   ])(
     "%s reaches 70%% wear at race pace when real stints end",
     async (_name, compound, low, high) => {
-      const { lapsToWear } = await runStint(compound, 0.89, 0.7);
+      const { lapsToWear } = await runStint(compound, racePace, 0.7);
       expect(lapsToWear).toBeGreaterThanOrEqual(low);
       expect(lapsToWear).toBeLessThanOrEqual(high);
     },

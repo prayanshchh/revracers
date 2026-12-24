@@ -4,7 +4,6 @@ import { wrap } from "./training-layout.ts";
 import {
   type MonzaKit,
   white,
-  black,
   steel,
   scarlet,
   charcoal,
@@ -186,24 +185,7 @@ export function monzaPits(
       0.97,
       i % 4 < 2 ? print.tifosi : print.race,
     );
-    if (i % 2 === 0) wallLights(kit, s, pitch, i);
   }
   podium(kit, podiumAt, front);
   timingTower(kit, towerAt, towerLateral);
-}
-function wallLights(kit: MonzaKit, s: number, pitch: number, i: number) {
-  const f = kit.frame(s);
-  const wall = kit.track.pitLane.pitWall;
-  f.bar(
-    0,
-    1.22,
-    wall + 0.16,
-    pitch * 1.98,
-    0.15,
-    0.31,
-    i % 4 === 0 ? white : scarlet,
-  );
-  f.bar(0, 5.1, wall + 0.25, 0.105, 1.43, 0.105, steel);
-  f.bar(0, 5.7, wall + 0.25, 0.57, 0.29, 0.21, black);
-  f.bar(0, 5.7, wall + 0.12, 0.48, 0.21, 0.05, lamp);
 }

@@ -2,6 +2,7 @@ import { castPier } from "./cast-pier.ts";
 import {
   box,
   Builder,
+  roadEdge,
   type Station,
   stationAt,
   up,
@@ -85,6 +86,8 @@ const signBox = [1.3, 1.0, 0.3];
 const signOffset = 2.4;
 const ledHalf: [number, number] = [1.0, 0.5];
 const lampHalf: [number, number] = [0.45, 0.45];
+const lanePost = 0.32;
+const laneDepth = 0.7;
 const pitTop = 5.6;
 const pitPost = 0.35;
 const scaffoldBack = 3;
@@ -253,7 +256,8 @@ function cantilever(
 ): void {
   const row = realBoards.row(spec.board);
   const leg = behindWall(frame.station, spec.leg ?? frame.station.wallLeft);
-  const tip = spec.tip ?? -Math.sign(leg) * frame.station.half;
+  const far = -Math.sign(leg);
+  const tip = spec.tip ?? far * roadEdge(frame.station, far);
   const top = spec.top ?? cantileverTop;
   const low = top - (spec.banner ?? cantileverBanner);
   const floor = groundAt(frame, ground, leg);
@@ -586,6 +590,59 @@ function footbridge(
   bridgeEnds(parts, frame, spec, span, ground);
 }
 
+function uprights(
+  parts: StructureParts,
+  frame: Frame,
+  laterals: number[],
+  top: number,
+  ground: Height,
+): void {
+  for (const lateral of laterals) {
+    const floor = groundAt(frame, ground, lateral);
+    footingOf(parts, frame, lateral, floor);
+    box(
+      parts.steel,
+      frame.at(lateral, (floor - sink + top) / 2, 0),
+      [startPost / 2, (top - floor + sink) / 2, startPost / 2],
+      frame.axes,
+    );
+  }
+}
+
+function laneGantry(
+  parts: StructureParts,
+  frame: Frame,
+  spec: Structure,
+  ground: Height,
+): void {
+  const [left, right] = [spec.from ?? 0, spec.to ?? 0];
+  const top = spec.top ?? startTop;
+  const low = top - (spec.banner ?? startBanner);
+  const post = lanePost / 2;
+  for (const lateral of [left, right]) {
+    const floor = groundAt(frame, ground, lateral);
+    box(
+      parts.steel,
+      frame.at(lateral, (floor - sink + top) / 2, 0),
+      [post, (top - floor + sink) / 2, post],
+      frame.axes,
+    );
+    basePlate(parts.dark, frame, lateral, floor, post);
+  }
+  for (const along of [-laneDepth / 2, laneDepth / 2])
+    truss(parts.steel, frame, [left, right], low, top, along * 0.8);
+  const row = realBoards.row(spec.board);
+  banner(
+    parts.faces,
+    frame,
+    [left, right],
+    [low, top],
+    laneDepth,
+    [row, row],
+    spec.lockups ?? 2,
+  );
+}
+
 function lightPods(parts: StructureParts, frame: Frame, low: number): void {
   const pods = (podCount - 1) / 2;
   for (let k = 0; k < podCount; k++) {
@@ -628,16 +685,7 @@ function startGantry(
   const left = spec.from ?? frame.station.wallLeft;
   const top = spec.top ?? startTop;
   const low = top - (spec.banner ?? startBanner);
-  for (const lateral of [left, right]) {
-    const floor = groundAt(frame, ground, lateral);
-    footingOf(parts, frame, lateral, floor);
-    box(
-      parts.steel,
-      frame.at(lateral, (floor - sink + top) / 2, 0),
-      [startPost / 2, (top - floor + sink) / 2, startPost / 2],
-      frame.axes,
-    );
-  }
+  uprights(parts, frame, [left, right], top, ground);
   box(
     parts.dark,
     frame.at((left + right) / 2, (low + top) / 2, 0),
@@ -685,7 +733,7 @@ function pitLights(
   spec: Structure,
   ground: Height,
 ): void {
-  const left = spec.from ?? frame.station.half + 2;
+  const left = spec.from ?? frame.station.left + 2;
   const right = spec.to ?? left + 8;
   const top = spec.top ?? pitTop;
   for (const lateral of [left, right]) {
@@ -788,6 +836,7 @@ export function structureParts(
     if (spec.kind === "footbridge") footbridge(parts, frame, spec, ground);
     else if (spec.kind === "start") startGantry(parts, frame, spec, ground);
     else if (spec.kind === "pit") pitLights(parts, frame, spec, ground);
+    else if (spec.kind === "lane") laneGantry(parts, frame, spec, ground);
     else if (spec.kind === "scaffold") scaffold(parts, frame, spec, ground);
     else cantilever(parts, frame, spec, ground);
   }

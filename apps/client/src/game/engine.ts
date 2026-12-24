@@ -447,6 +447,10 @@ export class Engine {
     return this.module._sdAiPlayerSideBlocked() !== 0;
   }
 
+  pitGrip(): number {
+    return this.module._sdAiPlayerGrip();
+  }
+
   playerPit(phase: number, serviceLeft: number): void {
     if (this.seat) return;
     this.module._sdAiPlayerPit(phase, serviceLeft);

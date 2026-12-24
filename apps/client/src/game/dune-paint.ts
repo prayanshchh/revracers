@@ -59,6 +59,8 @@ const schemes = {
   },
 } satisfies Record<string, Scheme>;
 
+export const pitField = schemes.magenta.near;
+
 interface Reach {
   scheme: keyof typeof schemes;
   from: number;

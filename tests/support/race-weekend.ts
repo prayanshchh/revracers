@@ -76,6 +76,7 @@ export interface Weekend extends SpeedDreams {
   ) => void;
   _sdRaceControlDeploy: (which: number) => number;
   _sdRaceControlInfo: (out: number) => void;
+  _sdStewardsTrackLimits: (on: number) => void;
   _sdWeatherConfigure: (dynamic: number, startLevel: number) => void;
   _sdWeatherShift: (at: number, level: number) => void;
   _sdWeatherSet: (rain: number, line: number, off: number) => void;

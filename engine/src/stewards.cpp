@@ -9,6 +9,7 @@
 
 #include "sim.h"
 #include "ai.h"
+#include "entry-road.h"
 #include "game.h"
 #include "session.h"
 #include "stewards.h"
@@ -52,6 +53,7 @@ const double openingDistance = 1000.0;
 const double openingCrowd = 10.0;
 const double benefitShare = 0.06;
 const double timeGainPenalty = 1.0;
+const int binsBeforeExit = 2;
 const double giveBackWindow = 20.0;
 const double giveBackGap = 0.04;
 const double aheadWindow = 0.06;
@@ -245,10 +247,12 @@ struct Car
     bool disqualified = false;
     bool finishedSeen = false;
     float binTime[lapsKept][bins];
-    unsigned char binClean[lapsKept][bins];
     float binSpeed[lapsKept][bins];
     int lastBin = -1;
     int lastBinLap = -1000;
+    float cleanTime[bins];
+    float cleanBefore[bins];
+    std::vector<double> cleanEntries;
     Visit visit;
     bool pitExit = false;
     double pitExitFrom = 0;
@@ -483,7 +487,7 @@ bool fairGame(int i)
 
 bool inLaneAt(tCarElt *car)
 {
-    return sdAiInPitLaneAt(car->_distFromStartLine, car->_trkPos.toMiddle);
+    return sdAiInPitLaneAt(car);
 }
 
 int wheelBeyond(int i, int w)
@@ -492,7 +496,7 @@ int wheelBeyond(int i, int w)
     tCar *sim = &SimCarTable[i];
     tTrkLocPos pos;
     RtTrackGlobal2Local(car->_trkPos.seg, sim->wheel[w].pos.x, sim->wheel[w].pos.y, &pos, TR_LPOS_MAIN);
-    double along = pos.seg->lgfromstart + (pos.seg->type == TR_STR ? pos.toStart : pos.toStart * pos.seg->radius);
+    double along = pos.seg->lgfromstart + (pos.seg->type == TR_STR ? pos.toStart : pos.toStart * pos.seg->radius) + sdEntryRoadStretch(pos);
     double left = 0, right = 0;
     if (!sdAiTrackEdges(along, &left, &right))
         return -1;
@@ -701,6 +705,29 @@ void rollLap(tSituation *s, int i)
         disqualify(i, O_PENALTY_NOT_SERVED);
 }
 
+bool setsPace(tCarElt *car, const Car &c)
+{
+    bool onLine = !c.ex.active && !c.settling && !c.visit.inLane && c.trouble == 0;
+    bool held = flags[sectorOf(car->_distFromStartLine)] > 0 || sdRaceControlRacingHeld();
+    return onLine && !held;
+}
+
+void learnPace(Car &c, int bin, bool clean)
+{
+    if (!clean)
+    {
+        c.cleanEntries.clear();
+        return;
+    }
+    c.cleanEntries.push_back(now);
+    if ((int)c.cleanEntries.size() < binsBeforeExit + 2)
+        return;
+    int learned = (bin - binsBeforeExit - 1 + bins) % bins;
+    c.cleanBefore[learned] = c.cleanTime[learned];
+    c.cleanTime[learned] = (float)(c.cleanEntries[1] - c.cleanEntries[0]);
+    c.cleanEntries.erase(c.cleanEntries.begin());
+}
+
 void recordBins(tSituation *s, int i)
 {
     Car &c = cars[i];
@@ -711,41 +738,25 @@ void recordBins(tSituation *s, int i)
         return;
     int slot = ((lap % lapsKept) + lapsKept) % lapsKept;
     if (lap != c.lastBinLap)
-        for (int k = 0; k < bins; k++)
-        {
-            c.binTime[slot][k] = -1;
-            c.binClean[slot][k] = 0;
-        }
+        std::fill(c.binTime[slot], c.binTime[slot] + bins, -1.0f);
     c.binTime[slot][b] = (float)now;
     c.binSpeed[slot][b] = (float)fabs(car->_speed_x);
-    c.binClean[slot][b] = !c.ex.active && !c.visit.inLane && flags[sectorOf(car->_distFromStartLine)] == 0;
+    if (b != c.lastBin)
+        learnPace(c, b, b == (c.lastBin + 1) % bins && setsPace(car, c));
     c.lastBin = b;
     c.lastBinLap = lap;
-}
-
-double sectionTime(Car &c, int lap, int from, int to)
-{
-    int slot = ((lap % lapsKept) + lapsKept) % lapsKept;
-    double a = c.binTime[slot][from];
-    double b = c.binTime[slot][to];
-    if (a < 0 || b < 0 || b <= a)
-        return -1;
-    for (int k = from; k != to; k = (k + 1) % bins)
-        if (!c.binClean[slot][k] && c.binTime[slot][k] >= 0)
-            return -1;
-    return b - a;
 }
 
 double timeGained(int i, const Excursion &ex)
 {
     Car &c = cars[i];
     tCarElt *car = ReInfo->s->cars[i];
-    int from = (binOf(ex.distance) - 2 + bins) % bins;
+    int from = (binOf(ex.distance) - binsBeforeExit + bins) % bins;
     int to = binOf(car->_distFromStartLine);
     if (from == to)
         return 0;
     int lapNow = car->_laps;
-    int lapFrom = binOf(ex.distance) - 2 < 0 || to < from ? lapNow - 1 : lapNow;
+    int lapFrom = binOf(ex.distance) - binsBeforeExit < 0 || to < from ? lapNow - 1 : lapNow;
     if (lapFrom != lapNow)
         return 0;
     int slot = ((lapNow % lapsKept) + lapsKept) % lapsKept;
@@ -753,10 +764,10 @@ double timeGained(int i, const Excursion &ex)
     double b = c.binTime[slot][to];
     if (a < 0 || b <= a)
         return 0;
-    double before = sectionTime(c, lapNow - 1, from, to);
-    if (before < 0)
-        return 0;
-    return before - (b - a);
+    double usual = 0;
+    for (int k = from; k != to; k = (k + 1) % bins)
+        usual += std::min(c.cleanTime[k], c.cleanBefore[k]);
+    return usual - (b - a);
 }
 
 std::vector<int> carsAhead(tSituation *s, int i)
@@ -1222,6 +1233,8 @@ void followPitExit(int i, tCarElt *car, bool lane)
         c.pitExitFrom = car->_distFromStartLine;
         return;
     }
+    if (sdEntryRoadSpans(c.pitExitFrom))
+        c.pitExit = false;
     double past = wrap(car->_distFromStartLine - c.pitExitFrom);
     if (c.pitExit && (wheelsOn(i) || (past > pitExitReach && past < length / 2)))
         c.pitExit = false;
@@ -1930,7 +1943,7 @@ void sdStewardsBegin(tSituation *s, int sessionKind, int laps)
         c.startX = car->_pos_X;
         c.startY = car->_pos_Y;
         const tTrkLocPos &at = car->_trkPos;
-        double along = at.seg->lgfromstart + (at.seg->type == TR_STR ? at.toStart : at.toStart * at.seg->radius);
+        double along = at.seg->lgfromstart + (at.seg->type == TR_STR ? at.toStart : at.toStart * at.seg->radius) + sdEntryRoadStretch(at);
         c.startDistance = along;
         c.thirdX = car->_pos_X;
         c.thirdY = car->_pos_Y;
@@ -1939,9 +1952,10 @@ void sdStewardsBegin(tSituation *s, int sessionKind, int laps)
             for (int b = 0; b < bins; b++)
             {
                 c.binTime[l][b] = -1;
-                c.binClean[l][b] = 0;
                 c.binSpeed[l][b] = 0;
             }
+        for (int b = 0; b < bins; b++)
+            c.cleanTime[b] = c.cleanBefore[b] = (float)(length / bins / std::max(1.0, sdAiLineSpeed((b + 0.5) * length / bins)));
         for (int k = 0; k < marshalSectors; k++)
             c.sectorRef[k] = 0;
         record(s, i);
@@ -2036,7 +2050,7 @@ void sdStewardsArmStart(tSituation *s, double signal, double countdown)
         Car &c = cars[i];
         tCarElt *car = s->cars[i];
         const tTrkLocPos &at = car->_trkPos;
-        double along = at.seg->lgfromstart + (at.seg->type == TR_STR ? at.toStart : at.toStart * at.seg->radius);
+        double along = at.seg->lgfromstart + (at.seg->type == TR_STR ? at.toStart : at.toStart * at.seg->radius) + sdEntryRoadStretch(at);
         c.startDistance = along;
         c.thirdX = car->_pos_X;
         c.thirdY = car->_pos_Y;
@@ -2047,6 +2061,7 @@ void sdStewardsArmStart(tSituation *s, double signal, double countdown)
         c.visit = Visit();
         c.ex = Excursion();
         c.settling = false;
+        c.cleanEntries.clear();
         c.giveBackTo = -1;
         c.sector = -1;
         c.passes.clear();

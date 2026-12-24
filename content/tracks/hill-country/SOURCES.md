@@ -15,12 +15,33 @@ from the same sources, so they stay aligned.
 - Corner identification and sector lines: published circuit sector maps.
 - Race lap length: published circuit guides.
 - Aerial photography: USGS National Agriculture Imagery Program at 0.3 m
-  (`source/aerial.jpg`, public domain) gives the kerb positions, paint and
-  run-off bands, ground colour and tree positions. Its near-infrared band
+  (`source/aerial.jpg`, public domain) gives the paint and run-off bands,
+  ground colour and tree positions. Its near-infrared band
   (`source/aerial-nir.png`, public domain) separates growing grass from bare
   ground, which together with the colour finds the gravel beds. USGS National
   Map imagery and 3DEP elevation (`source/region-*`, public domain) give the
   horizon.
+- Road edges: the centreline is a smooth path that cuts the tightest corners, so
+  half its width misses the real white lines there by up to 12 m.
+  `source/road-edges.json` lists the real distance from the centreline to the
+  outer side of the white line, left and right, for those corners, measured
+  every 2 m from the same photographs as the kerbs (not in the repo), error
+  about 0.2 m. `tools/track/track.py` blends it into the ordinary width over
+  the first and last 14 m and writes it as `left` and `right` in `track.json`.
+  `wallRight` at Turn 12 is the real barrier outside the corner, measured the
+  same way to about 1.5 m and cut at 59 m, because the ground masks reach 60 m.
+  `source/open-corners.json` is the real barrier inside Turn 1, 17 points from
+  the same photographs, to about 0.5 m. It stands 36 m behind the point, so the
+  ground from both legs of the corner meets in front of it.
+- Kerb positions: `source/kerbs.json` lists where every kerb starts and ends,
+  by side, in metres along the lap, measured to about 1 m from aerial
+  photographs of the real circuit after its last kerb work (not in the repo).
+  All are 1.0 m wide behind the white line, the middle value of 42 kerbs on
+  those photographs (0.8 to 1.2 m, error 0.1 m). A kerb can carry its own
+  `width` and, where it turns away from the road into a side road, an `away`
+  list of distance and metres from the road edge. `tools/track/track.py` copies
+  them into `track.json`, which the drawing, the physics track and the driving
+  lines all read.
 - Ground colour: USDA National Agriculture Imagery Program, Texas, flown
   21 August 2024 at 0.6 m (`source/aerial-2024.jpg` colour and
   `source/aerial-2024-nir.png` near infrared, public domain, served by the
@@ -33,8 +54,12 @@ from the same sources, so they stay aligned.
   real circuit (not in the repo): sponsor-coloured bands, areas, stripes, stars
   and REVRACERS wordmarks by track distance and side, plus the paint palette
   the shader uses. `tools/track/runoff.py` draws them into
-  `textures/baked/apron_c.png` over the aerial paint classes; it only changes
-  the baked textures, never the sealed or gravel spans the engine drives on.
+  `textures/baked/apron_c.png` over the aerial paint classes. `sealed` in
+  `track.json` lists the ground that is drawn as paving after that, so tyres
+  throw no dust there and the asphalt behind a kerb ends where the paving
+  ends, at most 3 m from the white line except at the corners in
+  `source/road-edges.json`. The gravel beds stay as they were
+  found.
 - Trackside dressing: `dressing.json` lists sponsor banners by distance and
   side, gantries, added grandstands, cranes, spectator banks, distance
   boards, parked cars, tents, screens and where fences are left out;
@@ -105,6 +130,10 @@ content/tracks/hill-country/textures/boards`): one row per board style seen
    `textures/baked`, and the build files for the ground surface, horizon and
    venue layout.
 3. `node tools/sd-track.mjs` writes the Speed Dreams track `hill-country.xml`.
+   `uv run --project tools/track python tools/track/ai_line.py content/tracks/hill-country --trim`
+   takes the AI's room at the sharp points down to `laneClosing` and leaves its
+   line alone. Without `--trim` it draws a new line, which `ai-calibration.json`
+   does not fit.
 4. `uv run --project tools/track python tools/track/textures.py` builds derived
    textures.
 5. `blender -b --factory-startup -P tools/track/road.py -- content/tracks/hill-country build/hill-country`

@@ -1,230 +1,202 @@
 import * as THREE from "three/webgpu";
 
 import {
+  kerbBeside,
+  type KerbRun,
+  kerbRuns,
+  type KerbSpan,
+  kerbSpot,
+} from "./kerb-ends.ts";
+import type { KerbTrack } from "./kerb-path.ts";
+import {
   fieldKerbs,
-  type KerbRow as ShapeRow,
-  type KerbStyle,
+  flatKerb,
   kerbGeometry,
+  kerbHeight,
   kerbKindOf,
   kerbStrip,
 } from "./kerb-shape.ts";
+import {
+  bentRows,
+  besideEdge,
+  edgeAt,
+  kerbRows,
+  place,
+  roadEdge,
+  type Station,
+  stationAt,
+  wrap,
+} from "./training-layout.ts";
 
-const builtLift = 0.008;
-const builtColumns = [0, 0.0833, 0.3333, 0.875, 1];
-const builtRise = [0, 0.007, 0.016, 0.02, 0.02];
-const columnSteps = 24;
-const rowStep = 100;
-const rowReach = 2.5;
-const sameVertex = 1e-3;
-const alongMetres = 5;
+const lineWidth = 0.25;
+const lineLift = 0.004;
+const mouthDash = 3;
+const markLift = 0.006;
+const markReach = 10;
+const markSearch = 8;
 
-export type KerbRow = ShapeRow;
-
-export interface BuiltRow {
-  points: (THREE.Vector3 | null)[];
-  along: number;
-}
-
-const up = new THREE.Vector3(0, 1, 0);
-
-function columnOf(u: number): number {
-  const step = Math.round(u * columnSteps);
-  return builtColumns.findIndex((c) => Math.round(c * columnSteps) === step);
-}
-
-function builtHeight(column: number, taper: number): number {
-  return builtLift + (builtRise[column] ?? 0) * taper;
-}
-
-function solveRow(points: THREE.Vector3[], along: number): KerbRow {
-  const p0 = points[0] ?? new THREE.Vector3();
-  const p2 = points[2] ?? p0;
-  const p4 = points[4] ?? p0;
-  const u2 = builtColumns[2] ?? 0;
-  const rise2 = builtRise[2] ?? 0;
-  const rise4 = builtRise[4] ?? 0;
-  const y0 = p0.y - builtLift;
-  const a = p4.y - builtLift;
-  const b = p2.y - builtLift - y0 * (1 - u2);
-  const taper = THREE.MathUtils.clamp(
-    (b - u2 * a) / (rise2 - u2 * rise4),
-    0,
-    1,
-  );
-  const inner = p0.clone().addScaledVector(up, -builtLift);
-  const outer = p4.clone().addScaledVector(up, -builtHeight(4, taper));
-  return { inner, outer, taper, along };
-}
-
-export function builtPoint(row: KerbRow, column: number): THREE.Vector3 {
-  return row.inner
-    .clone()
-    .lerp(row.outer, builtColumns[column] ?? 0)
-    .addScaledVector(up, builtHeight(column, row.taper));
-}
-
-function groupByAlong(uv: THREE.BufferAttribute): Map<number, number[]> {
-  const groups = new Map<number, number[]>();
-  for (let i = 0; i < uv.count; i++) {
-    const key = Math.round(uv.getY(i) * rowStep);
-    const list = groups.get(key) ?? [];
-    list.push(i);
-    groups.set(key, list);
-  }
-  return groups;
-}
-
-function rowStarts(
-  members: number[],
-  key: number,
-  at: (i: number) => THREE.Vector3,
-  uv: THREE.BufferAttribute,
-): BuiltRow[] {
-  const starts: BuiltRow[] = [];
-  for (const i of members) {
-    if (columnOf(uv.getX(i)) !== 0) continue;
-    const p = at(i);
-    const known = starts.some(
-      (r) => (r.points[0]?.distanceTo(p) ?? Infinity) < sameVertex,
-    );
-    if (known) continue;
-    const points: (THREE.Vector3 | null)[] = builtColumns.map(() => null);
-    points[0] = p;
-    starts.push({ points, along: key / rowStep });
-  }
-  return starts;
-}
-
-function nearestRow(rows: BuiltRow[], p: THREE.Vector3): number {
-  let best = -1;
-  let bestDistance = rowReach;
-  rows.forEach((row, i) => {
-    const distance = row.points[0]?.distanceTo(p) ?? Infinity;
-    if (distance < bestDistance) {
-      best = i;
-      bestDistance = distance;
-    }
-  });
-  return best;
-}
-
-function claim(row: BuiltRow, column: number, p: THREE.Vector3): boolean {
-  const known = row.points[column];
-  if (!known) {
-    row.points[column] = p;
-    return true;
-  }
-  return known.distanceTo(p) <= sameVertex;
-}
-
-export function readRows(geometry: THREE.BufferGeometry): {
-  rows: BuiltRow[];
-  rowOf: Int32Array;
-} {
-  const position = geometry.getAttribute("position") as THREE.BufferAttribute;
-  const uv = geometry.getAttribute("uv") as THREE.BufferAttribute;
-  const at = (i: number) =>
-    new THREE.Vector3().fromBufferAttribute(position, i);
-  const rows: BuiltRow[] = [];
-  const rowOf = new Int32Array(position.count).fill(-1);
-  for (const [key, members] of groupByAlong(uv)) {
-    const starts = rowStarts(members, key, at, uv);
-    for (const i of members) {
-      const column = columnOf(uv.getX(i));
-      const p = at(i);
-      const near = column < 0 ? -1 : nearestRow(starts, p);
-      const row = starts[near];
-      if (row && claim(row, column, p)) rowOf[i] = rows.length + near;
-    }
-    rows.push(...starts);
-  }
-  return { rows, rowOf };
-}
-
-function rowPairs(
-  geometry: THREE.BufferGeometry,
-  rowOf: Int32Array,
-): [number, number][] {
-  const index = geometry.getIndex();
-  const count = index?.count ?? geometry.getAttribute("position").count;
-  const vertex = (k: number) => (index ? index.getX(k) : k);
-  const pairs = new Map<string, [number, number]>();
-  for (let k = 0; k < count; k += 3) {
-    const found = new Set(
-      [0, 1, 2].map((j) => rowOf[vertex(k + j)] ?? -1).filter((r) => r >= 0),
-    );
-    if (found.size !== 2) continue;
-    const [a = 0, b = 0] = [...found].sort((x, y) => x - y);
-    pairs.set(`${String(a)}:${String(b)}`, [a, b]);
-  }
-  return [...pairs.values()];
-}
-
-export function kerbRows(geometry: THREE.BufferGeometry): {
-  rows: KerbRow[];
-  pairs: [number, number][];
-  built: BuiltRow[];
-} {
-  const { rows: built, rowOf } = readRows(geometry);
-  const complete = built.map((row) => row.points.every((p) => p !== null));
-  const rows = built.map((row) =>
-    solveRow(
-      row.points.map((p) => p ?? new THREE.Vector3()),
-      row.along,
-    ),
-  );
-  const pairs = rowPairs(geometry, rowOf).filter(
-    ([a, b]) => complete[a] === true && complete[b] === true,
-  );
-  return { rows, pairs, built };
-}
-
-function chains(count: number, pairs: [number, number][]): number[][] {
-  const links = Array.from({ length: count }, () => [] as number[]);
-  for (const [a, b] of pairs) {
-    links[a]?.push(b);
-    links[b]?.push(a);
-  }
-  const seen = new Uint8Array(count);
-  const walk = (from: number) => {
-    const chain: number[] = [];
-    let at: number | undefined = from;
-    while (at !== undefined && !seen[at]) {
-      seen[at] = 1;
-      chain.push(at);
-      at = links[at]?.find((next) => !seen[next]);
-    }
-    return chain;
+export interface BankedTrack extends KerbTrack {
+  id?: string;
+  surfaces: KerbSpan[];
+  pitLane: {
+    entry: number;
+    wallStart: number;
+    entryRoad?: { lineGap: [number, number] };
   };
-  const out: number[][] = [];
-  const ends = links
-    .map((list, i) => (list.length === 1 ? i : -1))
-    .filter((i) => i >= 0);
-  for (const i of ends) if (!seen[i]) out.push(walk(i));
-  links.forEach((list, i) => {
-    if (list.length > 0 && !seen[i]) out.push(walk(i));
-  });
-  return out.filter((chain) => chain.length > 1);
 }
 
-function kerbChains(geometry: THREE.BufferGeometry): ShapeRow[][] {
-  const { rows, pairs } = kerbRows(geometry);
-  return chains(rows.length, pairs).map((chain) => {
-    const list = chain.flatMap((i) => {
-      const row = rows[i];
-      return row ? [{ ...row, along: row.along * alongMetres }] : [];
-    });
-    const first = list[0];
-    const last = list.at(-1);
-    return first && last && first.along > last.along ? list.reverse() : list;
-  });
+function pitMouth({ length, pitLane }: BankedTrack): (s: number) => boolean {
+  const within = (s: number, from: number, to: number) =>
+    wrap(s - from, length) <= wrap(to - from, length);
+  if (pitLane.entryRoad) {
+    const [from, to] = pitLane.entryRoad.lineGap;
+    return (s) => within(s, from, to);
+  }
+  return (s) =>
+    within(s, pitLane.entry, pitLane.wallStart) &&
+    s % (2 * mouthDash) >= mouthDash;
 }
 
 export function reliefKerbs(
-  geometry: THREE.BufferGeometry,
-  style: KerbStyle = fieldKerbs,
+  list: Station[],
+  track: BankedTrack,
 ): THREE.BufferGeometry[] {
-  return kerbChains(geometry).map((rows) =>
-    kerbGeometry(kerbStrip(rows, kerbKindOf(rows, style), style.skirt)),
+  return kerbRuns(track).map((run) => {
+    const rows = kerbRows(list, track.length, run, true);
+    return kerbGeometry(
+      kerbStrip(
+        rows,
+        kerbKindOf(rows, fieldKerbs, run.ribbed),
+        fieldKerbs.skirt,
+      ),
+    );
+  });
+}
+
+function insideLine(
+  list: Station[],
+  length: number,
+  station: Station,
+  sign: number,
+  inset: number,
+) {
+  const { s, lateral, square } = besideEdge(
+    list,
+    length,
+    station.s,
+    sign,
+    -inset,
   );
+  const at =
+    square === 1
+      ? new THREE.Vector3(...place(station, lateral))
+      : edgeAt(list, length, s, () => lateral);
+  return { at, lateral };
+}
+
+export function edgeLineGeometry(
+  list: Station[],
+  track: BankedTrack,
+): THREE.BufferGeometry {
+  const { length } = track;
+  const position: number[] = [];
+  const uv: number[] = [];
+  const index: number[] = [];
+  const open = pitMouth(track);
+  const last = list[0] ? [{ ...list[0], s: length }] : [];
+  for (const sign of [1, -1]) {
+    const first = position.length / 3;
+    const rows = bentRows([...list, ...last], list, length, sign);
+    rows.forEach((station, k) => {
+      for (const inset of [lineWidth, 0]) {
+        const { at, lateral } = insideLine(list, length, station, sign, inset);
+        const lift = (station.camber ?? 0) * lateral + lineLift;
+        position.push(at.x, station.y + lift, at.z);
+        uv.push(lateral, 1 - station.s);
+      }
+      if (k === rows.length - 1 || (sign > 0 && open(station.s))) return;
+      const v = first + 2 * k;
+      if (sign > 0) index.push(v, v + 2, v + 1, v + 1, v + 2, v + 3);
+      else index.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
+    });
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute(
+    "position",
+    new THREE.Float32BufferAttribute(position, 3),
+  );
+  geometry.setAttribute(
+    "normal",
+    new THREE.Float32BufferAttribute(
+      position.map((_, i) => (i % 3 === 1 ? 1 : 0)),
+      3,
+    ),
+  );
+  geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  geometry.setIndex(index);
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+function kerbTop(runs: KerbRun[], length: number, s: number, out: number) {
+  for (const run of runs) {
+    const along = wrap(s - run.from, length);
+    if (along > wrap(run.to - run.from, length)) continue;
+    const { done, away, lean } = kerbBeside(run, along);
+    const { share, rise } = kerbSpot(run, done);
+    const across = ((out - away) * Math.cos(lean)) / (run.width * share);
+    if (across >= 0 && across <= 1)
+      return kerbHeight(across, s, rise, flatKerb);
+  }
+  return 0;
+}
+
+function follow(list: Station[], from: number, x: number, z: number): number {
+  const gap = (i: number) => {
+    const at = list[wrap(i, list.length)];
+    return at ? (at.x - x) ** 2 + (at.z - z) ** 2 : Infinity;
+  };
+  let best = from;
+  if (gap(best) > markReach ** 2)
+    for (let i = 0; i < list.length; i += markSearch)
+      if (gap(i) < gap(best)) best = i;
+  for (const way of [1, -1]) while (gap(best + way) < gap(best)) best += way;
+  return wrap(best, list.length);
+}
+
+export function drapeMarks(
+  marks: THREE.BufferGeometry,
+  list: Station[],
+  track: BankedTrack,
+): void {
+  const position = marks.getAttribute("position");
+  const runs = kerbRuns(track);
+  const left = runs.filter((run) => run.side === "left");
+  const right = runs.filter((run) => run.side === "right");
+  let near = 0;
+  for (let v = 0; v < position.count; v++) {
+    const x = position.getX(v);
+    const z = position.getZ(v);
+    near = follow(list, near, x, z);
+    const station = list[near];
+    if (!station) continue;
+    const lateral = (x - station.x) * station.lx + (z - station.z) * station.lz;
+    const out = Math.abs(lateral) - roadEdge(station, lateral);
+    if (out <= 0) continue;
+    const ahead = (z - station.z) * station.lx - (x - station.x) * station.lz;
+    const s = station.s + ahead;
+    const ground = stationAt(list, track.length, s);
+    const { square } = besideEdge(list, track.length, s, Math.sign(lateral), 0);
+    const top = kerbTop(
+      lateral > 0 ? left : right,
+      track.length,
+      s,
+      out * square,
+    );
+    position.setY(
+      v,
+      ground.y + (ground.camber ?? 0) * lateral + top + markLift,
+    );
+  }
+  position.needsUpdate = true;
 }

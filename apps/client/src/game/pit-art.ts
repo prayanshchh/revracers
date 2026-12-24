@@ -29,6 +29,7 @@ function text(
   h: number,
   colour = snow,
   font = "900 italic 100px Arial",
+  outline = 0,
 ) {
   c.save();
   c.translate(x, y);
@@ -37,6 +38,11 @@ function text(
   c.textAlign = "center";
   c.textBaseline = "alphabetic";
   c.scale(w / c.measureText(label).width, h / 72);
+  if (outline > 0) {
+    c.lineWidth = outline;
+    c.strokeStyle = ink;
+    c.strokeText(label, 0, 36);
+  }
   c.fillText(label, 0, 36);
   c.restore();
 }
@@ -234,16 +240,18 @@ function cityField(c: Ctx) {
   c.restore();
 }
 function badge(c: Ctx) {
+  const [wide, deep] = [18.5, 12.4];
+  const [right, foot] = [wide / 2 - 0.3, deep / 2 - 0.3];
   const ticket = (colour: string, inset: number) => {
     const scoop = 2.3 + inset;
     const lean = Math.asin(inset / scoop);
     const quarter = Math.PI / 2;
     c.beginPath();
     for (const [i, x, y] of [
-      [0, -6.4, -8.4],
-      [1, 6.4, -8.4],
-      [2, 6.4, 8.4],
-      [3, -6.4, 8.4],
+      [0, -right, -foot],
+      [1, right, -foot],
+      [2, right, foot],
+      [3, -right, foot],
     ] as const)
       c.arc(x, y, scoop, (i + 1) * quarter - lean, i * quarter + lean, true);
     c.closePath();
@@ -251,20 +259,20 @@ function badge(c: Ctx) {
     c.fill();
   };
   c.save();
-  c.scale(1024 / 17.4, 256 / 13.4);
-  c.translate(8.7, 6.7);
+  c.scale(1024 / deep, 256 / wide);
+  c.translate(deep / 2, wide / 2);
   c.rotate(Math.PI / 2);
   ticket(snow, 0);
   c.save();
   ticket("#b9372c", 0.55);
   c.clip();
   c.fillStyle = "#469745";
-  c.fillRect(-6.7, -8.7, 13.4, 7.2);
+  c.fillRect(-wide / 2, -deep / 2, wide, deep / 2 - 0.8);
   c.fillStyle = snow;
-  c.fillRect(-6.7, -1.75, 13.4, 0.55);
+  c.fillRect(-wide / 2, -0.8, wide, 0.55);
   c.restore();
-  text(c, "REV", 0, -4.35, 6.9, 3.8);
-  text(c, "RACERS", 0, 2.6, 10.2, 3.9);
+  text(c, "REV", 0, -3.1, 8.4, 3.5);
+  text(c, "RACERS", 0, 2.3, 12, 3.9);
   c.restore();
 }
 function welcome(c: Ctx) {
@@ -298,16 +306,14 @@ function workBox(c: Ctx) {
   c.fillRect(667, 86, 6, 84);
 }
 function stripe(c: Ctx) {
-  c.fillStyle = "#076a53";
-  c.fillRect(0, 0, 1024, 256);
-  path(c, "#1758bb", [628, 256, 770, 0, 1024, 0, 1024, 256]);
-  text(c, "REVRACERS", 349, 128, 553, 115);
-  text(c, "0.0", 864, 126, 190, 105);
-  spark(c, 685, 117, 53, 63, red);
-  for (const y of [3, 237]) {
-    c.fillStyle = snow;
-    c.fillRect(0, y, 1024, 16);
-  }
+  const font = "900 100px Arial";
+  ["#1f8c4c", "#2a70a4"].forEach((block, k) => {
+    c.fillStyle = block;
+    c.fillRect(k * 512, 0, 512, 256);
+    text(c, "REVRACERS", k * 512 + 256, 128, 408, 122, snow, font, 7);
+  });
+  c.fillStyle = snow;
+  for (const y of [0, 228]) c.fillRect(0, y, 1024, 28);
 }
 function speed(c: Ctx, label: string, colour: string) {
   c.fillStyle = snow;
@@ -317,18 +323,21 @@ function speed(c: Ctx, label: string, colour: string) {
   c.fillRect(484, 0, 28, 256);
   text(c, label, 256, 130, 373, 148, ink);
 }
-function laneArt(c: Ctx) {
-  c.fillStyle = "#1659bc";
-  c.fillRect(0, 0, 512, 256);
-  c.fillStyle = "#0b987d";
-  c.fillRect(0, 0, 512, 60);
-  c.fillStyle = snow;
-  c.fillRect(0, 0, 512, 9);
-  c.fillRect(0, 245, 512, 11);
-  for (let i = 0; i < 4; i++) {
-    const x = i * 126;
-    path(c, "#e4ecf6", [x, 240, x + 58, 64, x + 81, 64, x + 23, 240]);
-  }
+export function laneBand(anisotropy: number): THREE.MeshStandardMaterial {
+  const canvas = new OffscreenCanvas(1024, 256);
+  const c = canvas.getContext("2d");
+  if (!c) throw new Error("Pit graphics require a drawing context");
+  stripe(c);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.anisotropy = anisotropy;
+  map.flipY = false;
+  return new THREE.MeshStandardMaterial({
+    name: "track band road paint",
+    map,
+    roughness: 0.62,
+  });
 }
 
 export function pitAtlas(anisotropy: number) {
@@ -350,7 +359,6 @@ export function pitAtlas(anisotropy: number) {
   tile(tiles.welcome, welcome);
   tile(tiles.box, workBox);
   tile(tiles.strip, stripe);
-  tile(tiles.merge, laneArt);
   tile(tiles.entry, (ctx) => {
     speed(ctx, "PIT IN", red);
   });

@@ -13,6 +13,7 @@ import {
   uv,
   vec3,
 } from "three/tsl";
+import { pitWallPlatform, pitWallStand } from "./hill-pit-stand.ts";
 import { PitFeed } from "./pit-feed.ts";
 import { pitAtlas } from "./pit-art.ts";
 import { PitLayout, type PitTrack, teamBoxes } from "./pit-layout.ts";
@@ -76,7 +77,9 @@ export function furnishPits(
   for (const unit of teamBoxes(track)) {
     workshop(g, unit);
     boxPaint(g, unit);
+    if (!g.vegas) pitWallStand(g, unit);
   }
+  if (!g.vegas) pitWallPlatform(g);
   signals(g);
   pitApproach(g);
   if (g.vegas) runoffArt(g);
@@ -85,8 +88,10 @@ export function furnishPits(
   const kit = pitKitMaterial();
   const light = vec3(uv(1).x, uv(1).y, uv(2).x);
   kit.emissiveNode = light.mul(uv(2).y).mul(cityGlow.mul(0.93).add(0.07));
+  const equipment = meshOf(g.steel.part("workshop equipment", "pit kit"), kit);
+  equipment.castShadow = !g.vegas;
   ground.add(
-    meshOf(g.steel.part("workshop equipment", "pit kit"), kit),
+    equipment,
     meshOf(g.signs.part("pit displays", "pit graphics"), monitors(atlas, feed)),
     meshOf(
       g.paint.part("circuit paint", "pit strip"),

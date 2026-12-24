@@ -4,7 +4,7 @@ import { stoneWall } from "./garage-stone.ts";
 import { vehicleShade, vehicleSources } from "./vehicle-paint.ts";
 import { finishCircuit } from "./circuit-materials.ts";
 import { cabinWindow } from "./finish-cabin.ts";
-import { floodSheen } from "./pavement.ts";
+import { floodSheen, paintedFinish } from "./pavement.ts";
 import { clubGlass, clubScreens, duneTrim } from "./desert-club.ts";
 import { farSkyline, renderedFacade } from "./desert-facades.ts";
 import * as THREE from "three/webgpu";
@@ -29,12 +29,14 @@ import { cityGlow } from "./street-city.ts";
 import { wetRunoff, type SkyRadiance } from "./road.ts";
 import { bakedGround, loadMaps, meshOf, sources } from "./training-ground.ts";
 import { roadHistory } from "./road-history-map.ts";
+import { roadPlans } from "./road-plans.ts";
 import { type LinePath, stations } from "./training-layout.ts";
 import { groundUse, trafficOf } from "./ground-use.ts";
 import type { StreetTrack } from "./street-layout.ts";
-import { type DesertVenue, desertParts, exitKerb } from "./desert-layout.ts";
+import { type DesertVenue, desertParts } from "./desert-layout.ts";
 import { desertPoles } from "./desert-lights.ts";
 import { desertLandmarks } from "./desert-landmarks.ts";
+import { pitField } from "./dune-paint.ts";
 import {
   desertMaps,
   shadeDesertGround,
@@ -49,6 +51,10 @@ import {
   wrapGlow,
 } from "./street-ground.ts";
 import type { KerbPaint } from "./kerb-paint.ts";
+import { laneBand } from "./pit-art.ts";
+
+const laneTone = [0.38, 0.41, 0.44];
+const slabLook = { tone: [1.62, 1.6, 1.6], wear: 0.45, box: 20.5 };
 
 export const desertFiles = [
   ...streetFiles,
@@ -63,17 +69,16 @@ const sandRoughness = 0.96;
 const kerbPaint: KerbPaint = {
   red: [0.3, 0.022, 0.105],
   white: [0.84, 0.82, 0.79],
-  block: 3,
   sand: [0.3, 0.26, 0.205],
   sanded: 0.3,
   rubber: 0.35,
+  grooves: 0.3,
   soil: [0.44, 0.34, 0.23],
-};
-const exitKerbPaint: KerbPaint = {
-  ...kerbPaint,
-  rubber: 0.22,
-  exit: { line: [0.16, 0.5, 0.42], from: 0.16, to: 0.255 },
-  block: 1.8,
+  line: [0.21, 0.57, 0.47],
+  lineFrom: 0.15,
+  lineWidth: 0.09,
+  lineRubber: 0.35,
+  trueSize: true,
 };
 const sandVerge: [number, number, number] = [0.34, 0.235, 0.15];
 const distanceBlue: [number, number, number] = [0.02, 0.17, 0.62];
@@ -271,6 +276,30 @@ export function venueSources(): Record<string, THREE.MeshStandardMaterial> {
   };
 }
 
+function dressPitFloor(
+  byName: Record<string, THREE.MeshStandardMaterial>,
+): void {
+  const floor = byName["track slab asphalt"];
+  if (floor) floor.userData["slabs"] = slabLook;
+  const lane = byName["track lane asphalt"];
+  if (lane) lane.userData["tone"] = laneTone;
+}
+
+function lampWarmth(): THREE.Node<"vec3"> {
+  const look = roadPlans["dune-bay"]?.look;
+  if (!look?.underLamps) return vec3(1);
+  const warmed = vec3(...look.underLamps).div(vec3(...look.asphalt));
+  return mix(vec3(1), warmed, cityGlow);
+}
+
+function tint(
+  made: THREE.MeshStandardNodeMaterial,
+  colour: THREE.Node<"vec3">,
+): void {
+  if (made.colorNode)
+    made.colorNode = (made.colorNode as THREE.Node<"vec3">).mul(colour);
+}
+
 export async function buildDesertCircuit(
   track: StreetTrack,
   line: LinePath | null,
@@ -284,6 +313,12 @@ export async function buildDesertCircuit(
     ...sources(maps),
     ...streetSources(maps, anisotropy),
     ...venueSources(),
+    "track band road paint": laneBand(anisotropy),
+    "track field road paint": new THREE.MeshStandardMaterial({
+      name: "track field road paint",
+      normalMap: maps.paintNormal,
+      roughnessMap: maps.paintRoughness,
+    }),
     "track yellow road paint": new THREE.MeshStandardMaterial({
       name: "track road paint",
       map: maps.paint,
@@ -297,6 +332,7 @@ export async function buildDesertCircuit(
       metalness: 0.12,
     }),
   };
+  dressPitFloor(byName);
   const wrap = byName["track wall wraps"];
   if (wrap) {
     wrap.name = "dune wall wraps";
@@ -308,13 +344,7 @@ export async function buildDesertCircuit(
     trafficOf(parts, stations(track, line), venue.roads ?? [], line),
   );
   const kerb = byName["track road kerb"];
-  if (kerb) {
-    const exit = kerb.clone();
-    exit.name = exitKerb;
-    exit.userData["kerb"] = { ...exitKerbPaint, use };
-    byName[exitKerb] = exit;
-    kerb.userData["kerb"] = { ...kerbPaint, use };
-  }
+  if (kerb) kerb.userData["kerb"] = { ...kerbPaint, use };
   const { soil, gravel } = desertMaps(anisotropy, maps.streaks);
   const ground = {
     soil,
@@ -338,6 +368,13 @@ export async function buildDesertCircuit(
         made.emissiveNode = vec3(0.014, 0.016, 0.018)
           .mul(floodSheen(maps.pavement))
           .mul(cityGlow);
+      } else if (
+        source.name === "track lane asphalt" ||
+        source.name === "track slab asphalt"
+      ) {
+        tint(made, lampWarmth());
+      } else if (source.name === "track field road paint") {
+        tint(made, paintedFinish(maps.pavement).paint(vec3(...pitField)));
       } else if (source.name === "track cabin glass") {
         made.emissiveNode = cabinWindow().mul(cityGlow);
       } else if (source.name === "track blue wall wraps" && source.map) {

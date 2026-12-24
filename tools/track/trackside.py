@@ -12,6 +12,7 @@ TECPRO_LENGTH = 3.0
 TECPRO_RADIUS = 150.0
 TECPRO_SPREAD = 50.0
 FENCE_INSET = 0.15
+BARRIER_TURN = 0.5
 FENCE_KNEE = 3.3
 FENCE_TOP = 4.2
 FENCE_LEAN = 0.6
@@ -27,14 +28,55 @@ RAIL_SIZE = 0.06
 PLATE = (0.17, 0.025)
 
 
+def barrier_line(track, corner):
+    rows = track.rows_between(corner["from"], corner["to"])
+    line = np.array([[x, -z] for x, z in corner["wall"]])
+    reached = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))])
+    at = np.linspace(0, reached[-1], len(rows))
+    xy = np.stack([np.interp(at, reached, line[:, i]) for i in (0, 1)], 1)
+    ahead = np.stack([np.interp(at + BARRIER_TURN, reached, line[:, i]) - np.interp(at - BARRIER_TURN, reached, line[:, i]) for i in (0, 1)], 1)
+    ahead /= np.linalg.norm(ahead, axis=1)[:, None]
+    nearest = np.argmin(np.linalg.norm(track.position[None, :, :2] - xy[:, None], axis=2), axis=1)
+    lateral = np.einsum("ij,ij->i", xy - track.position[nearest, :2], track.normal[nearest])
+    return rows, xy, np.stack([-ahead[:, 1], ahead[:, 0]], 1), track.surface_height(nearest, lateral)
+
+
+def plain_line(track, side, offset):
+    xy = track.position[:, :2] + track.normal * ((1 if side == 0 else -1) * offset)[:, None]
+    step = np.linalg.norm(np.roll(xy, -1, 0) - xy, axis=1)
+    return xy, np.concatenate([[0], np.cumsum(step)[:-1]])
+
+
+def own_barriers(track, side, offset):
+    if not np.shares_memory(offset, track.walls):
+        return []
+    return [barrier_line(track, corner) for corner in track.barriers if corner["side"] == ("left" if side == 0 else "right")]
+
+
 def wall_line(track, side, offset):
     sign = 1 if side == 0 else -1
-    rows = np.arange(track.count)
-    xy = track.position[:, :2] + track.normal * (sign * offset)[:, None]
-    base = track.surface_height(rows, sign * offset)
-    step = np.linalg.norm(np.roll(xy, -1, 0) - xy, axis=1)
-    along = np.concatenate([[0], np.cumsum(step)[:-1]])
-    return sign, xy, base, along
+    xy, along = plain_line(track, side, offset)
+    base = track.surface_height(np.arange(track.count), sign * offset)
+    normal = track.normal.copy()
+    for at, *line in own_barriers(track, side, offset):
+        xy[at], normal[at], base[at] = line
+        along[at[1:]] = along[at[0]] + np.cumsum(np.linalg.norm(np.diff(xy[at], axis=0), axis=1))
+    return sign, xy, base, along, normal
+
+
+def post_rows(track, side, offset, present):
+    _, along = plain_line(track, side, offset)
+    posts = np.zeros(track.count, bool)
+    due = 0.0
+    for i in np.flatnonzero(present):
+        if along[i] >= due:
+            posts[i] = True
+            due = along[i] + POST_SPACING
+    for at, xy, *_ in own_barriers(track, side, offset):
+        length = np.linalg.norm(np.diff(xy, axis=0), axis=1).sum()
+        posts[at] = False
+        posts[at[np.linspace(0, len(at) - 1, int(length / POST_SPACING) + 1).round().astype(int)]] = True
+    return posts
 
 
 def tecpro_mask(track, side, smooth):
@@ -75,10 +117,10 @@ class Batch:
 UNIT = [(0, 0), (1, 0), (1, 1), (0, 1)]
 
 
-def fence_lines(track, side, xy):
+def fence_lines(normal, side, xy):
     sign = 1 if side == 0 else -1
-    middle = xy + track.normal * (sign * FENCE_INSET)
-    lean = middle - track.normal * (sign * FENCE_LEAN)
+    middle = xy + normal * (sign * FENCE_INSET)
+    lean = middle - normal * (sign * FENCE_LEAN)
     return middle, lean
 
 
@@ -94,11 +136,11 @@ def wall_runs(track):
 def walls(track, smooth):
     boards, tecpro, concrete, fence = Batch(), Batch(), Batch(), Batch()
     for side, offset, present, thickness in wall_runs(track):
-        sign, xy, base, along = wall_line(track, side, offset)
+        sign, xy, base, along, normal = wall_line(track, side, offset)
         reading = 1 if side == 0 else -1
         mask = tecpro_mask(track, side, smooth)
-        back = xy + track.normal * (sign * thickness)[:, None]
-        middle, lean = fence_lines(track, side, xy)
+        back = xy + normal * (sign * thickness)[:, None]
+        middle, lean = fence_lines(normal, side, xy)
         slant = np.hypot(FENCE_LEAN, FENCE_TOP - FENCE_KNEE)
         for i in range(track.count):
             j = (i + 1) % track.count
@@ -203,22 +245,22 @@ def post_at(steel, frame, along):
 def metalwork(track):
     steel = Batch()
     for side, offset, present, _ in wall_runs(track):
-        _, xy, base, along = wall_line(track, side, offset)
-        middle, lean = fence_lines(track, side, xy)
-        next_post = 0.0
+        _, xy, base, _, normal = wall_line(track, side, offset)
+        middle, lean = fence_lines(normal, side, xy)
+        posts = post_rows(track, side, offset, present)
         previous = None
         first = None
         for i in range(track.count):
             if not present[i]:
                 previous = None
                 continue
-            if along[i] < next_post:
+            if not posts[i]:
                 continue
             post = (middle[i], lean[i], base[i])
             foot = np.array([*middle[i], base[i] + WALL_HEIGHT])
             knee = np.array([*middle[i], base[i] + FENCE_KNEE])
             tip = np.array([*lean[i], base[i] + FENCE_TOP])
-            tangent = np.array([*track.tangent[i], 0.0])
+            tangent = np.array([normal[i, 1], -normal[i, 0], 0.0])
             post_at(steel, (foot, knee, tip), tangent / np.linalg.norm(tangent))
             if previous is not None:
                 p_middle, p_lean, p_base = previous
@@ -227,7 +269,6 @@ def metalwork(track):
                 beam(steel, np.array([*p_lean, p_base + FENCE_TOP]), tip, RAIL_SIZE)
             first = first or post
             previous = post
-            next_post = along[i] + POST_SPACING
         if not present.all():
             continue
         for height in CABLE_HEIGHTS:

@@ -172,8 +172,10 @@ function pits(): Pit[] {
   ];
 }
 
+const circuits = pits();
+
 describe("street circuit garages", () => {
-  test.each(pits())(
+  test.each(circuits)(
     "every team garage at $name carries that team's driver boards and wall art, reading left to right from where it is seen",
     ({ track, parts, cars }) => {
       const centreline = track.centerline.map((p) => [p.x, p.y, p.z] as Vec);
@@ -236,6 +238,27 @@ describe("street circuit garages", () => {
         expect(readsLeftToRight(wall, viewer)).toBe(true);
         expect(artTeam(wall)).toBe(carAt(floor.centre).team);
       }
+    },
+  );
+});
+
+describe("printed boards", () => {
+  test.each(circuits)(
+    "no board at $name asks for more wear than the closest passing car leaves",
+    ({ parts }) => {
+      const printed = parts.filter((part) =>
+        /(?:real|oasis) boards|wall wraps|barrier print/.test(part.material),
+      );
+      expect(printed.length).toBeGreaterThan(0);
+      const glaring = printed.filter((part) => {
+        const closeness = part.uvs[1] ?? new Float32Array();
+        for (let k = 0; k < closeness.length; k += 2) {
+          const share = closeness[k] ?? 0;
+          if (share < 0 || share > 1) return true;
+        }
+        return false;
+      });
+      expect(glaring.map((part) => part.name)).toEqual([]);
     },
   );
 });

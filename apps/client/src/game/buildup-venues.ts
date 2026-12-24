@@ -100,10 +100,10 @@ const hillCountry: BuildUpVenue = {
 const boulevardCentre: [number, number, number] = [-370, 0, -900];
 const boulevardTurns: [number, number, number] = [-370, 20, -880];
 const boulevardWeather: Shot = {
-  eyeFrom: at(4290, 6.5, 6.5),
-  eyeTo: at(4306, 6, 6.2),
-  lookFrom: at(4470, -1, 7),
-  lookTo: at(4480, -1, 7),
+  eyeFrom: at(4304, 6.5, 6.5),
+  eyeTo: at(4320, 6, 6.2),
+  lookFrom: at(4485, -1, 7),
+  lookTo: at(4495, -1, 7),
   fov: 52,
 };
 
@@ -117,10 +117,10 @@ const neonBoulevard: BuildUpVenue = {
   temperatures: { spring: 19, summer: 32, autumn: 12, winter: 8 },
   season: "autumn",
   title: {
-    eyeFrom: at(4846, -175, 40),
-    eyeTo: at(4870, -165, 44),
-    lookFrom: at(4846, 130, 40),
-    lookTo: at(4866, 130, 42),
+    eyeFrom: at(4862, -175, 40),
+    eyeTo: at(4886, -165, 44),
+    lookFrom: at(4862, 130, 40),
+    lookTo: at(4882, 130, 42),
     fov: 44,
   },
   weather: boulevardWeather,

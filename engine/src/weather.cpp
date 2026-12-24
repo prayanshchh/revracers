@@ -6,6 +6,7 @@
 
 #include "sim.h"
 #include "ai.h"
+#include "entry-road.h"
 #include "game.h"
 
 extern "C" struct tm *__real_gmtime_r(const time_t *clock, struct tm *date);
@@ -81,12 +82,9 @@ double passRate(tSituation *s)
     return std::max(passes, floor);
 }
 
-double wheelDistance(const tTrkLocPos &pos)
+double roadDistance(const tTrkLocPos &pos)
 {
-    const tTrackSeg *seg = pos.seg;
-    if (!seg)
-        return 0;
-    return seg->lgfromstart + (seg->type == TR_STR ? pos.toStart : pos.toStart * seg->radius);
+    return pos.seg->lgfromstart + (pos.seg->type == TR_STR ? pos.toStart : pos.toStart * pos.seg->radius) + sdEntryRoadStretch(pos);
 }
 
 }
@@ -136,8 +134,12 @@ double sdWeatherWaterAt(double distance, double toMiddle)
 
 double sdWeatherWheelWater(tCarElt *car, int wheel)
 {
-    const tTrkLocPos &pos = SimCarTable[car->index].wheel[wheel].trkPos;
-    return sdWeatherWaterAt(wheelDistance(pos), pos.toMiddle);
+    const tCar &sim = SimCarTable[car->index];
+    if (!sim.trkPos.seg)
+        return offWater;
+    tTrkLocPos pos;
+    RtTrackGlobal2Local(sim.trkPos.seg, sim.wheel[wheel].pos.x, sim.wheel[wheel].pos.y, &pos, TR_LPOS_MAIN);
+    return sdWeatherWaterAt(roadDistance(pos), pos.toMiddle);
 }
 
 double sdWeatherCarWater(tCarElt *car)

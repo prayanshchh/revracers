@@ -2,6 +2,7 @@ import {
   box,
   Builder,
   place,
+  roadEdge,
   type Station,
   stationAt,
   up,
@@ -296,10 +297,11 @@ function bridge(
 }
 
 function frameOf(station: Station, spec: GantrySpec): Frame {
-  const reach = spec.reach ? station.half + spec.reach : null;
+  const reach = (sign: number) =>
+    spec.reach ? roadEdge(station, sign) + spec.reach : null;
   const room = spec.margin ?? margin;
-  const left = spec.left ?? reach ?? station.wallLeft + room;
-  const right = spec.right ?? reach ?? station.wallRight + room;
+  const left = spec.left ?? reach(1) ?? station.wallLeft + room;
+  const right = spec.right ?? reach(-1) ?? station.wallRight + room;
   return {
     station,
     forward: [-station.lz, 0, station.lx],

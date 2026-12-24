@@ -4,6 +4,8 @@ interface Row {
   x: number;
   z: number;
   width: number;
+  left?: number;
+  right?: number;
   wallLeft: number;
   wallRight: number;
 }
@@ -91,7 +93,7 @@ export function offAsphalt(track: Lap, line: DrivenLine): string[] {
     const side = lateral > 0 ? "left" : "right";
     const wall = lateral > 0 ? c.wallLeft : c.wallRight;
     const reach = Math.min(
-      c.width / 2 + kerbWidthAt(track, side, i * step),
+      (c[side] ?? c.width / 2) + kerbWidthAt(track, side, i * step),
       wall,
     );
     if (!(Math.abs(lateral) < reach))

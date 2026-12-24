@@ -8,11 +8,17 @@ import {
   up,
   wrap,
 } from "./training-layout.ts";
-import { pitSign, spanRows, type StreetTrack } from "./street-layout.ts";
+import { lanePaintParts } from "./pit-lane-paint.ts";
+import {
+  pitSign,
+  spanRows,
+  type StreetTrack,
+  wallAt,
+} from "./street-layout.ts";
+import { boxCentres } from "./street-pit.ts";
 
 interface PitPath {
   centerline?: { x: number; z: number }[];
-  garageFront?: number;
 }
 
 export type LaneEdges = (s: number) => [number, number] | null;
@@ -42,6 +48,7 @@ const bollardHeight = 0.95;
 const bollardSize = 0.09;
 const exitTrail = 90;
 const speedLine = 0.5;
+const outerGap = 0.1;
 
 function ramp(value: number, from: number, to: number): number {
   const t = Math.min(1, Math.max(0, (value - from) / (to - from)));
@@ -108,7 +115,28 @@ function guide(list: Station[], track: StreetTrack): (s: number) => number {
   return (s) => interpolate(us, ls, wrap(s - pit.entry, length));
 }
 
+function pavedEdges(list: Station[], track: StreetTrack): LaneEdges {
+  const pit = track.pitLane;
+  const { length } = track;
+  const span = wrap((pit.rejoin ?? pit.exit) - pit.entry, length);
+  const walled = wrap(pit.wallEnd - pit.wallStart, length);
+  const sign = pitSign(track);
+  return (s) => {
+    const u = wrap(s - pit.entry, length);
+    if (u > span) return null;
+    const station = stationAt(list, length, s);
+    const inner =
+      wrap(s - pit.wallStart, length) <= walled
+        ? pit.pitWall + wallBack
+        : station.half + 0.05;
+    const taper = ramp(u, 0, mouth) * ramp(span - u, 0, blend);
+    const outer = wallAt(station, sign) - outerGap;
+    return [inner, Math.max(inner, inner + (outer - inner) * taper)];
+  };
+}
+
 export function laneEdges(list: Station[], track: StreetTrack): LaneEdges {
+  if (track.pitLane.lines) return pavedEdges(list, track);
   const pit = track.pitLane as StreetTrack["pitLane"] & PitPath;
   const { length } = track;
   const centre = guide(list, track);
@@ -169,7 +197,7 @@ function zones(list: Station[], track: StreetTrack): Zones {
   const rows = (from: number, to: number) =>
     spanRows(list, length, from, wrap(to - from, length), step);
   return {
-    rows: rows(pit.entry, pit.exit),
+    rows: rows(pit.entry, pit.lines ? (pit.rejoin ?? pit.exit) : pit.exit),
     entryRows: rows(pit.entry, pit.wallStart),
     exitRows: rows(pit.wallEnd, pit.exit),
     trailRows: rows(pit.exit - mouth, pit.exit + exitTrail),
@@ -366,6 +394,42 @@ function bollards(
   }
 }
 
+function surveyed(list: Station[], track: StreetTrack): Part[] {
+  const pit = track.pitLane;
+  const { length } = track;
+  const sign = pitSign(track);
+  const kit = {
+    red: new Builder(1),
+    white: new Builder(1),
+    orange: new Builder(1),
+  };
+  const flush = pit.pitWall + cushionWide / 2;
+  const nose: [number, number] = [pit.wallStart, pit.wallStart + cushionLength];
+  const tail: [number, number] = [pit.wallEnd - exitCushion, pit.wallEnd];
+  cushion(kit, list, length, sign, flush, nose, true);
+  cushion(kit, list, length, sign, flush, tail, false);
+  const bays = Math.round(
+    wrap(pit.garageEnd - pit.garageStart, length) / pit.baySpacing,
+  );
+  return [
+    ...lanePaintParts(list, length, pit, {
+      line: "track road paint",
+      floor: "track slab asphalt",
+      gore: "track road paint",
+      band: "track band road paint",
+      drain: "track drain road paint",
+      field: "track field road paint",
+      boxes: {
+        centres: boxCentres(pit.garageStart, pit.baySpacing, bays),
+        lateral: pit.boxLateral,
+      },
+      lift: laneLift,
+    }),
+    kit.red.part("pit cushions red", "track marquee red"),
+    kit.white.part("pit cushions white", "track service white"),
+  ];
+}
+
 export function pitLaneParts(
   list: Station[],
   track: StreetTrack,
@@ -377,6 +441,11 @@ export function pitLaneParts(
   const zone = zones(list, track);
   const surface = new Builder(2);
   ribbon(surface, zone.rows, sign, (station) => edges(station.s), laneLift);
+  if (pit.lines)
+    return [
+      surface.part("pit lane", "track lane asphalt"),
+      ...surveyed(list, track),
+    ];
   const paint = new Builder(1);
   lines(paint, sign, edges, zone);
   across(paint, list, length, sign, edges, pit.wallStart);

@@ -1,3 +1,4 @@
+import { roadVersion } from "../../../road-version.ts";
 import { validTrace } from "../../../trace-codec.ts";
 import { api, type Driver, type ServerReference } from "./api.ts";
 import type { StoredReference } from "./laptrace.ts";
@@ -11,7 +12,9 @@ import {
 const serverWaitMs = 2500;
 
 function cacheKey(driver: Driver | null, track: string, car: string): string {
-  return `revracers.reference.${driver?.id ?? "guest"}.${track}.${car}`;
+  const version = roadVersion(track);
+  const road = version > 1 ? `${track}@${String(version)}` : track;
+  return `revracers.reference.${driver?.id ?? "guest"}.${road}.${car}`;
 }
 
 function readCache(key: string): ServerReference | null {

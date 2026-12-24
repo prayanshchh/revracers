@@ -1,6 +1,6 @@
 import * as THREE from "three/webgpu";
 import { float, texture, uv } from "three/tsl";
-import { cornerSwatch, cornerWord } from "./monza-corner-paint.ts";
+import { cornerSwatch, cornerWord, runoffGreen } from "./monza-corner-paint.ts";
 import {
   type RunoffAd,
   type RunoffArt,
@@ -91,7 +91,7 @@ function drawAtlas() {
       m,
       "#f6e414",
     );
-    ctx.fillStyle = "#1d8d6b";
+    ctx.fillStyle = runoffGreen;
     ctx.fillRect(0, 0, cellWidth, cellHeight * 2 * cornerSwatch.green);
   });
   cell("gore sky", (m) => {
@@ -125,45 +125,27 @@ function drawAtlas() {
     );
   });
   cell("parabolica bands", (m) => {
-    const fade = ctx.createLinearGradient(0, 0, cellWidth, 0);
-    fade.addColorStop(0, "rgba(0,0,0,0)");
-    fade.addColorStop(0.03, "rgba(0,0,0,1)");
-    fade.addColorStop(0.97, "rgba(0,0,0,1)");
-    fade.addColorStop(1, "rgba(0,0,0,0)");
-    const flag = (colour: string, side: number, beside: number) => {
-      ctx.fillStyle = colour;
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      for (let x = 0; x <= cellWidth; x += 8) {
-        const s = 5420 - x / m.x;
-        const swell = Math.min(1, Math.max(0, (Math.abs(s - 5278) - 18) / 28));
-        const ease = swell * swell * (3 - 2 * swell);
-        ctx.lineTo(x, across(m, beside + (side - beside) * ease, 0.3));
-      }
-      ctx.lineTo(cellWidth, 0);
-      ctx.fill();
-    };
+    const at = (s: number) => (5318 - s) * m.x;
+    const band = across(m, 2.3, 0.3);
     flood("#c9362b");
-    flag("#e6e4dc", 3.5, 1.9);
-    flag("#16804f", 1.9, 0.3);
-    ctx.globalCompositeOperation = "destination-in";
-    ctx.fillStyle = fade;
-    ctx.fillRect(0, 0, cellWidth, cellHeight);
+    ctx.fillStyle = "#e6e4dc";
+    ctx.fillRect(at(5276.5), 0, cellWidth, band);
+    ctx.clearRect(0, 0, at(5276.5), band);
   });
   cell("parabolica badge", (m) => {
-    const cy = across(m, 3.4, 1.7);
+    const cy = across(m, 4.85, 2.6);
     ctx.save();
     ctx.translate(cellWidth / 2, cy);
-    ctx.scale(11.5 * m.x, 1.55 * m.y);
+    ctx.scale(5.6 * m.x, 1.95 * m.y);
     ctx.beginPath();
     ctx.ellipse(0, 0, 1, 1, 0, 0, Math.PI * 2);
     ctx.restore();
     ctx.fillStyle = "#24479a";
     ctx.fill();
-    ctx.lineWidth = 44;
+    ctx.lineWidth = 36;
     ctx.strokeStyle = "#f3f2ec";
     ctx.stroke();
-    word("REVRACERS", cellWidth / 2, cy, 17, 1.36, m, "#f3f2ec");
+    word("REVRACERS", cellWidth / 2, cy, 8.6, 1.36, m, "#f3f2ec");
   });
   return sheet;
 }

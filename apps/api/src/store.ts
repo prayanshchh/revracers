@@ -1,3 +1,4 @@
+import { roadVersion } from "../../road-version.ts";
 import type { Db } from "./server-db.ts";
 import type {
   LapBody,
@@ -105,8 +106,8 @@ export async function createSession(
 ): Promise<boolean> {
   const inserted = await db.query(
     `INSERT INTO sessions (id, driver_id, track, car, team, kind, planned_laps,
-       conditions, started_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)
+       conditions, started_at, old_road)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10)
      ON CONFLICT (id) DO NOTHING RETURNING id`,
     [
       id,
@@ -118,6 +119,7 @@ export async function createSession(
       session.plannedLaps,
       JSON.stringify(session.conditions),
       session.startedAt,
+      session.road < roadVersion(session.track),
     ],
   );
   return inserted.length > 0 || ownsSession(db, id, driverId);
@@ -144,12 +146,13 @@ export async function addLap(
 ): Promise<boolean> {
   const owned = await db.query(
     `WITH owned AS (
-       SELECT id, driver_id, track, car FROM sessions
+       SELECT id, driver_id, track, car, old_road FROM sessions
        WHERE id = $1 AND driver_id = $2
      ), saved AS (
        INSERT INTO laps (session_id, lap, driver_id, track, car, time_ms,
-         sector_ms, compound, valid, flashback)
-       SELECT id, $3, driver_id, track, car, $4, $5::integer[], $6, $7, $8
+         sector_ms, compound, valid, flashback, old_road)
+       SELECT id, $3, driver_id, track, car, $4, $5::integer[], $6, $7, $8,
+         old_road
        FROM owned
        ON CONFLICT (session_id, lap) DO NOTHING
      )
@@ -188,6 +191,7 @@ export async function saveReference(
   car: string,
   body: ReferenceBody,
 ): Promise<boolean> {
+  if (body.road < roadVersion(track)) return false;
   const rows = await db.query(
     `INSERT INTO lap_references (driver_id, track, car, time_ms, sector_ms, trace)
      VALUES ($1, $2, $3, $4, $5::integer[], decode($6, 'base64'))
@@ -205,7 +209,7 @@ export async function saveReference(
 
 const bestTimes = `ARRAY(SELECT min(u.value)::int
   FROM laps l, unnest(l.sector_ms) WITH ORDINALITY AS u(value, position)
-  WHERE l.driver_id = $1 AND l.valid AND NOT l.legacy_sectors
+  WHERE l.driver_id = $1 AND l.valid AND NOT l.legacy_sectors AND NOT l.old_road
     AND l.track = r.track AND l.car = r.car
   GROUP BY u.position ORDER BY u.position)`;
 
@@ -287,7 +291,7 @@ export async function profileSummary(
        SELECT DISTINCT ON (l.track, l.car) l.track, l.car, s.team, l.time_ms,
          l.sector_ms, l.set_at
        FROM laps l JOIN sessions s ON s.id = l.session_id
-       WHERE l.driver_id = $1 AND l.valid
+       WHERE l.driver_id = $1 AND l.valid AND NOT l.old_road
        ORDER BY l.track, l.car, l.time_ms, l.set_at
      ) r ORDER BY r.track, r.car`,
     [driverId],
@@ -458,7 +462,7 @@ interface BoardRow {
 }
 
 const cleanLap =
-  "l.valid AND NOT l.flashback AND array_position(l.sector_ms, NULL) IS NULL";
+  "l.valid AND NOT l.flashback AND NOT l.old_road AND array_position(l.sector_ms, NULL) IS NULL";
 
 export async function rankingScore(db: Db, driverId: string): Promise<number> {
   const rows = await db.query<{ score: number | null }>(

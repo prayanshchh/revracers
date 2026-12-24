@@ -18,6 +18,7 @@ import {
   type Ground,
   type StandSpec,
 } from "./grandstand.ts";
+import { type PlatformData, wallPlatform } from "./pit-wall-stand.ts";
 import { type PitEnds, pitKit, teamColour } from "./street-pit.ts";
 import {
   backRect,
@@ -554,7 +555,7 @@ export function venueParts(
   list: Station[],
   track: TrainingTrack,
   venue: Venue,
-  pitLane: PitEnds & { pitWall: number },
+  pitLane: PitEnds & PlatformData & { boxLateral: number },
   grade: Ground | null = null,
   site: Site = "street",
 ): Part[] {
@@ -591,7 +592,12 @@ export function venueParts(
       ? pitKit(
           list,
           track.length,
-          { ...paddock, wall: pitLane.pitWall },
+          {
+            ...paddock,
+            wall: pitLane.pitWall,
+            platform: wallPlatform(pitLane),
+            box: pitLane.boxLateral,
+          },
           pitLane,
         )
       : []),

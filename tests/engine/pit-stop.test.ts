@@ -16,10 +16,29 @@ import {
 } from "../../apps/client/src/game/pitstop.ts";
 import teams from "../../content/cars/teams.json";
 import { planWeekend } from "../../apps/client/src/game/weekend.ts";
-import { driveStop, launchClearance, layout } from "../support/pit-drive.ts";
-import { busyPitStop, wetRush } from "../support/busy-pit.ts";
+import { aiPitPhase } from "../../apps/client/src/game/frame-layout.ts";
+import {
+  driveStop,
+  launchClearance,
+  layout,
+  layoutOf,
+} from "../support/pit-drive.ts";
+import {
+  busyPitStop,
+  damagedArrival,
+  lateCall,
+  wetRush,
+} from "../support/busy-pit.ts";
 import { repoRoot } from "../support/repo.ts";
-import { sessionKind, startField } from "../support/race-weekend.ts";
+import {
+  carPoses,
+  pitPhasesOf,
+  sessionKind,
+  startField,
+  statsOf,
+  subset,
+  withStints,
+} from "../support/race-weekend.ts";
 import type { RaceSystems } from "../support/race-systems.ts";
 import {
   type SpeedDreams,
@@ -75,7 +94,231 @@ async function scrapePitWall() {
     m._sdInputAnalog(1, command.steer, command.throttle, command.brake);
     m._sdStep(1);
   }
-  return { added: damage() - before, moved: reached };
+  const { pitWall, pitWallDeck } = pitGround("hill-country");
+  const room = layout.fastLane - carHalf - pitWall - pitWallDeck;
+  return { added: damage() - before, short: room - reached };
+}
+
+const circuits = [
+  "hill-country",
+  "neon-boulevard",
+  "dune-bay",
+  "pearl-oasis",
+  "monza",
+];
+const stoppers = 4;
+const garageMargin = 60;
+const carHalf = 1;
+const driving = new Set<number>([aiPitPhase.lane, aiPitPhase.exit]);
+
+interface PitGround {
+  garageStart: number;
+  garageEnd: number;
+  pitWall: number;
+  pitWallDeck: number;
+}
+
+function pitGround(track: string): PitGround {
+  const { pitLane } = JSON.parse(
+    readFileSync(
+      path.join(repoRoot, `content/tracks/${track}/track.json`),
+      "utf8",
+    ),
+  ) as { pitLane: PitGround };
+  return pitLane;
+}
+
+async function cruisingLane(track: string) {
+  const pit = layoutOf(track);
+  const ground = pitGround(track);
+  const ahead = (from: number, to: number) =>
+    (((to - from) % pit.length) + pit.length) % pit.length;
+  const span = ahead(ground.garageStart, ground.garageEnd);
+  const plan = subset(planWeekend("corvus", 0, null), stoppers);
+  const m = await startField({
+    kind: sessionKind.race,
+    laps: 5,
+    seed: 3,
+    track,
+    plan: withStints(
+      plan,
+      plan.entrants.map(() => [
+        { compound: 1, from: 0 },
+        { compound: 2, from: 0.2 },
+      ]),
+    ),
+  });
+  const lane = new PitStop(pit, false);
+  const laterals: number[] = [];
+  const stopped = new Set<number>();
+  const cleared = new Set<number>();
+  for (let call = 0; call < 9000 && cleared.size < stoppers; call++) {
+    m._sdStep(20);
+    const phases = pitPhasesOf(m, stoppers);
+    const poses = carPoses(m, stoppers);
+    phases.forEach((phase, car) => {
+      if (phase === aiPitPhase.stopped) stopped.add(car);
+      if (phase === aiPitPhase.none && stopped.has(car)) cleared.add(car);
+      const pose = poses[car];
+      if (!pose || !driving.has(phase)) return;
+      const along = ahead(ground.garageStart, pose.distance);
+      if (along < garageMargin || along > span - garageMargin) return;
+      laterals.push(
+        (pit.side ?? 1) * (pose.toMiddle + lane.shiftAt(pose.distance)),
+      );
+    });
+  }
+  laterals.sort((a, b) => a - b);
+  return {
+    offLane: (laterals[laterals.length >> 1] ?? 0) - pit.fastLane,
+    room: (laterals[0] ?? 0) - carHalf - ground.pitWall - ground.pitWallDeck,
+    cleared: cleared.size,
+    scrapes: statsOf(m).pitWalls,
+  };
+}
+
+const laneSpeed = 80 / 3.6;
+const halfLength = 2.66;
+const wallThin = 0.4;
+const runUp = 25;
+
+interface StandGround extends PitGround {
+  deckStart: number;
+  deckEnd: number;
+  deckRamp: number;
+  boxLateral: number;
+  fastLane: number;
+}
+
+interface Approach {
+  from: number;
+  lateral: number;
+  aim: number;
+  speed: number;
+}
+
+const approaches = {
+  "the fast lane": (pit) => ({
+    from: pit.garageStart + garageMargin,
+    lateral: pit.fastLane,
+    aim: 0,
+    speed: laneSpeed,
+  }),
+  "a pit box": (pit) => ({
+    from: pit.garageStart + garageMargin,
+    lateral: pit.boxLateral,
+    aim: 0,
+    speed: laneSpeed,
+  }),
+  "the pit entry": (pit) => ({
+    from: pit.deckStart - runUp,
+    lateral: pit.pitWall + pit.pitWallDeck / 2,
+    aim: pit.pitWall + pit.pitWallDeck / 2,
+    speed: laneSpeed,
+  }),
+  "the pit exit, backwards": (pit) => ({
+    from: pit.deckEnd + runUp,
+    lateral: pit.pitWall + pit.pitWallDeck / 2,
+    aim: pit.pitWall + pit.pitWallDeck / 2,
+    speed: -laneSpeed,
+  }),
+} satisfies Record<string, (pit: StandGround) => Approach>;
+
+function platformEdge(pit: StandGround, length: number) {
+  const ahead = (from: number, to: number) =>
+    (((to - from) % length) + length) % length;
+  return (s: number) => {
+    const into = ahead(pit.deckStart, s);
+    const left = ahead(s, pit.deckEnd);
+    if (into > ahead(pit.deckStart, pit.deckEnd)) return null;
+    const t = Math.min(1, into / pit.deckRamp, left / pit.deckRamp);
+    const depth = (pit.pitWallDeck - wallThin) * t * t * (3 - 2 * t);
+    return pit.pitWall + wallThin + depth;
+  };
+}
+
+async function driveAtStands(from: keyof typeof approaches, rest = false) {
+  const track = "pearl-oasis";
+  const pit = layoutOf(track);
+  const ground = pitGround(track) as StandGround;
+  const plan = approaches[from](ground);
+  const side = pit.side ?? 1;
+  const m = await startCircuit<Placed>(undefined, track);
+  m._sdStep(1000);
+  m._sdInputSteerDirect(1);
+  const lane = new PitStop(pit, false);
+  const out = m._malloc(12);
+  const edge = platformEdge(ground, pit.length);
+  const point = (s: number, lateral: number) => {
+    m._sdTrackLocal2Global(s, lateral, out);
+    return Array.from(new Float32Array(m.HEAPF32.buffer, out, 3));
+  };
+  const read = () => {
+    const f = new Float64Array(m.HEAPF64.buffer, m._sdFrame(), 88);
+    const at = (k: number) => f[k] ?? 0;
+    const distance = at(53);
+    const [x = 0, y = 0] = point(distance + 1, at(54));
+    const heading = Math.atan2(at(2), at(1));
+    const turn = heading - Math.atan2(y - at(14), x - at(13));
+    return {
+      x: at(13),
+      y: at(14),
+      heading,
+      speed: Math.abs(at(45)),
+      distance,
+      turn: side * Math.atan2(Math.sin(turn), Math.cos(turn)),
+      lateral: side * (at(54) + lane.shiftAt(distance)),
+    };
+  };
+  const room = (car: ReturnType<typeof read>) =>
+    Math.min(
+      ...[-halfLength, halfLength].flatMap((ahead) =>
+        [-carHalf, carHalf].map((beside) => {
+          const s =
+            car.distance +
+            ahead * Math.cos(car.turn) -
+            beside * Math.sin(car.turn);
+          const lateral =
+            car.lateral +
+            ahead * Math.sin(car.turn) +
+            beside * Math.cos(car.turn);
+          return lateral - (edge(s) ?? -Infinity);
+        }),
+      ),
+    );
+  const engineLateral = (s: number, lateral: number) =>
+    side * lateral - lane.shiftAt(s);
+  m._sdCarPlace(
+    0,
+    plan.from,
+    engineLateral(plan.from, plan.lateral),
+    plan.speed,
+  );
+  m._sdStep(1);
+  const seen = { closest: Infinity, steepest: 0, stopped: false };
+  const drive = (steps: number, speed: number) => {
+    for (let step = 0; step < steps; step++) {
+      const car = read();
+      seen.closest = Math.min(seen.closest, room(car));
+      seen.steepest = Math.max(seen.steepest, Math.abs(car.turn));
+      seen.stopped ||= speed === 0 && car.speed < 0.2;
+      const s = car.distance + 4;
+      const command = steerCommand(
+        car,
+        point(s, engineLateral(s, plan.aim)),
+        speed,
+      );
+      if (plan.speed < 0) m._sdInputAnalog(1, 0, 0, 0);
+      else m._sdInputAnalog(1, command.steer, command.throttle, command.brake);
+      m._sdStep(1);
+    }
+  };
+  drive(1200, laneSpeed);
+  if (rest) {
+    drive(1000, 0);
+    drive(3000, laneSpeed);
+  }
+  return seen;
 }
 
 const luck = [0, 0.5, 1];
@@ -87,6 +330,14 @@ function seeded(seed: number): () => number {
     return state / 4294967296;
   };
 }
+
+const cloudbursts: [string, number[], number][] = [
+  ["hill-country", [2, 3, 9, 12], 170],
+  ["dune-bay", [1, 2, 3, 4], 170],
+];
+const downpourLead = 250;
+const soakedEntry = 10;
+const soaked = 0.7;
 
 describe("turn-in timing", () => {
   test("grades a press by how far it was from the optimal moment", () => {
@@ -366,9 +617,42 @@ describe.skipIf(!existsSync(wasm))("pit stop in the engine", () => {
     expect(stop.playerContacts).toBe(0);
     expect(stop.playerTouches).toBe(0);
     expect(stop.passedRelease).toBe(0);
+    expect(stop.scrapes).toBe(0);
     expect(stop.aiTouches).toBe(0);
     expect(stop.stacked).toBeGreaterThanOrEqual(1);
   }, 240_000);
+
+  test("comes off the racing line at full speed into Austin's pit entry, stops and leaves without touching a wall", async () => {
+    const stop = await busyPitStop(3, true);
+    expect(stop.arrivalSpeed).toBeGreaterThan(50);
+    expect(stop.serviced).toBe(true);
+    expect(stop.rejoined).toBe(true);
+    expect(stop.scrapes).toBe(0);
+  }, 240_000);
+
+  test.each(circuits)(
+    "on %s a player on slicks in a cloudburst is slowed before the box, stops in it and does not slide towards the garages",
+    async (track) => {
+      const pit = layoutOf(track);
+      const m = await startCircuit<RaceSystems>(undefined, track);
+      const lap = driveStop(m, {
+        track,
+        downpour: { from: pit.entry - downpourLead, water: soaked },
+        crawl: {
+          from: pit.entry - downpourLead,
+          to: pit.wallStart,
+          speed: soakedEntry,
+        },
+      });
+      expect(lap.finished).toBe(true);
+      expect(lap.deepest).toBeLessThan(0.5);
+      expect(lap.arrivalDrift).toBeLessThan(0.5);
+      expect(
+        Math.min(lap.parkedAlong, pit.length - lap.parkedAlong),
+      ).toBeLessThan(1.6);
+    },
+    120_000,
+  );
 
   test("when the whole field dives in on slicks the moment it pours, no stop takes more than two minutes", async () => {
     const rush = await wetRush(2);
@@ -376,9 +660,71 @@ describe.skipIf(!existsSync(wasm))("pit stop in the engine", () => {
     expect(rush.longest).toBeLessThan(120);
   }, 300_000);
 
+  test.each(cloudbursts)(
+    "on %s, over four starts in a cloudburst, the field gets into its boxes on slicks without hitting the pit walls or stopping beside its box",
+    async (track, seeds, seconds) => {
+      const rushes: Awaited<ReturnType<typeof wetRush>>[] = [];
+      for (const seed of seeds)
+        rushes.push(await wetRush(seed, seconds, track));
+      const total = (value: (rush: (typeof rushes)[number]) => number) =>
+        rushes.reduce((sum, rush) => sum + value(rush), 0);
+      expect(total((rush) => rush.parked)).toBeGreaterThan(50);
+      expect(total((rush) => rush.touches)).toBeLessThan(3);
+      expect(total((rush) => rush.beside)).toBeLessThan(5);
+    },
+    300_000,
+  );
+
+  test("a car called in too late to slow down for Austin's entry road stays out and stops a lap later", async () => {
+    for (const at of [5185, 5205])
+      expect(await lateCall(at)).toEqual({
+        gaveUp: 0,
+        waited: 1,
+        serviced: true,
+      });
+  }, 120_000);
+
+  test("in the dry a car with a puncture gets to its box at most 3 s later than one with only a broken wing, and touches no wall", async () => {
+    const sound = await damagedArrival("neon-boulevard", false);
+    const flat = await damagedArrival("neon-boulevard", true);
+    expect(sound.seconds).toBeGreaterThan(0);
+    expect(flat.seconds).toBeGreaterThan(sound.seconds);
+    expect(flat.seconds).toBeLessThan(sound.seconds + 3);
+    expect(flat.scrapes).toBe(0);
+  }, 120_000);
+
+  test.each(circuits)(
+    "on %s the cars that stop drive past the garages on the painted fast lane, touch no wall and all get out again",
+    async (track) => {
+      const { offLane, room, cleared, scrapes } = await cruisingLane(track);
+      expect(cleared).toBe(stoppers);
+      expect(scrapes).toBe(0);
+      expect(Math.abs(offLane)).toBeLessThan(0.3);
+      expect(room).toBeGreaterThan(0.6);
+    },
+    240_000,
+  );
+
+  test.each(Object.keys(approaches) as (keyof typeof approaches)[])(
+    "a car driven at 80 km/h from %s into the pit wall stands is stopped at the edge of their platform",
+    async (from) => {
+      const { closest, steepest } = await driveAtStands(from);
+      if (from === "a pit box") expect(steepest).toBeGreaterThan(0.7);
+      expect(closest).toBeLessThan(0.1);
+      expect(closest).toBeGreaterThan(-0.4);
+    },
+    120_000,
+  );
+
+  test("a car that has stopped against the pit wall stands cannot push its way in", async () => {
+    const { closest, stopped } = await driveAtStands("a pit box", true);
+    expect(closest).toBeGreaterThan(-0.4);
+    expect(stopped).toBe(true);
+  }, 120_000);
+
   test("hitting the pit wall inside the pit lane does no damage", async () => {
-    const { added, moved } = await scrapePitWall();
-    expect(moved).toBeGreaterThan(1.4);
+    const { added, short } = await scrapePitWall();
+    expect(short).toBeLessThan(0.5);
     expect(added).toBe(0);
   }, 120_000);
 

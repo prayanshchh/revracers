@@ -13,6 +13,12 @@ import {
   type OasisTrack,
   type OasisVenue,
 } from "../../apps/client/src/game/oasis-site.ts";
+import { groundKinds } from "../../apps/client/src/game/oasis-pit-road.ts";
+import {
+  edgeAt,
+  roadEdge,
+  stations,
+} from "../../apps/client/src/game/training-layout.ts";
 import { centrelineFrame } from "../support/centreline.ts";
 import { repoRoot } from "../support/repo.ts";
 
@@ -29,6 +35,28 @@ const part = (name: string) => {
   return found;
 };
 
+const { road } = read("pit-lane.json") as { road: { edges: number[][] } };
+
+function exitLane(s: number): [number, number] {
+  const rows = road.edges.filter(([at = 0]) => at < track.length / 2);
+  const next = rows.findIndex(([at = 0]) => at > s);
+  const [s1 = 0, a1 = 0, b1 = 0] = rows[Math.max(next, 0)] ?? [];
+  const [s0 = 0, a0 = a1, b0 = b1] = rows[next - 1] ?? [];
+  const t = next > 0 ? (s - s0) / (s1 - s0) : 0;
+  return [a0 + (a1 - a0) * t, b0 + (b1 - b0) * t];
+}
+
+function paint(name: string, channel: number, from: number, to: number) {
+  const { position, uvs } = part(name);
+  const uv = uvs[channel];
+  if (!uv) throw new Error(`${name} has no texture coordinates`);
+  const pit = track.pitLane.side === "right" ? -1 : 1;
+  return Array.from({ length: position.length / 3 }, (_, i) => {
+    const at = lateralOf(position[i * 3] ?? 0, position[i * 3 + 2] ?? 0);
+    return { s: at.s, lateral: at.lateral * pit, u: uv[i * 2] ?? 0 };
+  }).filter(({ s }) => s >= from && s <= to);
+}
+
 function groundSpans() {
   const strip = part("verge").uvs[1];
   if (!strip) throw new Error("verge has no strip coordinates");
@@ -43,6 +71,55 @@ function groundSpans() {
   }
   return { near, reach };
 }
+
+const surveyedLine = {
+  1: [
+    [0.6, -482.3],
+    [6.7, -495.4],
+    [21.9, -497.5],
+  ],
+  4: [
+    [771.1, -360.5],
+    [789.9, -353.7],
+    [790.4, -335.3],
+    [785.9, -317.1],
+    [757.5, -341.0],
+    [759.5, -333.3],
+    [758.8, -317.5],
+    [750.6, -301.2],
+  ],
+  10: [
+    [230.3, -317.9],
+    [212.2, -322.7],
+    [204.7, -312.7],
+  ],
+};
+
+describe("Pearl Oasis road edges", () => {
+  const list = stations(track, null);
+  const painted = [1, -1].flatMap((sign) =>
+    Array.from({ length: track.length * 4 }, (_, k) =>
+      edgeAt(
+        list,
+        track.length,
+        k / 4,
+        (station) => sign * roadEdge(station, sign),
+      ),
+    ),
+  );
+
+  test.each(Object.entries(surveyedLine))(
+    "the white line at Turn %s runs where the survey photo shows it",
+    (_, points) => {
+      for (const [x = 0, z = 0] of points) {
+        const gap = Math.min(
+          ...painted.map((at) => Math.hypot(at.x - x, at.z - z)),
+        );
+        expect(gap, `at ${String(x)}, ${String(z)}`).toBeLessThan(1);
+      }
+    },
+  );
+});
 
 describe("Pearl Oasis run-off surface", () => {
   test("the T14 logo pads sit either side of the apex, off the track and kerbs", () => {
@@ -135,31 +212,47 @@ describe("Pearl Oasis run-off surface", () => {
     }
   });
 
-  test("the pit-exit band fills the gap from the pit wall end, reading toward the pit wall", () => {
-    const strip = part("pit exit band");
-    const site = oasisSite(track, null, venue);
-    const pit = track.pitLane.side === "right" ? -1 : 1;
-    const uv = strip.uvs[0];
-    if (!uv) throw new Error("band has no texture coordinates");
-    const along = Array.from({ length: strip.position.length / 3 }, (_, i) => {
-      const { s, lateral } = lateralOf(
-        strip.position[i * 3] ?? 0,
-        strip.position[i * 3 + 2] ?? 0,
+  test("the pit lane's painted strip runs on past the pit wall between the exit lane and the guard rail, reading toward the wall", () => {
+    const { wallEnd } = track.pitLane;
+    const corners = paint("pit strip", 0, wallEnd - 20, wallEnd + 80);
+    corners.sort((a, b) => a.s - b.s);
+    const [first, last] = [corners[0], corners.at(-1)];
+    expect(first?.s).toBeLessThan(wallEnd - 18);
+    expect(last?.s).toBeGreaterThan(wallEnd + 35);
+    expect(last?.u).toBeLessThan((first?.u ?? 0) - 1.5);
+    for (const { s, lateral } of corners) {
+      const where = `strip corner at s ${s.toFixed(0)}`;
+      const [, outer] = exitLane(s);
+      expect(lateral, where).toBeGreaterThan(outer - 0.1);
+      expect(lateral, where).toBeLessThan(frameAt(s).point.wallRight - 0.5);
+      const inner = Math.min(
+        ...corners
+          .filter((other) => Math.abs(other.s - s) < 0.4)
+          .map((other) => other.lateral),
       );
-      const lane = site.edges(s)?.[0] ?? 0;
-      return { s, lateral, half: site.at(s).half, lane, u: uv[i * 2] ?? 0 };
-    });
-    for (const { s, lateral, half, lane } of along) {
-      const where = `band corner at s ${s.toFixed(0)} lateral ${lateral.toFixed(2)}`;
-      expect(Math.sign(lateral), where).toBe(pit);
-      expect(Math.abs(lateral), where).toBeGreaterThan(half - 0.6);
-      expect(Math.abs(lateral), where).toBeLessThan(Math.max(half, lane) + 0.6);
+      expect(inner, where).toBeLessThan(outer + 0.1);
     }
-    const first = Math.min(...along.map((corner) => corner.s));
-    expect(Math.abs(first - track.pitLane.wallEnd)).toBeLessThan(3);
-    along.sort((a, b) => a.s - b.s);
-    const [start, end] = [along[0], along.at(-1)];
-    expect((end?.u ?? 0) - (start?.u ?? 0)).toBeLessThan(-1);
+  });
+
+  test("the red and white wedge at the pit exit closes between the track edge and the exit lane", () => {
+    const { wallEnd } = track.pitLane;
+    const red = paint("pit lane", 1, wallEnd, wallEnd + 150).filter(
+      ({ u }) => u === groundKinds.red,
+    );
+    for (const { s, lateral } of red) {
+      const where = `red corner at s ${s.toFixed(0)}`;
+      expect(lateral, where).toBeGreaterThan(frameAt(s).point.width / 2);
+      expect(lateral, where).toBeLessThan(exitLane(s)[0]);
+    }
+    const spread = (from: number) => {
+      const across = red
+        .filter(({ s }) => s >= from && s < from + 3)
+        .map(({ lateral }) => lateral);
+      return Math.max(...across) - Math.min(...across);
+    };
+    expect(spread(wallEnd + 2)).toBeGreaterThan(5);
+    expect(spread(wallEnd + 74)).toBeLessThan(1);
+    expect(Math.max(...red.map(({ s }) => s))).toBeLessThan(wallEnd + 82);
   });
 
   test("the run-off ground runs from the road edge to beyond every wall", () => {
@@ -174,7 +267,7 @@ describe("Pearl Oasis run-off surface", () => {
         const where = `s ${String(s)} ${side}`;
         expect(reach.get(key) ?? 0, where).toBeGreaterThan(wall);
         expect(near.get(key) ?? Infinity, where).toBeLessThan(
-          station.width / 2 + 0.5,
+          (station[side === "L" ? "left" : "right"] ?? station.width / 2) + 0.5,
         );
       }
     }

@@ -4,6 +4,8 @@
 #include <robottools.h>
 
 #include "sim.h"
+#include "ai.h"
+#include "entry-road.h"
 #include "game.h"
 
 namespace
@@ -26,19 +28,20 @@ EMSCRIPTEN_KEEPALIVE int sdCarsDust(double *out, int limit)
         {
             double *w = &out[(index * 4 + i) * dustFields];
             const tWheel &wheel = car.wheel[i];
-            const tTrackSeg *under = wheel.trkPos.seg;
-            int surface = sdSurfaceClass(under);
+            int surface = sdSurfaceClass(wheel.trkPos.seg);
             if (surface == grassSurface && sdGravelSealedAt(main, wheel.pos.x, wheel.pos.y))
                 surface = 0;
-            double edge = 0.0;
+            double edge = 0.0, left = 0.0, right = 0.0;
             if (main)
             {
                 tTrkLocPos along;
                 RtTrackGlobal2Local(main, wheel.pos.x, wheel.pos.y, &along, TR_LPOS_MAIN);
-                edge = (along.seg ? along.seg->width : main->width) * 0.5 - std::fabs(along.toMiddle);
+                edge = std::min(along.toLeft, along.toRight);
+                if (!sdEntryRoadSegment(along.seg) && sdAiTrackEdges(RtGetDistFromStart2(&along), &left, &right))
+                    edge = std::min(left - along.toMiddle, along.toMiddle - right);
             }
             w[0] = surface;
-            w[1] = under && under->type2 != TR_MAIN ? 1.0 : 0.0;
+            w[1] = edge < 0.0 ? 1.0 : 0.0;
             w[2] = edge;
             w[3] = std::hypot(elt->_wheelSlipSide(i), elt->_wheelSlipAccel(i));
             w[4] = elt->_wheelFz(i);

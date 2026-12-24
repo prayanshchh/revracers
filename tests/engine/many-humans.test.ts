@@ -47,6 +47,7 @@ const handOver = 25;
 const steered = 0.003;
 const phaseSeconds = 0.5;
 const slowed = 6;
+const lastSteps = 125;
 
 function teamsField(): WeekendPlan {
   const full = planWeekend("corvus", 4, null);
@@ -105,12 +106,19 @@ function commands(m: Field) {
 }
 
 function driveFor(m: Field, seconds: number, inputs: Record<number, CarInput>) {
+  const brakes: number[][] = [];
   const until = clock(m) + seconds;
   while (clock(m) < until) {
     for (const [index, input] of Object.entries(inputs))
       sendInput(m, Number(index), input);
     m._sdStep(1);
+    brakes.push(commands(m).map((sent) => sent.brake));
   }
+  const last = brakes.slice(-lastSteps);
+  return snapshot(m).map((human, k) => ({
+    ...human,
+    brake: Math.max(...last.map((sent) => sent[humans[k] ?? 0] ?? 0)),
+  }));
 }
 
 function snapshot(m: Field) {
@@ -120,7 +128,6 @@ function snapshot(m: Field) {
     speed: Math.abs(poses[h]?.speed ?? 0),
     distance: poses[h]?.distance ?? 0,
     steer: sent[h]?.steer ?? 0,
-    brake: sent[h]?.brake ?? 0,
   }));
 }
 
@@ -157,16 +164,14 @@ describe.runIf(existsSync(wasm))("two human drivers in one race", () => {
     while (clock(m) < handOver) m._sdStep(sampleSteps);
     for (const h of humans) m._sdFieldCarAutopilot(h, 0);
     const start = snapshot(m);
-    driveFor(m, phaseSeconds, {
+    const split = driveFor(m, phaseSeconds, {
       0: { analog: 1, throttle: 1, steer: 0.15 },
       3: { analog: 1, brake: 1, steer: -0.15 },
     });
-    const split = snapshot(m);
-    driveFor(m, phaseSeconds, {
+    const end = driveFor(m, phaseSeconds, {
       0: { analog: 1, brake: 1, steer: -0.15 },
       3: { analog: 1, throttle: 1, steer: 0.15 },
     });
-    const end = snapshot(m);
     const [first0, third0] = start;
     const [first1, third1] = split;
     const [first2, third2] = end;
