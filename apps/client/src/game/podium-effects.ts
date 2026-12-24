@@ -1,32 +1,52 @@
 import * as THREE from "three/webgpu";
+import { mix, type V3 } from "./crew-motion.ts";
+import type { StageLight } from "./podium-light.ts";
+import { seeded } from "./random.ts";
 
-const confettiCount = 700;
-const sprayCount = 2600;
-const gravity = 9.81;
-const confettiFall = 1.1;
-const confettiSway = 0.6;
-const sprayLife = 1.1;
-const sprayRate = 560;
-const spraySpeed = 6.5;
-const spraySpread = 0.1;
-const streak = 0.32;
-const alongZ = new THREE.Vector3(0, 0, 1);
+const confettiCount = 1500;
+const flutterFall = 1.25;
+const paperDrag = 2.1;
+const sway = 0.7;
+const paperSize: [number, number] = [0.082, 0.038];
+const paperGlow = 0.5;
 
 interface Flake {
   position: THREE.Vector3;
+  velocity: THREE.Vector3;
   spin: THREE.Vector3;
   phase: number;
+  lands: boolean;
+  shown: boolean;
 }
 
-interface Drop {
-  position: THREE.Vector3;
-  velocity: THREE.Vector3;
-  age: number;
+export interface Shower {
+  centre: V3;
+  area: [number, number];
+  height: number;
+  share: number;
 }
 
-export interface Nozzle {
-  from: THREE.Vector3;
-  direction: THREE.Vector3;
+export type Floor = (x: number, y: number) => number;
+
+const gridSpan = 4096;
+
+export function surveyed(exact: Floor): Floor {
+  const known = new Map<number, number>();
+  const corner = (i: number, j: number): number => {
+    const key = i * gridSpan + j;
+    const height = known.get(key) ?? exact(i, j);
+    known.set(key, height);
+    return height;
+  };
+  return (x, y) => {
+    const i = Math.floor(x);
+    const j = Math.floor(y);
+    return mix(
+      mix(corner(i, j), corner(i + 1, j), x - i),
+      mix(corner(i, j + 1), corner(i + 1, j + 1), x - i),
+      y - j,
+    );
+  };
 }
 
 const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -34,26 +54,30 @@ const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
 export class Confetti {
   readonly mesh: THREE.InstancedMesh;
   private readonly flakes: Flake[] = [];
+  private readonly random = seeded(29);
   private readonly matrix = new THREE.Matrix4();
   private readonly turn = new THREE.Quaternion();
   private readonly euler = new THREE.Euler();
   private readonly scale = new THREE.Vector3(1, 1, 1);
-  private running = false;
+  private shower: Shower | null = null;
+  private next = 0;
   private time = 0;
 
   constructor(
-    private readonly centre: THREE.Vector3,
-    private area: [number, number],
-    private readonly ceiling: number,
+    light: StageLight,
     colours: string[],
+    private readonly floor: Floor,
   ) {
     this.mesh = new THREE.InstancedMesh(
-      new THREE.PlaneGeometry(0.07, 0.045),
-      new THREE.MeshStandardNodeMaterial({
-        side: THREE.DoubleSide,
-        roughness: 0.4,
-        metalness: 0.3,
-      }),
+      new THREE.PlaneGeometry(...paperSize),
+      light.bright(
+        new THREE.MeshStandardNodeMaterial({
+          side: THREE.DoubleSide,
+          roughness: 0.35,
+          metalness: 0.2,
+        }),
+        paperGlow,
+      ),
       confettiCount,
     );
     this.mesh.frustumCulled = false;
@@ -62,130 +86,110 @@ export class Confetti {
       colour.set(colours[i % colours.length] ?? "#ffffff");
       this.mesh.setColorAt(i, colour);
       this.flakes.push({
-        position: this.spawn(new THREE.Vector3(), Math.random()),
+        position: new THREE.Vector3(),
+        velocity: new THREE.Vector3(),
         spin: new THREE.Vector3(
-          Math.random() * 6,
-          Math.random() * 6,
-          Math.random() * 6,
+          2 + this.random() * 7,
+          2 + this.random() * 5,
+          this.random() * 4,
         ),
-        phase: Math.random() * Math.PI * 2,
+        phase: this.random() * Math.PI * 2,
+        lands: false,
+        shown: false,
       });
       this.mesh.setMatrixAt(i, hidden);
     }
   }
 
-  private spawn(target: THREE.Vector3, height: number): THREE.Vector3 {
-    const [width, depth] = this.area;
-    return target.set(
-      this.centre.x + (Math.random() - 0.5) * width,
-      this.centre.y + (Math.random() - 0.5) * depth,
-      this.centre.z + this.ceiling * (0.6 + height * 0.6),
-    );
-  }
-
-  start(): void {
-    this.running = true;
-  }
-
-  over(centre: THREE.Vector3, area: [number, number]): void {
-    if (centre.equals(this.centre)) return;
-    this.centre.copy(centre);
-    this.area = area;
-    for (const flake of this.flakes) this.spawn(flake.position, Math.random());
-  }
-
-  update(dt: number): void {
-    if (!this.running) return;
-    this.time += dt;
+  clear(): void {
+    this.shower = null;
     this.flakes.forEach((flake, i) => {
-      const p = flake.position;
-      p.z -= confettiFall * dt;
-      p.x += Math.sin(this.time * 1.7 + flake.phase) * confettiSway * dt;
-      p.y += Math.cos(this.time * 1.3 + flake.phase) * confettiSway * dt;
-      if (p.z < this.centre.z) this.spawn(p, 0.2);
-      this.euler.set(
-        flake.spin.x * this.time,
-        flake.spin.y * this.time,
-        flake.spin.z * this.time,
-      );
-      this.turn.setFromEuler(this.euler);
-      this.mesh.setMatrixAt(i, this.matrix.compose(p, this.turn, this.scale));
+      flake.shown = false;
+      this.mesh.setMatrixAt(i, hidden);
     });
     this.mesh.instanceMatrix.needsUpdate = true;
   }
-}
 
-export class Champagne {
-  readonly mesh: THREE.InstancedMesh;
-  private readonly drops: Drop[] = [];
-  private readonly matrix = new THREE.Matrix4();
-  private readonly size = new THREE.Vector3();
-  private readonly turn = new THREE.Quaternion();
-  private readonly heading = new THREE.Vector3();
-  private next = 0;
-  private owed = 0;
+  rain(shower: Shower): void {
+    this.shower = shower;
+    const count = Math.floor(confettiCount * shower.share);
+    for (let i = 0; i < count; i++) {
+      const flake = this.take();
+      this.drop(flake, shower, this.random());
+    }
+  }
 
-  constructor() {
-    this.mesh = new THREE.InstancedMesh(
-      new THREE.IcosahedronGeometry(0.006, 1),
-      new THREE.MeshStandardNodeMaterial({
-        color: 0xfff6d8,
-        roughness: 0.15,
-        transparent: true,
-        opacity: 0.5,
-      }),
-      sprayCount,
+  burst(from: V3, towards: V3, count: number): void {
+    for (let i = 0; i < count; i++) {
+      const flake = this.take();
+      flake.shown = true;
+      flake.lands = true;
+      flake.position.set(...from);
+      const force = 0.55 + this.random() * 0.65;
+      const loose = () => (this.random() - 0.5) * 5.2;
+      flake.velocity.set(
+        towards[0] * force + loose(),
+        towards[1] * force + loose(),
+        towards[2] * force + loose() * 0.6,
+      );
+    }
+  }
+
+  private take(): Flake {
+    const flake = this.flakes[this.next % confettiCount];
+    this.next += 1;
+    if (!flake) throw new Error("no confetti");
+    return flake;
+  }
+
+  private drop(flake: Flake, shower: Shower, height: number): void {
+    const [x, y, z] = shower.centre;
+    flake.shown = true;
+    flake.lands = false;
+    flake.velocity.set(0, 0, -flutterFall);
+    flake.position.set(
+      x + (this.random() - 0.5) * shower.area[0],
+      y + (this.random() - 0.5) * shower.area[1],
+      z + shower.height * height,
     );
-    this.mesh.frustumCulled = false;
-    for (let i = 0; i < sprayCount; i++) {
-      this.drops.push({
-        position: new THREE.Vector3(),
-        velocity: new THREE.Vector3(),
-        age: Infinity,
-      });
-      this.mesh.setMatrixAt(i, hidden);
-    }
   }
 
-  private emit(nozzle: Nozzle): void {
-    const drop = this.drops[this.next];
-    this.next = (this.next + 1) % sprayCount;
-    if (!drop) return;
-    drop.age = 0;
-    drop.position.copy(nozzle.from);
-    drop.velocity
-      .set(
-        nozzle.direction.x + (Math.random() - 0.5) * spraySpread * 2,
-        nozzle.direction.y + (Math.random() - 0.5) * spraySpread * 2,
-        nozzle.direction.z + (Math.random() - 0.5) * spraySpread * 2,
-      )
-      .normalize()
-      .multiplyScalar(spraySpeed * (0.7 + Math.random() * 0.5));
+  private fall(flake: Flake, dt: number): boolean {
+    const { position: p, velocity: v } = flake;
+    const ease = Math.exp(-paperDrag * dt);
+    v.x *= ease;
+    v.y *= ease;
+    v.z = -flutterFall + (v.z + flutterFall) * ease;
+    const swing = this.time * 1.7 + flake.phase;
+    p.x += (v.x + Math.sin(swing) * sway) * dt;
+    p.y += (v.y + Math.cos(swing * 0.77) * sway) * dt;
+    p.z += v.z * dt;
+    const floor = this.floor(p.x, p.y) + 0.012;
+    if (p.z > floor) return false;
+    if (!flake.lands && this.shower) {
+      this.drop(flake, this.shower, 0.85 + this.random() * 0.15);
+      return false;
+    }
+    p.z = floor;
+    return true;
   }
 
-  update(dt: number, nozzles: Nozzle[]): void {
-    this.owed += dt * sprayRate;
-    while (this.owed >= 1) {
-      this.owed -= 1;
-      for (const nozzle of nozzles) this.emit(nozzle);
-    }
-    this.drops.forEach((drop, i) => {
-      drop.age += dt;
-      if (drop.age > sprayLife) {
-        this.mesh.setMatrixAt(i, hidden);
-        return;
-      }
-      drop.velocity.z -= gravity * dt;
-      drop.velocity.multiplyScalar(1 - dt * 0.8);
-      drop.position.addScaledVector(drop.velocity, dt);
-      const grow = 1 + drop.age * 1.4;
-      const speed = drop.velocity.length();
-      this.heading.copy(drop.velocity).divideScalar(Math.max(speed, 1e-3));
-      this.turn.setFromUnitVectors(alongZ, this.heading);
-      this.size.set(grow, grow, grow * (1 + speed * streak));
+  update(dt: number): void {
+    this.time += dt;
+    this.flakes.forEach((flake, i) => {
+      if (!flake.shown) return;
+      const { spin, phase } = flake;
+      if (this.fall(flake, dt)) this.euler.set(0, 0, phase);
+      else
+        this.euler.set(
+          spin.x * this.time + phase,
+          spin.y * this.time,
+          spin.z * this.time,
+        );
+      this.turn.setFromEuler(this.euler);
       this.mesh.setMatrixAt(
         i,
-        this.matrix.compose(drop.position, this.turn, this.size),
+        this.matrix.compose(flake.position, this.turn, this.scale),
       );
     });
     this.mesh.instanceMatrix.needsUpdate = true;

@@ -72,6 +72,24 @@ const credits: Credit[] = [
     url: "https://www.geoportale.regione.lombardia.it/",
   },
   {
+    name: "NASA Black Marble 2016",
+    role: "City lights on the circuit map, NASA Earth Observatory, served by NASA's Global Imagery Browse Services (GIBS), part of NASA's Earth Science Data and Information System (ESDIS)",
+    licence: "NASA imagery, not subject to copyright in the United States",
+    url: "https://science.nasa.gov/earth/earth-observatory/earth-at-night/",
+  },
+  {
+    name: "Terrain Tiles",
+    role: "Terrain on the circuit map: global ETOPO1 terrain data, U.S. National Oceanic and Atmospheric Administration; GMTED2010 data courtesy of the U.S. Geological Survey",
+    licence: "Public domain",
+    url: "https://registry.opendata.aws/terrain-tiles/",
+  },
+  {
+    name: "Natural Earth",
+    role: "Coastlines on the circuit map",
+    licence: "Public domain",
+    url: "https://www.naturalearthdata.com/",
+  },
+  {
     name: "Poly Haven",
     role: "Surface textures and skies",
     licence: "CC0 1.0",

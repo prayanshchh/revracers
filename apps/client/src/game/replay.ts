@@ -1,35 +1,110 @@
-import { carField, carStride, frameIndex } from "./frame-layout.ts";
+import {
+  carField,
+  carStride,
+  dustField,
+  dustStride,
+  frameIndex,
+  gravelStride,
+} from "./frame-layout.ts";
+import type { PitControl } from "./pitstop.ts";
 
 export const tapeRate = 30;
 const tapeSeconds = 180;
+const closeBy = 22;
 const frameWheelStride = 7;
 const carWheelStride = 6;
 const carWheelsFrom = 16;
-const angleSlots = [3, 4, 5];
+const spinSlot = 4;
+const spinSpeedSlot = 6;
+const steeringSlots = [3, 5];
+const rollingRadius = 0.36;
+const wholeTurn = 2 * Math.PI;
+const groundRow = 1 + dustStride + gravelStride;
+const plainRoad = new Float32Array(0);
+
+interface Sample {
+  time: number;
+  frame: Float32Array;
+  cars: Float32Array;
+  ground: Float32Array;
+  pit: PitWork | null;
+}
+
+interface Blend {
+  before: Sample;
+  from: Sample;
+  to: Sample;
+  after: Sample;
+  t: number;
+  span: number;
+}
+
+export interface GroundFeed {
+  dust: Float64Array;
+  gravel: Float64Array;
+}
+
+export interface PitWork {
+  control: PitControl;
+  tyre: number;
+}
+
+export type Spot = [number, number, number];
+
+export interface Body {
+  at: Spot;
+  forward: Spot;
+  left: Spot;
+  up: Spot;
+}
 
 function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
+function turnBetween(a: number, b: number): number {
+  const d = (b - a) % wholeTurn;
+  if (d > Math.PI) return d - wholeTurn;
+  return d < -Math.PI ? d + wholeTurn : d;
+}
+
 function lerpAngle(a: number, b: number, t: number): number {
-  let d = b - a;
-  while (d > Math.PI) d -= 2 * Math.PI;
-  while (d < -Math.PI) d += 2 * Math.PI;
-  return a + d * t;
+  return a + turnBetween(a, b) * t;
+}
+
+function lerpSpin(a: number, b: number, rolled: number, t: number): number {
+  const short = turnBetween(a, b);
+  const turns = Math.round((rolled - short) / wholeTurn);
+  return a + (short + turns * wholeTurn) * t;
+}
+
+function curve(p: number, a: number, b: number, n: number, t: number): number {
+  const into = (b - p) / 2;
+  const away = (n - a) / 2;
+  const c = 3 * (b - a) - 2 * into - away;
+  const d = 2 * (a - b) + into + away;
+  return a + t * (into + t * (c + t * d));
+}
+
+function follow(
+  { before, from, to, after, t }: Blend,
+  source: "frame" | "cars",
+  at: number,
+): number {
+  const a = from[source][at] ?? 0;
+  const b = to[source][at] ?? 0;
+  return curve(before[source][at] ?? a, a, b, after[source][at] ?? b, t);
 }
 
 function blendPose(
-  a: Float32Array,
-  b: Float32Array,
+  blend: Blend,
+  source: "frame" | "cars",
   from: number,
   out: Float64Array,
-  to: number,
-  t: number,
 ): void {
-  for (let k = 0; k < 16; k++)
-    out[to + k] = lerp(a[from + k] ?? 0, b[from + k] ?? 0, t);
+  for (let k = 0; k < 16; k++) out[from + k] = follow(blend, source, from + k);
   for (let column = 0; column < 3; column++) {
-    const at = to + column * 4;
+    const at = from + column * 4;
     const x = out[at] ?? 0;
     const y = out[at + 1] ?? 0;
     const z = out[at + 2] ?? 0;
@@ -45,170 +120,244 @@ function blendWheels(
   b: Float32Array,
   from: number,
   out: Float64Array,
-  to: number,
   stride: number,
   t: number,
+  rolled: (wheel: number) => number,
 ): void {
   for (let w = 0; w < 4; w++)
     for (let k = 0; k < stride; k++) {
-      const i = w * stride + k;
-      const x = a[from + i] ?? 0;
-      const y = b[from + i] ?? 0;
-      out[to + i] = angleSlots.includes(k) ? lerpAngle(x, y, t) : lerp(x, y, t);
+      const i = from + w * stride + k;
+      const x = a[i] ?? 0;
+      const y = b[i] ?? 0;
+      if (k === spinSlot) out[i] = lerpSpin(x, y, rolled(w), t);
+      else if (steeringSlots.includes(k)) out[i] = lerpAngle(x, y, t);
+      else out[i] = lerp(x, y, t);
     }
 }
 
-function blendFrame(
-  a: Float32Array,
-  b: Float32Array,
-  out: Float64Array,
-  t: number,
-): void {
+function blendFrame(blend: Blend, out: Float64Array): void {
+  const { t, span } = blend;
+  const a = blend.from.frame;
+  const b = blend.to.frame;
   for (let k = 0; k < frameIndex.size; k++)
     out[k] = lerp(a[k] ?? 0, b[k] ?? 0, t);
-  blendPose(a, b, frameIndex.posMat, out, frameIndex.posMat, t);
+  blendPose(blend, "frame", frameIndex.posMat, out);
+  const spin = (w: number) =>
+    frameIndex.wheels + w * frameWheelStride + spinSpeedSlot;
   blendWheels(
     a,
     b,
     frameIndex.wheels,
     out,
-    frameIndex.wheels,
     frameWheelStride,
     t,
+    (w) => lerp(a[spin(w)] ?? 0, b[spin(w)] ?? 0, 0.5) * span,
   );
   const nearest = t < 0.5 ? a : b;
   out[frameIndex.energySignal] = nearest[frameIndex.energySignal] ?? 0;
 }
 
-function blendCar(
-  a: Float32Array,
-  b: Float32Array,
-  out: Float64Array,
-  car: number,
-  t: number,
-): void {
+function blendCar(blend: Blend, out: Float64Array, car: number): void {
+  const { t, span } = blend;
+  const a = blend.from.cars;
+  const b = blend.to.cars;
   const base = car * carStride;
   for (let k = 0; k < carStride; k++)
     out[base + k] = lerp(a[base + k] ?? 0, b[base + k] ?? 0, t);
-  blendPose(a, b, base, out, base, t);
-  const wheels = base + carWheelsFrom;
-  blendWheels(a, b, wheels, out, wheels, carWheelStride, t);
+  blendPose(blend, "cars", base, out);
+  const rolled = ((out[base + carField.speed] ?? 0) / rollingRadius) * span;
+  blendWheels(a, b, base + carWheelsFrom, out, carWheelStride, t, () => rolled);
   const nearest = t < 0.5 ? a : b;
   for (const k of [carField.compound, carField.visible, carField.energySignal])
     out[base + k] = nearest[base + k] ?? 0;
 }
 
+function offTheRoad(dust: Float64Array, car: number): boolean {
+  for (let wheel = 0; wheel < 4; wheel++) {
+    const at = car * dustStride + wheel * dustField.stride;
+    if ((dust[at + dustField.surface] ?? 0) !== 0) return true;
+    if ((dust[at + dustField.side] ?? 0) !== 0) return true;
+  }
+  return false;
+}
+
+function groundUnder({ dust, gravel }: GroundFeed, cars: number): Float32Array {
+  const rows: number[] = [];
+  for (let car = 0; car < cars; car++) {
+    if (!offTheRoad(dust, car)) continue;
+    const row = [
+      car,
+      ...dust.subarray(car * dustStride, (car + 1) * dustStride),
+    ];
+    rows.push(
+      ...row,
+      ...gravel.subarray(car * gravelStride, (car + 1) * gravelStride),
+    );
+  }
+  return rows.length > 0 ? new Float32Array(rows) : plainRoad;
+}
+
+function working(pit: PitWork | null): PitWork | null {
+  return pit?.control.phase === "track" ? null : pit;
+}
+
 export class ReplayTape {
   private readonly capacity: number;
-  private readonly times: Float64Array;
-  private readonly frames: Float32Array[];
-  private readonly cars: Float32Array[];
-  private head = 0;
-  private count = 0;
-  private lastTime = -Infinity;
+  private samples: Sample[] = [];
 
   constructor(
     readonly carCount: number,
     seconds = tapeSeconds,
   ) {
     this.capacity = Math.ceil(tapeRate * seconds) + 1;
-    this.times = new Float64Array(this.capacity);
-    this.frames = Array.from(
-      { length: this.capacity },
-      () => new Float32Array(frameIndex.size),
-    );
-    this.cars = Array.from(
-      { length: this.capacity },
-      () => new Float32Array(carCount * carStride),
-    );
   }
 
   get start(): number {
-    return this.count === 0 ? 0 : (this.times[this.slot(0)] ?? 0);
+    return this.samples[0]?.time ?? 0;
   }
 
   get end(): number {
-    return this.count === 0 ? 0 : (this.times[this.slot(this.count - 1)] ?? 0);
+    return this.samples.at(-1)?.time ?? 0;
   }
 
   get empty(): boolean {
-    return this.count < 2;
+    return this.samples.length < 2;
   }
 
-  private slot(index: number): number {
-    return (this.head + index) % this.capacity;
-  }
-
-  private append(time: number): number {
-    this.lastTime = time;
-    const at = this.slot(this.count);
-    if (this.count === this.capacity)
-      this.head = (this.head + 1) % this.capacity;
-    else this.count++;
-    this.times[at] = time;
-    return at;
-  }
-
-  record(frame: Float64Array, cars: Float64Array | null): void {
+  record(
+    frame: Float64Array,
+    cars: Float64Array | null,
+    ground: (() => GroundFeed) | null = null,
+    pit: PitWork | null = null,
+  ): void {
     const time = frame[frameIndex.time] ?? 0;
-    if (time < this.lastTime) this.cut(time);
-    if (time - this.lastTime < 1 / tapeRate - 1e-6) return;
-    const at = this.append(time);
-    this.frames[at]?.set(frame.subarray(0, frameIndex.size));
-    if (cars) this.cars[at]?.set(cars.subarray(0, this.carCount * carStride));
+    this.cut(time);
+    const last = this.samples.at(-1)?.time ?? -Infinity;
+    if (time - last < 1 / tapeRate - 1e-6) return;
+    this.samples.push({
+      time,
+      frame: new Float32Array(frame.subarray(0, frameIndex.size)),
+      cars: this.placed(cars),
+      ground: ground ? groundUnder(ground(), this.carCount) : plainRoad,
+      pit: working(pit),
+    });
+    if (this.samples.length > this.capacity) this.samples.shift();
+  }
+
+  private placed(cars: Float64Array | null): Float32Array {
+    const kept = new Float32Array(this.carCount * carStride);
+    if (cars) kept.set(cars.subarray(0, kept.length));
+    return kept;
   }
 
   copy(from: number, to: number): ReplayTape {
-    const first = this.find(from);
-    const last = this.find(to);
-    const clip = new ReplayTape(this.carCount, (last - first + 1) / tapeRate);
-    for (let i = first; i <= last && this.count > 0; i++) {
-      const source = this.slot(i);
-      const at = clip.append(this.times[source] ?? 0);
-      const frame = this.frames[source];
-      const cars = this.cars[source];
-      if (frame) clip.frames[at]?.set(frame);
-      if (cars) clip.cars[at]?.set(cars);
-    }
+    const clip = new ReplayTape(this.carCount);
+    clip.samples = this.samples.slice(this.find(from), this.find(to) + 1);
     return clip;
   }
 
   cut(after: number): void {
-    while (
-      this.count > 0 &&
-      (this.times[this.slot(this.count - 1)] ?? 0) > after
-    )
-      this.count--;
-    this.lastTime = this.count > 0 ? this.end : -Infinity;
+    while (this.samples.length > 0 && this.end > after) this.samples.pop();
   }
 
   private find(time: number): number {
     let low = 0;
-    let high = this.count - 1;
+    let high = this.samples.length - 1;
     while (low < high) {
       const mid = (low + high + 1) >> 1;
-      if ((this.times[this.slot(mid)] ?? 0) <= time) low = mid;
+      if ((this.samples[mid]?.time ?? 0) <= time) low = mid;
       else high = mid - 1;
     }
     return low;
   }
 
+  private at(time: number): Blend | null {
+    const i = this.find(time);
+    const from = this.samples[i];
+    const to = this.samples[i + 1] ?? from;
+    if (this.empty || !from || !to) return null;
+    const span = to.time - from.time;
+    return {
+      before: this.samples[i - 1] ?? from,
+      from,
+      to,
+      after: this.samples[i + 2] ?? to,
+      t: span > 0 ? Math.max(0, Math.min(1, (time - from.time) / span)) : 0,
+      span,
+    };
+  }
+
+  spot(time: number, car: number): Spot {
+    return this.column(time, car, 3);
+  }
+
+  body(time: number, car: number): Body {
+    return {
+      at: this.column(time, car, 3),
+      forward: this.column(time, car, 0),
+      left: this.column(time, car, 1),
+      up: this.column(time, car, 2),
+    };
+  }
+
+  private column(time: number, car: number, column: number): Spot {
+    const blend = this.at(time);
+    if (!blend) return [0, 0, 0];
+    const base = car * carStride + column * 4;
+    return [
+      follow(blend, "cars", base),
+      follow(blend, "cars", base + 1),
+      follow(blend, "cars", base + 2),
+    ];
+  }
+
+  nearest(time: number, car: number): number | null {
+    const at = this.spot(time, car);
+    const gaps = Array.from({ length: this.carCount }, (_, other) => {
+      const [x, y] = this.spot(time, other);
+      return other === car ? Infinity : Math.hypot(x - at[0], y - at[1]);
+    });
+    const least = Math.min(...gaps);
+    return least < closeBy ? gaps.indexOf(least) : null;
+  }
+
+  reading(time: number, car: number, field: number): number {
+    const sample = this.samples[this.find(time)];
+    return sample?.cars[car * carStride + field] ?? 0;
+  }
+
+  ground(time: number, { dust, gravel }: GroundFeed): void {
+    dust.fill(0);
+    gravel.fill(0);
+    const rows = this.samples[this.find(time)]?.ground ?? plainRoad;
+    for (let at = 0; at < rows.length; at += groundRow) {
+      const car = rows[at] ?? 0;
+      const from = at + 1 + dustStride;
+      dust.set(rows.subarray(at + 1, from), car * dustStride);
+      gravel.set(rows.subarray(from, at + groundRow), car * gravelStride);
+    }
+  }
+
+  pit(time: number): PitWork | null {
+    const blend = this.at(time);
+    const work = blend?.from.pit;
+    const next = blend?.to.pit?.control;
+    if (!blend || !work || work.control.phase !== next?.phase)
+      return work ?? null;
+    const { serviceTime } = work.control;
+    const control = {
+      ...work.control,
+      serviceTime: lerp(serviceTime, next.serviceTime, blend.t),
+    };
+    return { ...work, control };
+  }
+
   sample(time: number, frame: Float64Array, cars: Float64Array): boolean {
-    if (this.empty) return false;
-    const clamped = Math.max(this.start, Math.min(this.end, time));
-    const i = this.find(clamped);
-    const j = Math.min(this.count - 1, i + 1);
-    const ta = this.times[this.slot(i)] ?? 0;
-    const tb = this.times[this.slot(j)] ?? 0;
-    const t = tb > ta ? (clamped - ta) / (tb - ta) : 0;
-    const fa = this.frames[this.slot(i)];
-    const fb = this.frames[this.slot(j)];
-    const ca = this.cars[this.slot(i)];
-    const cb = this.cars[this.slot(j)];
-    if (!fa || !fb || !ca || !cb) return false;
-    blendFrame(fa, fb, frame, t);
-    frame[frameIndex.time] = clamped;
-    for (let c = 0; c < this.carCount; c++) blendCar(ca, cb, cars, c, t);
+    const blend = this.at(time);
+    if (!blend) return false;
+    blendFrame(blend, frame);
+    frame[frameIndex.time] = Math.max(this.start, Math.min(this.end, time));
+    for (let c = 0; c < this.carCount; c++) blendCar(blend, cars, c);
     return true;
   }
 }

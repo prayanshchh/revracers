@@ -1,4 +1,5 @@
 import { type CarTiming, sessionPhase, type SessionInfo } from "./engine.ts";
+import { putText } from "./hud-dom.ts";
 import { lapText, surname } from "./tower.ts";
 import { compounds } from "./tyres.ts";
 import {
@@ -333,6 +334,28 @@ function raceGap(row: CarTiming, winner: CarTiming | undefined): string {
   if (!winner || row.index === winner.index) return lapText(row.finishTime);
   if (row.lapsDown > 0) return `+${String(row.lapsDown)} Lap`;
   return `+${(row.finishTime - winner.finishTime).toFixed(3)}`;
+}
+
+export function showFinish(
+  entrant: Entrant | undefined,
+  timing: CarTiming[],
+): void {
+  const [winner] = ranked(timing);
+  const mine = timing.find((row) => row.index === 0);
+  if (!mine?.finished) return;
+  const won = mine.index === winner?.index;
+  putText(find("[data-finish=place]"), `P${String(mine.position)}`);
+  putText(find("[data-finish=name]"), entrant?.name ?? "");
+  putText(
+    find("[data-finish=gap]"),
+    won ? "Race Winner" : raceGap(mine, winner),
+  );
+  find("[data-finish-root]").hidden = false;
+  find("[data-finish=caption]").classList.add("on");
+}
+
+export function hideFinish(): void {
+  find("[data-finish-root]").hidden = true;
 }
 
 function driverCells(entrant: Entrant | undefined): HTMLTableCellElement[] {

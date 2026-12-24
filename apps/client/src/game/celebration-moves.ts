@@ -2,12 +2,12 @@ import type { Celebrant, Routine } from "./celebrant.ts";
 import {
   blendHand,
   type Draft,
+  Follow3,
   type HandDraft,
   mix,
   mixV,
   span,
   type V3,
-  wander,
 } from "./crew-motion.ts";
 
 export type Move = (
@@ -32,6 +32,8 @@ export interface Waypoint {
 }
 
 const fadeTime = 0.32;
+const standingHips = 0.925;
+const hipsBack = 0.2;
 
 export function sequence(cues: Cue[]): Routine {
   const sorted = [...cues].sort((a, b) => a.from - b.from);
@@ -79,6 +81,173 @@ export function journey(points: Waypoint[]): Routine {
   };
 }
 
+export interface Dash {
+  from: number;
+  to: number;
+  start: V3;
+  end: V3;
+  stride: number;
+}
+
+const stanceShare = 0.4;
+const easeShare = 0.22;
+const shortestStep = 0.35;
+
+function covered(u: number): number {
+  const top = 1 / (1 - easeShare);
+  if (u < easeShare) return (top * u * u) / (2 * easeShare);
+  if (u > 1 - easeShare) return 1 - (top * (1 - u) * (1 - u)) / (2 * easeShare);
+  return top * (u - easeShare / 2);
+}
+
+const paceAt = (u: number) => Math.min(1, u / easeShare, (1 - u) / easeShare);
+
+function stride(draft: Draft, phase: number, length: number): void {
+  const reach = (length * stanceShare) / 2;
+  draft.feet.forEach((foot, i) => {
+    const side = i === 0 ? 1 : -1;
+    const p = (phase + i * 0.5) % 1;
+    const air = Math.max(0, (p - stanceShare) / (1 - stanceShare));
+    const ground = Math.min(1, p / stanceShare);
+    const at = air > 0 ? mix(-reach, reach, span(air, 0, 1)) : 0;
+    foot.ball = [air > 0 ? at : mix(reach, -reach, ground), side * 0.09];
+    foot.raise = 0.24 * Math.sin(Math.PI * air);
+    foot.heel =
+      0.5 * span(ground, 0.6, 1) * (1 - air) +
+      1.1 * Math.sin(Math.PI * Math.min(1, air * 1.25));
+    foot.yaw = 0;
+    foot.pole = [1, side * 0.12, 0.1];
+  });
+  const swing = Math.sin(Math.PI * 2 * (phase - 0.05));
+  const arm = (side: number): HandDraft => ({
+    at: [0.2 - side * 0.3 * swing, side * 0.24, 1.08 - side * 0.12 * swing],
+    pole: [-0.8, side * 0.35, -0.5],
+    fingers: [0.8, 0, 0.6],
+    palm: [0, -side, 0],
+    grip: 0.8,
+  });
+  setHands(draft, arm(1), arm(-1), 1);
+  draft.hips = [
+    0,
+    0,
+    draft.hips[2] - 0.06 + 0.035 * Math.cos(Math.PI * 4 * phase),
+  ];
+  draft.lean += 0.2;
+  draft.twist += 0.14 * swing;
+}
+
+export function dash(run: Dash): Routine {
+  const dx = run.end[0] - run.start[0];
+  const dy = run.end[1] - run.start[1];
+  const length = Math.hypot(dx, dy);
+  return (draft, now, body) => {
+    if (now <= run.from) return;
+    const u = Math.min(1, (now - run.from) / (run.to - run.from));
+    const gone = covered(u);
+    body.at.x = run.start[0] + dx * gone;
+    body.at.y = run.start[1] + dy * gone;
+    body.at.z = mix(run.start[2], run.end[2], gone);
+    if (u >= 1) return;
+    body.at.yaw = Math.atan2(dy, dx);
+    body.striding = true;
+    const step = run.stride * mix(shortestStep, 1, paceAt(u));
+    stride(draft, (gone * length) / run.stride, step);
+  };
+}
+
+export interface Stand {
+  lead: number;
+  wide: number;
+  low: number;
+  ahead?: number;
+  lean?: number;
+  twist?: number;
+  side?: number;
+}
+
+const kneesOut = 0.32;
+
+function plantFeet(draft: Draft, stand: Stand, k = 1): void {
+  const lean = stand.lean ?? 0;
+  draft.feet.forEach((foot, i) => {
+    const side = i === 0 ? 1 : -1;
+    foot.ball = [
+      mix(foot.ball[0], (side * stand.lead) / 2, k),
+      mix(foot.ball[1], (side * stand.wide) / 2, k),
+    ];
+    foot.yaw = mix(foot.yaw, side * 0.3, k);
+    foot.pole = mixV(foot.pole, [1, side * kneesOut, 0], k);
+  });
+  const hips: V3 = [
+    (stand.ahead ?? 0) - lean * hipsBack,
+    draft.hips[1] * 0.5,
+    standingHips - stand.low,
+  ];
+  draft.hips = mixV(draft.hips, hips, k);
+  draft.lean = mix(draft.lean, lean, k);
+  draft.twist = mix(draft.twist, stand.twist ?? 0, k);
+  draft.side = mix(draft.side, stand.side ?? 0, k);
+}
+
+export interface Spot {
+  dx: number;
+  dy: number;
+  yaw: number;
+}
+
+export function footwork(home: V3, goal: (now: number) => Spot): Routine {
+  const spring = new Follow3(1.6, 0.85, 0);
+  let last = Infinity;
+  return (_draft, now, body) => {
+    const { dx, dy, yaw } = goal(now);
+    const wanted: V3 = [home[0] + dx, home[1] + dy, yaw];
+    const [x, y, turn] =
+      now < last ? spring.reset(wanted) : spring.step(wanted, now - last);
+    Object.assign(body.at, { x, y, yaw: turn });
+    last = now;
+  };
+}
+
+export const stand =
+  (pose: Stand | ((t: number) => Stand)): Move =>
+  (draft, t, k) => {
+    plantFeet(draft, typeof pose === "function" ? pose(t) : pose, k);
+  };
+
+export const shield =
+  (side: number): Move =>
+  (draft, _t, k, body) => {
+    setHand(
+      draft,
+      side,
+      {
+        at: body.bust([0.33, side * 0.02, 0.3]),
+        pole: [0.2, side, -0.3],
+        fingers: [0.1, -side * 0.75, 0.65],
+        palm: [1, 0, 0.15],
+        grip: 0.1,
+      },
+      k,
+    );
+  };
+
+export function narrow(half: number): Routine {
+  return (draft) => {
+    draft.feet.forEach((foot, i) => {
+      foot.ball = [foot.ball[0] * 0.5, i === 0 ? half : -half];
+      foot.yaw *= 0.4;
+    });
+  };
+}
+
+export function rising(from: number, to: number, depth: number): Routine {
+  return (draft, now) => {
+    const low = 1 - span(now, from, to);
+    draft.hips[2] -= depth * low;
+    draft.lean += 0.22 * low;
+  };
+}
+
 export function setHand(
   draft: Draft,
   side: number,
@@ -122,6 +291,13 @@ export const cheer: Move = (draft, t, k, body) => {
   draft.hips[2] -= 0.04 * (1 - beat) * k;
   draft.lean -= 0.1 * k;
 };
+
+export const pump =
+  (side: number): Move =>
+  (draft, t, k, body) => {
+    const beat = Math.abs(Math.sin(Math.PI * rhythm(t, 1.8, body)));
+    setHand(draft, side, fist([0.14, side * 0.24, 1.7 + 0.26 * beat], side), k);
+  };
 
 export const pull: Move = (draft, t, k, body) => {
   const cycle = rhythm(t, 1.2, body) % 1;
@@ -209,20 +385,6 @@ export const bounce: Move = (draft, t, k, body) => {
   for (const foot of draft.feet) foot.heel += 0.3 * up * k;
 };
 
-export const disbelief: Move = (draft, t, k, body) => {
-  const rock = wander(t, body.seed, 2.2);
-  const onHelmet = (side: number): HandDraft => ({
-    at: [0.02, side * 0.16, 1.7],
-    pole: [0.2, side, 0.2],
-    fingers: [0.35, -side * 0.15, 0.9],
-    palm: [0, -side, 0],
-    grip: 0.25,
-  });
-  setHands(draft, onHelmet(1), onHelmet(-1), k);
-  draft.lean += (0.05 * rock - 0.1) * k;
-  draft.twist += 0.08 * rock * k;
-};
-
 export const crouch: Move = (draft, t, k) => {
   const down = span(t, 0, 0.35);
   const back = (side: number): HandDraft => ({
@@ -236,16 +398,6 @@ export const crouch: Move = (draft, t, k) => {
   draft.hips[2] -= 0.17 * down * k;
   draft.lean += 0.32 * down * k;
 };
-
-export function duck(from: number): Move {
-  return (draft, t, k) => {
-    const flinch = span(t, 0, 0.25);
-    draft.twist -= from * 0.42 * flinch * k;
-    draft.lean += 0.34 * flinch * k;
-    draft.hips[2] -= 0.06 * flinch * k;
-    draft.side -= from * 0.06 * flinch * k;
-  };
-}
 
 export function gaze(target: (now: number) => V3): Routine {
   return (draft, now) => {

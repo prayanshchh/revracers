@@ -1,18 +1,5 @@
-export type StageId =
-  | "black"
-  | "title"
-  | "weather"
-  | "map-sectors"
-  | "map-zones"
-  | "map-turns"
-  | "feature"
-  | "flag"
-  | "grid"
-  | "walk"
-  | "wipe";
-
 export interface Stage {
-  id: StageId;
+  kind: "opening" | "corner" | "landing";
   index: number;
   start: number;
   end: number;
@@ -24,59 +11,16 @@ export interface StagePosition {
   progress: number;
 }
 
-export const gridPairSeconds = 3.2;
-const walkShotSeconds = 6.5;
-export const walkShots = 3;
-const wipeSeconds = 1;
-const defaultFeature = 6;
+const beats = [0, 3.23, 5.41, 6.94, 8.62, 10.8, 12.31, 16.2];
 
-const seconds = {
-  black: 0.8,
-  title: 11,
-  weather: 9,
-  mapSectors: 5.5,
-  mapZones: 5,
-  mapTurns: 6.5,
-  flag: 3.5,
-};
-
-export function buildUpStages(
-  kind: "practice" | "race",
-  gridPairs: number,
-  feature = defaultFeature,
-): Stage[] {
-  const plan: [StageId, number][] = [
-    ["black", seconds.black],
-    ["title", seconds.title],
-    ["weather", seconds.weather],
-    ["map-sectors", seconds.mapSectors],
-    ["map-zones", seconds.mapZones],
-    ["map-turns", seconds.mapTurns],
-    ...(kind === "race"
-      ? ([
-          ["feature", feature],
-          ["flag", seconds.flag],
-          ...Array.from({ length: gridPairs }, (): [StageId, number] => [
-            "grid",
-            gridPairSeconds,
-          ]),
-          ...Array.from({ length: walkShots }, (): [StageId, number] => [
-            "walk",
-            walkShotSeconds,
-          ]),
-        ] as [StageId, number][])
-      : []),
-    ["wipe", wipeSeconds],
-  ];
-  const counts = new Map<StageId, number>();
-  let clock = 0;
-  return plan.map(([id, length]) => {
-    const index = counts.get(id) ?? 0;
-    counts.set(id, index + 1);
-    const stage = { id, index, start: clock, end: clock + length };
-    clock += length;
-    return stage;
-  });
+export function buildUpStages(): Stage[] {
+  const last = beats.length - 2;
+  return beats.slice(0, -1).map((start, index) => ({
+    kind: index === 0 ? "opening" : index === last ? "landing" : "corner",
+    index,
+    start,
+    end: beats[index + 1] ?? start,
+  }));
 }
 
 export function stageAt(stages: Stage[], time: number): StagePosition | null {
@@ -87,9 +31,4 @@ export function stageAt(stages: Stage[], time: number): StagePosition | null {
     time: time - stage.start,
     progress: (time - stage.start) / (stage.end - stage.start),
   };
-}
-
-export function skipTarget(stages: Stage[], time: number): number {
-  const wipe = stages.at(-1);
-  return wipe ? Math.max(time, wipe.start) : time;
 }

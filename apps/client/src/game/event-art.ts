@@ -1,6 +1,3 @@
-import type { CircuitData } from "./circuit-map.ts";
-import { circuitOf } from "./circuits.ts";
-import { headed } from "./map-heading.ts";
 import { weatherOf } from "./settings.ts";
 
 const pictures = import.meta.glob<string>(
@@ -115,10 +112,6 @@ export function stillOf(
   );
 }
 
-export function overviewOf(track: string): string {
-  return picture(track, "overview");
-}
-
 export function clockText(hour: number | null): string {
   if (hour === null) return "--:--";
   const minutes = Math.round(hour * 60) % (24 * 60);
@@ -143,77 +136,6 @@ export function tyresFor(rain: string): string[] {
   if (rain === "medium" || rain === "heavy") return ["wet", "inter"];
   if (rain === "none") return ["soft", "medium", "hard"];
   return ["soft", "medium", "hard", "inter", "wet"];
-}
-
-export interface Outline {
-  d: string;
-  width: number;
-  height: number;
-  start: [number, number];
-  angle: number;
-  turns: number;
-  length: number;
-}
-
-const outlineSize = 1000;
-const outlinePad = 40;
-const outlineStep = 3;
-const outlines = new Map<string, Promise<Outline>>();
-
-function outlineFrom(data: CircuitData, heading?: number): Outline {
-  const raw = data.track.points;
-  const track: [number, number][] = [];
-  for (let i = 0; i + 2 < raw.length; i += 3 * outlineStep)
-    track.push([raw[i] ?? 0, raw[i + 2] ?? 0]);
-  const points = headed(track, heading, false);
-  const xs = points.map((p) => p[0]);
-  const ys = points.map((p) => p[1]);
-  const minX = Math.min(...xs);
-  const minY = Math.min(...ys);
-  const span = Math.max(Math.max(...xs) - minX, Math.max(...ys) - minY, 1);
-  const scale = (outlineSize - outlinePad * 2) / span;
-  const screen = points.map(([x, y]): [number, number] => [
-    outlinePad + (x - minX) * scale,
-    outlinePad + (y - minY) * scale,
-  ]);
-  const first = screen[0] ?? [0, 0];
-  const next = screen[2] ?? first;
-  const d = `M${screen.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join("L")}Z`;
-  return {
-    d,
-    width: Math.max(...screen.map((p) => p[0])) + outlinePad,
-    height: Math.max(...screen.map((p) => p[1])) + outlinePad,
-    start: first,
-    angle: (Math.atan2(next[1] - first[1], next[0] - first[0]) * 180) / Math.PI,
-    turns: data.turns.length,
-    length: data.track.length,
-  };
-}
-
-export function outlineOf(track: string): Promise<Outline> {
-  const known = outlines.get(track);
-  if (known) return known;
-  const load = fetch(circuitOf(track).map)
-    .then((response) => response.json() as Promise<CircuitData>)
-    .then((data) => outlineFrom(data, circuitOf(track).mapHeading));
-  load.catch(() => outlines.delete(track));
-  outlines.set(track, load);
-  return load;
-}
-
-const svgNs = "http://www.w3.org/2000/svg";
-
-export function outlineSvg(outline: Outline, className: string): SVGSVGElement {
-  const svg = document.createElementNS(svgNs, "svg");
-  svg.setAttribute("class", className);
-  svg.setAttribute(
-    "viewBox",
-    `0 0 ${outline.width.toFixed(0)} ${outline.height.toFixed(0)}`,
-  );
-  svg.setAttribute("aria-hidden", "true");
-  const [x, y] = outline.start;
-  svg.innerHTML = `<path class="casing" d="${outline.d}"/><path class="line" pathLength="1" d="${outline.d}"/><g class="start" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${outline.angle.toFixed(1)})"><path d="M-6 -30V30"/><path class="arrow" d="M14 -46l26 12-26 12Z"/></g>`;
-  return svg;
 }
 
 const cloud =

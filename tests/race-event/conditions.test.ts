@@ -1,11 +1,7 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
-import {
-  lookOf,
-  overviewOf,
-  stillOf,
-} from "../../apps/client/src/game/event-art.ts";
+import { lookOf, stillOf } from "../../apps/client/src/game/event-art.ts";
 import {
   choices,
   tracks,
@@ -46,10 +42,28 @@ function pictureOf(
   return stillOf(track.id, look.time, look.sky, thumb);
 }
 
+const footage = [
+  "thumb.webp",
+  "hero.webp",
+  "hero.mp4",
+  "hero-h264.mp4",
+  "reel.webp",
+  "reel.mp4",
+  "reel-h264.mp4",
+];
+
 describe("race event conditions", () => {
+  test("every circuit has its own picture and clips for the picker and the loading screen", () => {
+    const missing = tracks.flatMap((track) =>
+      footage
+        .map((name) => `content/tracks/${track.id}/show/${name}`)
+        .filter((file) => !existsSync(path.join(repoRoot, file))),
+    );
+    expect(missing).toEqual([]);
+  });
+
   test("every weather and start time on every circuit has a full picture and a card picture", () => {
     for (const track of tracks) {
-      expect(overviewOf(track.id), track.id).not.toBe("");
       for (const weather of weatherPresets)
         for (const time of choices.timeOfDay)
           for (const now of [evening, lunchtime]) {

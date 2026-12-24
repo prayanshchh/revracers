@@ -31,6 +31,11 @@ export function lightHour(sdHour: number): number {
   return asked > 0 && asked < 24 ? asked : sdHour;
 }
 
+export function askedSky(): string | null {
+  if (!import.meta.env.DEV || typeof location === "undefined") return null;
+  return new URLSearchParams(location.search).get("sky");
+}
+
 export function irisStops(
   forward: { x: number; y: number },
   sun: { x: number; y: number; z: number },

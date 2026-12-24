@@ -3,6 +3,7 @@ import { defineConfig } from "vite";
 import { apiServer } from "./api-server.ts";
 import { assetPack } from "./asset-pack.ts";
 import { assetSizes } from "./asset-sizes.ts";
+import { circuitOutlines } from "./circuit-outlines.ts";
 import { engineBuild } from "./engine-build.ts";
 import { hostedBuild } from "./hosted-build.ts";
 import { phoneTunnel } from "./phone-tunnel.ts";
@@ -21,6 +22,7 @@ export default defineConfig({
   ...(hostedServer ? { base: "./" } : {}),
   plugins: [
     assetPack(),
+    circuitOutlines(),
     engineBuild(),
     phoneTunnel(),
     apiServer(),

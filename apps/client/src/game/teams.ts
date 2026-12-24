@@ -39,8 +39,7 @@ export function teamOf(id: string): Team {
   return team;
 }
 
-export interface GridEntry {
-  position: number;
+interface SeatedDriver {
   team: Team;
   seat: number;
   first: string;
@@ -60,42 +59,12 @@ export interface PlayerSeat {
 }
 
 const carsPerTeam = 2;
-const playerSeat = 1;
-
-function playerEntry(player: PlayerSeat): Omit<GridEntry, "position"> {
-  return {
-    first: player.first,
-    last: player.last,
-    code: player.last.slice(0, 3).toUpperCase(),
-    number: player.number,
-    nationality: player.nationality,
-    team: teamOf(player.team),
-    seat: playerSeat,
-    player: true,
-  };
-}
 
 export function gridTeamOrder(player: string): string[] {
   return [
     player,
     ...teams.map((team) => team.id).filter((id) => id !== player),
   ].flatMap((id) => Array.from({ length: carsPerTeam }, () => id));
-}
-
-export function startingGrid(player: PlayerSeat, slot = 0): GridEntry[] {
-  const seats = new Map<string, number>();
-  const others = gridTeamOrder(player.team)
-    .slice(1)
-    .map((id): Omit<GridEntry, "position"> => {
-      const team = teamOf(id);
-      const seat = seats.get(id) ?? 0;
-      seats.set(id, seat + 1);
-      const driver = team.drivers[seat];
-      if (!driver) throw new Error(`team ${id} is short of drivers`);
-      return { ...driver, team, seat, player: false };
-    });
-  others.splice(slot, 0, playerEntry(player));
-  return others.map((entry, index) => ({ ...entry, position: index + 1 }));
 }
 
 export interface FieldSeat {
@@ -107,35 +76,18 @@ export interface FieldSeat {
 export function seatDriver(
   player: PlayerSeat,
   entrant: FieldSeat,
-): Omit<GridEntry, "position"> {
+): SeatedDriver {
+  const { seat } = entrant;
+  const team = teamOf(entrant.car);
   if (entrant.player)
     return {
-      ...playerEntry(player),
-      team: teamOf(entrant.car),
-      seat: entrant.seat,
+      ...player,
+      code: player.last.slice(0, 3).toUpperCase(),
+      team,
+      seat,
+      player: true,
     };
-  const team = teamOf(entrant.car);
-  const driver = team.drivers[entrant.seat];
+  const driver = team.drivers[seat];
   if (!driver) throw new Error(`team ${team.id} is short of drivers`);
-  return { ...driver, team, seat: entrant.seat, player: false };
-}
-
-export function gridOrder(slots: number[]): number[] {
-  return slots
-    .map((slot, index) => ({ slot, index }))
-    .sort((a, b) => a.slot - b.slot)
-    .map(({ index }) => index);
-}
-
-export function fieldGrid(
-  player: PlayerSeat,
-  entrants: FieldSeat[],
-  slots: number[],
-): GridEntry[] {
-  return gridOrder(slots).flatMap((index, place) => {
-    const entrant = entrants[index];
-    return entrant
-      ? [{ ...seatDriver(player, entrant), position: place + 1 }]
-      : [];
-  });
+  return { ...driver, team, seat, player: false };
 }

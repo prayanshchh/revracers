@@ -16,11 +16,13 @@ import {
   time,
   vec3,
 } from "three/tsl";
+import { carFile } from "./car-files.ts";
 import { carEnvironment } from "./carpaint.ts";
 import { disposeDisplay, finishAll, renderDisplay } from "./display.ts";
 import { GltfCar, gltfToSdCar } from "./gltf.ts";
 import { teamModel } from "./grid.ts";
 import { downloadsFromNow, savingData } from "./asset-store.ts";
+import { picturesLoaded } from "./preload.ts";
 import { teams } from "./teams.ts";
 import { disposeTyres } from "./tyre-paint.ts";
 
@@ -140,6 +142,8 @@ function surfaceMaterial(
   material.colorNode = colorNode;
   return material;
 }
+
+const heroPaint = ["albedo.jpg", "orm.jpg", "bump.jpg", "wheel-face.jpg"];
 
 interface Hero {
   team: string;
@@ -299,6 +303,7 @@ export class Studio {
       "studio",
       signal,
     );
+    await picturesLoaded(heroPaint.map((name) => carFile(team, name)));
     if (signal.aborted) {
       car.dispose();
       return;

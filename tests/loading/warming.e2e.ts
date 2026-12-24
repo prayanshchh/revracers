@@ -14,7 +14,6 @@ const teamCar = /\/assets\/lod-[\w-]+\.glb$/;
 const fullCar = /\/assets\/car-[\w-]+\.glb$/;
 const raceFile =
   /\/assets\/[^/]+\.(?:glb|hdr|bin|xml|txt|json|jpg|png|webp|pave|pack)$/;
-const gridPortrait = /\/assets\/portrait-[\w-]+\.webp$/;
 const savedFirst = [
   roadFile,
   /\/assets\/circuit-env-[\w-]+\.hdr$/,
@@ -284,9 +283,7 @@ test.describe("saving the race's files ahead of the race", () => {
       await page.locator("[data-event=start]").click();
       await running(page);
       const asked = await askedBetween(page, pressed);
-      expect(
-        asked.filter((path) => raceFile.test(path) && !gridPortrait.test(path)),
-      ).toEqual([]);
+      expect(asked.filter((path) => raceFile.test(path))).toEqual([]);
     });
   }
 });

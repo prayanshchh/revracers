@@ -5,7 +5,7 @@ import {
   StartLights,
   startLightCount,
 } from "../../apps/client/src/game/start-lights.ts";
-import { startingGrid, teams } from "../../apps/client/src/game/teams.ts";
+import { teams } from "../../apps/client/src/game/teams.ts";
 import { wasm } from "../support/speed-dreams.ts";
 import {
   planWeekend,
@@ -187,48 +187,7 @@ describe.runIf(existsSync(wasm))("engine race start", () => {
   }, 60_000);
 });
 
-describe("starting grid", () => {
-  const player = {
-    team: "corvus",
-    first: "Asha",
-    last: "Rao",
-    number: 44,
-    nationality: "IN",
-  };
-  const grid = startingGrid(player);
-
-  test("has every car in position order with the player first", () => {
-    expect(grid).toHaveLength(teams.length * 2);
-    expect(grid.map((entry) => entry.position)).toEqual(
-      grid.map((_, index) => index + 1),
-    );
-    expect(grid[0]).toMatchObject({
-      player: true,
-      last: "Rao",
-      number: 44,
-    });
-    expect(grid.filter((entry) => entry.player)).toHaveLength(1);
-  });
-
-  test("the player's team mate lines up behind and each team has two cars", () => {
-    expect(grid[1]?.team.id).toBe("corvus");
-    for (const team of teams)
-      expect(grid.filter((entry) => entry.team.id === team.id)).toHaveLength(2);
-  });
-
-  test("the player can start from a lower slot and the others shift round them", () => {
-    const fromSecond = startingGrid(player, 1);
-    expect(fromSecond[0]).toMatchObject({ position: 1, last: "Bellamy" });
-    expect(fromSecond[1]).toMatchObject({ position: 2, player: true });
-    expect(fromSecond[2]?.position).toBe(3);
-    expect(fromSecond).toHaveLength(grid.length);
-  });
-
-  test("no AI driver appears twice", () => {
-    const names = grid.map((entry) => `${entry.first} ${entry.last}`);
-    expect(new Set(names).size).toBe(names.length);
-  });
-
+describe("the field", () => {
   test("every team is fully described and no two AI drivers share a number", () => {
     const numbers = teams.flatMap((team) =>
       team.drivers.map((driver) => driver.number),

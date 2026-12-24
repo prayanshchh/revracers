@@ -1,23 +1,63 @@
-import type { Engine } from "./engine.ts";
-import { carStride, frameIndex } from "./frame-layout.ts";
+import type { CameraPose } from "./buildup-shots.ts";
+import { bodyShine } from "./carpaint.ts";
+import { ChequeredFlag } from "./chequered-flag.ts";
+import type { CarTiming, Engine } from "./engine.ts";
+import { dustStride, frameIndex, gravelStride } from "./frame-layout.ts";
 import { HeapHistory } from "./flashback.ts";
-import { Highlights, type Moment, type Pass } from "./highlights.ts";
-import type { Hud } from "./hud.ts";
+import {
+  Highlights,
+  type Moment,
+  type MomentKind,
+  type Pass,
+  type StoryClip,
+} from "./highlights.ts";
+import { Duels } from "./duels.ts";
+import { type Hud, lapTime } from "./hud.ts";
 import type { LapTrace, LapTraceState } from "./laptrace.ts";
-import { ReplayTape } from "./replay.ts";
-import { type Station, trackStations } from "./replay-camera.ts";
+import type { PitLayout } from "./pitstop.ts";
+import { captionOf } from "./reel-captions.ts";
+import { ReelDirector } from "./reel-director.ts";
+import { openRoad, type Room } from "./open-road.ts";
+import {
+  type GroundFeed,
+  type PitWork,
+  ReplayTape,
+  type Spot,
+} from "./replay.ts";
 import type { Marker, MarkerKind } from "./replay-markers.ts";
 import { ReplayView } from "./replay-view.ts";
 import type { Scene } from "./scene.ts";
-import { type ReelHeader, type ReelShot, VictoryReel } from "./victory-reel.ts";
+import { TvCoverage, type TvPlan } from "./tv-cameras.ts";
+import { type ReelScene, type ReelTitle, VictoryReel } from "./victory-reel.ts";
 
-const finishSeconds = 7;
-const storyClips = 10;
+const finishSeconds = 6;
+const leadSeconds = 1.6;
+const leadStep = 1 / 30;
+const pastTheFlag = 1.4;
+const closingSeconds = 3.5;
+const bestSeconds = 45;
+const flagTurn = 0.6;
+const flagHeight = 2.4;
+const heavyHit = 60;
+const dampRoad = 0.1;
+const reelShine = 0.3;
 const markerLimit = 200;
+const spans: Record<MomentKind, [before: number, after: number]> = {
+  start: [1.38, 18],
+  pass: [6, 4],
+  slip: [6, 4],
+  incident: [4.5, 4],
+  defence: [6, 4],
+  pit: [4, 6],
+  best: [0, 1.5],
+  winner: [finishSeconds, pastTheFlag],
+  finish: [finishSeconds, pastTheFlag],
+};
 
 interface Rewind {
   trace: LapTraceState;
   laps: number;
+  lap: number;
 }
 
 export interface InstantReplayContext {
@@ -30,6 +70,8 @@ export interface InstantReplayContext {
   hidden: HTMLElement[];
   names: string[];
   totalLaps: number | null;
+  tv: TvPlan;
+  pit: PitLayout;
   onTrack: () => boolean;
   rewound: () => void;
   mute: (muted: boolean) => void;
@@ -38,7 +80,7 @@ export interface InstantReplayContext {
 
 export class InstantReplay {
   readonly tape: ReplayTape;
-  readonly stations: Station[];
+  readonly coverage: TvCoverage;
   private readonly history: HeapHistory<Rewind>;
   private readonly view: ReplayView;
   private readonly highlights: Highlights;
@@ -46,7 +88,16 @@ export class InstantReplay {
   private simTime = -Infinity;
   private markers: Marker[] = [];
   private lap = -1;
+  private damage = 0;
+  private crossings: number[] = [];
   private started = false;
+  private flagAt: number | null = null;
+  private flagSeen: (() => void) | null = null;
+  private readonly feed: GroundFeed;
+  private readonly duels = new Duels();
+  private flag: ChequeredFlag | null = null;
+  private pitShown: PitWork | null = null;
+  private shownAt: { time: number; tape: ReplayTape } | null = null;
 
   constructor(private readonly ctx: InstantReplayContext) {
     const { engine } = ctx;
@@ -56,44 +107,27 @@ export class InstantReplay {
     engine.passes(0);
     engine.fieldSectors();
     this.tape = new ReplayTape(engine.carCount);
+    this.feed = {
+      dust: new Float64Array(engine.carCount * dustStride),
+      gravel: new Float64Array(engine.carCount * gravelStride),
+    };
     this.history = new HeapHistory(() => engine.heap());
     this.highlights = new Highlights(0, (from, to) => this.tape.copy(from, to));
-    const length = engine.trackLength();
-    const point = (d: number, l: number) =>
-      engine.trackPoint(((d % length) + length) % length, l);
-    const stations = trackStations(length, point, (d, side) => {
-      const [x, y] = point(d, 0);
-      const barrier = engine.barriers(x, y);
-      const k = side > 0 ? 0 : 4;
-      return (barrier[k + 3] ?? -1) < 0 ? Infinity : (barrier[k] ?? Infinity);
-    });
-    this.stations = stations;
-    this.reel = new VictoryReel(
-      ctx.reelRoot,
-      stations,
-      length,
-      engine.carCount,
-    );
-    this.view = new ReplayView(
-      ctx.root,
-      this.tape,
-      stations,
-      length,
-      ctx.names,
-      {
-        flashbackRange: () => this.range(),
-        flashback: (time) => this.flashback(time),
-        resume: () => {
-          this.leave();
-        },
-        lapAt: (lap) => this.lapLabel(lap),
-        markers: () => this.markers,
-        photo: () => {
-          this.view.setHidden(true);
-          ctx.photo(this.view.frame, this.view.cars, this.view.target);
-        },
+    this.coverage = new TvCoverage(ctx.tv, engine.trackLength());
+    this.reel = new VictoryReel(ctx.reelRoot, engine.carCount);
+    this.view = new ReplayView(ctx.root, this.tape, this.coverage, ctx.names, {
+      flashbackRange: () => this.range(),
+      flashback: (time) => this.flashback(time),
+      resume: () => {
+        this.leave();
       },
-    );
+      lapAt: (lap) => this.lapLabel(lap),
+      markers: () => this.markers,
+      photo: () => {
+        this.view.setHidden(true);
+        ctx.photo(this.view.frame, this.view.cars, this.view.target);
+      },
+    });
   }
 
   get active(): boolean {
@@ -113,35 +147,91 @@ export class InstantReplay {
     if (this.markers.length > markerLimit) this.markers.shift();
   }
 
-  record(frame: Float64Array, cars: Float64Array | null): void {
+  record(
+    frame: Float64Array,
+    cars: Float64Array | null,
+    pit: PitWork | null = null,
+  ): void {
     const time = frame[frameIndex.time] ?? 0;
+    if (this.flagAt !== null && time > this.flagAt + pastTheFlag) {
+      this.flagSeen?.();
+      this.flagSeen = null;
+      return;
+    }
     const dt = Number.isFinite(this.simTime)
       ? Math.max(0, time - this.simTime)
       : 0;
     this.simTime = time;
     const { engine, trace, hud } = this.ctx;
-    this.tape.record(frame, cars ?? engine.cars());
+    const ground = () => ({
+      dust: engine.carsDust(),
+      gravel: engine.carsGravel(engine.carCount),
+    });
+    this.tape.record(frame, cars ?? engine.cars(), ground, pit);
     const { total, list } = engine.passes(this.highlights.from);
     this.markPasses(list);
     this.highlights.update(time, total, list);
+    this.watchDamage(frame, time);
+    this.watchDuels(time, cars ?? engine.cars(), list);
     this.watchLaps(frame, time);
     this.history.tick(
       time,
       dt,
-      () => ({ trace: trace.save(), laps: hud.laps.length }),
+      () => ({ trace: trace.save(), laps: hud.laps.length, lap: this.lap }),
       this.ctx.onTrack(),
     );
+  }
+
+  private watchDuels(time: number, cars: Float64Array, fresh: Pass[]): void {
+    for (const held of this.duels.update(time, cars, fresh)) {
+      const rows = this.ctx.engine.timing();
+      const mine = rows.find((row) => row.index === 0);
+      const theirs = rows.find((row) => row.index === held.rival);
+      if (!mine || theirs?.position !== mine.position + 1) continue;
+      this.highlights.moment({
+        ...this.spanned("defence", held.time, `P${String(mine.position)}`),
+        rival: held.rival,
+      });
+    }
+  }
+
+  private watchDamage(frame: Float64Array, time: number): void {
+    const damage = frame[frameIndex.dammage] ?? 0;
+    if (damage - this.damage > heavyHit) this.highlights.hit(time);
+    this.damage = damage;
+  }
+
+  flagged(): Promise<void> {
+    const crossed = this.playerRow()?.finished
+      ? this.crossings.at(-1)
+      : undefined;
+    this.flagAt ??= crossed ?? this.simTime;
+    return new Promise((seen) => {
+      this.flagSeen = seen;
+    });
   }
 
   private watchLaps(frame: Float64Array, time: number): void {
     if (!this.started && time > 0 && this.ctx.totalLaps !== null) {
       this.started = true;
-      this.moment(0, -1.5, 9, "Lights out and away we go", "heli", 9);
+      this.moment("start", 0, "");
     }
     const lap = frame[frameIndex.laps] ?? 0;
-    if (lap !== this.lap && this.lap >= 0 && lap > 1)
-      this.mark(time, "lap", this.lapLabel(lap));
+    if (lap > this.lap && this.lap >= 0) this.crossed(frame, lap, time);
     this.lap = lap;
+  }
+
+  private crossed(frame: Float64Array, lap: number, time: number): void {
+    const began = this.crossings.at(-1);
+    this.crossings.push(time);
+    if (lap > 1) this.mark(time, "lap", this.lapLabel(lap));
+    const last = frame[frameIndex.lastLapTime] ?? 0;
+    const best = frame[frameIndex.bestLapTime] ?? 0;
+    if (began === undefined || last <= 0 || last > best) return;
+    this.highlights.moment({
+      ...this.spanned("best", time, lapTime(last)),
+      from: Math.max(began, time - bestSeconds),
+    });
   }
 
   private markPasses(list: Pass[]): void {
@@ -161,37 +251,37 @@ export class InstantReplay {
     }
   }
 
-  private moment(
-    time: number,
-    before: number,
-    after: number,
-    detail: string,
-    camera: Moment["camera"],
-    weight: number,
-  ): void {
-    this.highlights.moment({
+  private spanned(kind: MomentKind, time: number, detail: string): Moment {
+    const [before, after] = spans[kind];
+    return {
+      kind,
       time,
-      from: time + before,
+      from: time - before,
       to: time + after,
+      car: 0,
+      rival: null,
+      passes: [],
       detail,
-      camera,
-      weight,
-    });
+      lap: this.lap,
+    };
+  }
+
+  private moment(kind: MomentKind, time: number, detail: string): void {
+    this.highlights.moment(this.spanned(kind, time, detail));
   }
 
   incident(time: number, detail: string): void {
     this.mark(time, "incident", detail);
-    this.moment(time, -4, 5, detail, "tv", 7);
+    this.moment("incident", time, detail);
   }
 
   pitStop(time: number, detail: string): void {
-    this.mark(time, "pit", detail);
-    this.moment(time, -3, 6, detail, "chase", 4);
+    this.mark(time, "pit", `Pit stop - ${detail}`);
+    this.moment("pit", time, detail);
   }
 
   fastestLap(time: number, detail: string): void {
     this.mark(time, "fastest", detail);
-    this.moment(time, -7, 2, detail, "chase", 8);
   }
 
   open(now: number): void {
@@ -214,78 +304,170 @@ export class InstantReplay {
     const pose = source.update(now);
     if (!pose) return;
     const { scene } = this.ctx;
+    const { tape, frame, cars } = source;
+    const time = frame[frameIndex.time] ?? 0;
+    if (this.jumped(time, tape)) {
+      this.leadIn(time, tape, pose);
+      this.workPits(null, frame);
+    }
+    this.shownAt = { time, tape };
+    if (this.flag) {
+      this.flag.root.visible = this.reel.flagged;
+      this.flag.wave(time);
+    }
+    scene.runAt(this.reel.pace);
     scene.setCinematic(pose);
-    scene.update(source.frame);
-    scene.updateField(source.cars);
+    scene.update(frame);
+    scene.updateField(cars);
+    tape.ground(time, this.feed);
+    scene.raiseDust(frame, this.feed);
+    this.workPits(tape.pit(time), frame);
   }
 
-  highlightsReel(header: ReelHeader, done: () => void): boolean {
-    const shots: ReelShot[] = this.highlights.story(storyClips).map((clip) => ({
-      tape: clip.tape,
-      car: clip.car,
-      title: this.lapLabel(lapOfClip(clip.tape)),
-      detail:
-        clip.passes.length > 0 ? this.passCaption(clip.passes) : clip.detail,
-      camera: clip.camera,
-    }));
-    return this.playReel(shots, header, done);
+  private workPits(work: PitWork | null, frame: Float64Array): void {
+    const last = this.pitShown;
+    this.pitShown = work;
+    if (work) this.ctx.scene.updatePit(work.control, frame, work.tyre);
+    else if (last)
+      this.ctx.scene.updatePit(
+        { ...last.control, phase: "track" },
+        frame,
+        last.tyre,
+      );
   }
 
-  private playReel(
-    shots: ReelShot[],
-    header: ReelHeader,
-    done: () => void,
-  ): boolean {
-    const ending = this.ending();
-    if (ending) shots.push(ending);
+  private jumped(time: number, tape: ReplayTape): boolean {
+    const last = this.shownAt;
+    if (last?.tape !== tape) return true;
+    return time < last.time || time - last.time > leadStep * 6;
+  }
+
+  private leadIn(time: number, tape: ReplayTape, pose: CameraPose): void {
     const { scene } = this.ctx;
+    const frame = new Float64Array(frameIndex.size);
+    const cars = new Float64Array(this.reel.cars.length);
+    scene.clearGround(pose.eye);
+    for (let at = time - leadSeconds; at < time; at += leadStep) {
+      if (at < tape.start) continue;
+      tape.sample(at, frame, cars);
+      tape.ground(at, this.feed);
+      scene.leadIn(frame, cars, this.feed);
+    }
+  }
+
+  highlightsReel(title: ReelTitle, done: () => void): boolean {
+    const { scene, engine, pit } = this.ctx;
+    const room = openRoad(engine, pit);
+    const posts = this.flagPosts(room);
+    const director = new ReelDirector({
+      coverage: this.coverage,
+      room,
+      pit,
+      flags: posts.map(({ at }) => [at[0], at[1], at[2] + flagHeight]),
+      light: scene.atmosphere.sunDirection.toArray(),
+      air: {
+        sight: scene.atmosphere.visibility,
+        wet: scene.atmosphere.reflections > dampRoad,
+      },
+    });
+    const scenes = this.highlights
+      .story(this.endings())
+      .map((clip) => this.staged(clip, director));
     const started = this.reel.play(
-      shots,
-      header,
+      scenes,
+      title,
       performance.now() / 1000,
       () => {
+        this.flag?.dispose();
+        this.flag = null;
         scene.atmosphere.detail = false;
+        scene.runAt(1);
+        bodyShine.value = 1;
+        scene.clearGround();
+        this.shownAt = null;
         scene.setCinematic(null);
         for (const node of this.ctx.hidden) node.hidden = false;
         done();
       },
     );
     if (!started) return false;
+    const post = posts[director.flagShown];
+    if (post) {
+      this.flag = new ChequeredFlag(post.at, post.course);
+      scene.scene.add(this.flag.root);
+    }
+    this.ctx.mute(true);
     scene.atmosphere.detail = true;
+    bodyShine.value = reelShine;
     for (const node of this.ctx.hidden) node.hidden = true;
     return true;
   }
 
-  private ending(): ReelShot | null {
-    const mine = this.ctx.engine.timing().find((row) => row.index === 0);
-    if (!mine || (!mine.finished && !mine.retired)) return null;
-    const tape = this.tape.copy(this.tape.end - finishSeconds, this.tape.end);
-    const lap = mine.finished ? (this.ctx.totalLaps ?? 1) : lapOfClip(tape);
+  private flagPosts(room: Room): { at: Spot; course: number }[] {
+    const { engine, pit } = this.ctx;
+    const side = pit.side ?? 1;
+    const [x, y] = engine.trackPoint(0, 0);
+    const { left, right } = room(x, y);
+    const post = (lateral: number, turn: number) => {
+      const at = engine.trackPoint(0, lateral);
+      const on = engine.trackPoint(4, lateral);
+      const course = Math.atan2(on[1] - at[1], on[0] - at[0]);
+      return { at, course: course + turn * flagTurn };
+    };
+    return [
+      post(side * pit.pitWall - pit.shift, side),
+      post(side > 0 ? -right : left, -side),
+    ];
+  }
+
+  private staged(clip: StoryClip, director: ReelDirector): ReelScene {
+    const ending = clip.kind === "winner" || clip.kind === "finish";
     return {
-      tape,
-      title: this.lapLabel(lap),
-      detail: mine.finished ? "Takes the chequered flag" : "Out of the race",
-      camera: "chase",
-      car: 0,
+      tape: clip.tape,
+      shots: director.edit(clip),
+      ...captionOf(clip, this.ctx.names),
+      lap: ending ? "" : this.lapLabel(clip.lap),
+      flag: ending && clip.detail !== "",
     };
   }
 
-  private passCaption(passes: Pass[]): string {
-    const { names } = this.ctx;
-    const who = [...new Set(passes.map((pass) => names[pass.passed] ?? ""))];
-    const passed =
-      who.length > 2 ? `${String(who.length)} cars` : who.join(" and ");
-    const position = Math.min(...passes.map((pass) => pass.position));
-    const passer = passes[0]?.passer ?? 0;
-    const lead = position === 1;
-    if (passer === 0)
-      return lead
-        ? `Takes the lead from ${passed}`
-        : `Passes ${passed} for P${String(position)}`;
-    const name = names[passer] ?? "";
-    return lead
-      ? `${name} takes the lead from ${passed}`
-      : `${name} passes ${passed} for P${String(position)}`;
+  private playerRow(): CarTiming | undefined {
+    return this.ctx.engine.timing().find((row) => row.index === 0);
+  }
+
+  private endings(): StoryClip[] {
+    const rows = this.ctx.engine.timing();
+    const winner = rows.find((row) => row.position === 1 && row.finished);
+    const mine = this.playerRow();
+    const clips: StoryClip[] = [];
+    if (winner && winner.index !== 0)
+      clips.push(...this.crossing("winner", winner));
+    if (mine?.finished) clips.push(...this.crossing("finish", mine));
+    else if (mine?.retired && clips.length === 0)
+      clips.push(this.closing("finish", this.tape.end - pastTheFlag, 0, ""));
+    return clips;
+  }
+
+  private crossing(
+    kind: "winner" | "finish",
+    { index, position, finishTime }: CarTiming,
+  ): StoryClip[] {
+    const time =
+      index === 0 ? (this.crossings.at(-1) ?? finishTime) : finishTime;
+    if (time - closingSeconds < this.tape.start || time > this.tape.end)
+      return [];
+    return [this.closing(kind, time, index, `P${String(position)}`)];
+  }
+
+  private closing(
+    kind: "winner" | "finish",
+    time: number,
+    car: number,
+    detail: string,
+  ): StoryClip {
+    const span = this.spanned(kind, time, detail);
+    const tape = this.tape.copy(span.from, span.to);
+    return { ...span, car, rival: this.tape.nearest(time, car), tape };
   }
 
   private range(): [number, number] | null {
@@ -306,6 +488,8 @@ export class InstantReplay {
     hud.rewindLaps(moment.extra.laps);
     this.tape.cut(moment.time);
     this.markers = this.markers.filter((m) => m.time <= moment.time);
+    this.crossings = this.crossings.filter((at) => at <= moment.time);
+    this.lap = moment.extra.lap;
     this.ctx.scene.cutDebris(moment.time);
     this.simTime = moment.time;
     this.ctx.rewound();
@@ -321,6 +505,8 @@ export class InstantReplay {
   private leave(): void {
     const { engine, scene } = this.ctx;
     engine.resync(performance.now() / 1000);
+    scene.clearGround();
+    this.shownAt = null;
     scene.setCinematic(null);
     for (const node of this.ctx.hidden) node.hidden = false;
     this.ctx.mute(false);
@@ -333,10 +519,4 @@ export class InstantReplay {
       ? `Lap ${String(shown)} / ${String(total)}`
       : `Lap ${String(shown)}`;
   }
-}
-
-function lapOfClip(tape: ReplayTape): number {
-  const frame = new Float64Array(frameIndex.size);
-  const cars = new Float64Array(tape.carCount * carStride);
-  return tape.sample(tape.end, frame, cars) ? (frame[frameIndex.laps] ?? 1) : 1;
 }

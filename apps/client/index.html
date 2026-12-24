@@ -10,18 +10,15 @@
   <body data-drive-status="loading">
     <canvas data-testid="drive-canvas"></canvas>
     <div class="status" data-testid="drive-status" role="status">
-      <div class="show" aria-hidden="true">
-        <img class="show-slide" alt="" data-show-slide />
-        <img class="show-slide" alt="" data-show-slide />
-      </div>
+      <div class="show" aria-hidden="true" data-show-footage></div>
       <svg class="status-word" aria-hidden="true">
         <use href="#brand-word" />
       </svg>
       <div class="loader meter" data-status-bar>
         <i></i><i></i><i></i><i></i><i></i>
       </div>
+      <div class="show-title" data-show-title></div>
       <p data-status-text>Loading</p>
-      <p class="show-bytes" data-show-bytes data-testid="load-bytes"></p>
       <p class="show-sound" data-show-sound hidden>
         Click or press a key for sound
       </p>
@@ -36,6 +33,11 @@
         aria-valuenow="0"
       >
         <i></i>
+        <div class="show-outline" data-show-outline></div>
+        <p class="show-count">
+          <b data-show-percent>0%</b>
+          <span data-show-bytes data-testid="load-bytes"></span>
+        </p>
       </div>
     </div>
     <svg width="0" height="0" aria-hidden="true">
@@ -418,7 +420,13 @@
     <div class="replay" data-replay-root hidden></div>
     <div class="photo" data-photo-root hidden></div>
     <div class="reel" data-reel-root hidden></div>
-    <div class="reel podium-ui" data-podium-root hidden></div>
+    <div class="reel" data-finish-root hidden>
+      <div class="reel-caption" data-finish="caption">
+        <b data-finish="place"></b><span data-finish="name"></span
+        ><small data-finish="gap"></small>
+      </div>
+    </div>
+    <div class="podium-ui" data-podium-root hidden></div>
     <div class="results" data-results="root" hidden>
       <div class="stage">
         <div class="results-tag" data-results="tag">Results (Overall)</div>

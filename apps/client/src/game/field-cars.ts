@@ -40,6 +40,7 @@ import {
   capNose,
   zonePieces,
 } from "./debris.ts";
+import { EmptySeats } from "./empty-seat.ts";
 import { teamModel } from "./grid.ts";
 import { RearFlap } from "./rear-flap.ts";
 import {
@@ -67,6 +68,7 @@ import {
 const drawDistance = 900;
 const wheelDistance = 220;
 const shadowDistance = 90;
+const plainLens = 2.2;
 const shortestFrame = 1 / 240;
 const longestFrame = 1 / 20;
 const carReach = 4;
@@ -280,12 +282,15 @@ export class FieldCars {
   );
   private readonly eye = new THREE.Vector3();
   private updatedAt = 0;
+  private clock = 0;
+  pace = 1;
   private lampTime = 0;
   private viewHeight = referenceHeight;
   private readonly bounds = new THREE.Sphere(new THREE.Vector3(), carReach);
   private tyreDust: ArrayLike<number> = [];
   private ride: KerbRide | null = null;
   private readonly bounce = new FieldBounce();
+  private readonly seats = new EmptySeats();
   private readonly spot: WheelSpot = {
     x: 0,
     y: 0,
@@ -470,7 +475,6 @@ export class FieldCars {
   }
 
   private flexTyres(car: FieldCar, data: Float64Array, at: number): void {
-    const clock = performance.now() / 1000;
     const first = (at / carStride) * wheelCount;
     car.looks.forEach((look, i) => {
       const piece = car.wheelPieces[i];
@@ -480,7 +484,7 @@ export class FieldCars {
       flex.step(
         data,
         at + carField.tyreLoads + i * tyreLoad.stride,
-        clock,
+        this.clock,
         piece.width,
       );
       flex.apply(look, piece.radius);
@@ -578,6 +582,18 @@ export class FieldCars {
     return this.cars[index - 1]?.wheelPieces ?? [];
   }
 
+  shellOf(index: number): THREE.Object3D | null {
+    return this.cars[index - 1]?.body ?? null;
+  }
+
+  emptySeats(cars: number[]): void {
+    this.seats.restore();
+    for (const index of cars) {
+      const car = this.cars[index - 1];
+      if (car) this.seats.clear([car.body, ...car.levels]);
+    }
+  }
+
   hide(hidden: boolean): void {
     this.root.visible = !hidden;
   }
@@ -656,15 +672,14 @@ export class FieldCars {
     this.eye.setFromMatrixPosition(camera.matrixWorld);
     const lens = camera.projectionMatrix.elements[5];
     const spread = 2 / (Math.max(lens, 1e-6) * this.viewHeight);
+    const closer = Math.min(1, plainLens / Math.max(lens, 1e-6));
     const now = performance.now();
-    const seconds = THREE.MathUtils.clamp(
-      (now - this.updatedAt) / 1000,
-      shortestFrame,
-      longestFrame,
-    );
+    const passed = ((now - this.updatedAt) / 1000) * this.pace;
+    const seconds = THREE.MathUtils.clamp(passed, shortestFrame, longestFrame);
     this.updatedAt = now;
+    this.clock += passed;
     this.cars.forEach((car, i) => {
-      this.updateCar(car, data, (i + 1) * carStride, seconds, spread);
+      this.updateCar(car, data, (i + 1) * carStride, seconds, spread, closer);
     });
   }
 
@@ -682,19 +697,21 @@ export class FieldCars {
     at: number,
     seconds: number,
     spread: number,
+    closer: number,
   ): void {
     const distance = this.distanceOf(data, at);
+    const apparent = distance * closer;
     const shown =
       (data[at + carField.visible] ?? 0) !== 0 && distance < drawDistance;
     car.root.visible = shown;
     if (!shown) return;
     if (!car.placed) this.place(car, data, at);
     this.lift(car, data, at, seconds);
-    this.setShadow(car, distance < shadowDistance);
+    this.setShadow(car, apparent < shadowDistance);
     this.setCompound(car, data[at + carField.compound] ?? 1);
     this.setMotion(car, data, at);
     this.setDetail(car, detailFor(car.detail, distance * spread));
-    if (this.wheelsMove(car, distance))
+    if (this.wheelsMove(car, apparent))
       this.updateWheels(car, data, at, seconds);
     this.updateFlaps(car, data[at + carField.rearFlap] ?? 0);
   }
@@ -717,7 +734,7 @@ export class FieldCars {
           this.ride,
           data[at + carField.speed] ?? 0,
           seconds,
-          performance.now() / 1000,
+          this.clock,
         ),
       );
     car.root.matrixWorldNeedsUpdate = true;

@@ -8,14 +8,16 @@
         "tests/pad/network/*.ts",
         "*.config.ts",
         "tools/*.mjs",
-        "tools/ai/*.mjs"
+        "tools/ai/*.mjs",
+        "tools/showcase/film.mjs"
       ],
       "project": [
         "tests/**/*.ts",
         "*.config.ts",
         "*.mjs",
         "tools/*.mjs",
-        "tools/ai/*.mjs"
+        "tools/ai/*.mjs",
+        "tools/showcase/*.mjs"
       ],
       "ignoreDependencies": ["cloudflare"]
     },
@@ -36,6 +38,7 @@
   },
   "ignoreBinaries": [
     "cloudflared",
+    "ffmpeg",
     "em\\+\\+",
     "blender",
     "uv",

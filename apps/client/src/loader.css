@@ -122,7 +122,7 @@
 }
 
 .show,
-.show-bytes,
+.show-title,
 .show-line,
 .show-sound {
   display: none;
@@ -144,43 +144,33 @@
   inset: 0;
   background: linear-gradient(
     180deg,
-    rgb(0 0 0 / 50%) 0,
-    transparent 24%,
-    transparent 60%,
-    rgb(0 0 0 / 82%) 100%
+    rgb(0 0 0 / 46%) 0,
+    transparent 22%,
+    transparent 48%,
+    rgb(0 0 0 / 84%) 100%
   );
   content: "";
 }
 
-.show-slide {
+.show img,
+.show video {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.show video {
   opacity: 0;
-  transition: opacity 1.4s ease;
 }
 
-.show-slide.on {
+.show video.on {
   opacity: 1;
-  animation: show-drift 14s linear both;
 }
 
-@keyframes show-drift {
-  from {
-    transform: scale(1);
-  }
-
-  to {
-    transform: scale(1.07);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .show-slide.on {
-    animation: none;
-  }
+.film-over:not(:has(video.on)) {
+  visibility: hidden;
 }
 
 .status.showing .status-word {
@@ -196,24 +186,13 @@
   display: none;
 }
 
-.status.showing p[data-status-text],
-.status.showing .show-bytes {
+.status.showing p[data-status-text] {
   position: absolute;
   bottom: 38px;
-  display: block;
+  left: 56px;
   color: #f4f5f8;
   font-size: 17px;
   text-shadow: 0 2px 10px rgb(0 0 0 / 70%);
-}
-
-.status.showing p[data-status-text] {
-  left: 56px;
-}
-
-.status.showing .show-bytes {
-  right: 56px;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.06em;
 }
 
 .status.showing .show-sound:not([hidden]) {
@@ -234,17 +213,148 @@
   bottom: 0;
   left: 0;
   display: block;
-  height: 4px;
-  background: rgb(255 255 255 / 14%);
 }
 
-.show-line i {
+.show-line > i {
   display: block;
-  width: calc(var(--fill) * 100%);
-  height: 100%;
+  width: calc(var(--lap, 0) * 100%);
+  height: 4px;
   background: #ff2e2e;
   box-shadow: 0 0 10px rgb(255 46 46 / 70%);
   transition: width 0.3s ease-out;
+}
+
+.status .show-count {
+  position: absolute;
+  right: 56px;
+  bottom: 38px;
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  color: #f4f5f8;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  text-shadow: 0 2px 10px rgb(0 0 0 / 70%);
+}
+
+.status.showing.circuit .show-title {
+  position: absolute;
+  bottom: clamp(34px, 6vh, 64px);
+  left: 56px;
+  display: block;
+  color: #fff;
+  text-shadow: 0 4px 30px rgb(0 0 0 / 60%);
+  text-transform: uppercase;
+  animation: show-rise 0.6s cubic-bezier(0.2, 0.85, 0.15, 1) both;
+}
+
+@keyframes show-rise {
+  from {
+    opacity: 0;
+    transform: translateY(26px);
+  }
+}
+
+.show-card h2 {
+  margin: 10px 0 14px -0.03em;
+  font-size: clamp(64px, 9.4vw, 190px);
+  font-weight: 850;
+  font-stretch: 125%;
+  line-height: 0.88;
+}
+
+.status .show-event,
+.status .show-facts {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: clamp(15px, 1.15vw, 24px);
+}
+
+.status .show-facts {
+  gap: 1.5em;
+}
+
+.show-event .flag {
+  width: 1.4em;
+  height: 1em;
+  border-radius: 2px;
+  object-fit: cover;
+}
+
+.status.showing.circuit p[data-status-text] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.status.showing.circuit .show-line {
+  right: 56px;
+  bottom: clamp(34px, 6vh, 64px);
+  left: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 26px;
+}
+
+.status.circuit .show-line > i {
+  display: none;
+}
+
+.show-outline {
+  display: none;
+}
+
+.status.circuit .show-outline {
+  display: block;
+  width: clamp(180px, 17vw, 330px);
+  height: clamp(180px, 17vw, 330px);
+}
+
+.status.circuit .show-count {
+  position: static;
+}
+
+.show-count b {
+  font-size: 1.5em;
+}
+
+.show-map {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 4px 20px rgb(0 0 0 / 60%));
+}
+
+.show-map path {
+  fill: none;
+  stroke-linejoin: round;
+}
+
+.show-map .casing {
+  stroke: rgb(255 255 255 / 30%);
+  stroke-width: 16;
+}
+
+.show-map .line {
+  stroke: #fff;
+  stroke-width: 18;
+  stroke-dasharray: 1;
+  stroke-dashoffset: calc(1 - var(--lap, 0));
+  transition: stroke-dashoffset 0.3s linear;
+}
+
+.show-map .car {
+  stroke: #ff2e2e;
+  stroke-width: 52;
+  stroke-linecap: round;
+  stroke-dasharray: 0 1;
+  stroke-dashoffset: calc(-1 * var(--lap, 0));
+  transition: stroke-dashoffset 0.3s linear;
 }
 
 .status-word {

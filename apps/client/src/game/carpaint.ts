@@ -456,6 +456,7 @@ function laid(colour: THREE.Node<"vec3">, tone: THREE.Node<"float">) {
 }
 
 export const carWetness = uniform(0).setGroup(renderGroup);
+export const bodyShine = uniform(1).setGroup(renderGroup);
 const skyward = cameraViewMatrix.mul(vec4(0, 0, 1, 0)).xyz;
 
 function beads() {
@@ -544,7 +545,8 @@ function atlasMaterial(
   material.metalnessNode = float(0);
   material.aoNode = orm.r;
   material.specularColorNode = mix(vec3(1), resin.mul(0.92), carbon);
-  material.clearcoatNode = worn.coat.max(water);
+  material.specularIntensityNode = bodyShine;
+  material.clearcoatNode = worn.coat.max(water).mul(bodyShine);
   material.clearcoatRoughnessNode = mix(
     float(coatRoughness).add(used.haze.mul(0.55)),
     pattern.gloss.mul(0.27).add(used.haze.mul(0.4)),

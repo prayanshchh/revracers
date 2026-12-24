@@ -9,7 +9,7 @@
 
 [Speed Dreams](https://www.speed-dreams.net/) physics compiled to WebAssembly · three.js WebGPU graphics · 22-car AI field · weather · strategy · race control
 
-![Side by side through Turn 2 at night in Las Vegas](docs/readme/hero.jpg)
+![Two cars racing down the Strip at night in Las Vegas](docs/readme/hero.jpg)
 
 ### Watch the trailer
 
@@ -30,7 +30,7 @@ RevRacers is an independent project and is not endorsed by the Speed Dreams team
 ## Features
 
 - **A real simulator.** Speed Dreams' `simuv5` physics at its native step rate: load transfer, tyre temperature and wear, aero, fuel burn, kerbs, collisions and damage.
-- **A full race weekend.** One-lap qualifying shootout or Q1 to Q3, a 22-car grid, standing or rolling starts, and a pre-race build-up that films the real grid.
+- **A full race weekend.** One-lap qualifying shootout or Q1 to Q3, a 22-car grid, standing or rolling starts, and a short film of the circuit before every session.
 - **AI rivals** that follow a calibrated racing line, defend, overtake, pit and run their own tyre strategies.
 - **Strategy.** Soft, medium, hard, intermediate and wet tyres, tyre wear, fuel load and mix, and 2026-style energy recovery and deployment.
 - **Race control.** Stewards and time penalties, safety car, virtual safety car, red flags and yellow flags.
@@ -45,20 +45,20 @@ RevRacers is an independent project and is not endorsed by the Speed Dreams team
 
 <table>
   <tr>
-    <td><img src="docs/readme/racing.jpg" alt="Racing at night in Las Vegas with the race HUD"></td>
+    <td><img src="docs/readme/racing.jpg" alt="Racing past the tower at night in Bahrain"></td>
     <td><img src="docs/readme/onboard.jpg" alt="Onboard under the floodlights in Qatar"></td>
   </tr>
   <tr>
-    <td><img src="docs/readme/overtake.jpg" alt="Wheel to wheel at 235 km/h through the fast left-hander in Las Vegas"></td>
-    <td><img src="docs/readme/start.jpg" alt="Lights out, the field streams down the main straight in Las Vegas"></td>
+    <td><img src="docs/readme/overtake.jpg" alt="Side by side on the Strip in Las Vegas"></td>
+    <td><img src="docs/readme/start.jpg" alt="The field streams down the main straight at Monza"></td>
   </tr>
   <tr>
-    <td><img src="docs/readme/rain.jpg" alt="Heavy rain and spray as the field climbs to Turn 1 in Austin"></td>
-    <td><img src="docs/readme/pitstop.jpg" alt="A full pit crew changes tyres in Austin"></td>
+    <td><img src="docs/readme/rain.jpg" alt="Rain and spray as the field heads for Turn 1 in Austin, under a stand full of umbrellas"></td>
+    <td><img src="docs/readme/pitstop.jpg" alt="A full pit crew changes tyres"></td>
   </tr>
   <tr>
-    <td><img src="docs/readme/dune.jpg" alt="The first lap into Turn 1 in Qatar"></td>
-    <td><img src="docs/readme/circuits.jpg" alt="Choosing between Austin, Las Vegas and Qatar"></td>
+    <td><img src="docs/readme/dune.jpg" alt="The start in Qatar, seen from behind the field"></td>
+    <td><img src="docs/readme/circuits.jpg" alt="Picking one of the five circuits on the world map"></td>
   </tr>
 </table>
 

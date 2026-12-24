@@ -823,7 +823,7 @@ export function streetParts(
       ),
       ...barrierBody(list, track, runs, streetClimate, dressing.boards),
       ...cageParts(list, track, runs, streetClimate.rust, dressing.boards),
-      brakingBoards(list, track.length, track.turns ?? []),
+      ...brakingBoards(list, track.length, track.turns ?? []),
       ...posts,
       ...over,
       gantry(list, track),

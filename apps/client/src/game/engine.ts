@@ -28,6 +28,7 @@ export { carField, carStride, carWheel, frameIndex } from "./frame-layout.ts";
 import {
   carStride,
   dustStride,
+  gravelStride,
   frameIndex,
   pitStateSize,
   tyreField,
@@ -47,7 +48,6 @@ const lineFields = 6;
 const barrierValues = 8;
 const weatherFields = 13;
 const telemetryWheels = 8;
-const gravelStride = 8;
 const kerbStride = 4;
 export interface WheelGrip {
   slip: number;

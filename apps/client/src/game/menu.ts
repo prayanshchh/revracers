@@ -976,7 +976,7 @@ export class Menu {
     rows.push(
       this.toggle(
         "Pre-Race Build-Up",
-        "Plays the circuit preview, track map and starting grid before the session. Restarting a session always skips it.",
+        "Plays a short film of the circuit before the session. Restarting a session always skips it.",
         () => s.buildUp,
         (v) => {
           s.buildUp = v;

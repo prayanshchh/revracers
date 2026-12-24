@@ -111,6 +111,17 @@ folder under `content/tracks` has a `SOURCES.md` with the full pipeline.
 - Qatar Circuit track edges and run-off spans: measured from aerial imagery
   (Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community).
   Only the measured lines and masks are in the repo, not the imagery.
+- Circuit map (`content/scenery/world-map.webp`): city lights from
+  [NASA Black Marble 2016](https://science.nasa.gov/earth/earth-observatory/earth-at-night/),
+  NASA Earth Observatory, not subject to copyright in the United States. We
+  acknowledge the use of imagery provided by services from NASA's Global
+  Imagery Browse Services (GIBS), part of NASA's Earth Science Data and
+  Information System (ESDIS). Terrain from
+  [Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/), public
+  domain: global ETOPO1 terrain data, U.S. National Oceanic and Atmospheric
+  Administration, and GMTED2010 data courtesy of the U.S. Geological Survey.
+  Coastlines made with [Natural Earth](https://www.naturalearthdata.com/),
+  public domain.
 - Surface textures and skies: [Poly Haven](https://polyhaven.com/), CC0 1.0.
   Each file, author and checksum is listed in `TEXTURE-SOURCES.json`.
 - Clouds (`content/scenery/sky`): cut from Poly Haven "Pure Sky" photos by Greg
@@ -126,6 +137,15 @@ folder under `content/tracks` has a `SOURCES.md` with the full pipeline.
   [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox),
   MIT License, copyright (c) 2020 Microsoft. The license text is in
   `content/tracks/hill-country/source/crew/LICENSE-rocketbox.txt`.
+- Podium and parc ferme faces (`content/cars/shared/heads.glb`): the heads of
+  Male_Adult_02, 05, 08, 10, 14 and 20 (with their facial expressions) from
+  the same Microsoft Rocketbox Avatar
+  Library, MIT License, copyright (c) 2020 Microsoft, with caps that
+  `tools/track/podium_heads.py` fits to them.
+- Podium officials (`content/cars/shared/officials.glb`): Business_Male_02,
+  Business_Male_03 and Business_Female_01 from the same Microsoft Rocketbox
+  Avatar Library, MIT License, copyright (c) 2020 Microsoft. Built by
+  `tools/track/podium_officials.py` from a download of those three avatars.
 - Driver's hands and body: the base mesh, body shapes, skeleton and skin
   weights of [MakeHuman](https://github.com/makehumancommunity/makehuman) by Data
   Collection AB, Joel Palmius and Jonas Hauquier, CC0 1.0. The files,

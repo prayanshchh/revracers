@@ -41,7 +41,7 @@ async function rebind(page: Page) {
   await page.keyboard.press("Escape");
   await expect(page.locator("[data-front=profile]")).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.locator(".front-hub")).toContainText("Leaderboards");
+  await expect(page.locator(".front-hub")).toBeVisible();
 }
 
 async function speedAfter(page: Page, key: string, ms: number) {

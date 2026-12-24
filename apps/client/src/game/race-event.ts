@@ -1,14 +1,14 @@
 import { api } from "./api.ts";
 import { airTemperature, buildUpVenue } from "./buildup-venues.ts";
+import { outlineSvg } from "./circuit-outline.ts";
+import { CircuitLeaderboard } from "./circuit-leaderboard.ts";
+import { CircuitPicker } from "./circuit-picker.ts";
 import { button, el } from "./dom.ts";
 import {
   clockText,
   type Look,
   lookOf,
-  outlineOf,
-  outlineSvg,
   overcastSky,
-  overviewOf,
   rainLevel,
   rowSvg,
   startHour,
@@ -19,15 +19,16 @@ import {
   weatherSvg,
 } from "./event-art.ts";
 import { Shot } from "./event-shot.ts";
-import { flagUrl } from "./flags.ts";
-import { lapTime } from "./hud.ts";
-import { seasonOf } from "./scenery-look.ts";
+import { flagImage } from "./flags.ts";
 import {
   applyWeather,
+  carOf,
   choices,
   saveSettings,
   sessionSummary,
   type Settings,
+  type Track,
+  trackName,
   tracks,
   weatherOf,
   weatherPresets,
@@ -45,6 +46,7 @@ import {
   weatherPlan,
 } from "./weather-plan.ts";
 import { lastSlot, raceLapOptions, raceLaps, type Stage } from "./weekend.ts";
+import type { Heading } from "./world-map.ts";
 
 export type EventPick = "start" | "back";
 
@@ -66,8 +68,6 @@ export interface FrontScreen {
   footer(...prompts: FootPrompt[]): HTMLElement;
   picked(step: EventStep): void;
 }
-
-type Track = (typeof tracks)[number];
 
 interface Choice {
   id: string;
@@ -104,6 +104,7 @@ interface Painted {
 }
 
 const stepNames = ["Circuit", "Conditions", "Race Settings"];
+const circuitSettles = 600;
 const difficultyMin = 40;
 const difficultyMax = 110;
 
@@ -176,10 +177,6 @@ function trackFor(id: string): Track {
   return tracks.find((t) => t.id === id) ?? tracks[0];
 }
 
-function shortName(track: Track): string {
-  return track.label.replace(/ Circuit$/, "");
-}
-
 function timeLabel(id: string): string {
   if (id === "from track") return "Circuit Time";
   if (id === "now") return "Your Local Time";
@@ -188,21 +185,6 @@ function timeLabel(id: string): string {
 
 function startText(hour: number | null): string {
   return hour === null ? "Random start" : `Lights out ${clockText(hour)}`;
-}
-
-function flag(code: string): HTMLImageElement {
-  const image = el("img", "flag");
-  image.src = flagUrl(code);
-  image.alt = "";
-  return image;
-}
-
-function image(className: string, url: string): HTMLImageElement {
-  const node = el("img", className);
-  node.alt = "";
-  node.decoding = "async";
-  node.src = url;
-  return node;
 }
 
 function page(kind: string, dir: Dir, ...nodes: HTMLElement[]): HTMLElement {
@@ -217,14 +199,6 @@ function iconLine(markup: string, text: string): HTMLElement {
   item.innerHTML = markup;
   item.append(el("span", "", text));
   return item;
-}
-
-function raceTag(track: Track): HTMLElement {
-  const night = timeOf(track.hour) === "night";
-  const tag = el("span", `ev-tag ${night ? "night" : "day"}`);
-  tag.innerHTML = weatherSvg("clear", night);
-  tag.append(night ? "Night Race" : "Day Race");
-  return tag;
 }
 
 function tyreChip(rain: string): HTMLElement {
@@ -264,12 +238,6 @@ function shiftRow(
   return true;
 }
 
-function fact(label: string, value: string): HTMLElement {
-  const item = el("div");
-  item.append(el("dt", "", label), el("dd", "", value));
-  return item;
-}
-
 export class RaceEvent {
   private done: ((pick: EventPick) => void) | null = null;
   private mode: EventMode = "solo";
@@ -280,7 +248,6 @@ export class RaceEvent {
     private readonly screen: FrontScreen,
     private readonly settings: Settings,
   ) {
-    for (const track of tracks) outlineOf(track.id).catch(() => undefined);
     this.profile = api.profile().then(
       (profile) => {
         for (const best of profile.bests) {
@@ -374,7 +341,7 @@ export class RaceEvent {
     const venue = buildUpVenue(s.track);
     const air = airTemperature(
       venue,
-      seasonOf(s.season, venue.season),
+      s.season,
       rainLevel(s.rain),
       overcastSky(s.clouds),
     );
@@ -398,7 +365,7 @@ export class RaceEvent {
   private stepper(step: number): HTMLElement {
     const s = this.settings;
     const values = [
-      shortName(this.track()),
+      trackName(this.track()),
       `${weatherOf(s).label} · ${clockText(this.hour())}`,
     ];
     const open = [
@@ -427,152 +394,91 @@ export class RaceEvent {
     return nav;
   }
 
-  private trackFacts(track: Track, metres: number | null): HTMLElement[] {
-    const best = this.bests.get(track.id);
-    return [
-      fact(
-        "Circuit Length",
-        metres === null ? "--" : `${(metres / 1000).toFixed(3)} km`,
-      ),
-      fact("Turns", String(buildUpVenue(track.id).turns)),
-      fact("Difficulty", track.difficulty),
-      fact("Race Start", `${clockText(track.hour)} local`),
-      fact(
-        "Your Best Lap",
-        best === undefined ? "No lap yet" : lapTime(best / 1000),
-      ),
-    ];
-  }
-
-  private slide(track: Track): HTMLElement {
-    const venue = buildUpVenue(track.id);
-    const slide = el("article", "ev-slide");
-    slide.dataset["track"] = track.id;
-    const map = el("div", "ev-slide-map");
-    const place = el("div", "ev-place");
-    place.append(flag(venue.country), el("b", "", venue.event), raceTag(track));
-    const title = el("div", "ev-slide-title");
-    title.append(
-      place,
-      el("h2", "", shortName(track)),
-      el("p", "", venue.place),
-    );
-    const media = el("div", "ev-slide-media");
-    media.append(image("ev-slide-img", overviewOf(track.id)), map, title);
-    const facts = el("dl", "ev-facts");
-    slide.append(media, facts);
-    let metres: number | null = null;
-    const fill = () => {
-      facts.replaceChildren(...this.trackFacts(track, metres));
-    };
-    fill();
-    outlineOf(track.id).then(
-      (outline) => {
-        metres = outline.length;
-        map.replaceChildren(outlineSvg(outline, "ev-outline"));
-        fill();
-      },
-      () => undefined,
-    );
-    void this.profile.then(fill);
-    return slide;
-  }
-
   private circuits(dir: Dir): void {
     const s = this.settings;
-    let at = Math.max(
-      0,
-      tracks.findIndex((t) => t.id === s.track),
-    );
-    const backdrop = el("div", "ev-backdrop");
-    const blurs = tracks.map((track) => image("", overviewOf(track.id)));
-    backdrop.append(...blurs);
-    const belt = el("div", "ev-belt");
-    const slides = tracks.map((track, i) => {
-      const slide = this.slide(track);
-      slide.addEventListener("click", () => {
-        if (i === at) confirm();
-        else go(i);
-      });
-      return slide;
-    });
-    belt.append(...slides);
-    const prev = button("ev-arrow prev", "", () => {
-      go(at - 1);
-    });
-    const next = button("ev-arrow next", "", () => {
-      go(at + 1);
-    });
-    prev.setAttribute("aria-label", "Previous circuit");
-    next.setAttribute("aria-label", "Next circuit");
-    const carousel = el("div", "ev-carousel ev-slidein");
-    carousel.append(belt, prev, next);
-    const marks = tracks.map((track, i) => {
-      const dot = button("ev-dot", "", () => {
-        go(i);
-      });
-      dot.setAttribute("aria-label", track.label);
-      return dot;
-    });
-    const count = el("span", "ev-count");
-    const dots = el("div", "ev-dots");
-    dots.append(...marks, count);
-    const paint = () => {
-      belt.style.setProperty("--at", String(at));
-      for (const list of [slides, blurs, marks])
-        list.forEach((node, i) => {
-          node.classList.toggle("active", i === at);
-        });
-      prev.disabled = at === 0;
-      next.disabled = at === tracks.length - 1;
-      count.textContent = `${String(at + 1)} / ${String(tracks.length)}`;
-    };
-    const bump = (side: string) => {
-      belt.classList.remove("bump-left", "bump-right");
-      belt.getBoundingClientRect();
-      belt.classList.add(`bump-${side}`);
-    };
-    const go = (i: number) => {
-      const track = tracks[i];
-      if (!track) {
-        bump(i < 0 ? "left" : "right");
-        return;
-      }
-      if (i === at) return;
-      at = i;
-      s.track = track.id;
-      this.keep("circuits");
-      paint();
-    };
+    let settling = 0;
     const confirm = () => {
       this.conditions("next");
+    };
+    const leaderboard = () => {
+      this.leaderboard();
+    };
+    const picker = new CircuitPicker(this.track().id, {
+      bests: this.bests,
+      chosen: (track) => {
+        s.track = track.id;
+        saveSettings(s);
+        window.clearTimeout(settling);
+        settling = window.setTimeout(() => {
+          if (picker.root.isConnected) this.screen.picked("circuits");
+        }, circuitSettles);
+      },
+      confirm,
+      leaderboard,
+    });
+    const move = (heading: Heading) => () => {
+      picker.move(heading);
     };
     const back = () => {
       this.finish("back");
     };
-    paint();
     this.screen.show(
       {
-        ArrowLeft: () => {
-          go(at - 1);
-        },
-        ArrowRight: () => {
-          go(at + 1);
-        },
+        ArrowLeft: move("left"),
+        ArrowRight: move("right"),
+        ArrowUp: move("up"),
+        ArrowDown: move("down"),
         Enter: confirm,
         Escape: back,
+        l: leaderboard,
+        L: leaderboard,
       },
-      page("circuits", dir, backdrop, this.stepper(0), carousel, dots),
+      page("circuits", dir, picker.root, this.stepper(0)),
       this.footer(
         "next",
         [
-          "←→",
+          "←↑↓→",
           "Change Circuit",
           () => {
-            go((at + 1) % tracks.length);
+            picker.next();
           },
         ],
         ["↵", "Select Circuit", confirm, true],
+        ["Esc", "Back", back],
+      ),
+    );
+    picker.place();
+    void this.profile.then(() => {
+      picker.refresh();
+    });
+  }
+
+  private leaderboard(): void {
+    const board = new CircuitLeaderboard(
+      this.track(),
+      carOf(this.settings).car,
+    );
+    const scroll = (rows: number) => () => {
+      board.scroll(rows);
+    };
+    const next = () => {
+      this.conditions("next");
+    };
+    const back = () => {
+      this.circuits("back");
+    };
+    this.screen.show(
+      {
+        ArrowUp: scroll(-1),
+        ArrowDown: scroll(1),
+        Enter: next,
+        Escape: back,
+      },
+      page("leaderboard", "next", ...board.nodes),
+      this.footer(
+        "next",
+        ["↑↓", "Scroll", scroll(1)],
+        ["↵", "Select Circuit", next, true],
         ["Esc", "Back", back],
       ),
     );
@@ -672,7 +578,7 @@ export class RaceEvent {
     const venue = buildUpVenue(track.id);
     const weather = weatherOf(s);
     const place = el("div", "ev-place");
-    place.append(flag(venue.country), el("b", "", track.label));
+    place.append(flagImage(venue.country), el("b", "", track.label));
     const title = el("h2");
     title.innerHTML = weatherSvg(weather.id, this.night());
     title.append(weather.label);
@@ -915,7 +821,7 @@ export class RaceEvent {
       {
         id: "buildUp",
         label: "Pre-Race Build-Up",
-        info: "Plays the circuit preview, the track map and the starting grid before the session.",
+        info: "Plays a short film of the circuit before the session.",
         options: onOff,
         get: () => (s.buildUp ? "on" : "off"),
         set: (id) => {
@@ -1027,20 +933,15 @@ export class RaceEvent {
     const shot = new Shot("ev-sum-shot", false);
     shot.show(track.id, this.look());
     const map = el("div", "ev-sum-map");
-    outlineOf(track.id).then(
-      (outline) => {
-        map.replaceChildren(outlineSvg(outline, "ev-outline"));
-      },
-      () => undefined,
-    );
+    map.append(outlineSvg(track.id, "ev-outline"));
     const media = el("div", "ev-sum-media");
     media.append(shot.root, map);
     const place = el("div", "ev-place");
-    place.append(flag(venue.country), el("b", "", venue.event));
+    place.append(flagImage(venue.country), el("b", "", venue.event));
     const list = el("ul", "ev-sum-list");
     const tyre = el("div", "ev-sum-tyre");
     const body = el("div", "ev-sum-body");
-    body.append(place, el("h3", "", shortName(track)), list, tyre);
+    body.append(place, el("h3", "", trackName(track)), list, tyre);
     const root = el("aside", "ev-summary ev-slidein");
     root.append(media, body);
     return {

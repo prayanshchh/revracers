@@ -1,0 +1,128 @@
+{
+  "scenes": {
+    "race": {}
+  },
+  "hero": "hero",
+  "reel": [
+    "lights-out",
+    "arena",
+    "neon",
+    "pace",
+    "duel",
+    "golden",
+    "onboard",
+    "strip"
+  ],
+  "shots": {
+    "lights-out": {
+      "at": [1, 164],
+      "seconds": 1.5,
+      "eye": [262, -2.4, 2.8],
+      "look": [90, -4, 2.6],
+      "fov": 18
+    },
+    "arena": {
+      "at": [8, 335],
+      "seconds": 1.5,
+      "eye": [345, 17, 7],
+      "look": [318, -8, 1.5],
+      "fov": 50,
+      "eyeTo": [343, 17.5, 7.4]
+    },
+    "pace": {
+      "at": [6, 1660],
+      "seconds": 1.1,
+      "eye": {
+        "car": 6,
+        "lane": [3, -5.1, 0.9]
+      },
+      "look": {
+        "car": 6,
+        "lane": [0, 5.4, 2.6]
+      },
+      "fov": 52,
+      "screens": 5.5
+    },
+    "onboard": {
+      "at": [5, 2232],
+      "seconds": 1.5,
+      "eye": {
+        "car": 5,
+        "off": [-0.75, 0, 1.12]
+      },
+      "look": {
+        "car": 5,
+        "off": [9.25, 0, 0.42]
+      },
+      "fov": 54
+    },
+    "hero": {
+      "at": [5, 2085],
+      "seconds": 7,
+      "eye": [2148, -18, 2],
+      "look": [2148, 20, 6.6],
+      "fov": 62,
+      "sway": [0.8, 0.4, 0.5],
+      "screens": 12.6,
+      "poster": 3.6
+    },
+    "golden": {
+      "at": [6, 2452],
+      "seconds": 1.4,
+      "eye": {
+        "car": 6,
+        "lane": [13, -3, 1.7]
+      },
+      "look": {
+        "car": 6,
+        "lane": [-3, 4, 3.4]
+      },
+      "fov": 50,
+      "screens": 5.5
+    },
+    "neon": {
+      "at": [4, 4640],
+      "seconds": 1.5,
+      "eye": {
+        "car": 4,
+        "lane": [-13, 0.5, 3]
+      },
+      "look": {
+        "car": 4,
+        "lane": [12, 0, 4]
+      },
+      "fov": 46
+    },
+    "strip": {
+      "at": [15, 4262],
+      "seconds": 1.2,
+      "eye": {
+        "car": 15,
+        "lane": [-12.5, -1.4, 2.2]
+      },
+      "look": {
+        "car": 15,
+        "lane": [12, -1.4, 2]
+      },
+      "fov": 44
+    },
+    "duel": {
+      "at": [4, 5083],
+      "seconds": 1.4,
+      "eye": {
+        "car": 4,
+        "lane": [11, -0.6, 2.1]
+      },
+      "look": {
+        "car": 4,
+        "lane": [-4, -2.4, 0.9]
+      },
+      "fov": 44
+    }
+  },
+  "conditions": {
+    "eye": [4462.7, 1, 6.5],
+    "look": [4663, 38, 18],
+    "fov": 52
+  }
+}

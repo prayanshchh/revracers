@@ -1,0 +1,115 @@
+{
+  "scenes": {
+    "race": {}
+  },
+  "hero": "hero",
+  "reel": [
+    "start",
+    "turn-one",
+    "onboard",
+    "crescent",
+    "above",
+    "mosaic",
+    "chase",
+    "fight"
+  ],
+  "shots": {
+    "chase": {
+      "at": [16, 205],
+      "seconds": 1.5,
+      "eye": {
+        "car": 16,
+        "lane": [-11, 0.5, 2.6]
+      },
+      "look": {
+        "car": 16,
+        "lane": [10, 2.5, 1.6]
+      },
+      "fov": 46
+    },
+    "start": {
+      "at": [1, 512],
+      "seconds": 1.5,
+      "eye": [640, 3, 3],
+      "look": [455, 0, 1.5],
+      "fov": [13, 11.5]
+    },
+    "hero": {
+      "at": [1, 522],
+      "seconds": 7,
+      "eye": [500, 10, 6.5],
+      "look": [640, -16, 8],
+      "fov": 42,
+      "speed": 0.4,
+      "sway": [1.5, 0.8, 0.8],
+      "poster": 2
+    },
+    "turn-one": {
+      "at": [4, 610],
+      "seconds": 1.5,
+      "eye": [585, 10, 7],
+      "look": [700, -5, 2.5],
+      "fov": 42
+    },
+    "onboard": {
+      "at": [12, 737],
+      "seconds": 1.5,
+      "eye": {
+        "car": 12,
+        "off": [-0.75, 0, 1.12]
+      },
+      "look": {
+        "car": 12,
+        "off": [9.25, 0, 0.42]
+      },
+      "fov": 54
+    },
+    "crescent": {
+      "at": [7, 868],
+      "seconds": 1.6,
+      "eye": [965, 4, 6.5],
+      "look": [872, 3, 11],
+      "fov": 42,
+      "eyeTo": [959, 4.5, 6]
+    },
+    "above": {
+      "at": [4, 2230],
+      "seconds": 1.6,
+      "eye": [2260, -18, 9],
+      "look": [2235, 8, 0],
+      "fov": 50,
+      "eyeTo": [2257, -17, 8.4]
+    },
+    "mosaic": {
+      "at": [6, 3925],
+      "seconds": 1.5,
+      "eye": {
+        "car": 6,
+        "lane": [-12, 2, 2.6]
+      },
+      "look": {
+        "car": 6,
+        "lane": [16, 2, 3.6]
+      },
+      "fov": 38
+    },
+    "fight": {
+      "at": [16, 225],
+      "seconds": 1.25,
+      "eye": {
+        "car": 16,
+        "lane": [12.5, -2, 1.6]
+      },
+      "look": {
+        "car": 16,
+        "lane": [-5, -1.5, 1.6]
+      },
+      "fov": 42
+    }
+  },
+  "conditions": {
+    "eye": [3960, 10, 7],
+    "look": [4110, 34, 3],
+    "fov": 46
+  }
+}

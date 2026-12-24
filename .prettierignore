@@ -50,4 +50,5 @@ content/tracks/monza/sd-frame.json
 content/tracks/monza/circuit-map.json
 content/tracks/monza/venue.json
 content/tracks/monza/source/
+content/tracks/*/cameras.json
 content/scenery/trees/trees.json

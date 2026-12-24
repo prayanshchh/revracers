@@ -72,7 +72,14 @@ import {
 } from "./car-damage.ts";
 import { Debris, type Ground, type Walls } from "./debris.ts";
 import { DamageLog } from "./damage-log.ts";
-import { carField, carStride, carWheel } from "./frame-layout.ts";
+import {
+  carField,
+  carStride,
+  carWheel,
+  gravelFields,
+  gravelStride,
+} from "./frame-layout.ts";
+import type { GroundFeed } from "./replay.ts";
 import { GltfCar, placeOnTrack, type TrackFrame } from "./gltf.ts";
 import { GridCars, type GridSlot } from "./grid.ts";
 import { crewFile, roadFile, sceneFiles, treeKinds } from "./race-files.ts";
@@ -103,11 +110,12 @@ import { PitCrew } from "./pit-crew.ts";
 import { ParkedBoxes } from "./pit-props.ts";
 import { expectDownloads } from "./asset-store.ts";
 import {
+  rehearseShown,
   releaseUploadedImages,
   settleView,
   showLater,
   uploadEverything,
-  uploadLater,
+  uploadShown,
   warmLater,
 } from "./preload.ts";
 import type { PitFeed } from "./pit-feed.ts";
@@ -181,6 +189,7 @@ const sunGlow = 2.4;
 const kelvinOffset = 273.15;
 const cinematicNear = 0.5;
 const cinematicFar = 41000;
+const cinematicDepth = 60;
 const upAxis = new THREE.Vector3(0, 0, 1);
 const clearVisibility = 3000;
 const nightLift = 0.35;
@@ -236,6 +245,10 @@ const shockFrom = 0.3;
 const shockFull = 1.2;
 const shockHold = 2.2;
 const shockFade = 1.6;
+
+function reachOf({ eye, target }: CameraPose): number {
+  return Math.hypot(...eye.map((at, axis) => (target[axis] ?? at) - at));
+}
 
 function crowdAt(
   circuit: Circuit,
@@ -946,8 +959,6 @@ async function garagedCars(
 
 const defaultTextureLimit = 8192;
 const aiWheelRadius = 0.36;
-const gravelFields = 2;
-const gravelStride = 4 * gravelFields;
 const dustCars = 22;
 
 function offTrack(gravel: Float64Array, car: number): boolean {
@@ -1091,6 +1102,11 @@ export class Scene {
     veil: 0,
   };
   rearMirror = 0;
+  sprayShare = 1;
+
+  get puffs(): THREE.InstancedMesh {
+    return this.spray.root;
+  }
 
   get rearView(): THREE.Texture {
     return this.car.rearView;
@@ -1765,18 +1781,52 @@ export class Scene {
     this.sprayColour.copy(air).multiplyScalar(sprayLight);
     this.rain.update(rain, this.eye, time, this.streakColour);
     this.farRain.update(rain, this.eye, time, this.streakColour);
+    this.raiseSpray(frame);
+    const wake = this.spray.immersion;
+    this.atmosphere.lensWater =
+      Math.min(1.26, rain + wake * 0.72) * (onboard ? 1 : chaseLens);
+    this.atmosphere.mist = rainMist * rain * rain + wake * 0.38;
+  }
+
+  private raiseSpray(frame: Float64Array): void {
+    const { lineWater, offWater } = this.weather;
     this.spray.update(
-      time,
-      { lamp: rainLight.value, water: (w.lineWater + w.offWater) / 2 },
+      frame[frameIndex.time] ?? 0,
+      {
+        lamp: rainLight.value,
+        water: ((lineWater + offWater) / 2) * this.sprayShare,
+      },
       frame,
       this.cars,
       this.eye,
       this.sprayColour,
     );
-    const wake = this.spray.immersion;
-    this.atmosphere.lensWater =
-      Math.min(1.26, rain + wake * 0.72) * (onboard ? 1 : chaseLens);
-    this.atmosphere.mist = rainMist * rain * rain + wake * 0.38;
+  }
+
+  clearGround(eye: [number, number, number] | null = null): void {
+    if (eye) this.eye.set(...eye);
+    this.gravel.clear();
+    this.kerbDust.clear();
+    this.tyreStones.clear();
+  }
+
+  leadIn(
+    frame: Float64Array,
+    cars: Float64Array | null,
+    feed: GroundFeed | null = null,
+  ): void {
+    this.cars = cars;
+    this.raiseSpray(frame);
+    if (feed) this.raiseDust(frame, feed);
+  }
+
+  raiseDust(frame: Float64Array, { dust, gravel }: GroundFeed): void {
+    const wheels = Array.from(this.radii, (radius, i) => ({
+      radius,
+      spin: frame[frameIndex.wheels + i * 7 + 6] ?? 0,
+    }));
+    this.updateDust(frame, wheels, dust);
+    this.updateGravel(frame, wheels, gravel);
   }
 
   feel(
@@ -2004,8 +2054,26 @@ export class Scene {
     );
   }
 
+  shellOf(car: number): THREE.Object3D | null {
+    return car === 0 ? this.car.shell : (this.field?.shellOf(car) ?? null);
+  }
+
+  get driverHelmet(): THREE.Object3D | null {
+    return this.car.helmet;
+  }
+
+  emptySeats(cars: number[]): void {
+    this.car.emptySeat(cars.includes(0));
+    this.field?.emptySeats(cars);
+  }
+
+  runAt(pace: number): void {
+    if (this.field) this.field.pace = pace;
+  }
+
   setCinematic(pose: CameraPose | null): void {
     this.cinematic = pose;
+    this.sunlight.followed = pose && reachOf(pose) + cinematicDepth;
     this.racingLine.root.visible = pose === null;
   }
 
@@ -2263,10 +2331,22 @@ export class Scene {
 
   warmRest(renderer: THREE.WebGPURenderer, draw: () => void): Promise<void> {
     this.addDebrisCars();
-    return uploadLater(renderer, this.scene, draw, () => {
-      this.sunlight.redraw();
-    });
+    return uploadShown(renderer, draw, this.redrawShadows, () =>
+      showLater(this.scene),
+    );
   }
+
+  rehearse(
+    renderer: THREE.WebGPURenderer,
+    draw: () => void,
+    show: () => () => void,
+  ): Promise<void> {
+    return rehearseShown(renderer, draw, this.redrawShadows, show);
+  }
+
+  private readonly redrawShadows = () => {
+    this.sunlight.redraw();
+  };
 
   updateTyres(frame: Float64Array, tyres: TyreInfo): void {
     this.smoke.update(frame, tyres, this.car.wheelRadii());

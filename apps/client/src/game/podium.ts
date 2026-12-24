@@ -1,290 +1,205 @@
 import * as THREE from "three/webgpu";
 import type { CameraPose } from "./buildup-shots.ts";
 import type { Celebrant } from "./celebrant.ts";
-import type { V3 } from "./crew-motion.ts";
+import { mix, type V3 } from "./crew-motion.ts";
+import { lightHour, sessionLight } from "./daylight.ts";
+import { numberOn } from "./car-number.ts";
+import { CarShine } from "./car-shine.ts";
 import type { Engine } from "./engine.ts";
 import { carField, carStride, carWheel, frameIndex } from "./frame-layout.ts";
-import { putText } from "./hud-dom.ts";
 import type { PhotoAnchor } from "./photo-mode.ts";
-import { loadCrewModel, Wardrobe } from "./podium-cast.ts";
-import { Champagne, Confetti, type Nozzle } from "./podium-effects.ts";
-import { Prop } from "./podium-props.ts";
+import { type Act, actLength } from "./podium-act.ts";
+import { PodiumCard, type PodiumPlace } from "./podium-card.ts";
 import {
-  crowdScript,
-  type Driver,
-  driverScript,
-  type Parc,
-  parcCrew,
-  parcCrewSpots,
-  parcDriver,
-  parcLength,
-  podiumTimes,
-} from "./podium-scripts.ts";
-import { buildBarrier, buildStage, steps } from "./podium-stage.ts";
-import type { Scene } from "./scene.ts";
+  type CastModels,
+  loadCast,
+  Wardrobe,
+  wornHelmet,
+} from "./podium-cast.ts";
+import { Confetti, surveyed } from "./podium-effects.ts";
+import { StageLight } from "./podium-light.ts";
+import { otherTimes, Parc, podiumTimes, winTimes } from "./podium-parc.ts";
+import type { WinnerResult } from "./podium-result.ts";
+import { Show } from "./podium-show.ts";
+import {
+  findSite,
+  parcSpots,
+  parkedPose,
+  type Site,
+  stageSize,
+} from "./podium-site.ts";
+import { type Point, themeOf } from "./podium-scenery.ts";
+import { gpuIdle, showOnly, showWhole } from "./preload.ts";
+import { releasePaint } from "./podium-stage.ts";
+import { fetchJson, type Scene } from "./scene.ts";
 
-export interface PodiumPlace {
-  car: number;
-  name: string;
-  team: string;
-  teamId: string;
-  colour: string;
-  player: boolean;
-}
-
-export interface PodiumContext {
+interface PodiumContext {
   engine: Engine;
   scene: Scene;
+  renderer: THREE.WebGPURenderer;
+  draw: () => void;
   root: HTMLElement;
-  rigUrl: string;
-  event: string;
+  crewUrl: string;
+  headsUrl: string;
+  officialsUrl: string;
+  mapUrl: string;
+  track: string;
+  place: string;
 }
 
-interface View {
-  eye: V3;
-  target: V3;
-  fov: number;
+export interface Ceremony {
+  places: PodiumPlace[];
+  result: WinnerResult | null;
 }
 
-interface Caption {
-  label: string;
-  name: string;
-  detail: string;
+interface Part {
+  acts: Act[];
+  parked: boolean;
 }
 
-type Act = "parc" | "podium";
-
-interface Beat {
-  length: number;
-  view: (t: number) => View;
-  caption: Caption | null;
-  set: Act;
-  confetti?: boolean;
+interface Numbered {
+  car: number;
+  shell: THREE.Object3D;
+  mesh: THREE.Mesh;
 }
 
-const podiumDistance = 150;
-const podiumLateral = 3;
-const podiumSide = 1;
-const carRow = 7.8;
-const carSpacing = 4.4;
-const stepTop = 0.16;
-const rideHeight = 0.3;
+interface Rehearsal {
+  scenes: (() => () => void)[];
+  pending: Promise<void>[];
+  over: () => void;
+}
+
+interface Supplies {
+  cast: CastModels;
+  outline: Point[];
+}
+
+interface Built {
+  key: string;
+  world: THREE.Group;
+  light: StageLight;
+  shine: CarShine;
+  confetti: Confetti;
+  parc: Parc;
+  show: Show;
+  parts: Part[];
+  numbers: Numbered[];
+}
+
+const restLift = 0.06;
+const restHub = { front: 0.3, rear: 0.306 };
+const carGain = { day: 1.2, night: 2.3 };
+const fullOvercast = 0.4;
+const showLift = 0.3;
 const hiddenDepth = 1000;
-const trophyLength = 0.48;
-const bottleLength = 0.44;
-const up = new THREE.Vector3(0, 0, 1);
+const fadeOut = 0.4;
+const longestStep = 0.1;
+const rehearsalTime = 8;
 const confettiColours = ["#ffffff", "#ffd21f", "#e10600"];
-const placeLabels = ["Winner", "Second", "Third"];
-const crowdRows = [-2.55, -3.25, -3.95, -4.6];
-const crowdSize = 14;
-const photoCentre: V3 = [0, -1.2, 1.2];
-const confettiOver: Record<Act, [THREE.Vector3, [number, number]]> = {
-  parc: [new THREE.Vector3(-2.2, -7.9, 0), [4.5, 6]],
-  podium: [new THREE.Vector3(0, -0.7, 0), [15, 5]],
-};
-
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-const mixVec = (a: V3, b: V3, t: number): V3 => [
-  lerp(a[0], b[0], t),
-  lerp(a[1], b[1], t),
-  lerp(a[2], b[2], t),
+const up = new THREE.Vector3(0, 0, 1);
+const stillFields = [
+  carField.speed,
+  carField.steer,
+  carField.brake,
+  carField.rearFlap,
+  carField.energySignal,
+];
+const stillFrame = [
+  frameIndex.speed,
+  frameIndex.steer,
+  frameIndex.brake,
+  frameIndex.accel,
+  frameIndex.rearFlap,
+  frameIndex.energySignal,
 ];
 
-function headAt(place: number): number {
-  return stepTop + (steps[place]?.height ?? 0) + 1.72;
+function settleWheels(data: Float64Array, from: number, stride: number): void {
+  for (let i = 0; i < 4; i++) {
+    const at = from + i * stride;
+    data[at + 2] = i < 2 ? restHub.front : restHub.rear;
+    data[at + carWheel.yaw] = 0;
+  }
 }
 
-function placeView(place: number, length: number, lift = 0) {
-  const x = steps[place]?.x ?? 0;
-  const side = x === 0 ? 1 : Math.sign(x);
-  const head = headAt(place);
-  return (t: number): View => ({
-    eye: [x + side * lerp(1.7, 1.1, t / length), -5.0, head - 0.1 + lift],
-    target: [x, 0, head - 0.35 + lift],
-    fov: 31,
-  });
+async function outlineOf(url: string): Promise<Point[]> {
+  const { track } = await fetchJson<{ track: { points: number[] } }>(url);
+  const { points } = track;
+  return Array.from({ length: Math.floor(points.length / 9) }, (_, i) => [
+    points[i * 9] ?? 0,
+    -(points[i * 9 + 2] ?? 0),
+  ]);
 }
 
-function podiumBeats(places: PodiumPlace[], event: string): Beat[] {
-  const caption = (k: number): Caption | null => {
-    const place = places[k];
-    return place
-      ? { label: placeLabels[k] ?? "", name: place.name, detail: place.team }
-      : null;
-  };
-  const t = podiumTimes;
-  return [
-    {
-      length: t.third,
-      set: "podium",
-      view: (s) => ({
-        eye: mixVec([-6.5, -14.5, 5.4], [-3.8, -12.4, 4.5], s / t.third),
-        target: [0, 0, 2.0],
-        fov: 38,
-      }),
-      caption: { label: "Podium", name: event, detail: "Top three" },
-    },
-    {
-      length: t.second - t.third,
-      set: "podium",
-      view: placeView(2, t.second - t.third),
-      caption: caption(2),
-    },
-    {
-      length: t.winner - t.second,
-      set: "podium",
-      view: placeView(1, t.winner - t.second),
-      caption: caption(1),
-    },
-    {
-      length: t.spray - t.winner,
-      set: "podium",
-      view: placeView(0, t.spray - t.winner, 0.25),
-      caption: caption(0),
-      confetti: true,
-    },
-    {
-      length: 3.8,
-      set: "podium",
-      view: (s) => ({
-        eye: mixVec([0, -8.4, 3.3], [0.9, -7.6, 3.1], s / 3.8),
-        target: [0, 0, 2.4],
-        fov: 40,
-      }),
-      caption: null,
-      confetti: true,
-    },
-    {
-      length: t.end - t.spray - 3.8,
-      set: "podium",
-      view: (s) => {
-        const angle = lerp(-2.1, -1.05, s / (t.end - t.spray - 3.8));
-        return {
-          eye: [Math.cos(angle) * 9.5, Math.sin(angle) * 9.5, 3.3],
-          target: [0, 0, 2.3],
-          fov: 40,
-        };
-      },
-      caption: null,
-      confetti: true,
-    },
-  ];
-}
-
-function parcBeats(place: PodiumPlace): Beat[] {
-  const caption = {
-    label: "Race Winner",
-    name: place.name,
-    detail: place.team,
-  };
-  return [
-    {
-      length: 3.6,
-      set: "parc",
-      view: (t) => ({
-        eye: mixVec([3.7, -4.0, 1.7], [3.2, -4.6, 1.6], t / 3.6),
-        target: [-0.9, -7.9, 1.2],
-        fov: 36,
-      }),
-      caption,
-    },
-    {
-      length: parcLength - 3.6,
-      set: "parc",
-      view: (t) => ({
-        eye: mixVec(
-          [1.4, -4.4, 1.95],
-          [1.1, -4.9, 1.85],
-          t / (parcLength - 3.6),
-        ),
-        target: [-1.9, -7.9, 1.45],
-        fov: 34,
-      }),
-      caption,
-      confetti: true,
-    },
-  ];
-}
-
-function carPose(
-  out: Float64Array,
-  at: number,
-  forward: THREE.Vector3,
-  position: THREE.Vector3,
-): void {
-  const left = new THREE.Vector3().crossVectors(up, forward);
-  const m = new THREE.Matrix4().makeBasis(forward, left, up);
-  m.setPosition(position);
-  m.toArray(out, at);
-}
-
-function release(root: THREE.Object3D): void {
-  root.traverse((object) => {
-    if (!(object instanceof THREE.Mesh) || object instanceof THREE.SkinnedMesh)
+function discard({ world, numbers, shine }: Built): void {
+  shine.dispose();
+  const drop = (node: THREE.Object3D) => {
+    if (!(node instanceof THREE.Mesh) || node.parent?.name === wornHelmet)
       return;
-    const materials = Array.isArray(object.material)
-      ? object.material
-      : [object.material];
-    for (const material of materials as THREE.Material[]) {
-      const map = (material as THREE.MeshStandardMaterial).map;
-      if (map instanceof THREE.CanvasTexture) map.dispose();
-      material.dispose();
-    }
-    (object.geometry as THREE.BufferGeometry).dispose();
-  });
+    const mesh = node as THREE.Mesh;
+    mesh.geometry.dispose();
+    for (const material of [mesh.material].flat()) material.dispose();
+  };
+  world.traverse(drop);
+  for (const { mesh } of numbers) drop(mesh);
+  releasePaint();
 }
 
-function crowdSpot(i: number): [number, number, number] {
-  const row = i % crowdRows.length;
-  const column = Math.floor(i / crowdRows.length);
-  const x = (column - 1.5) * 2.1 + (row % 2) * 1.05 + Math.sin(i * 2.7) * 0.22;
-  const y = (crowdRows[row] ?? -3) + Math.cos(i * 1.9) * 0.12;
-  return [x, y, Math.atan2(1.4 - y, -x * 0.35)];
+const nextFrame = () => new Promise(requestAnimationFrame);
+
+function byMaterial(root: THREE.Object3D): THREE.Object3D[][] {
+  const groups = new Map<unknown, THREE.Object3D[]>();
+  root.traverse((object) => {
+    if (!("material" in object)) return;
+    const group = groups.get(object.material) ?? [];
+    group.push(object);
+    groups.set(object.material, group);
+  });
+  return [...groups.values()];
+}
+
+function shotAt({ shots }: Act, time: number): { index: number; at: number } {
+  let index = 0;
+  let at = time;
+  while (index < shots.length - 1 && at >= (shots[index]?.length ?? 0)) {
+    at -= shots[index]?.length ?? 0;
+    index += 1;
+  }
+  return { index, at };
+}
+
+function timesFor(places: PodiumPlace[]) {
+  const mine = places.findIndex((place) => place.player);
+  if (mine === 0) return winTimes;
+  return mine > 0 ? podiumTimes : otherTimes;
 }
 
 export class PodiumCeremony {
   readonly frame = new Float64Array(frameIndex.size);
   readonly cars: Float64Array;
-  private model: Promise<THREE.Object3D> | null = null;
-  private readonly world = new THREE.Group();
-  private readonly toWorld = new THREE.Matrix4();
+  private readonly card: PodiumCard;
+  private supplies: Promise<Supplies> | null = null;
+  private site: Site | null = null;
+  private built: Built | null = null;
+  private places: PodiumPlace[] = [];
   private readonly toStage = new THREE.Matrix4();
   private readonly scratch = new THREE.Vector3();
-  private readonly across = new THREE.Vector3(1, 0, 0);
-  private readonly toCrowd = new THREE.Vector3(0, -1, 0);
-  private wardrobe: Wardrobe | null = null;
-  private barrier: THREE.Group | null = null;
-  private drivers: Driver[] = [];
-  private crowd: Celebrant[] = [];
-  private parc: Parc | null = null;
-  private spray: Champagne | null = null;
-  private confetti: Confetti | null = null;
-  private beats: Beat[] = [];
-  private beat = -1;
+  private part = 0;
+  private act = 0;
   private time = 0;
-  private beatStart = 0;
-  private podiumStart = 0;
+  private rehearsal: Rehearsal | null = null;
+  private held = false;
+  private drawn = 0;
+  private look: { film: number; lift: number } | null = null;
   private lastWall = 0;
   private playing = false;
   private busy = false;
-  private rivals: number[] = [];
-  private focus = 0;
   private done: () => void = () => undefined;
-  private readonly parts: Record<string, HTMLElement> = {};
 
   constructor(private readonly ctx: PodiumContext) {
     this.cars = new Float64Array(ctx.engine.carCount * carStride);
-    this.world.matrixAutoUpdate = false;
-    ctx.root.innerHTML = `
-      <div class="reel-head"><small data-podium="label"></small><b data-podium="name"></b><span data-podium="detail"></span></div>
-      <button type="button" class="reel-skip" data-podium="skip"><kbd>↵</kbd>Skip</button>`;
-    ctx.root.querySelectorAll<HTMLElement>("[data-podium]").forEach((node) => {
-      this.parts[node.dataset["podium"] ?? ""] = node;
+    this.card = new PodiumCard(ctx.root, () => {
+      this.skip();
     });
-    this.parts["skip"]?.addEventListener("click", () => {
-      this.finish();
-    });
-    ctx.root.hidden = true;
   }
 
   get active(): boolean {
@@ -292,317 +207,370 @@ export class PodiumCeremony {
   }
 
   get focusCar(): number {
-    return this.focus;
+    return this.places[0]?.car ?? 0;
   }
 
   get anchor(): PhotoAnchor {
-    const into = this.toCrowd.clone().negate();
-    const matrix = new THREE.Matrix4()
+    const matrix = new THREE.Matrix4();
+    const act = this.current();
+    if (!this.site || !act) return { matrix, label: "Podium" };
+    const { forward } = this.site;
+    const into = this.built?.parts[this.part]?.parked
+      ? new THREE.Vector3(-forward, 0, 0)
+      : new THREE.Vector3(0, 1, 0);
+    matrix
       .makeBasis(into, new THREE.Vector3().crossVectors(up, into), up)
-      .setPosition(this.local(...photoCentre));
+      .setPosition(...act.centre)
+      .premultiply(this.site.toWorld);
     return { matrix, label: "Podium" };
   }
 
   photoOpened(): void {
-    this.ctx.root.hidden = true;
+    this.card.hide(true);
   }
 
   photoClosed(): void {
-    this.ctx.root.hidden = false;
+    this.card.hide(false);
     this.lastWall = performance.now() / 1000;
   }
 
-  private local(x: number, y: number, z: number): THREE.Vector3 {
-    return new THREE.Vector3(x, y, z).applyMatrix4(this.toWorld);
+  prepare(): Promise<Supplies> {
+    const { crewUrl, headsUrl, officialsUrl, mapUrl } = this.ctx;
+    this.supplies ??= Promise.all([
+      loadCast(crewUrl, headsUrl, officialsUrl),
+      outlineOf(mapUrl),
+    ]).then(([cast, outline]) => ({ cast, outline }));
+    return this.supplies;
   }
 
-  private world3(v: V3): V3 {
-    return this.local(...v).toArray();
-  }
-
-  private bone = (body: Celebrant, name: string): V3 =>
-    body.point(name, this.toStage, this.scratch);
-
-  private head = (place: number): V3 => {
-    const driver = this.drivers[place];
-    return driver ? this.bone(driver.body, "Head") : [0, 0, 2.6];
-  };
-
-  private site(): void {
-    const { engine } = this.ctx;
-    const length = engine.trackLength();
-    const at = (d: number) =>
-      new THREE.Vector3(
-        ...engine.trackPoint((d + length) % length, podiumLateral),
-      );
-    const origin = at(podiumDistance);
-    const forward = at(podiumDistance + 5)
-      .sub(at(podiumDistance - 5))
-      .setZ(0)
-      .normalize();
-    const back = new THREE.Vector3()
-      .crossVectors(up, forward)
-      .multiplyScalar(podiumSide);
-    this.across.crossVectors(back, up);
-    this.toCrowd.copy(back).negate();
-    this.toWorld.makeBasis(this.across, back, up).setPosition(origin);
-    this.toStage.copy(this.toWorld).invert();
-    this.world.matrix.copy(this.toWorld);
-  }
-
-  async play(
-    places: PodiumPlace[],
-    wallNow: number,
-    done: () => void,
-  ): Promise<boolean> {
+  async play({ places, result }: Ceremony, done: () => void): Promise<boolean> {
     if (this.playing || this.busy || places.length === 0) return false;
     this.busy = true;
+    let built: Built;
     try {
-      this.model ??= loadCrewModel(this.ctx.rigUrl);
-      this.wardrobe = await Wardrobe.open(
-        this.model,
-        places.map((place) => place.teamId),
-      );
-    } catch {
+      built = await this.build(places);
+      this.built = built;
+      await this.compile(built);
+      await this.card.open(places, result);
+    } catch (error) {
+      reportError(error);
+      this.supplies = null;
+      this.built?.world.removeFromParent();
+      this.card.close();
       return false;
     } finally {
       this.busy = false;
     }
     this.done = done;
+    this.places = places;
     this.playing = true;
-    this.focus = places[0]?.car ?? 0;
-    this.site();
-    this.build(places);
-    this.parkCars(places);
-    const winner = places[0];
-    const parc = winner?.player ? parcBeats(winner) : [];
-    this.podiumStart = parc.reduce((sum, beat) => sum + beat.length, 0);
-    this.beats = [...parc, ...podiumBeats(places, this.ctx.event)];
-    this.ctx.scene.scene.add(this.world);
-    this.ctx.root.hidden = false;
-    this.lastWall = wallNow;
-    this.time = 0;
-    this.beatStart = 0;
-    this.cue(0);
+    this.held = true;
+    this.drawn = 0;
+    this.lastWall = performance.now() / 1000;
+    built.world.visible = true;
+    this.dress(built);
+    this.park(built);
+    this.cue(0, 0);
     return true;
   }
 
-  private build(places: PodiumPlace[]): void {
-    const wardrobe = this.wardrobe;
-    if (!wardrobe) return;
-    const stage = buildStage(this.ctx.event);
-    this.spray = new Champagne();
-    this.confetti = new Confetti(new THREE.Vector3(0, -1.2, 0), [15, 6.5], 9, [
-      ...places.map((p) => p.colour),
-      ...confettiColours,
-    ]);
-    this.world.add(stage.root, this.spray.mesh, this.confetti.mesh);
-    this.drivers = places.flatMap((place, k) => {
-      const trophy = stage.trophies[k];
-      const bottle = stage.bottles[k];
-      const top = stage.stands[k];
-      const step = steps[k];
-      if (!trophy || !bottle || !top || !step) return [];
-      const body = wardrobe.figure(place.teamId, 0.7 + k * 3.1);
-      body.place(step.x, 0.08, stepTop + step.height, -Math.PI / 2);
-      const size = k === 0 ? 1.25 : 1;
-      const driver: Driver = {
-        body,
-        trophy: new Prop(
-          trophy,
-          [top[0] + 0.06, top[1], top[2]],
-          trophyLength * size,
-        ),
-        bottle: new Prop(
-          bottle,
-          [top[0] - 0.13, top[1] + 0.03, top[2]],
-          bottleLength,
-        ),
-      };
-      this.world.add(body.root, trophy, bottle);
-      return [driver];
+  private async compile(built: Built): Promise<void> {
+    const { scene, renderer } = this.ctx;
+    const { world, numbers } = built;
+    world.visible = false;
+    scene.scene.add(world);
+    world.updateMatrixWorld(true);
+    const catcher = scene.shellOf(0);
+    const shadowed = catcher ? [catcher] : [];
+    const scenes = [
+      ...numbers.map((entry) => () => this.rehearseCar(built, entry)),
+      ...byMaterial(world).map(
+        (group) => () => showOnly(scene.scene, [...group, ...shadowed]),
+      ),
+    ];
+    await new Promise<void>((over) => {
+      this.rehearsal = { scenes, pending: [], over };
     });
-    this.drivers.forEach((driver, k) => {
-      driverScript(k, driver, this.head);
-    });
-    this.buildCrowd(places);
-    if (places[0]?.player) this.buildParc(places[0]);
+    await gpuIdle(renderer);
   }
 
-  private buildCrowd(places: PodiumPlace[]): void {
-    const wardrobe = this.wardrobe;
-    if (!wardrobe) return;
-    this.crowd = Array.from({ length: crowdSize }, (_, i) => {
-      const team = i < 8 ? 0 : i < 11 ? 1 : 2;
-      const place = places[team] ?? places[0];
-      const body = wardrobe.figure(place?.teamId ?? "", 11 + i * 1.37);
-      const [x, y, yaw] = crowdSpot(i);
-      body.place(x, y, 0, yaw);
-      crowdScript(body, places[team] ? team : 0, this.head);
-      this.world.add(body.root);
-      return body;
-    });
+  rehearse(): void {
+    const { rehearsal } = this;
+    if (!rehearsal) return;
+    const { scene, renderer, draw } = this.ctx;
+    const { scenes, pending, over } = rehearsal;
+    const until = performance.now() + rehearsalTime;
+    do {
+      const show = scenes.shift();
+      if (show) pending.push(scene.rehearse(renderer, draw, show));
+    } while (scenes.length > 0 && performance.now() < until);
+    if (scenes.length > 0) return;
+    this.rehearsal = null;
+    void Promise.all(pending).then(over);
   }
 
-  private buildParc(winner: PodiumPlace): void {
-    const wardrobe = this.wardrobe;
-    if (!wardrobe) return;
-    const driver = wardrobe.figure(winner.teamId, 0.7);
-    const crew = parcCrewSpots.map(([x, y], j) => {
-      const member = wardrobe.figure(winner.teamId, 41 + j * 2.3);
-      member.place(x, y, 0, Math.sin(j * 1.7) * 0.12);
-      return member;
+  private rehearseCar(
+    { shine }: Built,
+    { car, shell, mesh }: Numbered,
+  ): () => void {
+    const { scene } = this.ctx;
+    const away: THREE.Object3D[] = [];
+    shell.add(mesh);
+    shine.lift(shell, this.gain());
+    scene.emptySeats([car]);
+    shell.traverseAncestors((object) => {
+      if (!object.visible) away.push(object);
+      object.visible = true;
     });
-    driver.place(-0.68, -8.05, 0.72, Math.PI);
-    this.parc = { driver, crew };
-    parcDriver(this.parc, { bone: this.bone });
-    parcCrew(this.parc, { bone: this.bone });
-    this.barrier = buildBarrier(winner.colour, [-1.95, -10.3], [-1.95, -5.5]);
-    this.world.add(driver.root, ...crew.map((m) => m.root), this.barrier);
+    const hide = showWhole(shell);
+    return () => {
+      hide();
+      for (const object of away) object.visible = false;
+      scene.emptySeats([]);
+      shine.restore();
+      mesh.removeFromParent();
+    };
   }
 
-  private parkCars(places: PodiumPlace[]): void {
+  private open(): void {
+    if (this.drawn === 1)
+      void gpuIdle(this.ctx.renderer).then(() => {
+        this.held = false;
+      });
+    this.drawn += 1;
+  }
+
+  private async build(places: PodiumPlace[]): Promise<Built> {
+    const { engine, scene, place, track } = this.ctx;
+    const key = JSON.stringify(places);
+    if (this.built?.key === key) return this.built;
+    if (this.built) discard(this.built);
+    this.built = null;
+    const light = new StageLight();
+    const { cast, outline } = await this.prepare();
+    const wardrobe = await Wardrobe.open(cast, light, places);
+    const numbers = await this.numbered(places);
+    if (!scene.pit) throw new Error("no pit lane to build the podium in");
+    await nextFrame();
+    this.site ??= findSite(engine, scene.pit);
+    const { site } = this;
+    this.toStage.copy(site.toWorld).invert();
+    const world = new THREE.Group();
+    world.name = "podium";
+    world.matrixAutoUpdate = false;
+    world.matrix.copy(site.toWorld);
+    const ground = surveyed(site.ground);
+    const confetti = new Confetti(
+      light,
+      [...places.map((entry) => entry.colour), ...confettiColours],
+      (x, y) =>
+        Math.abs(x) < stageSize.half - 1 && y > site.stageFront
+          ? -Infinity
+          : ground(x, y),
+    );
+    const point = (body: Celebrant, bone: string): V3 =>
+      body.point(bone, this.toStage, this.scratch);
+    const setting = { theme: themeOf(track), place, outline };
+    const kit = { site, light, wardrobe, confetti, setting, point };
+    const times = timesFor(places);
+    const [winner] = places;
+    if (!winner) throw new Error("no winner");
+    const helmet = await wardrobe.helmet(scene.driverHelmet, winner);
+    await nextFrame();
+    const parc = new Parc(kit, winner, helmet, times);
+    await nextFrame();
+    const show = new Show(kit, places, times !== otherTimes);
+    world.add(parc.root, show.root, confetti.mesh);
+    const { climb, card, team } = parc.acts;
+    const parts: Part[] = [
+      { acts: [climb, card], parked: true },
+      ...(winner.player ? [{ acts: [team], parked: true }] : []),
+      { acts: [show.acts.podium, show.acts.spray], parked: false },
+    ];
+    const shine = new CarShine(light);
+    return {
+      key,
+      world,
+      light,
+      shine,
+      confetti,
+      parc,
+      show,
+      parts,
+      numbers,
+    };
+  }
+
+  private async numbered(places: PodiumPlace[]): Promise<Built["numbers"]> {
+    const made = await Promise.all(
+      places.map(async ({ car, teamId, number }) => {
+        const shell = this.ctx.scene.shellOf(car);
+        const mesh = shell && (await numberOn(shell, teamId, String(number)));
+        return mesh ? { car, shell, mesh } : null;
+      }),
+    );
+    return made.filter((entry) => entry !== null);
+  }
+
+  private dress({ numbers, shine }: Built): void {
+    for (const { shell, mesh } of numbers) {
+      shell.add(mesh);
+      shine.lift(shell, this.gain());
+    }
+    const { atmosphere } = this.ctx.scene;
+    this.look = { film: atmosphere.film, lift: atmosphere.lift };
+    atmosphere.film = 0;
+    atmosphere.lift = Math.min(atmosphere.lift, showLift);
+  }
+
+  private undress({ numbers, shine }: Built): void {
+    shine.restore();
+    Object.assign(this.ctx.scene.atmosphere, this.look);
+    for (const { mesh } of numbers) mesh.removeFromParent();
+  }
+
+  private park({ parts }: Built): void {
     const { engine } = this.ctx;
+    const { site, places } = this;
+    if (!site || parts.length === 0) return;
     this.frame.set(engine.frame());
     this.cars.set(engine.cars());
+    for (const field of stillFrame) this.frame[field] = 0;
+    settleWheels(this.frame, frameIndex.wheels, 7);
+    this.frame[frameIndex.posMat + 14] = -hiddenDepth;
     for (let i = 0; i < engine.carCount; i++)
       this.cars[i * carStride + carField.visible] = 0;
-    const heading = this.toCrowd.clone().negate();
-    this.rivals = [];
-    places.forEach((place, k) => {
-      const x = [0, -carSpacing, carSpacing][k] ?? 0;
-      const spot = this.local(x, -carRow, rideHeight);
-      if (place.car === 0) {
-        carPose(this.frame, frameIndex.posMat, heading, spot);
+    const spots = parcSpots(site);
+    places.forEach(({ car }, k) => {
+      const spot = spots[k];
+      if (!spot) return;
+      const pose = parkedPose(site, spot, restLift);
+      if (car === 0) {
+        pose.toArray(this.frame, frameIndex.posMat);
         return;
       }
-      const at = place.car * carStride;
-      if (k > 0) this.rivals.push(at);
-      carPose(this.cars, at, heading, spot);
+      const at = car * carStride;
+      pose.toArray(this.cars, at);
       this.cars[at + carField.visible] = 1;
-      this.cars[at + carField.speed] = 0;
-      for (let w = 0; w < 4; w++)
-        this.cars[at + carWheel.from + w * carWheel.stride + carWheel.yaw] = 0;
+      for (const field of stillFields) this.cars[at + field] = 0;
+      settleWheels(this.cars, at + carWheel.from, carWheel.stride);
     });
-    if (!places.some((place) => place.car === 0))
-      this.frame[frameIndex.posMat + 14] = -hiddenDepth;
   }
 
   key(event: KeyboardEvent, down: boolean): void {
     event.preventDefault();
     if (down && !event.repeat && ["Enter", " ", "Escape"].includes(event.key))
-      this.finish();
+      this.skip();
   }
 
-  private cue(index: number): void {
-    const beat = this.beats[index];
-    if (!beat) {
+  private skip(): void {
+    if (this.playing && !this.held) this.cue(this.part + 1, 0);
+  }
+
+  private current(): Act | undefined {
+    return this.built?.parts[this.part]?.acts[this.act];
+  }
+
+  private reveal(): void {
+    if (!this.built) return;
+    const parked = this.built.parts[this.part]?.parked === true;
+    this.built.parc.root.visible = parked;
+    if (parked) this.built.show.empty();
+  }
+
+  private cue(part: number, act: number): void {
+    const { built } = this;
+    const next = built?.parts[part];
+    if (!built || !next) {
       this.finish();
       return;
     }
-    this.beat = index;
-    this.show(beat.set);
-    this.confetti?.over(...confettiOver[beat.set]);
-    if (beat.confetti) this.confetti?.start();
-    const caption = beat.caption;
-    this.ctx.root.classList.toggle("bare", caption === null);
-    if (!caption) return;
-    putText(this.part("label"), caption.label);
-    putText(this.part("name"), caption.name);
-    putText(this.part("detail"), caption.detail);
+    this.part = part;
+    this.act = act;
+    this.time = 0;
+    if (act === 0) {
+      built.confetti.clear();
+      this.ctx.scene.emptySeats(
+        this.places
+          .slice(0, next.parked ? 1 : this.places.length)
+          .map((place) => place.car),
+      );
+      this.reveal();
+    }
+    next.acts[act]?.begin();
   }
 
-  private show(set: Act): void {
-    const podium = set === "podium";
-    for (const driver of this.drivers) {
-      driver.body.root.visible = podium;
-      driver.trophy.object.visible = podium;
-      driver.bottle.object.visible = podium;
-    }
-    for (const body of this.crowd) body.root.visible = podium;
-    if (this.parc) {
-      this.parc.driver.root.visible = !podium;
-      for (const member of this.parc.crew) member.root.visible = !podium;
-    }
-    if (this.barrier) this.barrier.visible = !podium;
-    for (const at of this.rivals)
-      this.cars[at + carField.visible] = podium ? 1 : 0;
-  }
-
-  private part(id: string): HTMLElement {
-    const node = this.parts[id];
-    if (!node) throw new Error(`podium is missing ${id}`);
-    return node;
+  private advance(): void {
+    const act = this.current();
+    if (!act || this.time <= actLength(act)) return;
+    const acts = this.built?.parts[this.part]?.acts ?? [];
+    if (this.act + 1 < acts.length) this.cue(this.part, this.act + 1);
+    else this.cue(this.part + 1, 0);
   }
 
   update(wallNow: number): CameraPose | null {
-    const beat = this.beats[this.beat];
-    if (!this.playing || !beat) return null;
-    const dt = Math.max(0, Math.min(0.1, wallNow - this.lastWall));
+    const dt = Math.max(0, Math.min(longestStep, wallNow - this.lastWall));
     this.lastWall = wallNow;
-    this.time += dt;
-    if (this.time - this.beatStart > beat.length) {
-      this.beatStart += beat.length;
-      this.cue(this.beat + 1);
-      return this.update(wallNow);
+    if (this.held) this.open();
+    else {
+      this.time += dt;
+      this.advance();
     }
-    if (beat.set === "podium") this.podium(this.time - this.podiumStart, dt);
-    else this.parcFerme(this.time, dt);
-    this.confetti?.update(dt);
-    this.world.updateMatrixWorld(true);
-    const view = beat.view(this.time - this.beatStart);
-    return {
-      eye: this.world3(view.eye),
-      target: this.world3(view.target),
-      fov: view.fov,
-    };
+    return this.playing ? this.film(dt) : null;
   }
 
-  private podium(now: number, dt: number): void {
-    const nozzles: Nozzle[] = [];
-    for (const { body, trophy, bottle } of this.drivers) {
-      trophy.update(now, dt);
-      bottle.update(now, dt);
-      body.update(now, dt);
-      if (bottle.spraying(now))
-        nozzles.push({
-          from: new THREE.Vector3(...bottle.tip()),
-          direction: new THREE.Vector3(...bottle.axis),
-        });
-    }
-    for (const body of this.crowd) body.update(now, dt);
-    this.spray?.update(dt, nozzles);
+  private film(dt: number): CameraPose | null {
+    const { built, site } = this;
+    const act = this.current();
+    if (!built || !site || !act) return null;
+    const { exposure, sunDirection } = this.ctx.scene.atmosphere;
+    built.light.set(this.night(), this.dull(), exposure, sunDirection);
+    act.update(this.time, dt);
+    built.confetti.update(dt);
+    built.world.updateMatrixWorld(true);
+    const { index, at } = shotAt(act, this.time);
+    if (!this.held) this.card.show(this.closing() ? "veil" : act.screen(index));
+    const view = act.shots[index]?.view(at);
+    if (!view) return null;
+    const out = (point: V3): V3 =>
+      this.scratch
+        .set(...point)
+        .applyMatrix4(site.toWorld)
+        .toArray();
+    return { eye: out(view.eye), target: out(view.target), fov: view.fov };
   }
 
-  private parcFerme(now: number, dt: number): void {
-    if (!this.parc) return;
-    this.parc.driver.update(now, dt);
-    for (const member of this.parc.crew) member.update(now, dt);
+  private closing(): boolean {
+    const parts = this.built?.parts ?? [];
+    const acts = parts.at(-1)?.acts ?? [];
+    const act = acts.at(-1);
+    if (!act || this.current() !== act) return false;
+    return actLength(act) - this.time < fadeOut;
   }
 
-  private figures(): Celebrant[] {
-    return [
-      ...this.drivers.map((driver) => driver.body),
-      ...this.crowd,
-      ...(this.parc ? [this.parc.driver, ...this.parc.crew] : []),
-    ];
+  private gain(): number {
+    return mix(carGain.day, carGain.night, this.night());
+  }
+
+  private night(): number {
+    const { timeOfDay } = this.ctx.engine.trackLocal();
+    return sessionLight(lightHour(timeOfDay / 3600)).lamps;
+  }
+
+  private dull(): number {
+    const { environmentIntensity } = this.ctx.scene.scene;
+    return Math.min(1, (1 - environmentIntensity) / fullOvercast);
   }
 
   private finish(): void {
     if (!this.playing) return;
     this.playing = false;
-    this.ctx.root.hidden = true;
-    this.ctx.scene.scene.remove(this.world);
-    for (const body of this.figures()) this.world.remove(body.root);
-    release(this.world);
-    this.wardrobe?.dispose();
-    this.wardrobe = null;
-    this.world.clear();
-    this.drivers = [];
-    this.crowd = [];
-    this.parc = null;
-    this.barrier = null;
-    this.beats = [];
+    this.card.close();
+    if (this.built) {
+      this.ctx.scene.scene.remove(this.built.world);
+      this.undress(this.built);
+    }
+    this.ctx.scene.emptySeats([]);
     this.ctx.scene.setCinematic(null);
     this.done();
   }

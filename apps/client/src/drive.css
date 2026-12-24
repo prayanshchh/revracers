@@ -4000,6 +4000,15 @@ kbd,
   color: #fff;
 }
 
+.reel-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 34;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .reel-head {
   position: absolute;
   top: calc(40px * var(--s));
@@ -4030,57 +4039,180 @@ kbd,
   font-size: calc(20px * var(--s));
 }
 
+.reel-title {
+  position: absolute;
+  left: calc(72px * var(--s));
+  bottom: calc(84px * var(--s));
+  display: grid;
+  gap: calc(6px * var(--s));
+  text-transform: uppercase;
+  text-shadow: 0 calc(2px * var(--s)) calc(26px * var(--s)) rgb(0 0 0 / 60%);
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+
+.reel-title.on {
+  opacity: 1;
+  animation: reel-reveal 0.7s var(--ease) both;
+}
+
+.reel-title b {
+  font-size: calc(104px * var(--s));
+  font-weight: 900;
+  font-stretch: 116%;
+  line-height: 0.95;
+}
+
+.reel-title span {
+  font-size: calc(34px * var(--s));
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
 .reel-caption {
   position: absolute;
-  left: calc(48px * var(--s));
-  bottom: calc(56px * var(--s));
-  display: grid;
-  gap: calc(2px * var(--s));
-  min-width: calc(520px * var(--s));
-  padding: calc(14px * var(--s)) calc(26px * var(--s));
-  background: linear-gradient(90deg, rgb(12 12 18 / 88%), rgb(12 12 18 / 56%));
+  left: calc(72px * var(--s));
+  bottom: calc(76px * var(--s));
+  display: flex;
+  align-items: stretch;
+  background: rgb(10 10 15 / 86%);
   opacity: 0;
-  translate: calc(-24px * var(--s)) 0;
-  transition:
-    opacity 0.35s,
-    translate 0.5s var(--ease);
+  transition: opacity 0.25s;
 }
 
 .reel-caption.on {
   opacity: 1;
-  translate: 0 0;
+  animation: reel-reveal 0.55s var(--ease) both;
+}
+
+.reel-caption b,
+.reel-caption span,
+.reel-caption small {
+  display: grid;
+  align-content: center;
+  height: calc(76px * var(--s));
+  white-space: nowrap;
 }
 
 .reel-caption b {
-  color: var(--dim);
-  font-size: calc(18px * var(--s));
-  font-weight: 800;
-  text-transform: uppercase;
+  padding: 0 calc(26px * var(--s));
+  background: #fff;
+  color: #0c0c12;
+  font-size: calc(46px * var(--s));
+  font-weight: 900;
+  font-stretch: 108%;
 }
 
 .reel-caption span {
-  font-size: calc(32px * var(--s));
+  padding: 0 calc(26px * var(--s));
+  font-size: calc(36px * var(--s));
   font-weight: 800;
 }
 
-.reel-dots {
+.reel-caption small {
+  padding-right: calc(28px * var(--s));
+  color: var(--dim);
+  font-size: calc(24px * var(--s));
+  font-weight: 700;
+}
+
+.reel-caption :empty {
+  display: none;
+}
+
+.reel-caption span:empty + small {
+  padding-left: calc(26px * var(--s));
+}
+
+.reel-again {
   position: absolute;
-  left: 50%;
-  bottom: calc(28px * var(--s));
-  display: flex;
-  gap: calc(8px * var(--s));
-  translate: -50% 0;
-}
-
-.reel-dots i {
-  width: calc(26px * var(--s));
-  height: calc(5px * var(--s));
-  border-radius: calc(3px * var(--s));
-  background: rgb(255 255 255 / 30%);
-}
-
-.reel-dots i.on {
+  top: calc(56px * var(--s));
+  left: calc(72px * var(--s));
+  padding: calc(6px * var(--s)) calc(18px * var(--s));
   background: #fff;
+  color: #0c0c12;
+  font-size: calc(26px * var(--s));
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  opacity: 0;
+}
+
+.reel-again.on {
+  opacity: 1;
+  animation: reel-reveal 0.4s var(--ease) both;
+}
+
+.reel-wipe {
+  position: absolute;
+  inset: 0;
+  display: none;
+  overflow: hidden;
+}
+
+.reel-wipe.on {
+  display: block;
+}
+
+.reel-wipe i {
+  position: absolute;
+  inset: -2% -30%;
+  display: grid;
+  place-items: center;
+  transform: translateX(-130%) skewX(-18deg);
+  animation: reel-wipe 0.42s cubic-bezier(0.6, 0, 0.3, 1) both;
+}
+
+.reel-wipe i:nth-child(1) {
+  background: var(--red);
+}
+
+.reel-wipe i:nth-child(2) {
+  background: #fff;
+  animation-delay: 0.03s;
+}
+
+.reel-wipe i:nth-child(3) {
+  background: #0c0c12;
+  animation-delay: 0.06s;
+}
+
+.reel-wipe.flag i:nth-child(2) {
+  background: repeating-conic-gradient(#0c0c12 0 25%, #fff 0 50%) 0 0 /
+    calc(180px * var(--s)) calc(180px * var(--s));
+}
+
+.reel-wipe b {
+  transform: skewX(18deg);
+  font-size: calc(150px * var(--s));
+  font-style: normal;
+  font-weight: 900;
+  font-stretch: 122%;
+}
+
+@keyframes reel-reveal {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes reel-wipe {
+  0% {
+    transform: translateX(-130%) skewX(-18deg);
+  }
+
+  42%,
+  52% {
+    transform: translateX(0) skewX(-18deg);
+  }
+
+  100% {
+    transform: translateX(130%) skewX(-18deg);
+  }
 }
 
 .reel-skip {

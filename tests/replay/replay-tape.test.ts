@@ -5,8 +5,33 @@ import {
   frameIndex,
 } from "../../apps/client/src/game/frame-layout.ts";
 import { energySignal } from "../../apps/client/src/game/lamps.ts";
+import type {
+  PitControl,
+  PitPhase,
+} from "../../apps/client/src/game/pitstop.ts";
 import { ReplayTape, tapeRate } from "../../apps/client/src/game/replay.ts";
 
+const idlePit: PitControl = {
+  phase: "track",
+  limit: 0,
+  hold: false,
+  drive: null,
+  serviceNow: false,
+  serviceProgress: 0,
+  serviceTime: 0,
+  plan: null,
+  countdown: null,
+  grade: null,
+  pitTime: null,
+  stopTime: null,
+  estimate: null,
+  wingChange: false,
+  choosingTyres: false,
+  distanceToBox: null,
+  queued: false,
+  penalty: { kind: "none", seconds: 0 },
+  penaltyLeft: null,
+};
 const spinAngle = frameIndex.wheels + 4;
 
 function frameAt(time: number, x: number, heading: number, spin: number) {
@@ -108,5 +133,77 @@ describe("replay tape", () => {
       energySignal.clipping,
       energySignal.clipping,
     ]);
+  });
+
+  test("slow motion moves a braking, turning car without steps at the samples", () => {
+    const tape = new ReplayTape(2);
+    const path = (time: number) => 80 * time - 11 * time * time;
+    for (let i = 0; i <= 60; i++)
+      tape.record(
+        frameAt(i / tapeRate, path(i / tapeRate), 0, 0),
+        carsAt(path(i / tapeRate)),
+      );
+    const step = 1 / 180;
+    const x = (time: number) => tape.spot(time, 1)[0];
+    let worst = 0;
+    for (let time = 0.2; time < 1.8; time += step)
+      worst = Math.max(
+        worst,
+        Math.abs(x(time + step) - 2 * x(time) + x(time - step)) / step ** 2,
+      );
+    expect(worst).toBeLessThan(23);
+  });
+
+  test("wheels at speed keep rolling forward, however far they turn between two samples", () => {
+    const tape = new ReplayTape(2);
+    const spinning = 230;
+    for (let i = 0; i <= 10; i++) {
+      const time = i / tapeRate;
+      const frame = frameAt(time, 0, 0, (spinning * time) % (2 * Math.PI));
+      frame[spinAngle + 2] = spinning;
+      tape.record(frame, carsAt(0));
+    }
+    const frame = new Float64Array(frameIndex.size);
+    const cars = new Float64Array(2 * carStride);
+    const angle = (time: number) => {
+      tape.sample(time, frame, cars);
+      return frame[spinAngle] ?? 0;
+    };
+    const moved = 1 / 400;
+    for (let time = 0.1; time < 0.2; time += 0.007) {
+      const turned = angle(time + moved) - angle(time);
+      const crossed =
+        Math.floor((time + moved) * tapeRate) > Math.floor(time * tapeRate);
+      if (!crossed) expect(turned).toBeCloseTo(spinning * moved, 1);
+    }
+  });
+
+  test("a pit stop comes back with the crew's clock running between samples, and the lane clear afterwards", () => {
+    const tape = new ReplayTape(2);
+    const stopped = 1;
+    const away = 3.4;
+    const phaseAt = (time: number): PitPhase => {
+      if (time < stopped) return "lane";
+      return time < away ? "service" : "track";
+    };
+    for (let i = 0; i <= 120; i++) {
+      const time = i / tapeRate;
+      const control: PitControl = {
+        ...idlePit,
+        phase: phaseAt(time),
+        serviceTime: Math.max(0, time - stopped),
+      };
+      tape.record(frameAt(time, 0, 0, 0), carsAt(0), null, {
+        control,
+        tyre: 2,
+      });
+    }
+    for (const time of [1.51, 2.02, 2.777])
+      expect(tape.pit(time)?.control.serviceTime).toBeCloseTo(
+        time - stopped,
+        4,
+      );
+    expect(tape.pit(0.5)?.control.phase).toBe("lane");
+    expect(tape.pit(3.8)).toBeNull();
   });
 });

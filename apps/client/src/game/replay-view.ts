@@ -2,13 +2,14 @@ import type { CameraPose } from "./buildup-shots.ts";
 import { carField, carStride, frameIndex } from "./frame-layout.ts";
 import { putData, putStyle, putText } from "./hud-dom.ts";
 import type { ReplayTape } from "./replay.ts";
-import { ReplayCamera, type Station } from "./replay-camera.ts";
+import { ReplayCamera } from "./replay-camera.ts";
 import {
   eventAfter,
   eventLead,
   inFootage,
   type Marker,
 } from "./replay-markers.ts";
+import type { TvCoverage } from "./tv-cameras.ts";
 
 const openBefore = 8;
 const shuttle = 4;
@@ -46,14 +47,13 @@ export class ReplayView {
 
   constructor(
     private readonly root: HTMLElement,
-    private readonly tape: ReplayTape,
-    stations: Station[],
-    trackLength: number,
+    readonly tape: ReplayTape,
+    coverage: TvCoverage,
     private readonly names: string[],
     private readonly hooks: ReplayHooks,
   ) {
     this.cars = new Float64Array(tape.carCount * carStride);
-    this.view = new ReplayCamera(stations, trackLength);
+    this.view = new ReplayCamera(tape, coverage);
     root.innerHTML = `
       <div class="replay-badge">Replay</div>
       <div class="replay-tag"><b data-replay="lap"></b><span data-replay="ago"></span></div>
@@ -272,7 +272,7 @@ export class ReplayView {
   }
 
   pose(): CameraPose {
-    return this.view.pose(this.frame, this.cars);
+    return this.view.pose(this.time);
   }
 
   update(wallNow: number): CameraPose | null {

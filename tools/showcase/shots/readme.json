@@ -1,0 +1,36 @@
+{
+  "hero.jpg": {
+    "shot": "neon-boulevard/neon",
+    "frame": 10,
+    "size": [1920, 1080]
+  },
+  "racing.jpg": {
+    "shot": "pearl-oasis/hero",
+    "frame": 60,
+    "size": [1280, 720]
+  },
+  "onboard.jpg": {
+    "shot": "dune-bay/onboard",
+    "size": [1280, 720],
+    "frame": 10
+  },
+  "overtake.jpg": {
+    "shot": "neon-boulevard/duel",
+    "size": [1280, 720]
+  },
+  "start.jpg": {
+    "shot": "monza/start",
+    "frame": 38,
+    "size": [1280, 720]
+  },
+  "dune.jpg": {
+    "shot": "dune-bay/chase",
+    "frame": 20,
+    "size": [1280, 720]
+  },
+  "rain.jpg": {
+    "shot": "hill-country/rain",
+    "frame": 30,
+    "size": [1280, 720]
+  }
+}
