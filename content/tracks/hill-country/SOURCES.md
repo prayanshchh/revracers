@@ -44,6 +44,14 @@ from the same sources, so they stay aligned.
 - Skies: Poly Haven, CC0 (`sky/`): Kloofendal 48d Partly Cloudy Pure Sky for the
   circuit's own time of day, and Qwantani Dawn, Mid Morning, Noon, Afternoon,
   Dusk 2 and Night Pure Sky for the other time-of-day settings.
+- Clouds of every circuit: `content/scenery/sky/`, cut by
+  `tools/track/clouds.py` from five Poly Haven CC0 "Pure Sky" photos: Sunflowers
+  (Sergej Majboroda, Jarod Guest) for `cumulus-sky.webp`, Kloofendal 48d Partly
+  Cloudy (Greg Zaal, Jarod Guest) for `scattered-sky.webp`, Kloofendal 38d
+  Partly Cloudy (Greg Zaal, Jarod Guest) for `rows-sky.webp`, and Rocky Ridge
+  (Greg Zaal, Jarod Guest) with Overcast Soil (Sergej Majboroda, Jarod Guest)
+  for `layers-sky.webp`. Each file holds only how much cloud there is and how
+  brightly it is lit, not the photo.
 - Trees: `tools/scenery/grow.py` grows the Central Texas species of the
   Blackland Prairie around the circuit (plateau live oak, Ashe juniper, honey
   mesquite, cedar elm; the oak, elm, ash, shrub and palm are kept for other
@@ -104,6 +112,12 @@ content/tracks/hill-country/textures/boards`): one row per board style seen
    walls, fences, boards, grandstands, pit building, buildings, observation
    tower, start gantry, tents, cranes, masts and screens.
 6. `tools/track/sky.py` crops a sky and bakes its environment.
+   `tools/track/clouds.py` cuts the shared cloud pictures:
+   `puffs <out.webp> <photo.hdr> 6144 1024 <share> <kind>`, where `share` is
+   how many of the clouds stay: Kloofendal 48d with `1 solid` (big bright clouds
+   with grey middles), Sunflowers with `0.5 glowing` (hazy round the sun) and
+   Kloofendal 38d with `1 fine`; and
+   `layers <out.webp> <rocky_ridge.hdr> <overcast_soil.hdr> 4096 768`.
 7. `blender -b --factory-startup -P tools/track/scan.py -- content/tracks/hill-country build/hill-country`
    checks the whole lap for trackside and ground problems.
 8. `uv run --project tools/track python tools/scenery/canopy.py content/tracks/hill-country <naip 2024 dir> <lidar dsm.npz>`

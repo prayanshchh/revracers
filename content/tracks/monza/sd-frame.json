@@ -1,0 +1,25 @@
+{
+  "origin": [
+    -671.0216037261408,
+    3.303,
+    590.7989158549593
+  ],
+  "heading": 1.4734607122137509,
+  "width": 11,
+  "segments": 5792,
+  "pit": {
+    "length": 5793.116997973435,
+    "entry": 5584.781,
+    "wallStart": 5696.908,
+    "wallEnd": 344.413,
+    "exit": 818.165,
+    "side": -1,
+    "pitWall": 13.55,
+    "shift": -8.05,
+    "ramp": 80,
+    "fastLane": 17.65,
+    "speedLimit": 80,
+    "boxDistance": 99.602,
+    "boxLateral": 22.95
+  }
+}

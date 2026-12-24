@@ -15,16 +15,19 @@ import {
   mix,
   mx_noise_float,
   normalize,
+  positionGeometry,
   positionLocal,
   sin,
   smoothstep,
   step,
   time,
   texture,
+  uv,
   vec2,
   vec3,
 } from "three/tsl";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { rolls, weatherAt } from "./facade-life.ts";
 import { cityGlow, Quads } from "./street-city.ts";
 import { Ornaments, basalt, honey, pearl, brass } from "./street-ornaments.ts";
 import { fountains } from "./street-fountains.ts";
@@ -72,6 +75,8 @@ type Node3 = THREE.Node<"vec3">;
 const faceDrift = 0.21;
 const ledColumns = 1100;
 const ledRows = 520;
+const globeTiles = 84;
+const wheelPiece = 5.5;
 const wheelCabins = 28;
 const wheelSegments = 96;
 const wheelTurn = (2 * Math.PI) / 240;
@@ -176,7 +181,10 @@ function globeMaterial(show: NightShow): THREE.MeshBasicNodeMaterial {
   const cell = vec2(p.mul(ledColumns), q.mul(ledRows));
   const dot = smoothstep(0.5, 0.25, length(fract(cell).sub(0.5)));
   const blur = clamp(max(fwidth(cell.x), fwidth(cell.y)).mul(0.9), 0, 1);
-  const led = mix(dot.mul(1.5).add(0.2), float(1), blur);
+  const tile = rolls(floor(vec2(p.mul(globeTiles), q.mul(globeTiles / 3)))).x;
+  const led = mix(dot.mul(1.5).add(0.2), float(1), blur)
+    .mul(tile.sub(0.5).mul(0.11).add(1))
+    .mul(step(0.004, tile).mul(0.7).add(0.3));
   material.colorNode = content
     .add(vec3(0.009, 0.012, 0.05))
     .mul(led)
@@ -249,8 +257,13 @@ function darkMaterial(shade: number): THREE.MeshStandardNodeMaterial {
   const material = new THREE.MeshStandardNodeMaterial({
     side: THREE.DoubleSide,
   });
-  material.colorNode = vec3(shade, shade, shade * 1.05);
-  material.roughnessNode = float(0.7);
+  const soil = weatherAt(
+    vec2(positionLocal.x.add(positionLocal.z), positionLocal.y).mul(0.13),
+  );
+  material.colorNode = vec3(shade, shade, shade * 1.05)
+    .mul(soil.r.mul(0.5).add(0.72))
+    .mul(smoothstep(0.45, 0.8, soil.g).mul(0.35).oneMinus());
+  material.roughnessNode = soil.a.mul(0.2).add(0.6);
   return material;
 }
 
@@ -438,7 +451,16 @@ function towerGallery(frame: TowerFrame): THREE.Mesh {
 
 function towerMaterial(spot: TowerSpot): THREE.MeshStandardNodeMaterial {
   const material = new THREE.MeshStandardNodeMaterial();
-  material.colorNode = vec3(0.12, 0.085, 0.055);
+  const rust = weatherAt(
+    vec2(positionLocal.x.add(positionLocal.z), positionLocal.y).mul(0.057),
+  );
+  const flood = rolls(
+    vec2(
+      floor(positionLocal.x.add(positionLocal.z).div(6.5)),
+      floor(positionLocal.y.div(7.5)),
+    ),
+  );
+  material.colorNode = vec3(0.12, 0.085, 0.055).mul(rust.r.mul(0.8).add(0.6));
   material.roughnessNode = float(0.7);
   const height = positionLocal.y.sub(spot.y).div(spot.height);
   const sparkle = step(
@@ -466,7 +488,11 @@ function towerMaterial(spot: TowerSpot): THREE.MeshStandardNodeMaterial {
   );
   const show = smoothstep(0.36, 0.76, sin(time.mul(0.23).sub(height.mul(1.1))));
   const lit = mix(vec3(1.0, 0.34, 0.059), flag, show).mul(
-    mix(float(towerGlowLow), float(towerGlowHigh), height).add(decks.mul(0.95)),
+    mix(float(towerGlowLow), float(towerGlowHigh), height)
+      .add(decks.mul(0.95))
+      .mul(flood.x.mul(0.62).add(0.5))
+      .mul(step(0.05, flood.y).mul(0.85).add(0.15))
+      .mul(rust.a.mul(0.6).add(0.72)),
   );
   material.emissiveNode = lit
     .add(vec3(1, 0.9, 0.7).mul(sparkle).mul(4.8))
@@ -503,7 +529,15 @@ function wheelPaint(
   turning: THREE.Node<"vec3"> | null,
 ): THREE.MeshBasicNodeMaterial {
   const material = new THREE.MeshBasicNodeMaterial();
-  material.colorNode = vec3(...colour).mul(cityGlow.mul(shine).add(0.03));
+  const own = rolls(
+    vec2(
+      floor(positionGeometry.x.add(positionGeometry.z).div(wheelPiece)),
+      floor(positionGeometry.y.div(wheelPiece)),
+    ),
+  );
+  material.colorNode = vec3(...colour)
+    .mul(own.x.mul(0.5).add(0.68))
+    .mul(cityGlow.mul(shine).add(0.03));
   if (turning) material.positionNode = turning;
   return material;
 }
@@ -591,9 +625,18 @@ function wheelMesh(spot: WheelSpot): THREE.Object3D {
     .mul(0.5)
     .add(0.5);
   const led = new THREE.MeshBasicNodeMaterial();
-  led.colorNode = mix(vec3(1, 0.018, 0.07), vec3(1, 0.27, 0.08), chase).mul(
-    cityGlow.mul(2.1).add(0.03),
-  );
+  const seat = atan(
+    positionGeometry.y.sub(centre.y),
+    positionGeometry.x
+      .sub(centre.x)
+      .mul(plane.x)
+      .add(positionGeometry.z.sub(centre.z).mul(plane.z)),
+  ).div(Math.PI * 2);
+  const string = rolls(vec2(floor(seat.mul(wheelCabins * 6)), 7.7));
+  led.colorNode = mix(vec3(1, 0.018, 0.07), vec3(1, 0.27, 0.08), chase)
+    .mul(string.x.mul(0.5).add(0.66))
+    .mul(step(0.045, string.y).mul(0.92).add(0.08))
+    .mul(cityGlow.mul(2.1).add(0.03));
   led.positionNode = turning;
   const steel = new THREE.MeshBasicNodeMaterial();
   const lift = smoothstep(spot.y + spot.height, spot.y, positionLocal.y);
@@ -701,9 +744,28 @@ function balloonSign() {
 function balloonMaterial(): THREE.MeshStandardNodeMaterial {
   const material = new THREE.MeshStandardNodeMaterial();
   const sign = texture(balloonSign()).rgb;
-  material.colorNode = sign;
-  material.roughnessNode = float(0.5);
-  material.emissiveNode = sign.mul(cityGlow.mul(2.85));
+  const cloth = weatherAt(vec2(uv().x.mul(3), uv().y.mul(1.4)));
+  const gore = uv().x.mul(48);
+  const seam = smoothstep(
+    0.06,
+    0.01,
+    fract(gore).sub(0.5).abs().sub(0.5).abs(),
+  );
+  const worn = cloth.r
+    .mul(0.3)
+    .add(0.85)
+    .mul(
+      rolls(vec2(floor(gore), 3.3))
+        .x.mul(0.12)
+        .add(0.94),
+    )
+    .mul(seam.mul(0.35).oneMinus());
+  material.colorNode = sign.mul(worn);
+  material.roughnessNode = float(0.6);
+  material.emissiveNode = sign
+    .mul(worn)
+    .mul(uv().y.clamp(0, 1).mul(-1.3).exp().mul(1.2).add(0.45))
+    .mul(cityGlow.mul(2.4));
   return material;
 }
 

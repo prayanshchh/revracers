@@ -1,3 +1,5 @@
+import { Vector2 } from "three";
+import { roofFittings } from "./desert-fittings.ts";
 import { desertHorizon } from "./desert-horizon.ts";
 import {
   amber,
@@ -10,7 +12,9 @@ import {
   wine,
 } from "./desert-frame.ts";
 import { type StandSpec } from "./grandstand.ts";
+import { frameCount } from "./stand-structure.ts";
 import { wallAt } from "./street-layout.ts";
+import { hash } from "./street-shell.ts";
 import type { Venue } from "./street-venue.ts";
 import {
   Builder,
@@ -27,6 +31,10 @@ const violet = { colour: [0.47, 0.044, 1], glow: 1.6 };
 const ice = { colour: [0.8, 0.92, 1], glow: 2.1 };
 const glass = { colour: [0.034, 0.071, 0.097], glow: 0.32 };
 const floor = 10.05;
+const lampPitch = 2.4;
+const safety = { colour: [0.44, 0.022, 0.016], glow: 0.3 };
+const casing = { colour: [0.42, 0.43, 0.42], glow: 0.22 };
+const roofUnits = 26;
 
 export function clubGuests(
   list: Station[],
@@ -147,6 +155,98 @@ function galleries(frame: Frame, pad: Paddock) {
         );
     }
   }
+}
+
+function soffitLamps(
+  frame: Frame,
+  [x0, x1]: [number, number],
+  [z0, z1]: [number, number],
+  h: number,
+) {
+  const across = Math.max(1, Math.round((x1 - x0) / lampPitch));
+  const back = Math.max(1, Math.round((z1 - z0) / lampPitch));
+  for (let i = 0; i < across; i++)
+    for (let k = 0; k < back; k++) {
+      const x = x0 + ((x1 - x0) * (i + 0.5)) / across;
+      const z = z0 + ((z1 - z0) * (k + 0.5)) / back;
+      const roll = hash(x * 3.7 + z * 11.3 + h);
+      const glow = roll < 0.06 ? 0.05 : 1.2 + roll * 1.6;
+      frame.bar(x, h, z, 0.19, 0.03, 0.19, { colour: [1, 0.83, 0.6], glow });
+    }
+}
+
+function lampedDecks(frame: Frame, pad: Paddock) {
+  const { from, to, end, front, height, depth } = pad;
+  const mid = (height + floor) / 2;
+  soffitLamps(frame, [from, to], [front - 1.35, front - 0.1], floor - 0.26);
+  soffitLamps(frame, [to, end], [front - 2.6, front], floor - 0.26);
+  for (const y of [mid, height])
+    soffitLamps(frame, [from, to], [front - 0.8, front + 0.2], y - 0.27);
+  for (const y of [floor, 14.78, height])
+    soffitLamps(
+      frame,
+      [from - 1.9, from - 0.4],
+      [front, front + depth],
+      y - 0.29,
+    );
+}
+
+function pierFittings(frame: Frame, pad: Paddock) {
+  const count = Math.round((pad.to - pad.from) / pad.bay);
+  const z = pad.front;
+  for (let i = 1; i <= count; i++) {
+    const roll = hash(i * 7.31 + 2.7);
+    const x = pad.from + pad.bay * i - 0.46;
+    if (roll < 0.72) {
+      for (const [k, tall] of [0.56, 0.5].entries()) {
+        const at = x + k * 0.21;
+        frame.bar(at, 0.12 + tall / 2, z - 0.13, 0.15, tall, 0.15, safety);
+        frame.bar(at, 0.17 + tall, z - 0.13, 0.06, 0.09, 0.09, charcoal);
+      }
+      frame.bar(x + 0.1, 0.74, z - 0.03, 0.44, 0.04, 0.05, casing);
+      frame.bar(x + 0.1, 1.52, z - 0.02, 0.19, 0.27, 0.02, safety);
+    }
+    const box = 1.36 + roll * 0.3;
+    if (roll > 0.25) {
+      frame.bar(x - 0.2, box, z - 0.07, 0.26, 0.38, 0.14, casing);
+      frame.bar(
+        x - 0.2,
+        (box + 5.4) / 2,
+        z - 0.03,
+        0.03,
+        5.4 - box,
+        0.03,
+        casing,
+      );
+    }
+    if (roll < 0.5)
+      frame.bar(x + 0.12, 2.85, z - 0.05, 0.15, 0.17, 0.1, safety);
+    else frame.bar(x + 0.12, 3.1, z - 0.13, 0.12, 0.12, 0.27, charcoal);
+  }
+}
+
+function roofPlant(mesh: Builder, frame: Frame, pad: Paddock) {
+  const { from, end, front, height, depth } = pad;
+  const corner = (x: number, z: number) => frame.at(x, height + 0.62, z);
+  const ring = [
+    corner(from + pad.bay * 2.4, front + 9),
+    corner(end - 2, front + 9),
+    corner(end - 2, front + depth - 1),
+    corner(from + pad.bay * 2.4, front + depth - 1),
+  ];
+  const [a, b] = ring;
+  if (!a || !b) return;
+  roofFittings(
+    {
+      mesh,
+      ring: ring.map(([x, , z]) => new Vector2(x, z)),
+      top: a[1],
+      along: new Vector2(b[0] - a[0], b[2] - a[2]).normalize(),
+      seed: 4.2,
+    },
+    (end - from) * (depth - 10),
+    roofUnits,
+  );
 }
 
 function display(
@@ -327,7 +427,7 @@ function club(frame: Frame, pad: Paddock) {
 
 function stand(mesh: Builder, at: Sample, spec: StandSpec) {
   const { from, to, rows, side } = spec;
-  const count = Math.ceil((to - from) / 10);
+  const count = frameCount(to - from);
   const w = (to - from) / count;
   const top = (spec.top ?? 2.3 + rows * 0.45) + (spec.clearance ?? 5.2) + 0.7;
   const over = spec.overhang ?? 4.5;
@@ -339,14 +439,12 @@ function stand(mesh: Builder, at: Sample, spec: StandSpec) {
     face.bar(0, top, front, w + 0.06, 0.85, 0.32, pearl);
     face.bar(0, top - 0.17, front + 0.17, w + 0.06, 0.31, 0.04, wine);
     face.bar(0, top - 0.37, front + 0.19, w - 0.22, 0.07, 0.06, ice);
-    face.beam([0, top - 0.2, front], [0, top - 1.9, front - over], 0.24, pearl);
-    face.beam([0, top - 1.9, front - over], [0, top - 0.89, back], 0.22, pearl);
-    face.bar(0, top - 0.91, back + 4, w, 0.07, 0.26, amber);
+    face.bar(0, top - 0.76, back + 4, w, 0.16, 0.26, amber);
     if (i === 0 || i === count - 1) {
-      const x = (i === 0 ? -1 : 1) * side * (w / 2 - 0.24);
-      face.bar(x, top / 2 - 0.24, back + 2, 0.65, top - 0.48, 4.45, wine);
-      face.bar(x, top / 2 - 0.24, back + 4.24, 0.68, top - 0.48, 0.07, amber);
-      face.beam([x, top, front], [x, top - 0.7, back], 0.59, pearl);
+      const x = ((i === 0 ? -1 : 1) * side * w) / 2;
+      face.bar(x, top / 2 - 0.52, back + 0.5, 0.84, top - 0.36, 1.12, wine);
+      face.bar(x, top / 2 - 0.47, back + 1.08, 0.62, top - 0.5, 0.08, amber);
+      face.bar(x, 0.1, back + 0.5, 1.6, 0.78, 1.94, pearl);
     }
   }
 }
@@ -364,6 +462,9 @@ export function desertArchitecture(
     const s = at(0);
     const frame = new Frame(mesh, [s.x, s.y, s.z], -s.lz, s.lx);
     galleries(frame, paddock);
+    lampedDecks(frame, paddock);
+    pierFittings(frame, paddock);
+    roofPlant(mesh, frame, paddock);
     control(frame, screens, paddock);
     club(frame, paddock);
   }

@@ -136,6 +136,7 @@ describe("race event conditions", () => {
       "neon-boulevard": "night",
       "dune-bay": "night",
       "pearl-oasis": "night",
+      monza: "afternoon",
     });
   });
 

@@ -183,6 +183,14 @@ describe("lobby links over the API", () => {
         })
       ).status,
     ).toBe(201);
+    expect(
+      (
+        await call("POST", "/api/rooms", await player(), {
+          ...settings,
+          track: "monza",
+        })
+      ).status,
+    ).toBe(201);
     expect(await open(host)).toMatch(/^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/);
   });
 

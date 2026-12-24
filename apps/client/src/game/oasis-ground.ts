@@ -1,5 +1,6 @@
 import * as THREE from "three/webgpu";
 import terrainUrl from "../../../../content/tracks/pearl-oasis/terrain.json?url";
+import { lampLens } from "./lamp-post.ts";
 import { finishCircuit } from "./circuit-materials.ts";
 import { clubScreens, duneTrim } from "./desert-club.ts";
 import { downlightMaterial, venueSources } from "./desert-ground.ts";
@@ -36,7 +37,9 @@ import {
   streetSources,
 } from "./street-ground.ts";
 import { bakedGround, loadMaps, meshOf, sources } from "./training-ground.ts";
-import type { LinePath } from "./training-layout.ts";
+import { roadHistory } from "./road-history-map.ts";
+import { type LinePath, stations } from "./training-layout.ts";
+import { groundUse, trafficOf } from "./ground-use.ts";
 
 export function oasisFiles(): string[] {
   return [
@@ -85,6 +88,7 @@ export async function buildOasisCircuit(
   anisotropy: number,
   skyLoad: Promise<SkyRadiance | null>,
 ): Promise<THREE.Object3D> {
+  const worn = roadHistory(track, stations(track, line), line, anisotropy);
   const maps = await loadMaps(anisotropy);
   const base: Record<string, THREE.MeshStandardMaterial> = {
     ...sources(maps),
@@ -93,7 +97,12 @@ export async function buildOasisCircuit(
   };
   const { soil, gravel } = desertMaps(anisotropy, maps.streaks);
   const sky = await skyLoad;
-  const areas = areaMaterials({ track, maps, base, soil, gravel, sky });
+  const history = await worn;
+  const { parts, crew, cars, lamps } = oasisParts(track, line, venue);
+  const use = groundUse(
+    trafficOf(parts, stations(track, line), venue.roads ?? [], line),
+  );
+  const areas = areaMaterials({ track, maps, base, soil, gravel, sky, use });
   const decorate = merged(areas.map((area) => area.decorate));
   const materialOf = materialPicker(
     merged([base, ...areas.map((area) => area.plain)]),
@@ -103,11 +112,17 @@ export async function buildOasisCircuit(
     {
       track,
       anisotropy,
-      baked: { ...bakedGround(maps), street: true, roadDrainage: true },
+      baked: {
+        ...bakedGround(maps),
+        street: true,
+        roadDrainage: true,
+        history,
+      },
       sky,
       special: merged<THREE.Material>([
         {
           "track stand lights": downlightMaterial(),
+          "track lamp lens": lampLens(),
           "track dune screens": clubScreens(track, "BAHRAIN"),
           "track dune trim": duneTrim(),
         },
@@ -122,9 +137,8 @@ export async function buildOasisCircuit(
   );
   const root = new THREE.Group();
   root.name = "oasis circuit";
-  const { parts, crew, cars, lamps } = oasisParts(track, line, venue);
   const cast =
-    /^(?:grandstands|tower|pit (?:building|membranes|rigs|gantries|wall stands)|oasis (?:boards|gantry steel|broadcast|hospitality|building walls|screens))/;
+    /^(?:grandstands|tower|pit (?:building|membranes|rigs|gantries|wall stands)|oasis (?:boards|gantry steel|broadcast|hospitality|building walls|screens|arrival palms|garden court))/;
   for (const part of parts) {
     const mesh = meshOf(part, materialOf(part.material));
     mesh.castShadow ||= cast.test(part.name);

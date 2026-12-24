@@ -4,10 +4,11 @@ import numpy as np
 from PIL import Image
 from pyproj import Transformer
 from scipy.spatial import cKDTree
-from scipy.ndimage import binary_closing, binary_fill_holes, binary_opening, distance_transform_edt, gaussian_filter, gaussian_filter1d, label, map_coordinates, median_filter
+from scipy.ndimage import binary_closing, binary_dilation, binary_fill_holes, binary_opening, distance_transform_edt, gaussian_filter, gaussian_filter1d, label, map_coordinates, median_filter
 
 from geo import DEM_ORIGIN, Osm
 import runoff
+from specks import clear_specks
 
 Image.MAX_IMAGE_PIXELS = None
 METRES_PER_PIXEL = 0.3
@@ -71,14 +72,13 @@ PHOTO_BLACK = 0.38
 PHOTO_WHITE = 0.92
 PAINT_PANEL_CLEAR = 0.3
 PAINT_BLUE = (0.17, 0.42)
-PAINTED_KERB_WIDTH = 1.3
-PAINTED_KERB_BLOCK = 2.4
-PAINTED_KERB_RED = 0.7
-PAINTED_KERB_LENGTH = 8.0
 PAVING_VEGETATION = -0.08
 PAVING_SATURATION = 0.11
 PAVING_VALUE = (0.55, 0.82)
 HOLE_AREA = 300.0
+GAP_REACH = 1.3
+GAP_THIN = 0.9
+GAP_SATURATION = 0.2
 REPAIR_REACH = 60.0
 REPAIR_RANGE = (0.72, 1.12)
 REPAIR_EDGE = 0.6
@@ -318,33 +318,43 @@ def fill_holes(shown, beds, row_metres):
         shown[name] |= small & (nearest == k + 1)
 
 
-def painted_kerbs(shown, lateral, half, row_metres, spans):
-    rows = len(half)
-    beside = np.abs(lateral)[None, :] - half[:, None]
-    along = np.arange(rows) * row_metres
-    phase = np.abs(np.mod(along, 2 * PAINTED_KERB_BLOCK) - 1.5 * PAINTED_KERB_BLOCK) - PAINTED_KERB_BLOCK / 2
-    white = np.full((rows, len(lateral)), -np.inf, np.float32)
-    red = np.full((rows, len(lateral)), -np.inf, np.float32)
-    for sign, name in ((1, "left"), (-1, "right")):
-        physical = np.zeros(rows, bool)
-        for span in spans:
-            if span["side"] == name:
-                first, last = int(span["from"] / row_metres), int(np.ceil(span["to"] / row_metres))
-                physical[np.arange(first, last + 1) % rows] = True
-        band = ((lateral * sign) > 0)[None, :] & (beside >= 0) & (beside <= PAINTED_KERB_WIDTH)
-        share = (shown["red"] & band).sum(axis=1) / np.maximum(band.sum(axis=1), 1)
-        runs, count = label((share >= PAINTED_KERB_RED) & ~physical)
-        lengths = np.bincount(runs, minlength=count + 1) * row_metres
-        lengths[0] = 0
-        painted = (lengths >= PAINTED_KERB_LENGTH)[runs]
-        across = np.minimum(beside, PAINTED_KERB_WIDTH - beside)
-        side = ((lateral * sign) > 0)[None, :] & painted[:, None]
-        strip = np.where(side, across, -np.inf)
-        red = np.maximum(red, strip)
-        white = np.maximum(white, np.where(side, np.minimum(across, phase[:, None]), -np.inf))
-        shown["red"] &= ~(side & (beside <= PAINTED_KERB_WIDTH + 0.3))
-    to_field = lambda distance: np.clip(0.5 + distance / (2 * runoff.REACH), 0, 1).astype(np.float32)
-    return to_field(red), to_field(white)
+def ellipse(reach, row_metres):
+    rows, columns = int(reach / row_metres), int(reach / LATERAL_STEP)
+    down, across = np.mgrid[-rows : rows + 1, -columns : columns + 1]
+    return (down * row_metres) ** 2 + (across * LATERAL_STEP) ** 2 <= reach**2
+
+
+def close_gaps(shown, sample, beds, lateral, half, walls, row_metres):
+    paints = ("red", "teal", "blue", "white")
+    names = paints + ("concrete", "asphalt")
+    inside = (lateral[None, :] < walls[:, :1]) & (lateral[None, :] > -walls[:, 1:2])
+    ground = ~beds & inside & (np.abs(lateral)[None, :] > half[:, None])
+    brush = ellipse(GAP_REACH, row_metres)
+    near = {name: binary_dilation(shown[name], brush) for name in paints}
+    coloured = near["red"] | near["teal"] | near["blue"]
+    mixed = sum(near[name].astype(np.int8) for name in paints) > 1
+    painted = np.logical_or.reduce([shown[name] for name in paints])
+    paved = shown["concrete"] | shown["asphalt"]
+    slivers = paved & ~binary_opening(paved, ellipse(GAP_THIN, row_metres))
+    between = binary_closing(painted, brush) & ~painted & ground & coloured
+    lines = between & slivers & shown["concrete"]
+    blends = between & (~paved | (slivers & shown["asphalt"])) & mixed
+    _, saturation, _ = hsv(gaussian_filter(sample[..., :3], (1.0, 1.0, 0)))
+    plain = between & ~paved & ~mixed & (saturation < GAP_SATURATION)
+    shown["concrete"] &= ~lines
+    shown["asphalt"] &= ~blends
+    shown["white"] |= lines
+    shown["asphalt"] |= plain
+    covered = np.logical_or.reduce([shown[name] for name in names])
+    beside = np.logical_or.reduce([near[name] for name in paints])
+    gaps = blends | (binary_closing(covered, brush) & ~covered & beside & ground)
+    owner = np.zeros(covered.shape, np.int8)
+    for k, name in enumerate(names):
+        owner[shown[name]] = k + 1
+    _, (near_rows, near_columns) = distance_transform_edt(owner == 0, sampling=(row_metres, LATERAL_STEP), return_indices=True)
+    nearest = owner[near_rows, near_columns]
+    for k, name in enumerate(names):
+        shown[name] |= gaps & (nearest == k + 1)
 
 
 def racing_line(source, points, normal):
@@ -406,7 +416,7 @@ def repairs(recent, lateral, half, row_metres, stained=None):
     return np.clip(0.5 + (ratio - 1) * REPAIR_GAIN, 0, 1)
 
 
-def write_masks(sample, lateral, half, walls, row_metres, directory, source, fonts, kerbs=(), recent=None, stained=None):
+def write_masks(sample, lateral, half, walls, row_metres, directory, source, fonts, recent=None, stained=None):
     rgb = sample[..., :3]
     found = classes(rgb)
     fill_to_edge(found, lateral, half)
@@ -424,10 +434,10 @@ def write_masks(sample, lateral, half, walls, row_metres, directory, source, fon
     shown["blue"] &= ~dull
     shown["asphalt"] |= dull
     fill_holes(shown, beds, row_metres)
-    kerb_red, kerb_white = painted_kerbs(shown, lateral, half, row_metres, kerbs)
     shown["aerial teal"] = shown["teal"].copy()
     shown["teal"][:] = False
     runoff.recolour(source, len(half), lateral, half, walls, row_metres, shown)
+    close_gaps(shown, sample, beds, lateral, half, walls, row_metres)
     painted = shown["red"] | shown["teal"] | shown["blue"] | shown["white"] | shown["concrete"]
     shown["asphalt"] |= paved & ~painted
     paving = (gaussian_filter(vegetation(sample), 1.0) < PAVING_VEGETATION) & (saturation < PAVING_SATURATION)
@@ -436,20 +446,20 @@ def write_masks(sample, lateral, half, walls, row_metres, directory, source, fon
     paving = shape_field(paving, row_metres) > 0.5
     paving &= np.abs(lateral)[None, :] > half[:, None]
     shown["concrete"] |= paving
-    clears, grounds = runoff.clearing(source, len(half), lateral, half, walls, row_metres, fonts, sealed | paving)
+    clears, grounds, pavings = runoff.clearing(source, len(half), lateral, half, walls, row_metres, fonts, sealed | paving)
     for name in ("red", "teal", "blue", "white", "concrete"):
-        shown[name] &= ~(clears | grounds)
-    shown["asphalt"] &= ~grounds
+        shown[name] &= ~(clears | grounds | pavings)
+    shown["asphalt"] &= ~(grounds | pavings)
     shown["asphalt"] |= clears
+    shown["concrete"] |= pavings
     for name in ("red", "teal", "blue", "white"):
         shown[name] &= ~beds
     fields, index, channels, hidden = runoff.paint(source, len(half), lateral, half, walls, row_metres, shape_field(sealed | paving, row_metres))
-    aerial_red = np.maximum(shape_field(shown["red"], row_metres), kerb_red)
-    aerial_white = np.maximum(np.minimum(shape_field(shown["white"], row_metres), 1 - kerb_red), kerb_white)
-    aerial = {"red": aerial_red, "teal": shape_field(shown["teal"], row_metres), "blue": shape_field(shown["blue"], row_metres), "white": aerial_white}
+    aerial = {name: shape_field(shown[name], row_metres) for name in ("red", "teal", "blue", "white")}
     first = np.stack([np.maximum(np.minimum(aerial[name], 1 - hidden[key]), channels[key]) for name, key in (("red", "red"), ("teal", "green"), ("blue", "blue"), ("white", "white"))], -1)
     second = np.stack([shape_field(shown["concrete"], row_metres), shape_field(shown["asphalt"], row_metres), gaussian_filter1d(luminance, 1.0, axis=0, mode="wrap") if recent is None else repairs(recent, lateral, half, row_metres, stained), shape_field(beds, row_metres)], -1)
     third = np.stack([fields[0], runoff.encode_index(index[0]), fields[1], runoff.encode_index(index[1])], -1)
+    second = clear_specks(first, second, third, row_metres)
     for name, data in (("apron_a.png", first), ("apron_b.png", second), ("apron_c.png", third)):
         Image.fromarray(np.round(data * 255).astype(np.uint8), "RGBA").save(directory / name)
     return gravel_spans(beds, lateral, row_metres), gravel_spans(sealed, lateral, row_metres)
@@ -512,7 +522,7 @@ def bake(source, points, normal, half, walls, step, blocked, textures, build):
     row_metres = step * len(points) / MASK_ROWS
     recent = air.newer(source, fine_points[:, None, :] + fine_normal[:, None, :] * fine_lateral[None, :, None])
     stained = stains(source, fine_points, fine_normal, fine_lateral, row_metres)
-    gravel, sealed = write_masks(fine_sample, fine_lateral, fine_half, fine_walls, row_metres, textures, source, build / "fonts", spans, recent, stained)
+    gravel, sealed = write_masks(fine_sample, fine_lateral, fine_half, fine_walls, row_metres, textures, source, build / "fonts", recent, stained)
     write_terrain(source, textures)
     (build / "aerial.json").write_text(json.dumps({**fit_affine(air), "reach": LATERAL_REACH}))
     return spans, gravel, sealed

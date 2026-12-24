@@ -1,6 +1,7 @@
 import numpy as np
 
-from landmark_mesh import UP, Part, srgb
+from landmark_mesh import UP, Part, shade, srgb
+from landmark_services import fixed
 
 ALLOY = srgb("#9ca9ae")
 IVORY = srgb("#f8f4e9")
@@ -42,7 +43,21 @@ class Face:
             self.bar(0, depth + 0.06, z, width, 0.14, 0.075, colour)
 
 
+def shutter(face, width, height, style, trim, rng):
+    slack = max(0.0, width / 2 - 3.4)
+    x = rng.uniform(-0.55, 0.55) * slack
+    top = min(height - 0.5, 4.1) - rng.choice([0.0, 0.0, 0.35, 0.7])
+    face.bar(x, 0.19, top / 2, 4.45, 0.16, top, GRAPHITE)
+    raised = rng.uniform(0.7, top - 1.0) if rng.random() < 0.28 else 0.2
+    slats = WOOD if style == "timber" else shade(ALLOY, rng.uniform(0.78, 1.06))
+    for z in np.arange(raised, top - 0.1, 0.32):
+        fixed(face.wall, face, x, 0.285, z, (4.1, 0.05, 0.29), slats)
+    face.bar(x, 0.48, top + 0.13, 4.9, 1.04, 0.2, trim)
+    return [(x, 2.6)]
+
+
 def storefront(face, width, height, style, trim, write):
+    rng = np.random.default_rng(int(abs(face.centre[0] * 131 + face.centre[1] * 37)))
     media = style == "media"
     dining = style == "dining"
     fascia = GRAPHITE if media or dining else trim
@@ -59,16 +74,13 @@ def storefront(face, width, height, style, trim, write):
             face.lettering(write, "TURN 20   /   TERRACE", x, 0.52, 5.96, 0.79, IVORY)
         for x in np.arange(-width / 2 + 2, width / 2 - 1, 4.6):
             face.bar(x, 1.14, 5.4, 2.05, 0.09, 0.11, WARM, face.light)
-        return
+        return [(0.0, width / 2)]
     if style in ("hall", "shed", "timber"):
         for x in np.linspace(-width / 2 + 0.32, width / 2 - 0.32, int(width / 3) + 2):
             face.bar(x, 0.06, height / 2, 0.15, 0.17, height, trim)
-        top = min(height - 0.5, 4.1)
-        face.bar(0, 0.19, top / 2, 4.45, 0.16, top, GRAPHITE)
-        for z in np.arange(0.2, top - 0.1, 0.32):
-            face.bar(0, 0.285, z, 4.1, 0.05, 0.29, WOOD if style == "timber" else ALLOY)
-        face.bar(0, 0.48, top + 0.13, 4.9, 1.04, 0.2, trim)
-        return
+        if style != "timber" and width < 26 and rng.random() < 0.4:
+            return []
+        return shutter(face, width, height, style, trim, rng)
     for z in np.arange(0, height - 2.5, 3.6):
         face.bar(0, 0.12, z + 1.28, width - 1.18, 0.28, 0.14, ALLOY)
         face.bar(0, 0.26, z + 2.79, width - 1.1, 0.62, 0.18, fascia)
@@ -96,11 +108,13 @@ def storefront(face, width, height, style, trim, write):
         face.bar(0, 0.55, height - 0.12, width, 1.22, 0.44, fascia)
         for x in (-width / 2 + 0.38, width / 2 - 0.38):
             face.bar(x, 0.85, height / 2, 0.22, 0.22, height, fascia)
+    return [(0.0, 3.0)]
 
 
 def elevations(parts, ring, floor, height, style, trim, write):
     if sum(a[0] * b[1] - a[1] * b[0] for a, b in zip(ring, ring[1:] + ring[:1])) < 0:
         ring = ring[::-1]
+    fronts = []
     for a, b in zip(ring, ring[1:] + ring[:1]):
         start, end = np.array([*a, floor]), np.array([*b, floor])
         length = np.linalg.norm(end - start)
@@ -108,7 +122,8 @@ def elevations(parts, ring, floor, height, style, trim, write):
             continue
         right = (end - start) / length
         face = Face(parts, "buildings", (start + end) / 2, right, np.cross(right, UP))
-        storefront(face, length, height, style, trim, write)
+        fronts.append((face, length, storefront(face, length, height, style, trim, write)))
+    return fronts
 
 
 def paddock(parts, site):

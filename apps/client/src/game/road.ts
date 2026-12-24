@@ -9,7 +9,24 @@ import asphaltNormalUrl from "../../../../content/tracks/hill-country/textures/s
 import { finishCircuit } from "./circuit-materials.ts";
 import * as THREE from "three/webgpu";
 import { dressVenue, type Frames } from "./venue-dressing.ts";
+import { wearBuildings } from "./landmark-wear.ts";
 import { loadLandmarks, placeLandmarks } from "./venue-landmarks.ts";
+import { groundNoise } from "./ground-noise.ts";
+import {
+  type FlatPart,
+  type GroundUse,
+  groundUse,
+  trafficOf,
+  type UseDistances,
+  useDistances,
+} from "./ground-use.ts";
+import {
+  groundGrain,
+  type LawnLook,
+  photoGrain,
+  untrodden,
+  wornLawn,
+} from "./ground-wear.ts";
 import {
   Fn,
   If,
@@ -17,6 +34,7 @@ import {
   exp,
   float,
   fwidth,
+  hash,
   materialEmissive,
   materialNormal,
   materialRoughness,
@@ -29,6 +47,7 @@ import {
   positionViewDirection,
   positionWorld,
   renderGroup,
+  screenCoordinate,
   smoothstep,
   step,
   materialColor,
@@ -60,21 +79,40 @@ import turfUrl from "../../../../content/tracks/hill-country/textures/baked/turf
 import { frustumContains, type ShadowView } from "./world-culler.ts";
 import {
   asphaltDetail,
-  type AsphaltDetail,
   gravelBed,
   type GravelMaps,
   lushGrass,
   mownAlong,
   meadow,
   screenBump,
+  turfMean,
+  type Turf,
   turf,
 } from "./track-surface.ts";
 import { type KerbPaint, shadeKerb } from "./kerb-paint.ts";
+import {
+  asphaltGrain,
+  asphaltMean,
+  grazing,
+  wornLine,
+  wornRoad,
+} from "./road-look.ts";
+import type { RoadHistory } from "./road-history-map.ts";
 import { releaseOnceUploaded } from "./preload.ts";
 import { prime, primed } from "./prime.ts";
 import { reliefKerbs } from "./kerb-relief.ts";
 import { cloudShade } from "./scenery-look.ts";
 import { glaze } from "./venue-facade.ts";
+import {
+  dressEdge,
+  edgeRelief,
+  edgeNoise,
+  edgeRoughness,
+  fieldEdge,
+  metricEdge,
+  type EdgeBands,
+  type EdgeLook,
+} from "./ground-edge.ts";
 
 export const groundFiles = [
   apronAUrl,
@@ -94,8 +132,6 @@ export const groundFiles = [
 
 const asphaltDark = 0.165;
 const asphaltLight = 0.22;
-const asphaltMean = 0.0152;
-const asphaltContrast = 0.365;
 const asphaltTint = vec3(1.0, 0.967, 0.875);
 const streakStrength = 0.11;
 const streakAcross = 1 / 7;
@@ -110,7 +146,30 @@ const apronReach = 60;
 const grassTile = 3;
 const detailAnisotropy = 4;
 const maskEdge = 0.012;
+const terrainEdge = 0.2;
+const terrainWander = 0.45;
+const terrainLawn = 1.6;
+const calmBias = 3;
+const edgeReach = 0.16;
+const fieldSpan = 2.4;
+const hillEdge: EdgeLook = {
+  soil: vec3(0.118, 0.092, 0.06),
+  grit: vec3(0.3, 0.262, 0.2),
+  soilShare: 0.72,
+  gritShare: 0.34,
+  seamShade: 0.38,
+};
 const paintGrain = 0.24;
+const hillLawn: LawnLook = {
+  soil: vec3(0.31, 0.215, 0.112),
+  straw: vec3(0.27, 0.205, 0.092),
+  clover: vec3(0.72, 1.12, 0.4),
+  sheen: 0.15,
+  litter: 0.2,
+  bare: 0.85,
+};
+const shelteredGrass = vec3(0.17, 0.135, 0.065);
+const groundAfterStands = /(?:terrain|road kerb|road grass)$/;
 interface RunoffPaint {
   red: THREE.Node<"vec3">;
   teal: THREE.Node<"vec3">;
@@ -149,19 +208,13 @@ const hillKerb: KerbPaint = {
   white: [0.8, 0.84, 0.82],
   edge: [0.06, 0.28, 0.6],
   edgeWidth: 0.17,
+  soil: [0.3, 0.235, 0.15],
+  rubber: 1.6,
 };
 const hillAsphalt = vec3(0.625, 0.68, 0.735);
 const designStep = 16;
-const hillTone = 0.116;
-const repairGain = 1.68;
 const hillDrySpecular = 0.4;
-const grazingGain = 0.5;
-const grazingReach = 0.09;
 
-function grazing(): THREE.Node<"float"> {
-  const facing = normalView.dot(positionViewDirection).abs();
-  return exp(facing.div(grazingReach).negate()).mul(grazingGain).add(1);
-}
 const hillGravel = vec3(0.78, 0.725, 0.63);
 const pavedChroma = 0.12;
 const pavedTile = 3;
@@ -193,6 +246,8 @@ const wetRoughness = 0.61;
 const puddleScale = 0.112;
 const puddleFrom = 0.6;
 const puddleGrowth = 0.354;
+const puddleShore = 0.105;
+const puddleRipple = 0.15;
 const puddleDarkening = 0.19;
 const puddleRoughness = 0.245;
 const paintGlint = 0.025;
@@ -213,6 +268,8 @@ const horizonTo = 0.24;
 const surroundShade = 0.35;
 const drySpecular = 0.12;
 const mirrorPaint = 0.212;
+const mirrorLevels = 2048;
+const mirrorRow = 4099;
 const kerbWetDarkening = 0.235;
 const kerbMaterial = "track road kerb";
 const grassWetDarkening = 0.1;
@@ -275,6 +332,7 @@ const depthOffsets: Record<string, number> = {
   "track road paint": -1,
   "track lane road paint": -1,
   "track road kerb": -1,
+  "track exit road kerb": -1,
   "track pit decals": -2,
   "track words road paint": -2,
   "track track marks": -1.5,
@@ -416,7 +474,7 @@ const wetLine = uniform(0).setGroup(renderGroup);
 const wetOff = uniform(0).setGroup(renderGroup);
 const sealedShare = new WeakMap<THREE.Material, THREE.Node<"float">>();
 const gravelShare = new WeakMap<THREE.Material, THREE.Node<"float">>();
-const asphaltDetails = new WeakMap<THREE.Material, AsphaltDetail>();
+const pondMottles = new WeakMap<THREE.Material, THREE.Node<"float">>();
 
 export function setWetness(line: number, off: number): void {
   wetLine.value = line;
@@ -474,14 +532,17 @@ function trackedWater() {
 }
 
 function puddles(water: THREE.Node<"float">, road: boolean) {
+  const result = float(0).toVar();
   const xy = positionWorld.xy;
-  const terrain = mx_noise_float(xy.mul(0.039).add(18.41));
-  const hollows = mx_noise_float(xy.mul(puddleScale).add(terrain.mul(0.83)));
+  const terrain = mx_noise_float(xy.mul(0.039).add(18.41)).toVar();
+  const hollows = mx_noise_float(
+    xy.mul(puddleScale).add(terrain.mul(0.83)),
+  ).toVar();
   const edge = mx_noise_float(xy.mul(0.83).add(2.17));
   const fine = mx_noise_float(xy.mul(4.89));
-  const fill = water.sub(puddleFrom).mul(puddleGrowth);
+  const fill = water.sub(puddleFrom).mul(puddleGrowth).toVar();
   const shoulder = road
-    ? smoothstep(2.6, 6.7, uv(1).x.abs()).mul(0.112)
+    ? smoothstep(2.6, 6.7, uv(1).x.abs()).mul(0.112).toVar()
     : float(0);
   const level = hollows
     .mul(0.376)
@@ -490,7 +551,18 @@ function puddles(water: THREE.Node<"float">, road: boolean) {
     .add(fine.mul(0.031))
     .add(fill)
     .add(shoulder);
-  return smoothstep(0.105, 0.37, level).mul(smoothstep(0.29, 0.86, water));
+  const most = hollows
+    .mul(0.376)
+    .add(terrain.mul(0.16))
+    .add(fill)
+    .add(shoulder)
+    .add(puddleRipple);
+  If(most.greaterThan(puddleShore), () => {
+    result.assign(
+      smoothstep(puddleShore, 0.37, level).mul(smoothstep(0.29, 0.86, water)),
+    );
+  });
+  return result;
 }
 
 function filmFresnel() {
@@ -504,10 +576,15 @@ function mirrorShare(
   material: THREE.MeshStandardNodeMaterial,
   share: THREE.Node<"float">,
 ): void {
-  material.outputNode = vec4(
-    output.rgb,
-    float(1).sub(share.mul(filmFresnel()).clamp(0, 0.98)),
-  );
+  const pixel = screenCoordinate.xy.floor();
+  const grain = hash(pixel.x.add(pixel.y.mul(mirrorRow)));
+  const level = share
+    .mul(filmFresnel())
+    .clamp(0, 0.98)
+    .mul(mirrorLevels)
+    .add(grain)
+    .floor();
+  material.outputNode = vec4(output.rgb, float(1).sub(level.div(mirrorLevels)));
 }
 
 class HorizonEnvironment extends THREE.EnvironmentNode {
@@ -598,19 +675,19 @@ function wetAsphalt(
   pooled: boolean,
   drainage = false,
 ): void {
-  const detail = asphaltDetails.get(material);
+  const known = pondMottles.get(material);
   const state = whenWet(() => {
     const level = drainage ? water().mul(uv(3).y) : water();
     return vec4(
       wetOf(level),
       pooled ? puddles(level, water === trackedWater) : float(0),
       smoothstep(filmFrom, filmFull, level),
-      detail ? float(0) : mx_noise_float(positionWorld.xy.mul(pondScale)),
+      known ? float(0) : mx_noise_float(positionWorld.xy.mul(pondScale)),
     );
   });
   const wet = state.x;
   const pool = state.y;
-  const mottle = detail?.mottle ?? state.w;
+  const mottle = known ?? state.w;
   const standing = state.z
     .mul(pondReach)
     .add(mottle.mul(pondMottle))
@@ -743,6 +820,8 @@ export interface BakedGround {
   natural?: NaturalGround;
   street?: boolean;
   roadDrainage?: boolean;
+  use?: GroundUse;
+  history?: RoadHistory | null;
 }
 
 interface NaturalGround {
@@ -780,70 +859,47 @@ function rubber() {
   return exp(line.x.div(rubberWidth).pow(2).negate()).mul(line.y);
 }
 
-function asphaltGrain(sample: THREE.Node<"vec3">) {
-  const grain = sample
-    .dot(vec3(1 / 3))
-    .div(asphaltMean)
-    .sub(1);
-  const visible = smoothstep(0.069, 0.0045, fwidth(uv()).length());
-  const contrast = visible.mul(0.72).add(0.28).mul(asphaltContrast);
-  return grain.clamp(-0.82, 1.14).mul(contrast).add(1);
-}
-
-function brakingRubber(band: THREE.Node<"float">, streak: THREE.Node<"float">) {
-  const line = uv(1);
-  const drift = streak.sub(0.5).mul(0.18);
-  const path = line.x.add(drift).abs().sub(0.87);
-  const tyre = exp(path.div(0.36).pow(2).negate());
-  const braking = smoothstep(0.44, 0.94, line.y);
-  const feather = smoothstep(0.19, 0.015, fwidth(line.x));
-  const drag = mx_noise_float(vec2(path.mul(26), uv().y.mul(0.09)))
-    .mul(0.22)
-    .add(0.82);
-  return band
-    .mul(0.79)
-    .add(tyre.mul(braking.mul(0.42).add(0.07)).mul(drag).mul(feather))
-    .min(1);
-}
-
 function shadeRoad(
   material: THREE.MeshStandardNodeMaterial,
   source: THREE.MeshStandardMaterial,
   baked: BakedGround,
 ): void {
   if (!source.map) return;
-  const photo = texture(baked.apronB, uv(2)).b;
-  const streak = pavementSamples(
-    vec2(uv().x.mul(streakAcross), uv().y.mul(streakAlong)),
-  )(baked.streaks).r;
-  const tone = baked.natural
-    ? photo.sub(0.5).div(repairGain).add(1).mul(hillTone)
-    : mix(
-        float(asphaltDark),
-        float(asphaltLight),
-        smoothstep(0.08, 0.42, photo),
-      );
-  const race = !!baked.natural || !!baked.street;
-  if (race) hillGround.add(material);
-  const band = race ? brakingRubber(rubber(), streak) : rubber();
-  const detail = asphaltDetail(!race);
+  const { history } = baked;
   const sample = pavementSamples(uv());
   const grain = asphaltGrain(sample(source.map));
-  const colour = baked.natural ? hillAsphalt.mul(grazing()) : vec3(1);
-  const wear = roadWear(baked.pavement);
   const stone = source.normalMap
     ? (normalMap(
         sample(source.normalMap),
         vec2(0.39),
       ) as unknown as THREE.Node<"vec3">)
     : normalView;
-  material.normalNode = screenBump(wear.relief, 1)
-    .add(stone.sub(normalView))
-    .normalize();
-  asphaltDetails.set(material, detail);
+  const bumped = (relief: THREE.Node<"float">) =>
+    screenBump(relief, 1).add(stone.sub(normalView)).normalize();
+  if (history) {
+    hillGround.add(material);
+    const worn = wornRoad(history, grain, baked.pavement);
+    material.colorNode = worn.colour;
+    material.roughnessNode = worn.roughness;
+    material.normalNode = bumped(worn.relief);
+    pondMottles.set(material, worn.mottle);
+    return;
+  }
+  const tone = mix(
+    float(asphaltDark),
+    float(asphaltLight),
+    smoothstep(0.08, 0.42, texture(baked.apronB, uv(2)).b),
+  );
+  const streak = pavementSamples(
+    vec2(uv().x.mul(streakAcross), uv().y.mul(streakAlong)),
+  )(baked.streaks).r;
+  const band = rubber();
+  const detail = asphaltDetail(true);
+  const wear = roadWear(baked.pavement);
+  material.normalNode = bumped(wear.relief);
+  pondMottles.set(material, detail.mottle);
   material.colorNode = grain
     .mul(tone)
-    .mul(baked.street ? mix(float(1), grazing(), 0.42) : colour)
     .mul(detail.tone)
     .mul(wear.tone)
     .mul(asphaltTint)
@@ -858,6 +914,52 @@ function shadeRoad(
       .mul(detail.roughness)
       .mul(wear.roughness)
       .clamp(0, 1);
+}
+
+function shadeLines(
+  material: THREE.MeshStandardNodeMaterial,
+  source: THREE.MeshStandardMaterial,
+  baked: BakedGround | null,
+): void {
+  if (!baked?.history) return;
+  material.userData["worn"] = true;
+  const { r, g, b } = source.color;
+  const print = source.map ? texture(source.map, uv()) : null;
+  if (print && (source.transparent || source.alphaTest > 0))
+    material.opacityNode = print.a.mul(source.opacity);
+  const worn = wornLine(
+    baked.history,
+    (print?.rgb ?? vec3(1)).mul(vec3(r, g, b)),
+    baked.pavement,
+  );
+  material.colorNode = worn.colour;
+  material.roughnessNode = worn.roughness;
+}
+
+function shadeSkids(
+  material: THREE.MeshStandardNodeMaterial,
+  source: THREE.MeshStandardMaterial,
+  baked: BakedGround | null,
+): void {
+  if (!baked || !source.map) return;
+  material.userData["worn"] = true;
+  const at = uv();
+  const print = texture(source.map, at);
+  const drawnPulse = at.x
+    .mul(12 * Math.PI)
+    .add(at.y.mul(3).floor())
+    .sin()
+    .mul(0.25)
+    .add(0.75);
+  const ground = positionWorld.xy;
+  const pressure = mx_noise_float(ground.mul(0.19)).mul(0.24).add(0.74);
+  const stone = texture(baked.pavement, ground.mul(0.64)).r.sub(0.5);
+  material.colorNode = print.rgb;
+  material.opacityNode = print.a
+    .div(drawnPulse)
+    .mul(pressure)
+    .mul(stone.mul(0.7).add(1))
+    .clamp(0, 1);
 }
 
 function shadePaved(
@@ -920,12 +1022,17 @@ function grassAndGravel(
   baked: BakedGround,
   field: THREE.Node<"float">,
   lateral: THREE.Node<"float">,
+  hardness: THREE.Node<"float">,
 ): Ground {
   const along = uv().y.mul(grassTile);
   const gravel = gravelBed(natural.gravel, field, lateral, along, hillGravel);
-  const lawn = turf(
-    natural.turf,
-    texture(baked.terrain, uv(2)).rgb.mul(terrainGain),
+  const lawn = usedGrass(
+    turf(natural.turf, texture(baked.terrain, uv(2)).rgb.mul(terrainGain)),
+    {
+      ...untrodden,
+      road: float(0.5).sub(hardness).mul(fieldSpan),
+    },
+    photoGrain(natural.turf, turfMean),
   );
   return {
     colour: mix(
@@ -951,23 +1058,88 @@ function paired(first: THREE.Node, second: THREE.Node) {
   return smoothstep(panelFrom, panelTo, (first as Share).min(second as Share));
 }
 
+interface Rim {
+  colour: (colour: THREE.Node<"vec3">) => THREE.Node<"vec3">;
+  roughness: (roughness: THREE.Node<"float">) => THREE.Node<"float">;
+  relief: (relief: THREE.Node<"float">) => THREE.Node<"float">;
+}
+
+const plainRim: Rim = {
+  colour: (colour) => colour,
+  roughness: (roughness) => roughness,
+  relief: (relief) => relief,
+};
+
+function wornRim(bands: EdgeBands, turfed: THREE.Node<"float">): Rim {
+  const worn = {
+    ...bands,
+    soil: bands.soil.mul(turfed),
+    seam: bands.seam.mul(turfed),
+  };
+  return {
+    colour: (colour) => dressEdge(colour, worn, hillEdge),
+    roughness: (roughness) => edgeRoughness(roughness, worn),
+    relief: (relief) => relief.add(edgeRelief(worn)),
+  };
+}
+
+interface ApronMasks {
+  hardness: THREE.Node<"float">;
+  a: THREE.Node<"vec4">;
+  b: THREE.Node<"vec4">;
+  c: THREE.Node<"vec4"> | null;
+  worn: (turfed: THREE.Node<"float">) => Rim;
+  cut: (mask: THREE.Node) => THREE.Node<"float">;
+}
+
+function apronMasks(baked: BakedGround): ApronMasks {
+  const b = texture(baked.apronB, uv(1));
+  if (!baked.natural)
+    return {
+      a: texture(baked.apronA, uv(1)),
+      b,
+      c: null,
+      hardness: float(0),
+      worn: () => plainRim,
+      cut: crisp,
+    };
+  const a = texture(baked.apronA, uv(1));
+  const c = texture(baked.natural.designs, uv(1));
+  const hardness = b.r
+    .max(b.g)
+    .max(a.r)
+    .max(a.g)
+    .max(a.b)
+    .max(a.a)
+    .max(c.r)
+    .max(c.b);
+  const { bands, cut } = fieldEdge(hardness, fieldSpan, edgeReach, crisp);
+  return {
+    a,
+    b,
+    c,
+    hardness,
+    worn: (turfed) => wornRim(bands, turfed),
+    cut,
+  };
+}
+
 function shadeApron(
   material: THREE.MeshStandardNodeMaterial,
   source: THREE.MeshStandardMaterial,
   baked: BakedGround,
 ): void {
   if (!baked.natural && !source.map) return;
-  const a = texture(baked.apronA, uv(1));
-  const b = texture(baked.apronB, uv(1));
-  const concrete = crisp(b.r);
-  const paved = crisp(b.g);
-  const teal = crisp(a.g);
-  const blue = crisp(a.b);
-  const red = crisp(a.r);
-  const white = crisp(a.a);
+  const { a, b, c, hardness, worn, cut } = apronMasks(baked);
+  const concrete = cut(b.r);
+  const paved = cut(b.g);
+  const teal = cut(a.g);
+  const blue = cut(a.b);
+  const red = cut(a.r);
+  const white = cut(a.a);
   const lateral = uv(1).x.mul(2).sub(1).mul(apronReach);
   const ground = baked.natural
-    ? grassAndGravel(baked.natural, baked, b.a, lateral)
+    ? grassAndGravel(baked.natural, baked, b.a, lateral, hardness)
     : plainGrass(source, baked, lateral);
   const hard = mix(
     float(1),
@@ -981,16 +1153,15 @@ function shadeApron(
   color = mix(color, paint.runoff.mul(hard), paved);
   color = mix(color, paint.teal.mul(hard), teal);
   color = mix(color, paint.blue.mul(hard), blue);
-  color = mix(color, paint.navy.mul(hard), crisp(a.g.min(a.b)));
+  color = mix(color, paint.navy.mul(hard), cut(a.g.min(a.b)));
   color = mix(color, paint.red.mul(hard), red);
   color = mix(color, paint.burgundy.mul(hard), paired(a.r, a.b));
   color = mix(color, paint.white.mul(hard), white);
   color = mix(color, paint.sky.mul(hard), paired(a.b, a.a));
   let designed: THREE.Node<"float"> = float(0);
-  if (baked.natural) {
-    const c = texture(baked.natural.designs, uv(1));
-    const first = crisp(c.r);
-    const second = crisp(c.b);
+  if (c) {
+    const first = cut(c.r);
+    const second = cut(c.b);
     color = mix(color, designColour(c.g).mul(hard), first);
     color = mix(color, designColour(c.a).mul(hard), second);
     designed = first.max(second);
@@ -1003,23 +1174,44 @@ function shadeApron(
     .max(red)
     .max(white)
     .max(designed);
-  material.colorNode = mix(color, finish.paint(color), sealed);
+  const surfaced = mix(color, finish.paint(color), sealed);
+  const rim = worn(ground.cover.oneMinus());
+  material.colorNode = rim.colour(surfaced);
   const loose = ground.cover.mul(sealed.oneMinus());
   sealedShare.set(material, sealed);
   gravelShare.set(material, loose);
-  material.roughnessNode = mix(
+  const roughness = mix(
     mix(float(grassRoughness), ground.roughness, loose),
     float(paintRoughness),
     sealed,
   );
+  material.roughnessNode = rim.roughness(roughness);
   if (material instanceof SkyLitMaterial)
     material.gloss = mix(float(1), float(paintGloss), sealed);
   if (ground.relief)
     material.normalNode = mix(
       screenBump(ground.relief, 1),
-      screenBump(finish.relief, 1),
+      screenBump(rim.relief(finish.relief), 1),
       sealed,
     ).normalize();
+}
+
+function usedGrass(
+  grass: Turf,
+  use: UseDistances,
+  sample?: Parameters<typeof groundGrain>[0],
+): Turf {
+  return wornLawn(grass, use, hillLawn, groundGrain(sample));
+}
+
+function openTo(bands: EdgeBands, open: THREE.Node<"float">): EdgeBands {
+  return {
+    ...bands,
+    cover: bands.cover.mul(open),
+    soil: bands.soil.mul(open),
+    grit: bands.grit.mul(open),
+    seam: bands.seam.mul(open),
+  };
 }
 
 function shadeTerrain(
@@ -1036,29 +1228,81 @@ function shadeTerrain(
     );
     return;
   }
-  const field = meadow(baked.natural.turf, photo);
   const growing = smoothstep(
     float(growingFrom),
     float(growingFull),
     photo.g.sub(photo.b).div(photo.g.max(1e-4)),
   );
-  const brightest = photo.r.max(photo.g).max(photo.b).max(1e-4);
-  const grey = smoothstep(
-    float(pavedChroma),
+  const calm = texture(baked.terrain, uv(1))
+    .bias(float(calmBias))
+    .rgb.mul(terrainGain);
+  const brightest = calm.r.max(calm.g).max(calm.b).max(1e-4);
+  const greyness = smoothstep(
     float(pavedChroma * 0.5),
-    brightest.sub(photo.r.min(photo.g).min(photo.b)).div(brightest),
-  ).mul(growing.oneMinus());
+    float(pavedChroma),
+    brightest.sub(calm.r.min(calm.g).min(calm.b)).div(brightest),
+  ).oneMinus();
+  const bare = smoothstep(
+    float(growingFrom),
+    float(growingFull),
+    calm.g.sub(calm.b).div(calm.g.max(1e-4)),
+  ).oneMinus();
+  const use = baked.use ? useDistances(baked.use) : untrodden;
+  const sheltered = smoothstep(
+    2.4,
+    0.8,
+    use.stand.add(groundNoise(positionWorld.xy.div(5.3)).r.mul(1.6)),
+  );
+  const field = usedGrass(
+    meadow(
+      baked.natural.turf,
+      mix(photo, shelteredGrass, sheltered.mul(greyness)),
+    ),
+    use,
+  );
+  const noise = edgeNoise();
+  const footprint = fwidth(positionWorld.xy).length().max(1e-4);
+  const slope = fwidth(bare).div(footprint).max(0.04);
+  const tufts = groundNoise(positionWorld.xy.div(5.3));
+  const wander = noise.patch
+    .mul(terrainWander)
+    .add(tufts.r.sub(0.5).mul(1.5))
+    .add(tufts.a.sub(0.5).mul(0.8))
+    .add(noise.wobble.mul(terrainWander * 0.3));
+  const beyond = bare.sub(0.5).div(slope).add(wander);
+  const slab = openTo(
+    metricEdge(beyond, terrainEdge, noise),
+    sheltered.oneMinus(),
+  );
+  const grey = smoothstep(0.25, 0.75, greyness.add(noise.patch.mul(0.2))).mul(
+    slab.cover,
+  );
   const grain = texture(baked.grain, positionWorld.xy.div(pavedTile))
     .rgb.dot(vec3(1 / 3))
     .div(asphaltMean);
   const level = dot(photo, vec3(0.2126, 0.7152, 0.0722))
     .div(pavedMean)
     .clamp(0.6, 1.4);
-  const paved = hillPaint.concrete
-    .mul(mix(float(1), level, pavedPhoto))
-    .mul(mix(float(1), grain, pavedGrain));
-  material.colorNode = mix(mix(photo, field.colour, growing), paved, grey);
-  material.normalNode = screenBump(field.relief.mul(growing), 1);
+  const grained = mix(float(1), grain, pavedGrain);
+  const concrete = hillPaint.concrete.mul(mix(float(1), level, pavedPhoto));
+  const lawn = growing
+    .max(smoothstep(-terrainLawn, -0.3, beyond))
+    .max(sheltered);
+  const verge = growing.mul(smoothstep(0.3, terrainLawn, beyond));
+  const paved = mix(
+    mix(photo, concrete, grey).mul(grained),
+    field.colour,
+    verge,
+  );
+  material.colorNode = dressEdge(
+    mix(mix(photo, field.colour, lawn), paved, slab.cover),
+    slab,
+    hillEdge,
+  );
+  material.normalNode = screenBump(
+    field.relief.mul(mix(lawn, verge, slab.cover)).add(edgeRelief(slab)),
+    1,
+  );
 }
 
 function shadeAsphaltSurface(
@@ -1079,6 +1323,8 @@ const shadersBySuffix: {
   ) => void;
 }[] = [
   { suffix: "asphalt", shade: shadeAsphaltSurface },
+  { suffix: "road paint", shade: shadeLines },
+  { suffix: "track marks", shade: shadeSkids },
   {
     suffix: "road kerb",
     shade: (material, source, baked) => {
@@ -1088,7 +1334,9 @@ const shadersBySuffix: {
           baked.grain,
           baked.pavement,
           (source.userData["kerb"] as KerbPaint | undefined) ??
-            (baked.natural ? hillKerb : null),
+            (baked.natural
+              ? { ...hillKerb, ...(baked.use && { use: baked.use }) }
+              : null),
         );
     },
   },
@@ -1357,39 +1605,73 @@ function splitKerbs(root: THREE.Object3D): void {
   }
 }
 
+function hillUse(scene: THREE.Object3D, frames: Frames): GroundUse {
+  const parts: FlatPart[] = [];
+  scene.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    const { attributes, index } = object.geometry as THREE.BufferGeometry;
+    const name = object.name.replaceAll("_", " ");
+    if (index && attributes["position"])
+      parts.push({
+        name,
+        position: attributes["position"].array,
+        index: index.array,
+      });
+  });
+  const { list, length } = frames;
+  return groundUse(
+    trafficOf(parts, list, [], {
+      length,
+      x: list.map(({ x, lx, line }) => x + lx * line),
+      z: list.map(({ z, lz, line }) => z + lz * line),
+    }),
+  );
+}
+
 export async function loadRoad(
   url: string,
   anisotropy: number,
   textureLimit: number,
   skyLoad: Promise<SkyRadiance | null> | SkyRadiance | null = null,
   frames: Promise<Frames> | null = null,
+  worn: Promise<RoadHistory | null> | null = null,
 ): Promise<THREE.Object3D> {
   const landmarks = loadLandmarks();
-  const [gltf, baked, sky, line] = await Promise.all([
+  const [gltf, maps, sky, line, history] = await Promise.all([
     primed(roadKey(url), () => gltfLoader().loadAsync(url)),
     primed(groundKey, () => loadBaked(anisotropy, textureLimit)),
     skyLoad,
     frames,
+    worn,
   ]);
+  const baked = { ...maps, history };
   const surfaces = new Map<THREE.Material, THREE.Material>();
   splitKerbs(gltf.scene);
-  gltf.scene.traverse((object) => {
-    if (!(object instanceof THREE.Mesh)) return;
+  const later: THREE.Mesh[] = [];
+  const paint = (object: THREE.Mesh, ground: BakedGround) => {
     const source = object.material as THREE.MeshStandardMaterial;
-    hillMaps(source, baked);
+    hillMaps(source, ground);
     const made =
-      surfaces.get(source) ?? surface(source, anisotropy, baked, sky);
+      surfaces.get(source) ?? surface(source, anisotropy, ground, sky);
     surfaces.set(source, made);
     object.material = made;
     object.receiveShadow = true;
     object.castShadow = shadowCasters.test(object.name);
-    if ((object.material as THREE.Material).alphaTest > 0)
-      object.renderOrder = alphaTestedOrder;
+    if (made.alphaTest > 0) object.renderOrder = alphaTestedOrder;
+  };
+  gltf.scene.traverse((object) => {
+    if (!(object instanceof THREE.Mesh)) return;
+    const mesh = object as THREE.Mesh<THREE.BufferGeometry, THREE.Material>;
+    if (groundAfterStands.test(mesh.material.name)) later.push(mesh);
+    else paint(mesh, baked);
   });
   const dress = (source: THREE.MeshStandardMaterial) =>
     surface(source, anisotropy, baked, sky);
   if (line) dressVenue(gltf.scene, line, { dress, anisotropy });
   placeLandmarks(gltf.scene, await landmarks, dress, line);
+  wearBuildings(gltf.scene);
+  const used = line ? { ...baked, use: hillUse(gltf.scene, line) } : baked;
+  for (const mesh of later) paint(mesh, used);
   finishCircuit(gltf.scene, baked.pavement);
   return gltf.scene;
 }

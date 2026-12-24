@@ -23,6 +23,7 @@ test("the leaderboard ranks every driver at each circuit and marks your own lap"
   await bestLap(context.request, headers, "hill-country", "corvus", 61_222);
   await bestLap(context.request, headers, "neon-boulevard", "corvus", 71_333);
   await bestLap(context.request, headers, "pearl-oasis", "corvus", 93_444);
+  await bestLap(context.request, headers, "monza", "corvus", 82_555);
 
   await page.goto("/?intro=off");
   await page.mouse.move(1, 1);
@@ -52,6 +53,11 @@ test("the leaderboard ranks every driver at each circuit and marks your own lap"
   await page.keyboard.press("e");
   await expect(title).toHaveText("Bahrain Circuit");
   await expect(mine).toContainText("1:33.444");
+  await expect(page.locator(".board-table")).not.toContainText("Quillon");
+
+  await page.keyboard.press("e");
+  await expect(title).toHaveText("Monza Circuit");
+  await expect(mine).toContainText("1:22.555");
   await expect(page.locator(".board-table")).not.toContainText("Quillon");
 
   await page.keyboard.press("Escape");

@@ -2,6 +2,34 @@ import * as THREE from "three/webgpu";
 import { texture, uv } from "three/tsl";
 import { hash } from "./street-shell.ts";
 
+type Block = [number, number, number, number];
+
+function windows(
+  ctx: CanvasRenderingContext2D,
+  [left, top, width, foot]: Block,
+  seed: number,
+  tones: string[],
+): void {
+  const across = 1.6 + hash(seed + 2.1) * 1.9;
+  const rise = 1.5 + hash(seed + 3.7) * 1.3;
+  const lit = 0.1 + hash(seed + 4.9) ** 2 * 0.42;
+  const house = Math.floor(hash(seed + 1.3) * tones.length);
+  for (let v = top + 1; v < foot; v += rise) {
+    const dark = hash(v * 17.3 + seed) < 0.2;
+    if (dark) continue;
+    for (let u = left + 1; u < left + width - 1; u += across) {
+      const roll = hash(u * 243 + v * 7.1);
+      if (roll > lit) continue;
+      const own = hash(roll * 911 + u);
+      const tone = own < 0.72 ? house : Math.floor(own * 3.5 * tones.length);
+      ctx.globalAlpha = 0.25 + (roll / lit) ** 2 * 0.75;
+      ctx.fillStyle = tones[tone % tones.length] ?? "#ffc175";
+      ctx.fillRect(u, v, Math.min(1.3, across * 0.7), 1);
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
 export function cityLights(glow: THREE.Node<"float">) {
   const canvas = document.createElement("canvas");
   canvas.width = 4096;
@@ -28,11 +56,7 @@ export function cityLights(glow: THREE.Node<"float">) {
         );
       ctx.fillStyle = row % 2 === 1 ? "#1c1824" : "#2a1d26";
       ctx.fillRect(x, y, width, 128 - y);
-      const tint = tones[Math.floor(hash(n + 1.3) * 5)] ?? "#ffc175";
-      ctx.fillStyle = tint;
-      for (let u = x + 1; u < x + width - 1; u += 2)
-        for (let v = y + 1; v < horizon; v += 2)
-          if (hash(u * 243 + v) < 0.39) ctx.fillRect(u, v, 1.28, 1.1);
+      windows(ctx, [x, y, width, horizon], n, tones);
       if (y < horizon - 14) {
         ctx.fillStyle = "#ff4419";
         ctx.fillRect(x + 1, y - 1, 1.4, 1.4);

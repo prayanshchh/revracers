@@ -1,7 +1,9 @@
+import { girder } from "./stand-structure.ts";
 import {
   hash,
   type Kit,
   local,
+  pier,
   type Site2,
   type Vec,
 } from "./oasis-stands-kit.ts";
@@ -25,6 +27,7 @@ export interface LightSpec {
   back: [number, number];
   style: "aframe" | "portal";
   full: number;
+  base?: number;
 }
 
 export interface LightShape {
@@ -52,6 +55,7 @@ export function lightShape(
   ground: (x: number, z: number) => number,
 ): LightShape {
   const { frame, length, depth } = frameOf(spec.front, spec.back, ground);
+  if (spec.base !== undefined) frame.origin[1] = spec.base;
   const count = Math.max(2, Math.round(length / 6.2));
   const frames = Array.from(
     { length: count + 1 },
@@ -105,7 +109,7 @@ function axes(frame: Site2): Vec[] {
   return [
     [frame.along[0], 0, frame.along[1]],
     [0, 1, 0],
-    [frame.back[0], 0, frame.back[1]],
+    [-frame.along[1], 0, frame.along[0]],
   ];
 }
 
@@ -127,7 +131,7 @@ function deck(kit: Kit, shape: LightShape) {
       );
     });
   };
-  run(0, firstRow, shape.lift - 0.62, shape.lift - 0.5);
+  walkway(kit, shape);
   for (const row of rows) {
     run(row.d, row.d + rowDepth, row.h - 0.1, row.h);
     for (const [start, end] of row.gaps)
@@ -137,8 +141,17 @@ function deck(kit: Kit, shape: LightShape) {
         0.046,
         lamp,
       );
-    run(row.d - 0.02, row.d + 0.03, row.h - shape.rise, row.h, dark);
+    run(
+      row.d - 0.02,
+      row.d + 0.03,
+      row.h - (row === rows[0] ? 0.5 : shape.rise),
+      row.h,
+      dark,
+    );
   }
+  const back = firstRow + rowDepth * rows.length;
+  run(back, shape.roofBack, shape.top - 0.22, shape.top);
+  run(back - 0.03, back + 0.03, shape.top, shape.top + 0.45, dark);
   run(-0.03, 0.05, shape.lift - 0.5, shape.lift + 0.6, white);
   const top: Vec[] = [];
   const mid: Vec[] = [];
@@ -168,55 +181,98 @@ function deck(kit: Kit, shape: LightShape) {
   kit.path(backRail, 0.05, galvanised);
 }
 
-function scaffold(kit: Kit, shape: LightShape) {
-  const { frame, frames, depth } = shape;
-  const raker = (d: number) =>
-    shape.lift - 0.6 + ((d - firstRow) / rowDepth) * shape.rise;
-  const lines = [0.3, depth * 0.34, depth * 0.67, depth - 0.4];
-  frames.forEach((a, i) => {
+function walkwayLevel(shape: LightShape, a0: number, a1: number) {
+  const { frame, lift } = shape;
+  const rest = lift - 0.5;
+  const grade = [0, firstRow / 2, firstRow].map((d) => {
+    let high = -Infinity;
+    for (let k = 0; k <= 4; k++) {
+      const [x, y, z] = local(frame, a0 + ((a1 - a0) * k) / 4, d, 0);
+      high = Math.max(high, (frame.ground?.(x, z) ?? y) - y);
+    }
+    return high;
+  });
+  const [g0 = 0, g1 = 0, g2 = 0] = grade;
+  if (g2 > lift - 0.1) return null;
+  const back = Math.min(lift - 0.04, Math.max(rest, g2 + 0.06));
+  let front = Math.max(rest, g0 + 0.06);
+  front += Math.max(0, 2 * (g1 + 0.06) - front - back);
+  return {
+    front,
+    back,
+    low: Math.min(...grade),
+    raised: front > rest || back > rest,
+  };
+}
+
+function walkway(kit: Kit, shape: LightShape) {
+  const { frame, frames } = shape;
+  frames.forEach((a0, i) => {
+    const a1 = frames[i + 1];
+    const level = a1 === undefined ? null : walkwayLevel(shape, a0, a1);
+    if (a1 === undefined || !level) return;
+    const { front, back, low, raised } = level;
+    const thick = raised
+      ? Math.max(0.12, Math.max(front, back) - low + 0.3)
+      : 0.12;
+    const mid = (a0 + a1) / 2;
     kit.beam(
-      local(frame, a, 0.3, shape.lift - 0.62),
-      local(frame, a, depth - 0.4, raker(depth - 0.4)),
-      0.22,
+      local(frame, mid, 0, front - thick / 2),
+      local(frame, mid, firstRow, back - thick / 2),
+      a1 - a0,
       galvanised,
-      0.42,
+      thick,
     );
-    for (const d of lines) {
-      const h = Math.max(shape.lift - 0.62, raker(d));
-      kit.beam(
-        local(frame, a, d, -0.3),
-        local(frame, a, d, h),
-        0.2,
-        galvanised,
-      );
-    }
-    for (let k = 1; k < lines.length; k++) {
-      const d0 = lines[k - 1] ?? 0;
-      const d1 = lines[k] ?? 0;
-      kit.beam(
-        local(frame, a, d0, 0.25),
-        local(frame, a, d1, Math.max(shape.lift - 0.62, raker(d1)) - 0.2),
-        0.08,
-        galvanised,
-      );
-    }
+  });
+}
+
+function scaffold(kit: Kit, shape: LightShape) {
+  const { frame, frames, roofBack, rows, top, lift, rise } = shape;
+  const last = firstRow + rows.length * rowDepth;
+  const toe = lift - rise - 0.23;
+  const lines = [
+    0.3,
+    firstRow + 0.35 * (last - firstRow),
+    firstRow + 0.7 * (last - firstRow),
+    roofBack,
+  ];
+  const level = (d: number) =>
+    toe + (Math.max(0, Math.min(last, d) - firstRow) * rise) / rowDepth;
+  const portal = shape.spec.style === "portal";
+  frames.forEach((a, i) => {
+    const at = (d: number, h: number) => local(frame, a, d, h);
     const next = frames[i + 1];
-    if (next === undefined || i % 2 === 1) return;
-    for (const d of [lines[0] ?? 0, lines[3] ?? 0]) {
-      const h = Math.max(shape.lift - 0.62, raker(d)) - 0.1;
-      kit.beam(
-        local(frame, a, d, 0.2),
-        local(frame, next, d, h),
-        0.07,
-        galvanised,
-      );
-      kit.beam(
-        local(frame, next, d, 0.2),
-        local(frame, a, d, h),
-        0.07,
-        galvanised,
-      );
+    for (const [from, to] of [
+      [0.06, firstRow],
+      [firstRow, last],
+      [last, roofBack],
+    ] as const)
+      girder(kit.structure, at(from, level(from)), at(to, level(to)), 0.36);
+    for (const d of lines) {
+      const h = level(d) - 0.26;
+      const front = portal && d === 0.3;
+      const mast = d === roofBack || front;
+      if (mast)
+        pier(
+          kit,
+          frame,
+          a,
+          d,
+          (front ? shape.roofHigh : shape.roofLow) - 0.05,
+          0.36,
+          "painted",
+        );
+      else pier(kit, frame, a, d, h + 0.12, 0.24, "zinc");
+      if (next !== undefined)
+        girder(kit.structure, at(d, h), local(frame, next, d, h), 0.32);
     }
+    if (next !== undefined && i % 4 === 0)
+      kit.beam(
+        at(roofBack, 0.3),
+        local(frame, next, roofBack, top - 0.5),
+        0.13,
+        galvanised,
+      );
   });
 }
 
@@ -246,33 +302,27 @@ function roof(kit: Kit, shape: LightShape) {
       );
     }
     kit.truss(top, bottom, 0.14, 0.06, white);
-    const backTop = roofAt(shape, 0, 1) - 0.08;
-    kit.beam(
-      local(frame, a, roofBack, -0.3),
-      local(frame, a, roofBack, backTop),
-      0.28,
-      white,
-    );
-    const frontCol = dOf(0.06);
-    const tread =
-      shape.lift +
-      Math.max(0, Math.floor((frontCol - firstRow) / rowDepth)) * shape.rise;
-    if (shape.spec.style === "aframe")
+    const haunch = bottom[6];
+    if (haunch)
       kit.beam(
-        local(frame, a, frontCol, tread),
-        local(frame, a, frontCol, roofAt(shape, 0, 0.06) - 0.5),
-        0.18,
-        white,
-      );
-    else
-      kit.beam(
-        local(frame, a, roofFront + 0.1, -0.3),
-        local(frame, a, roofFront + 0.1, roofAt(shape, 0, 0) - 0.1),
-        0.22,
+        local(frame, a, roofBack, shape.roofLow - 2.2),
+        haunch,
+        0.23,
         white,
       );
     if (shape.spec.style === "aframe") aFrame(kit, shape, a);
-    else gable(kit, shape, a);
+    else {
+      gable(kit, shape, a);
+      kit.beam(
+        local(frame, a, 0.3, shape.roofHigh - 0.16),
+        local(frame, a, roofFront, shape.roofHigh - 0.16),
+        0.3,
+        white,
+      );
+      const joint = bottom[1];
+      if (joint)
+        kit.beam(local(frame, a, 0.3, shape.roofHigh - 1.6), joint, 0.2, white);
+    }
     const lampH = roofAt(shape, 0, 0.1) - 0.7;
     kit.glow(local(frame, a, dOf(0.1), lampH - 0.12), 3.6, 0.91, 0.67);
     kit.face(
@@ -285,16 +335,20 @@ function roof(kit: Kit, shape: LightShape) {
       lamp,
     );
   });
-  const front: Vec[] = [];
-  const low: Vec[] = [];
-  const steps = frames.length * 4;
-  for (let k = 0; k <= steps; k++) {
-    const a = (k / steps) * shape.length;
-    const u = (k % 4) / 4;
-    front.push(local(frame, a, roofFront, roofAt(shape, u, 0)));
-    low.push(local(frame, a, roofFront + 0.6, roofAt(shape, 0, 0) - 1.1));
-  }
-  kit.truss(front, low, 0.16, 0.06, white);
+  const edge = roofAt(shape, 0, 0) - 0.53;
+  for (const [d, h] of [
+    [roofFront, edge],
+    [roofBack, shape.roofLow - 0.12],
+  ] as const)
+    spans(shape.length, (a0, a1) => {
+      kit.beam(
+        local(frame, a0, d, h),
+        local(frame, a1, d, h),
+        0.18,
+        white,
+        0.24,
+      );
+    });
 }
 
 function bay(kit: Kit, shape: LightShape, a: number, next: number) {
@@ -310,7 +364,30 @@ function bay(kit: Kit, shape: LightShape, a: number, next: number) {
       roofAt(shape, u, (d - roofFront) / span) + lift,
     );
   };
-  kit.surface((u, v) => point(1 - u, v), 10, 10, membrane, underside);
+  const forward =
+    frame.along[0] * frame.back[1] > frame.along[1] * frame.back[0];
+  kit.surface(
+    (u, v) => point(forward ? u : 1 - u, v),
+    10,
+    10,
+    membrane,
+    underside,
+  );
+  for (const v of [0.25, 0.5, 0.75]) {
+    const purlin: Vec[] = [];
+    for (let k = 0; k <= 4; k++) {
+      const u = k / 4;
+      purlin.push(
+        local(
+          frame,
+          a + (next - a) * u,
+          roofFront + span * v,
+          roofAt(shape, u, v) - 0.055,
+        ),
+      );
+    }
+    kit.path(purlin, 0.12, white);
+  }
   for (const v of [0, 1]) {
     const edge: Vec[] = [];
     for (let k = 0; k <= 10; k++) edge.push(point(k / 10, v, 0.02));
@@ -422,14 +499,13 @@ function aFrame(kit: Kit, shape: LightShape, a: number) {
   const { frame, roofBack } = shape;
   const base = roofAt(shape, 0, 1);
   const apex = local(frame, a, roofBack - 1.8, base + 4.6);
-  kit.beam(local(frame, a - 1.4, roofBack, base), apex, 0.2, white);
-  kit.beam(local(frame, a + 1.4, roofBack, base), apex, 0.2, white);
-  kit.beam(
-    local(frame, a - 0.9, roofBack - 0.6, base + 1.6),
-    local(frame, a + 0.9, roofBack - 0.6, base + 1.6),
-    0.12,
-    white,
-  );
+  const left = Math.max(0, a - 1.4),
+    right = Math.min(shape.length, a + 1.4);
+  for (const x of [left, right])
+    kit.beam(local(frame, x, roofBack, base - 0.12), apex, 0.2, white);
+  const tie = (x: number) =>
+    local(frame, (2 * x + a) / 3, roofBack - 0.6, base + 1.45);
+  kit.beam(tie(left), tie(right), 0.12, white);
   kit.beam(
     apex,
     local(
@@ -441,7 +517,7 @@ function aFrame(kit: Kit, shape: LightShape, a: number) {
     0.05,
     galvanised,
   );
-  kit.beam(apex, local(frame, a, roofBack + 3.2, -0.2), 0.05, galvanised);
+  kit.beam(apex, local(frame, a, roofBack, base - 2.5), 0.12, white);
 }
 
 function gable(kit: Kit, shape: LightShape, a: number) {
@@ -472,31 +548,14 @@ function stairs(kit: Kit, shape: LightShape) {
     [-6.5, -0.1],
     [length + 6.5, length + 0.1],
   ] as const) {
-    kit.beam(
+    flight(
+      kit,
       local(frame, a0, 0.9, 0),
       local(frame, a1, 0.9, h),
-      1.3,
-      galvanised,
-      0.2,
-    );
-    kit.beam(
-      local(frame, a0, 0.2, 1),
-      local(frame, a1, 0.2, h + 1),
-      0.072,
-      lamp,
-    );
-    kit.beam(
-      local(frame, a0, 1.6, 1),
-      local(frame, a1, 1.6, h + 1),
-      0.05,
+      1.36,
       galvanised,
     );
-    kit.beam(
-      local(frame, a1, 0.9, -0.3),
-      local(frame, a1, 0.9, h),
-      0.15,
-      galvanised,
-    );
+    pier(kit, frame, a1, 0.9, h - 0.14, 0.18, "zinc");
   }
 }
 

@@ -39,35 +39,38 @@ function grid(id: string) {
 }
 
 describe("circuit dressing", () => {
-  test.each(["neon-boulevard", "hill-country", "dune-bay", "pearl-oasis"])(
-    "%s keeps the ten lower signals in five ordered pairs",
-    (id) => {
-      const mesh = grid(id);
-      const p = mesh.geometry.getAttribute("position");
-      const codes = mesh.geometry.getAttribute("uv");
-      if (id === "hill-country") {
-        for (let i = 0; i < p.count; i++) codes.setY(i, 1 - codes.getY(i));
-      }
-      fitStartGrid(mesh);
-      fitStartGrid(mesh);
-      expect(mesh.children.map((m) => m.name)).toEqual(["signal_housings"]);
-      const lens = mesh.geometry.getAttribute("uv1");
-      const lit: number[] = [];
-      for (let i = 0; i < 80; i += 4) {
-        const centre = (p.getY(i) + p.getY(i + 2)) / 2;
-        const on = 1 - codes.getY(i) >= 2;
-        expect(on).toBe(centre < (mesh.geometry.boundingSphere?.center.y ?? 0));
-        if (on) lit.push(codes.getX(i));
-        const corners = new Set(
-          Array.from({ length: 4 }, (_, k) =>
-            [lens.getX(i + k), lens.getY(i + k)].join(","),
-          ),
-        );
-        expect(corners.size).toBe(4);
-      }
-      expect(lit).toEqual([0.5, 0.5, 1.5, 1.5, 2.5, 2.5, 3.5, 3.5, 4.5, 4.5]);
-    },
-  );
+  test.each([
+    "neon-boulevard",
+    "hill-country",
+    "dune-bay",
+    "pearl-oasis",
+    "monza",
+  ])("%s keeps the ten lower signals in five ordered pairs", (id) => {
+    const mesh = grid(id);
+    const p = mesh.geometry.getAttribute("position");
+    const codes = mesh.geometry.getAttribute("uv");
+    if (id === "hill-country") {
+      for (let i = 0; i < p.count; i++) codes.setY(i, 1 - codes.getY(i));
+    }
+    fitStartGrid(mesh);
+    fitStartGrid(mesh);
+    expect(mesh.children.map((m) => m.name)).toEqual(["signal_housings"]);
+    const lens = mesh.geometry.getAttribute("uv1");
+    const lit: number[] = [];
+    for (let i = 0; i < 80; i += 4) {
+      const centre = (p.getY(i) + p.getY(i + 2)) / 2;
+      const on = 1 - codes.getY(i) >= 2;
+      expect(on).toBe(centre < (mesh.geometry.boundingSphere?.center.y ?? 0));
+      if (on) lit.push(codes.getX(i));
+      const corners = new Set(
+        Array.from({ length: 4 }, (_, k) =>
+          [lens.getX(i + k), lens.getY(i + k)].join(","),
+        ),
+      );
+      expect(corners.size).toBe(4);
+    }
+    expect(lit).toEqual([0.5, 0.5, 1.5, 1.5, 2.5, 2.5, 3.5, 3.5, 4.5, 4.5]);
+  });
   test("standing spectators follow both triangles of the street surface", () => {
     const ground: Ground = {
       x: 5,

@@ -41,6 +41,7 @@ export const circuits = [
   "neon-boulevard",
   "dune-bay",
   "pearl-oasis",
+  "monza",
 ];
 
 export function raceSettings(track: string): RaceSettings {

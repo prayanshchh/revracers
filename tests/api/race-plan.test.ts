@@ -22,6 +22,7 @@ describe("multiplayer race plan", () => {
       "neon-boulevard": "dawn",
       "dune-bay": "afternoon",
       "pearl-oasis": "afternoon",
+      monza: "afternoon",
     });
   });
 });

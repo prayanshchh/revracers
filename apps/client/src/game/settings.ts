@@ -43,6 +43,15 @@ export const tracks = [
     hour: 20,
     difficulty: "Medium",
   },
+  {
+    id: "monza",
+    label: "Monza Circuit",
+    detail: "Italy · 5.79 km",
+    category: "circuit",
+    length: 5793,
+    hour: 15,
+    difficulty: "Medium",
+  },
 ] as const;
 
 export const tutorialTrack = {

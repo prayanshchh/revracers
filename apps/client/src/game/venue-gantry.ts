@@ -1,3 +1,4 @@
+import { castPier } from "./cast-pier.ts";
 import {
   box,
   Builder,
@@ -341,17 +342,19 @@ function pier(
   floor: number,
   top: number,
 ): void {
-  for (const along of [-1, 1])
-    box(
-      parts.concrete,
-      frame.at(
-        lateral,
-        (floor - sink + top) / 2,
-        (along * (deckWidth - pierSize)) / 2,
-      ),
-      [pierSize / 2, (top - floor + sink) / 2, pierSize / 2],
-      frame.axes,
-    );
+  const [across = [], , along = []] = frame.axes;
+  for (const end of [-1, 1])
+    for (const { corners, normal } of castPier({
+      foot: frame.at(lateral, floor - sink, (end * (deckWidth - pierSize)) / 2),
+      axes: [across, along],
+      half: [pierSize / 2, pierSize / 2],
+      tall: top - floor + sink,
+      head: { half: [pierSize * 0.85, pierSize / 2], deep: 0.22, slope: 0.4 },
+    })) {
+      const first = parts.concrete.count;
+      for (const p of corners) parts.concrete.vertex(p, normal, [[0, 0]]);
+      parts.concrete.quad(first, first + 1, first + 2, first + 3);
+    }
 }
 
 function stairTower(

@@ -64,6 +64,7 @@ const margin = 22;
 const halo = 9;
 const shine = 4.4;
 const standby = 0.12;
+const standoff = 0.5;
 
 function atlas(): THREE.CanvasTexture {
   const rows = Math.ceil(letterings.length / columns);
@@ -114,9 +115,9 @@ export function marqueeMesh(
     const dz = -Math.sin(sign.facing);
     const half = sign.width / 2;
     const corner = (a: number, b: number) => [
-      sign.x + dz * a * half,
+      sign.x + dx * standoff + dz * a * half,
       sign.y + (b * sign.height) / 2,
-      sign.z - dx * a * half,
+      sign.z + dz * standoff - dx * a * half,
     ];
     const left = (index % columns) / columns;
     const top = 1 - Math.floor(index / columns) / rows;

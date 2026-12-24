@@ -41,9 +41,13 @@ const dropTaps = 8;
 const dropFloor = 0.009;
 const hazeMax = 0.92;
 const skyGraze = 0.012;
+const contactFrom = 0.6;
+const contactFull = 1.2;
 const mistFrom = 2;
 const mistTo = 40;
-const mirrorFloor = 0.004;
+const mirrorFloor = 0.0004;
+const mirrorFull = 0.004;
+const mirrorTraced = 0.005;
 const mirrorStart = 0.6;
 const mirrorSteps = 12;
 const mirrorGrowth = 1.6;
@@ -151,6 +155,7 @@ export class Atmosphere {
   private readonly sharpen = uniform(0);
   private readonly shock = uniform(0);
   private readonly texel = uniform(new THREE.Vector2());
+  private readonly depthGrid = uniform(new THREE.Vector2());
   private readonly reflections = uniform(0);
   private readonly glowMirror = uniform(0);
   private readonly sheen = uniform(0);
@@ -185,9 +190,16 @@ export class Atmosphere {
     this.scenePass = scenePass;
     const resolved = scenePass.getTextureNode("output");
     const depthTexture = scenePass.getTextureNode("depth");
-    const depth = depthTexture.r;
     const inverse = uniform(camera.projectionMatrixInverse);
-    const view = getViewPosition(uv(), depth, inverse);
+    const onGrid = (at: THREE.Node<"vec2">) =>
+      select(
+        this.depthGrid.x.greaterThan(0),
+        at.mul(this.depthGrid).floor().add(0.5).div(this.depthGrid),
+        at,
+      );
+    const here = onGrid(uv());
+    const depth = depthTexture.sample(here).r;
+    const view = getViewPosition(here, depth, inverse);
     const facing = dFdy(view).cross(dFdx(view));
     const normal = facing.div(facing.length().max(1e-9)).toVar();
     const contact = Fn(() => {
@@ -198,7 +210,7 @@ export class Atmosphere {
         .mul(float(110).div(range.max(1)).clamp(1.3, 10))
         .toVar();
       const sample = (x: number, y: number) => {
-        const at = uv().add(spacing.mul(vec2(x, y)));
+        const at = onGrid(uv().add(spacing.mul(vec2(x, y))));
         const delta = getViewPosition(at, depthTexture.sample(at).r, inverse)
           .sub(point)
           .toVar();
@@ -206,7 +218,7 @@ export class Atmosphere {
         const above = delta.dot(normal).div(radius).sub(0.075).max(0);
         return above.mul(smoothstep(1.35, 0.04, radius));
       };
-      If(range.lessThan(115), () => {
+      If(range.lessThan(115).and(range.greaterThan(contactFrom)), () => {
         for (const [x, y] of [
           [0.4, 0],
           [0, 0.4],
@@ -219,16 +231,25 @@ export class Atmosphere {
         .mul(0.245)
         .min(0.49)
         .mul(smoothstep(115, 74, range))
+        .mul(smoothstep(contactFrom, contactFull, range))
         .oneMinus();
     })();
     const toSun = max(dot(normalize(view), this.sunView), 0);
-    const ground = step(1e-7, depth);
-    const mist = smoothstep(mistFrom, mistTo, view.length()).mul(this.mist);
+    const beside = (rows: number) =>
+      depthTexture.sample(uv().add(vec2(0, this.texel.y.mul(rows)))).r;
+    const hazeDepth = select(
+      depth.lessThan(1e-7),
+      max(beside(1), beside(-1)),
+      depth,
+    );
+    const hazeView = getViewPosition(uv(), hazeDepth, inverse);
+    const ground = step(1e-7, hazeDepth);
+    const mist = smoothstep(mistFrom, mistTo, hazeView.length()).mul(this.mist);
     const world = uniform(camera.matrixWorld);
     const depthOf = (height: THREE.Node<"float">) =>
       height.sub(this.layerBase).div(this.layerHeight).max(0);
     const eye = depthOf(world.mul(vec4(0, 0, 0, 1)).z);
-    const seen = depthOf(world.mul(vec4(view, 1)).z);
+    const seen = depthOf(world.mul(vec4(hazeView, 1)).z);
     const gap = seen.sub(eye);
     const thin = select(
       gap.abs().lessThan(1e-3),
@@ -251,7 +272,7 @@ export class Atmosphere {
     const haze = float(1)
       .sub(
         exp(
-          view
+          hazeView
             .length()
             .mul(density)
             .mul(scattering)
@@ -309,13 +330,20 @@ export class Atmosphere {
         );
         If(share.greaterThan(mirrorFloor), () => {
           const point = world.mul(vec4(view, 1)).xyz.toVar();
+          const mirrored = share
+            .sub(mirrorFull)
+            .div(mirrorTraced - mirrorFull)
+            .clamp(0, 1)
+            .toVar();
           const water = waterSurface(
             point,
-            view.length(),
+            select(mirrored.greaterThan(0), view.length(), float(mirrorReach)),
             this.rainTime,
             this.rainfall,
           );
-          const ripple = viewMatrix.mul(vec4(water.slope, 0, 0)).xyz;
+          const ripple = viewMatrix.mul(
+            vec4(water.slope.mul(mirrored), 0, 0),
+          ).xyz;
           const grade = normal.dot(this.upView);
           const trust = smoothstep(0.92, 0.98, grade.abs()).mul(
             smoothstep(55, 14, view.length()),
@@ -325,15 +353,19 @@ export class Atmosphere {
             .reflect(surfaceUp.add(ripple).normalize())
             .toVar();
           const cover = share.mul(3.3).min(1).toVar();
+          const onset = share.div(mirrorFull).min(1).sqrt().toVar();
           const strength = share
             .mul(0.76)
             .add(share.sqrt().mul(0.245))
-            .min(0.59);
+            .min(0.59)
+            .mul(onset);
           const lift = this.hazeColor.rgb.max(vec3(0.38, 0.41, 0.45));
           colour.addAssign(
             lift
               .mul(water.glint)
+              .mul(mirrored)
               .mul(cover.sqrt())
+              .mul(onset)
               .mul(float(0.49).sub(this.airflow.mul(0.32))),
           );
           const clipView = projection.mul(vec4(view, 1)).toVar();
@@ -349,26 +381,30 @@ export class Atmosphere {
           const far = float(mirrorStart).toVar();
           const behind = (t: THREE.Node<"float">) =>
             sceneDepthAt(screenAt(t)).sub(depthAt(t));
-          Loop(mirrorSteps, () => {
-            const at = screenAt(far).toVar();
-            const depth = depthAt(far);
-            const outside = at.x
-              .lessThan(0)
-              .or(at.x.greaterThan(1))
-              .or(at.y.lessThan(0))
-              .or(at.y.greaterThan(1))
-              .or(depth.greaterThan(-0.05));
-            If(outside, () => {
-              Break();
+          If(mirrored.greaterThan(0), () => {
+            Loop(mirrorSteps, () => {
+              const at = screenAt(far).toVar();
+              const depth = depthAt(far);
+              const outside = at.x
+                .lessThan(0)
+                .or(at.x.greaterThan(1))
+                .or(at.y.lessThan(0))
+                .or(at.y.greaterThan(1))
+                .or(depth.greaterThan(-0.05));
+              If(outside, () => {
+                Break();
+              });
+              const gap = sceneDepthAt(at).sub(depth);
+              const thickness = far
+                .mul(mirrorThickness)
+                .add(mirrorThicknessMin);
+              If(gap.greaterThan(0).and(gap.lessThan(thickness)), () => {
+                hit.assign(1);
+                Break();
+              });
+              near.assign(far);
+              far.assign(far.mul(mirrorGrowth));
             });
-            const gap = sceneDepthAt(at).sub(depth);
-            const thickness = far.mul(mirrorThickness).add(mirrorThicknessMin);
-            If(gap.greaterThan(0).and(gap.lessThan(thickness)), () => {
-              hit.assign(1);
-              Break();
-            });
-            near.assign(far);
-            far.assign(far.mul(mirrorGrowth));
           });
           If(hit.greaterThan(0), () => {
             Loop(mirrorRefine, () => {
@@ -404,7 +440,11 @@ export class Atmosphere {
               mix(
                 colour,
                 seen,
-                strength.mul(edge).mul(fade).mul(this.reflections),
+                strength
+                  .mul(edge)
+                  .mul(fade)
+                  .mul(mirrored)
+                  .mul(this.reflections),
               ),
             );
           });
@@ -426,19 +466,22 @@ export class Atmosphere {
             const edge = smoothstep(0, mirrorEdge, border.x).mul(
               smoothstep(0, mirrorEdge, border.y),
             );
-            const seen = glowTaps
-              .map(
-                (k) => glowTexture.sample(at.add(vec2(0, glowStreak * k))).rgb,
-              )
-              .reduce((a, b) => a.add(b))
-              .div(glowTaps.length);
-            colour.addAssign(
-              seen
-                .mul(share)
-                .mul(edge)
-                .mul(this.glowMirror)
-                .mul(this.reflections),
-            );
+            If(edge.greaterThan(0), () => {
+              const seen = glowTaps
+                .map(
+                  (k) =>
+                    glowTexture.sample(at.add(vec2(0, glowStreak * k))).rgb,
+                )
+                .reduce((a, b) => a.add(b))
+                .div(glowTaps.length);
+              colour.addAssign(
+                seen
+                  .mul(share)
+                  .mul(edge)
+                  .mul(this.glowMirror)
+                  .mul(this.reflections),
+              );
+            });
           });
         });
       });
@@ -637,8 +680,9 @@ export class Atmosphere {
     this.shock.value = state.shock;
     this.aspect.value = this.camera.aspect;
     const size = this.renderer.getDrawingBufferSize(this.texel.value);
-    const pixels = Math.max(1, size.x * size.y);
-    size.set(1 / Math.max(1, size.x), 1 / Math.max(1, size.y));
+    const [across, down] = [Math.max(1, size.x), Math.max(1, size.y)];
+    const pixels = across * down;
+    size.set(1 / across, 1 / down);
     if (state.detail !== this.detail) {
       this.detail = state.detail;
       const fit = Math.sqrt(detailPixels / pixels);
@@ -649,6 +693,9 @@ export class Atmosphere {
       );
       this.sharpen.value = state.detail ? detailSharpen : 0;
     }
+    const scale = this.scenePass.getResolutionScale();
+    if (scale === 1) this.depthGrid.value.set(0, 0);
+    else this.depthGrid.value.set(across * scale, down * scale).floor();
   }
 
   render(): void {

@@ -12,7 +12,9 @@ import {
   vec3,
   float,
   smoothstep,
+  vec2,
 } from "three/tsl";
+import { calmed, weatherAt } from "./facade-life.ts";
 import { geometryOf } from "./street-shell.ts";
 
 export type Tint = [number, number, number];
@@ -124,17 +126,29 @@ export class Ornaments {
     colour: Tint,
     pulse?: number,
   ) {
-    let a = at(0);
+    const points = Array.from({ length: steps + 1 }, (_, j) => at(j / steps));
+    const heading = (j: number) => {
+      const a = points[j];
+      const b = points[j + 1];
+      return a && b ? b.clone().sub(a).normalize() : null;
+    };
+    const overlap = (j: number, dir: THREE.Vector3) =>
+      Math.min(
+        width / 2,
+        (width / 2) * Math.tan((heading(j)?.angleTo(dir) ?? 0) / 2),
+      );
     for (let j = 1; j <= steps; j++) {
-      const b = at(j / steps);
+      const a = points[j - 1];
+      const b = points[j];
+      const dir = heading(j - 1);
+      if (!a || !b || !dir) continue;
       this.tube(
-        a,
-        b,
+        a.clone().addScaledVector(dir, -overlap(j - 2, dir)),
+        b.clone().addScaledVector(dir, overlap(j, dir)),
         width,
         colour,
         pulse === undefined ? undefined : pulse + j * 0.56,
       );
-      a = b;
     }
   }
 
@@ -190,15 +204,28 @@ export class Ornaments {
       .dot(positionView.normalize())
       .abs();
     const glint = float(1).sub(facing).pow(3);
-    const lit = smoothstep(0.52, 1.65, tint.r.max(tint.g).max(tint.b));
+    const peak = tint.r.max(tint.g).max(tint.b);
+    const lit = smoothstep(0.52, 1.65, peak);
+    const tube = smoothstep(1.3, 1.75, peak);
     const edge = mix(
       vec3(0.022, 0.032, 0.074),
       vec3(0.18, 0.082, 0.03),
       tint.r.min(1),
     ).mul(glint);
-    const shade = sin(positionLocal.y.mul(0.88)).mul(0.065).add(0.92);
-    const metal = tint.mul(shade).add(edge);
-    material.colorNode = mix(metal, tint, lit)
+    const along = positionLocal.x.add(positionLocal.z);
+    const soil = weatherAt(vec2(along.mul(0.071), positionLocal.y.mul(0.043)));
+    const streaks = smoothstep(0.45, 0.8, soil.g).mul(0.42).oneMinus();
+    const metal = tint.mul(soil.r.mul(0.7).add(0.55)).mul(streaks).add(edge);
+    const lamp = weatherAt(vec2(along.mul(0.19), positionLocal.y.mul(0.17)));
+    const steady = weatherAt(vec2(along.mul(0.013), 0.37)).r;
+    const lamped = calmed(tint, 0.16).mul(
+      mix(
+        lamp.b.mul(0.35).add(soil.a.mul(0.75)).add(0.42),
+        steady.mul(0.5).add(0.68),
+        tube,
+      ),
+    );
+    material.colorNode = mix(metal, lamped, lit)
       .mul(chase)
       .mul(glow.mul(0.92).add(0.15));
     const mesh = new THREE.Mesh(geometry, material);

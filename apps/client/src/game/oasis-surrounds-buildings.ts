@@ -1,4 +1,6 @@
 import { ShapeUtils, Vector2 } from "three";
+import { hallFronts } from "./hall-fronts.ts";
+import { tiledRoof } from "./tiled-roof.ts";
 import { box, Builder, type Part, up } from "./training-layout.ts";
 
 export interface OasisBuilding {
@@ -10,6 +12,20 @@ export interface OasisBuilding {
 
 type Colour = [number, number, number];
 type Ground = (x: number, z: number) => number;
+
+export interface Suburb {
+  walls: Colour[];
+  cladding: Colour[];
+  roof: Colour;
+  merlons: number;
+  archedFrom: number;
+  hallFrom: number;
+  pipes: number;
+  coolers: number;
+  lamps: boolean;
+  tiled?: number;
+  worked?: boolean;
+}
 
 const facadeCode = {
   plain: 0,
@@ -48,6 +64,18 @@ const tentTone: Colour = [0.8, 0.79, 0.76];
 const steelTone: Colour = [0.34, 0.35, 0.36];
 const lampTone: Colour = [1, 0.78, 0.52];
 
+const gulf: Suburb = {
+  walls: sands,
+  cladding,
+  roof: roofTone,
+  merlons: 0.4,
+  archedFrom: 600,
+  hallFrom: Infinity,
+  pipes: 0.17,
+  coolers: 0.2,
+  lamps: true,
+};
+
 const sink = 0.4;
 const parapetDrop = 0.9;
 const copingRise = 0.22;
@@ -55,10 +83,10 @@ const copingWide = 0.5;
 const merlonEvery = 1.7;
 const merlonWide = 0.85;
 const merlonRise = 0.75;
-const crenellatedShare = 0.4;
 const plantArea = 160;
 const plantMost = 9;
 const stairArea = 320;
+const windowBay = 3.4;
 const doorWide = 2;
 const doorHigh = 2.5;
 const canopyDeep = 1.6;
@@ -81,7 +109,6 @@ const bowlSeat: Colour = [0.78, 0.74, 0.65];
 const bowlAisle: Colour = [0.72, 0.68, 0.6];
 const bowlFloor: Colour = [0.2, 0.2, 0.21];
 const plantReach = 150;
-const archedFrom = 600;
 const aisleEvery = 4;
 const aisleWide = 2;
 const crossAisle = 8;
@@ -100,11 +127,11 @@ export function pick<T>(list: T[], roll: number): T {
   return item;
 }
 
-function paint(colour: Colour, code: number, top = 0): number[][] {
+function paint(colour: Colour, code: number, top = 0, lot = 0): number[][] {
   return [
     [0, 0],
     [colour[0], colour[1]],
-    [colour[2], code * 100 + Math.min(top, 99)],
+    [colour[2], lot * 1000 + code * 100 + Math.min(top, 99)],
   ];
 }
 
@@ -168,6 +195,12 @@ class Site {
   readonly walls = new Builder(3);
   readonly solid = new Builder(3);
   readonly glow = new Builder(3);
+  lot = 0;
+
+  constructor(
+    readonly look: Suburb,
+    readonly ground: Ground,
+  ) {}
 
   wall(
     ring: Vector2[],
@@ -178,7 +211,7 @@ class Site {
   ) {
     let run = 0;
     const finish = (u: number, v: number) => {
-      const out = paint(colour, code, high - low);
+      const out = paint(colour, code, high - low, this.lot);
       out[0] = [u, v];
       return out;
     };
@@ -469,6 +502,7 @@ function frontage(
     along,
     colour,
   );
+  if (!site.look.lamps) return;
   let at = 0;
   ring.forEach((p, i) => {
     const q = ring[(i + 1) % ring.length] ?? p;
@@ -486,6 +520,81 @@ function frontage(
       );
     }
     at = (at + span) % lampEvery;
+  });
+}
+
+function faded(colour: Colour, seed: number): Colour {
+  const tone = 0.93 + 0.14 * seeded(seed + 5);
+  const warmth = (seeded(seed + 9) - 0.5) * 0.05;
+  return [
+    colour[0] * tone * (1 + warmth),
+    colour[1] * tone,
+    colour[2] * tone * (1 - warmth),
+  ];
+}
+
+function coolerUnit(
+  site: Site,
+  at: (along: number, out: number) => Vector2,
+  high: number,
+  dir: Vector2,
+) {
+  const body = at(0, 0.27);
+  site.block([body.x, high, body.y], [0.86, 0.58, 0.32], dir, plantTone);
+  const fan = at(-0.13, 0.436);
+  site.block([fan.x, high, fan.y], [0.44, 0.44, 0.02], dir, shadeTone);
+  for (const u of [-0.3, 0.3]) {
+    const arm = at(u, 0.21);
+    site.block([arm.x, high - 0.32, arm.y], [0.04, 0.05, 0.42], dir, steelTone);
+  }
+  const hose = at(0.38, 0.05);
+  site.block([hose.x, high - 0.62, hose.y], [0.04, 0.9, 0.05], dir, tankTone);
+}
+
+function wallServices(
+  site: Site,
+  ring: Vector2[],
+  base: number,
+  top: number,
+  colour: Colour,
+  seed: number,
+) {
+  const high = top - base;
+  const pipe: Colour = [colour[0] * 0.86, colour[1] * 0.86, colour[2] * 0.87];
+  let run = 0;
+  ring.forEach((a, i) => {
+    const b = ring[(i + 1) % ring.length] ?? a;
+    const span = a.distanceTo(b);
+    const dir = b.clone().sub(a).normalize();
+    const out = new Vector2(dir.y, -dir.x);
+    const first = Math.ceil(run / windowBay);
+    for (let k = first; k * windowBay < run + span - 0.5; k++) {
+      const d = k * windowBay - run;
+      if (d < 0.5) continue;
+      const at = (u: number, w: number) =>
+        a
+          .clone()
+          .addScaledVector(dir, d + u)
+          .addScaledVector(out, w);
+      const roll = seeded(seed + k * 2.71 + i * 0.37);
+      if (roll < site.look.pipes) {
+        const p = at(0, 0.09);
+        const foot = 0.25 + roll;
+        site.block(
+          [p.x, base + (high - 0.3 + foot) / 2, p.y],
+          [0.11, high - 0.3 - foot, 0.11],
+          dir,
+          pipe,
+        );
+        const head = at(0, 0.13);
+        site.block([head.x, top - 0.36, head.y], [0.3, 0.26, 0.22], dir, pipe);
+      } else if (roll > 1 - site.look.coolers && high > 4) {
+        const floors = Math.max(1, Math.floor((high - 1.6) / 3.9));
+        const floor = Math.floor(seeded(seed + k * 1.9) * (floors + 1));
+        coolerUnit(site, at, base + floor * 3.9 + 0.62 + roll * 0.2, dir);
+      }
+    }
+    run += span;
   });
 }
 
@@ -553,6 +662,17 @@ function aisles(site: Site, outer: Vector2[], inner: Vector2[], high: number) {
   }
 }
 
+function tileable(look: Suburb, ring: Vector2[], frame: Oriented): boolean {
+  const { length, width } = frame;
+  const filled = Math.abs(ShapeUtils.area(ring)) / (length * width);
+  return width < (look.tiled ?? 0) && ring.length === 4 && filled > 0.86;
+}
+
+function battlemented(look: Suburb, size: number, seed: number): boolean {
+  if (size > look.archedFrom) return true;
+  return size > 150 && seeded(seed + 7) < look.merlons;
+}
+
 function stuccoBlock(
   site: Site,
   building: OasisBuilding,
@@ -561,9 +681,11 @@ function stuccoBlock(
   seed: number,
 ) {
   const size = Math.abs(ShapeUtils.area(ring));
-  const colour = pick(sands, seeded(seed));
-  const top = base + building.height;
-  const arched = size > archedFrom;
+  const colour = faded(pick(site.look.walls, seeded(seed)), seed);
+  const frame = oriented(ring);
+  const tiled = tileable(site.look, ring, frame);
+  const top = base + building.height - (tiled ? parapetDrop : 0);
+  const arched = size > site.look.archedFrom;
   site.wall(
     ring,
     base - sink,
@@ -571,6 +693,15 @@ function stuccoBlock(
     colour,
     arched ? facadeCode.arched : facadeCode.stucco,
   );
+  if (tiled) {
+    tiledRoof(site, frame, top, {
+      walls: colour,
+      roll: (salt) => seeded(seed + salt),
+    });
+    frontage(site, ring, base, top, colour);
+    wallServices(site, ring, base, top, colour, seed);
+    return;
+  }
   const service = building.style === "kiosk" && seeded(seed + 3) < 0.5;
   const trim: Colour = service
     ? roofRed
@@ -588,13 +719,14 @@ function stuccoBlock(
       0.05,
     );
   });
-  if (arched || (size > 150 && seeded(seed + 7) < crenellatedShare))
+  if (battlemented(site.look, size, seed))
     crenellate(site, ring, top + copingRise, trim);
   const roof = top - parapetDrop;
-  site.roof(ring, roof, roofTone);
-  if (size > 40 && oriented(ring).length < plantReach)
+  site.roof(ring, roof, site.look.roof);
+  if (size > 40 && frame.length < plantReach)
     rooftop(site, ring, roof, size, seed);
   frontage(site, ring, base, top, trim);
+  wallServices(site, ring, base, top, colour, seed);
 }
 
 function cladHall(
@@ -605,17 +737,24 @@ function cladHall(
   seed: number,
 ) {
   const size = Math.abs(ShapeUtils.area(ring));
-  const colour = pick(cladding, seeded(seed));
+  const colour = faded(pick(site.look.cladding, seeded(seed)), seed);
   const top = base + building.height;
   site.wall(ring, base - sink, top, colour, facadeCode.cladding);
   ring.forEach((a, i) => {
     const b = ring[(i + 1) % ring.length] ?? a;
-    site.edgeBlock(a, b, top, 0.4, 0.45, roofTone);
+    site.edgeBlock(a, b, top, 0.4, 0.45, site.look.roof);
   });
-  site.roof(ring, top - 0.2, roofTone);
+  site.roof(ring, top - 0.2, site.look.roof);
   if (oriented(ring).length < plantReach)
     rooftop(site, ring, top - 0.2, size, seed);
   frontage(site, ring, base, top, colour);
+  if (site.look.worked)
+    hallFronts(
+      { site, base, high: building.height, colour, ground: site.ground },
+      ring,
+      (salt) => seeded(seed + salt),
+    );
+  else wallServices(site, ring, base, top, colour, seed);
 }
 
 function hangar(
@@ -840,19 +979,24 @@ function marquee(
 export function oasisBuildings(
   buildings: OasisBuilding[],
   ground: Ground,
+  look = gulf,
 ): Part[] {
-  const site = new Site();
+  const site = new Site(look, ground);
   buildings.forEach((building, index) => {
     const ring = ringOf(building.ring);
     if (ring.length < 3) return;
     const base = Math.min(...ring.map((p) => ground(p.x, p.y)));
     const seed = index * 7.13 + ring.length;
+    site.lot = Math.floor(seeded(seed + 11) * 64);
     if (building.kind === "carport") carport(site, building, ring, base);
     else if (building.kind === "marquee") marquee(site, building, ring, base);
     else if (building.style === "hangar")
       hangar(site, building, ring, base, seed);
     else if (building.style === "bowl") bowl(site, building, ring, base);
-    else if (building.style === "hall")
+    else if (
+      building.style === "hall" ||
+      Math.abs(ShapeUtils.area(ring)) > look.hallFrom
+    )
       cladHall(site, building, ring, base, seed);
     else stuccoBlock(site, building, ring, base, seed);
   });

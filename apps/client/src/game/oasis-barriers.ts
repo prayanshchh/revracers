@@ -1,13 +1,24 @@
+import { hungPart, loosePart } from "./hung-print.ts";
+import { pads } from "./oasis-aprons.ts";
+import { craneMeshes, craneSolid } from "./crane-kit.ts";
 import { fieldEquipment } from "./oasis-trackside.ts";
+import { parkCrane } from "./trackside-props.ts";
+import { wallBlocks } from "./barrier-blocks.ts";
+import { drifts, footDrift } from "./barrier-drift.ts";
+import { marksOf, placeSeed, roll, walker } from "./barrier-kit.ts";
+import { type Hit, wallHits } from "./wall-hits.ts";
+import { railBeams, type RailParts, railPost } from "./rail-beams.ts";
+import { cageFence, type CageParts, newCage } from "./cage-fence.ts";
 import plan from "../../../../content/tracks/pearl-oasis/barriers.json";
 import layout from "../../../../content/tracks/pearl-oasis/textures/boards/boards.json";
 import type { OasisSite } from "./oasis-site.ts";
 import {
-  barrierBody,
   beam,
   facing,
   spanRows,
+  straights,
   wallAt,
+  wordFit,
 } from "./street-layout.ts";
 import { firstTeamBay, teamOfBay } from "./street-pit.ts";
 import {
@@ -33,31 +44,32 @@ interface Span {
   design: string;
 }
 
+interface Face {
+  standoff: number;
+  lid: number;
+  hidden?: boolean;
+}
+
 const boardLength = 8;
+const stationGap = 2;
+const wordsPerBoard = 2;
+const bannerMargin = 0.012;
+const shortWords = ["device red", "watch green"];
 const boardLow = 0.16;
 const boardHigh = 1.16;
+const lidLip = 0.022;
 const boardStandoff = 0.035;
+const wallFace: Face = { standoff: boardStandoff, lid: boardStandoff + 0.02 };
 const railCentres = [0.35, 0.68, 1.01];
-const railProfile: [number, number][] = [
-  [-0.155, 0.085],
-  [-0.118, 0.022],
-  [-0.078, 0],
-  [-0.036, 0.03],
-  [0, 0.05],
-  [0.036, 0.03],
-  [0.078, 0],
-  [0.118, 0.022],
-  [0.155, 0.085],
-];
 const railPostEvery = 4;
 const fenceBack = 0.42;
 const fenceKnee = 3.55;
 const fenceTop = 4.3;
 const fenceLean = 0.62;
 const fenceFoot = 1.05;
-const fenceTile = 0.24;
+const desertRust = 0.16;
 const fencePostEvery = 4.6;
-const fenceCables = [1.55, 2.3, 3.05];
+const fenceCables = [0.3, 0.72, 1.14, 1.56, 1.98, 2.4];
 const arcFoot = 2.5;
 const arcRadius = 1.6;
 const arcSweep = 1.25;
@@ -88,12 +100,15 @@ const tyreDepth = 1.25;
 const tyreRadius = 0.3;
 const tyreStack = 1.08;
 const tyreSides = 8;
-const tyreRows = [0.33, 0.93];
+const tyresHigh = 4;
+const tyreLoose = 0.034;
+const tyreRoom = tyreRadius + tyreLoose * 1.6;
+const tyreRows = [0.33, 0.885];
 const blockLength = 2;
 const hutBack = 2.6;
 const gateGap = 3;
+const padClear = 14;
 const craneBack = 6.5;
-const craneBoom = 9;
 const hutHalf = [1.1, 1.2, 1.1];
 const lightWide = 1.1;
 const lightTall = 0.7;
@@ -198,70 +213,96 @@ function designAt(spans: Span[], s: number, length: number): string {
   return "none";
 }
 
+function besideRun(site: OasisSite, run: Run, s: number): Station {
+  const station = stationAt(site.list, site.length, s);
+  return run.line?.at(station) ?? station;
+}
+
 function runStations(site: OasisSite, run: Run): Station[] {
   if (run.closed) return closedRows(site.list, site.length);
   const span = wrap(run.to - run.from, site.length);
-  return spanRows(site.list, site.length, run.from, span, 2);
+  const rows = spanRows(site.list, site.length, run.from, span, stationGap);
+  return rows.map((station) => run.line?.at(station) ?? station);
 }
 
 function outward(station: Station, sign: number): number[] {
   return [station.lx * sign, 0, station.lz * sign];
 }
 
-function armco(builder: Builder, rows: Station[], run: Run): void {
-  const { sign } = run;
-  for (const centre of railCentres) {
-    const first = builder.count;
-    for (const station of rows) {
-      const dent = Math.max(
-        0,
-        Math.sin(station.s * 0.36 + centre) * Math.cos(station.s * 0.14) - 0.68,
-      );
-      const wall = run.lateral(station) + dent * (0.18 + station.rubber * 0.17);
-      const out = outward(station, sign);
-      railProfile.forEach(([h, depth], k) => {
-        const before = railProfile[Math.max(0, k - 1)] ?? [h, depth];
-        const after = railProfile[Math.min(railProfile.length - 1, k + 1)] ?? [
-          h,
-          depth,
-        ];
-        const dh = after[0] - before[0];
-        const dd = after[1] - before[1];
-        const size = Math.hypot(dh, dd) || 1;
-        const normal = [0, 1, 2].map(
-          (i) => ((out[i] ?? 0) * -dh) / size + ((up[i] ?? 0) * dd) / size,
-        );
-        builder.vertex(
-          place(station, sign * (wall + depth), centre + h),
-          normal,
-          [[station.s, centre + h]],
-        );
-      });
-    }
-    builder.grid(rows.length, railProfile.length, first, sign < 0);
-  }
+function runPath(rows: Station[], run: Run, inset: number, rise: number) {
+  return rows.map((station) => ({
+    foot: place(station, run.sign * (run.lateral(station) + inset), rise),
+    out: outward(station, run.sign),
+  }));
 }
 
-function railPosts(builder: Builder, site: OasisSite, run: Run): void {
-  const rows = runStations(site, run);
-  const span = (rows[rows.length - 1]?.s ?? 0) - (rows[0]?.s ?? 0);
-  const count = Math.max(1, Math.round(span / railPostEvery));
-  for (let k = 0; k <= count; k++) {
-    const station = stationAt(
-      site.list,
-      site.length,
-      (rows[0]?.s ?? 0) + (k * span) / count,
-    );
-    const wall = run.lateral(station) + 0.16;
-    const across = [station.lx, 0, station.lz];
-    const axes = [across, up, [-station.lz, 0, station.lx]];
-    box(
-      builder,
-      place(station, run.sign * wall, 0.6),
-      [0.05, 0.6, 0.075],
-      axes,
-    );
+function armco(parts: RailParts, rows: Station[], run: Run, hits: Hit[]): void {
+  railBeams(parts, runPath(rows, run, 0, 0), {
+    centres: railCentres,
+    rust: desertRust,
+    hits,
+  });
+  const { length, at } = walker(runPath(rows, run, 0.13, 0));
+  const count = Math.max(1, Math.round(length / railPostEvery));
+  for (let k = 0; k <= count; k++)
+    railPost(parts.posts, at((k * length) / count), 0.1, 1.2, desertRust);
+}
+
+function squared(rows: Station[], run: Run): Station[] {
+  const feet = rows.map((station) => {
+    const reach = run.sign * run.lateral(station);
+    return {
+      station,
+      reach,
+      x: station.x + station.lx * reach,
+      z: station.z + station.lz * reach,
+    };
+  });
+  return feet.map((foot, k) => {
+    const from = feet[k - 1] ?? foot;
+    const to = feet[k + 1] ?? foot;
+    const size = Math.hypot(to.x - from.x, to.z - from.z) || 1;
+    const lx = (to.z - from.z) / size;
+    const lz = (from.x - to.x) / size;
+    const { station, reach } = foot;
+    return {
+      ...station,
+      x: foot.x - lx * reach,
+      z: foot.z - lz * reach,
+      lx,
+      lz,
+    };
+  });
+}
+
+function boardPrint(
+  builder: Builder,
+  rows: Station[],
+  run: Run,
+  design: string,
+  { standoff, hidden }: Face,
+): void {
+  const { sign } = run;
+  const row = rowOf(design);
+  const first = builder.count;
+  const marks = marksOf(
+    runPath(rows, run, -standoff, 0).map(({ foot }) => foot),
+  );
+  const reach = Math.max(0.01, marks[marks.length - 1] ?? 0);
+  const words = shortWords.includes(design) ? 4 : wordsPerBoard;
+  const word = boardLength / words;
+  const [plain, fitted] = hidden ? [reach, word] : wordFit(reach, word);
+  for (const [k, station] of rows.entries()) {
+    const wall = run.lateral(station) - standoff;
+    const normal = outward(station, -sign);
+    const mark = marks[k] ?? 0;
+    const u = ((sign > 0 ? mark : reach - mark) - plain) / (fitted * words);
+    for (const height of [boardLow, boardHigh])
+      builder.vertex(place(station, sign * wall, height), normal, [
+        [u, atlasV(row, (height - boardLow) / (boardHigh - boardLow))],
+      ]);
   }
+  builder.grid(rows.length, 2, first, sign < 0);
 }
 
 function boardStrip(
@@ -269,31 +310,22 @@ function boardStrip(
   rows: Station[],
   run: Run,
   design: string,
-  start: number,
-  end: number,
-  standoff = boardStandoff,
-  lid = standoff + 0.02,
+  face: Face = wallFace,
 ): void {
   const { sign } = run;
+  const { standoff, lid } = face;
   const row = rowOf(design);
-  const first = builder.count;
-  const reach = Math.max(0.01, end - start);
-  const tiles = Math.max(1, Math.round(reach / boardLength));
-  for (const station of rows) {
-    const wall = run.lateral(station) - standoff;
-    const normal = outward(station, -sign);
-    const u =
-      ((sign > 0 ? station.s - start : end - station.s) * tiles) / reach;
-    for (const height of [boardLow, boardHigh])
-      builder.vertex(place(station, sign * wall, height), normal, [
-        [u, atlasV(row, (height - boardLow) / (boardHigh - boardLow))],
-      ]);
-  }
-  builder.grid(rows.length, 2, first, sign < 0);
+  const pieces =
+    design === "painted blocks"
+      ? [rows]
+      : straights(rows, (station) =>
+          place(station, sign * (run.lateral(station) - standoff)),
+        );
+  for (const piece of pieces) boardPrint(builder, piece, run, design, face);
   const top = builder.count;
   for (const station of rows) {
     const wall = run.lateral(station);
-    for (const distance of [wall - standoff, wall - standoff + lid])
+    for (const distance of [wall - standoff - lidLip, wall - standoff + lid])
       builder.vertex(place(station, sign * distance, boardHigh), up, fill(row));
   }
   builder.grid(rows.length, 2, top, sign < 0);
@@ -309,6 +341,14 @@ function backing(steel: Builder, rows: Station[], run: Run) {
       ]);
   }
   steel.grid(rows.length, 2, first, run.sign > 0);
+}
+
+function beltOf(site: OasisSite, tyre: (typeof plan.tyres)[number]) {
+  const from = nearest(site.list, tyre.from).s;
+  return {
+    from,
+    span: wrap(nearest(site.list, tyre.to).s - from, site.length),
+  };
 }
 
 function boards(
@@ -339,23 +379,32 @@ function boards(
       return "none";
     return designAt(spans, station.s, site.length);
   };
+  const belts = plan.tyres
+    .filter((tyre) => tyre.side === side && !run.backed)
+    .map((tyre) => beltOf(site, tyre));
+  const behindBelts = ({ s }: Station) =>
+    belts.some(
+      ({ from, span }) =>
+        wrap(s - from + stationGap, site.length) <= span + stationGap,
+    );
   let group: Station[] = [];
   let design = "none";
+  let hidden = false;
   const flush = () => {
-    const head = group[0];
-    const tail = group[group.length - 1];
-    if (head && tail && group.length > 1 && design !== "none") {
-      boardStrip(builder, group, run, design, head.s, tail.s);
+    if (group.length > 1 && design !== "none") {
+      boardStrip(builder, group, run, design, { ...wallFace, hidden });
       backing(steel, group, run);
     }
   };
   for (const station of rows) {
     const current = designOf(station);
+    const behind = behindBelts(station);
     group.push(station);
-    if (current === design) continue;
+    if (current === design && behind === hidden) continue;
     flush();
     group = [station];
     design = current;
+    hidden = behind;
   }
   flush();
 }
@@ -378,94 +427,23 @@ function fenceProfile(run: Run): [number, number][] {
   return out;
 }
 
-function profileAt(profile: [number, number][], height: number): number {
-  let lean = 0;
-  profile.forEach(([a1, h1], k) => {
-    const [a0, h0] = profile[k - 1] ?? [a1, h1];
-    if (height > h0 && h1 > h0)
-      lean = a0 + (a1 - a0) * Math.min(1, (height - h0) / (h1 - h0));
-  });
-  return lean;
-}
-
-function fenceSheet(builder: Builder, rows: Station[], run: Run): void {
-  const { sign } = run;
-  const profile = fenceProfile(run);
-  const first = builder.count;
-  for (const station of rows) {
-    const wall = run.lateral(station) + fenceBack;
-    const normal = outward(station, -sign);
-    let along = fenceFoot;
-    profile.forEach(([lean, height], k) => {
-      const [lastLean, lastHeight] = profile[k - 1] ?? [lean, height];
-      along += Math.hypot(lean - lastLean, height - lastHeight);
-      builder.vertex(place(station, sign * (wall + lean), height), normal, [
-        [station.s / fenceTile, along / fenceTile],
-      ]);
-    });
-  }
-  builder.grid(rows.length, profile.length, first, sign < 0);
-}
-
-function fencePost(builder: Builder, station: Station, run: Run): number[] {
-  const { sign } = run;
-  const profile = fenceProfile(run);
-  const wall = run.lateral(station) + fenceBack + 0.05;
-  let previous = place(station, sign * wall, 0);
-  for (const [lean, height] of profile.slice(1)) {
-    const next = place(station, sign * (wall + lean), height);
-    beam(builder, previous, next, height > fenceKnee ? 0.085 : 0.1);
-    previous = next;
-  }
-  const axes = [[station.lx, 0, station.lz], up, [-station.lz, 0, station.lx]];
-  box(builder, place(station, sign * wall, 0.03), [0.16, 0.03, 0.16], axes);
-  for (const height of fenceCables)
-    box(
-      builder,
-      place(station, sign * (wall + profileAt(profile, height) - 0.06), height),
-      [0.03, 0.05, 0.06],
-      axes,
-    );
-  return previous;
-}
-
-function fenceCable(builder: Builder, rows: Station[], run: Run): void {
-  const { sign } = run;
-  const profile = fenceProfile(run);
-  for (const height of fenceCables) {
-    const lean = profileAt(profile, height);
-    const first = builder.count;
-    for (const station of rows) {
-      const wall = run.lateral(station) + fenceBack + lean - 0.08;
-      for (const h of [height - 0.014, height + 0.014])
-        builder.vertex(
-          place(station, sign * wall, h),
-          outward(station, -sign),
-          [[0, 0]],
-        );
-    }
-    builder.grid(rows.length, 2, first, sign < 0);
-  }
-}
-
-function fenceFrame(builder: Builder, site: OasisSite, run: Run): void {
-  const rows = runStations(site, run);
-  const from = rows[0]?.s ?? 0;
-  const span = (rows[rows.length - 1]?.s ?? 0) - from;
-  const count = Math.max(1, Math.round(span / fencePostEvery));
-  const last = run.closed ? count - 1 : count;
-  let previous: number[] | null = null;
-  for (let k = 0; k <= last; k++) {
-    const station = stationAt(
-      site.list,
-      site.length,
-      from + (k * span) / count,
-    );
-    const tip = fencePost(builder, station, run);
-    if (previous) beam(builder, previous, tip, 0.05);
-    previous = tip;
-  }
-  fenceCable(builder, rows, run);
+function cage(parts: CageParts, rows: Station[], run: Run): void {
+  const path = runPath(rows, run, fenceBack, fenceFoot);
+  cageFence(
+    path,
+    {
+      profile: fenceProfile(run).map(([lean, high]) => [
+        lean,
+        high - fenceFoot,
+      ]),
+      cables: fenceCables,
+      every: fencePostEvery,
+      drop: run.backed ? fenceFoot - pitWallHigh : fenceFoot,
+      rust: desertRust,
+      closed: run.closed,
+    },
+    parts,
+  );
 }
 
 function legTruss(
@@ -607,21 +585,34 @@ function bannerBox(
     [across, up, along],
     fill(row),
   );
-  const length = boardLength * (high - low);
-  for (const face of [-1, 1]) {
-    const normal = along.map((v) => v * face);
-    const first = builder.count;
-    for (const lateral of [-reach, reach])
-      for (const h of [low, high]) {
-        const p = place(station, lateral, h).map(
-          (v, i) => v + (normal[i] ?? 0) * (bridgeDepth / 2 + 0.012),
-        );
-        const u = ((face > 0 ? lateral : -lateral) + reach) / length;
-        builder.vertex(p, normal, [[u, atlasV(row, (h - low) / (high - low))]]);
-      }
-    if (face > 0) builder.quad(first, first + 2, first + 3, first + 1);
-    else builder.quad(first, first + 1, first + 3, first + 2);
-  }
+  const word = (boardLength * (high - low)) / wordsPerBoard;
+  const words = Math.floor((2 * reach) / word);
+  const printed = (words * word) / 2;
+  const end = words / wordsPerBoard;
+  const plain = end - bannerMargin;
+  const panels: [number, number, number, number][] = [
+    [-reach, -printed, bannerMargin, bannerMargin],
+    [-printed, printed, 0, end],
+    [printed, reach, plain, plain],
+  ];
+  for (const face of [-1, 1])
+    for (const [from, to, start, stop] of panels) {
+      const normal = along.map((v) => v * face);
+      const first = builder.count;
+      for (const [lateral, u] of [
+        [from, start],
+        [to, stop],
+      ] as const)
+        for (const h of [low, high]) {
+          const p = place(station, face * lateral, h).map(
+            (v, i) => v + (normal[i] ?? 0) * (bridgeDepth / 2 + 0.012),
+          );
+          builder.vertex(p, normal, [
+            [u, atlasV(row, (h - low) / (high - low))],
+          ]);
+        }
+      builder.grid(2, 2, first);
+    }
 }
 
 function legReach(station: Station, sign: number): number {
@@ -860,50 +851,82 @@ function tyreEnd(
   );
 }
 
-function tyreColumn(builder: Builder, centre: number[]): void {
-  const ring = (radius: number, height: number, k: number) => {
-    const angle = (k / tyreSides) * Math.PI * 2;
-    return [
-      (centre[0] ?? 0) + Math.cos(angle) * radius,
-      (centre[1] ?? 0) + height,
-      (centre[2] ?? 0) + Math.sin(angle) * radius,
+function tyreColumn(
+  builder: Builder,
+  [cx = 0, cy = 0, cz = 0]: number[],
+): void {
+  const seed = placeSeed([cx, cy, cz]);
+  const each = tyreStack / tyresHigh;
+  const turn = roll(seed, 1) * Math.PI;
+  const lean = (salt: number) => (roll(seed, salt) - 0.5) * tyreLoose;
+  for (let layer = 0; layer < tyresHigh; layer++) {
+    const wear = 0.75 + 0.6 * roll(seed, 20 + layer);
+    const x = cx + lean(2) * layer * 0.4 + lean(4 + layer);
+    const z = cz + lean(3) * layer * 0.4 + lean(9 + layer);
+    const size = tyreRadius * (0.94 + 0.05 * roll(seed, 14 + layer));
+    const floor = cy + layer * each;
+    const ring = (radius: number, height: number, k: number) => {
+      const angle = turn + (k / tyreSides) * Math.PI * 2;
+      return [
+        x + Math.cos(angle) * radius,
+        floor + height,
+        z + Math.sin(angle) * radius,
+      ];
+    };
+    const paint = [0, 1, 2, 3].map(() => [[wear, 0]]);
+    const crown = layer === tyresHigh - 1;
+    const bands: [number, number, number, number, number][] = [
+      [size, 0, size, each * (crown ? 0.72 : 1), 0],
     ];
-  };
-  const inner = tyreRadius * 0.55;
-  for (let k = 0; k < tyreSides; k++) {
-    const mid = ((k + 0.5) / tyreSides) * Math.PI * 2;
-    const radial = [Math.cos(mid), 0, Math.sin(mid)];
-    facing(
-      builder,
-      [
-        ring(tyreRadius, 0, k),
-        ring(tyreRadius, 0, k + 1),
-        ring(tyreRadius, tyreStack, k + 1),
-        ring(tyreRadius, tyreStack, k),
-      ],
-      radial,
-    );
-    facing(
-      builder,
-      [
-        ring(inner, tyreStack, k),
-        ring(inner, tyreStack, k + 1),
-        ring(tyreRadius, tyreStack, k + 1),
-        ring(tyreRadius, tyreStack, k),
-      ],
-      up,
-    );
-    facing(
-      builder,
-      [
-        ring(inner, tyreStack - 0.3, k),
-        ring(inner, tyreStack - 0.3, k + 1),
-        ring(inner, tyreStack, k + 1),
-        ring(inner, tyreStack, k),
-      ],
-      radial.map((v) => -v),
-    );
+    if (crown)
+      bands.push(
+        [size, each * 0.72, size * 0.88, each, 0.6],
+        [size * 0.88, each, size * 0.55, each * 0.96, 9],
+        [size * 0.55, each * 0.96, size * 0.6, -each, -9],
+      );
+    for (let k = 0; k < tyreSides; k++) {
+      const mid = turn + ((k + 0.5) / tyreSides) * Math.PI * 2;
+      for (const [r0, h0, r1, h1, rise] of bands) {
+        const inward = rise < 0 ? -1 : 1;
+        const steep = Math.max(0, rise);
+        const flat = Math.hypot(1, steep);
+        facing(
+          builder,
+          [
+            ring(r0, h0, k),
+            ring(r0, h0, k + 1),
+            ring(r1, h1, k + 1),
+            ring(r1, h1, k),
+          ],
+          [
+            (Math.cos(mid) * inward) / flat,
+            steep / flat,
+            (Math.sin(mid) * inward) / flat,
+          ],
+          paint,
+        );
+      }
+    }
   }
+}
+
+function behindBelt(belt: number[][], sign: number, spot: number[]): number {
+  const [x = 0, , z = 0] = spot;
+  let nearest = Infinity;
+  let behind = 0;
+  belt.slice(1).forEach(([bx = 0, , bz = 0], k) => {
+    const [ax = 0, , az = 0] = belt[k] ?? [];
+    const size = Math.hypot(bx - ax, bz - az) || 1;
+    const [tx, tz] = [(bx - ax) / size, (bz - az) / size];
+    const reach = (x - ax) * tx + (z - az) * tz;
+    const over = reach - Math.min(size, Math.max(0, reach));
+    const out = ((x - ax) * tz - (z - az) * tx) * sign;
+    const gap = Math.hypot(over, out);
+    if (gap >= nearest) return;
+    nearest = gap;
+    behind = out;
+  });
+  return behind;
 }
 
 function tyreLine(
@@ -912,25 +935,12 @@ function tyreLine(
   run: Run,
   back: number,
 ): void {
-  const points = rows.map((station) =>
-    place(station, run.sign * (run.lateral(station) - back), 0),
-  );
-  let carry = tyreRadius;
-  for (let k = 1; k < points.length; k++) {
-    const a = points[k - 1] ?? [];
-    const b = points[k] ?? [];
-    const length = Math.hypot(
-      (b[0] ?? 0) - (a[0] ?? 0),
-      (b[2] ?? 0) - (a[2] ?? 0),
-    );
-    for (; carry < length; carry += tyreRadius * 2.05) {
-      const t = carry / length;
-      tyreColumn(
-        builder,
-        a.map((v, i) => v + ((b[i] ?? 0) - v) * t),
-      );
-    }
-    carry -= length;
+  const { length, at } = walker(runPath(rows, run, -back, 0));
+  const belt = runPath(rows, run, -tyreDepth, 0).map(({ foot }) => foot);
+  const last = length - tyreRoom;
+  for (let mark = tyreRoom; mark <= last; mark += tyreRadius * 2.05) {
+    const { foot } = at(mark);
+    if (behindBelt(belt, run.sign, foot) > tyreRoom) tyreColumn(builder, foot);
   }
 }
 
@@ -939,20 +949,13 @@ function tyres(builder: Builder, rubber: Builder, site: OasisSite): void {
     const sign = tyre.side === "left" ? 1 : -1;
     const run = site.runs.find((r) => r.sign === sign && !r.backed);
     if (!run) continue;
-    const from = nearest(site.list, tyre.from).s;
-    const span = wrap(nearest(site.list, tyre.to).s - from, site.length);
-    const rows = spanRows(site.list, site.length, from, span, 1);
+    const { from, span } = beltOf(site, tyre);
+    const rows = squared(spanRows(site.list, site.length, from, span, 1), run);
     const row = rowOf(tyre.design);
-    boardStrip(
-      builder,
-      rows,
-      run,
-      tyre.design,
-      from,
-      from + span,
-      tyreDepth,
-      0.12,
-    );
+    boardStrip(builder, rows, run, tyre.design, {
+      standoff: tyreDepth,
+      lid: 0.12,
+    });
     const head = rows[0];
     const tail = rows[rows.length - 1];
     if (head) tyreEnd(builder, head, run, -1, row);
@@ -968,13 +971,13 @@ function blockJoints(builder: Builder, site: OasisSite, run: Run): void {
   for (const span of sideSpans(site, side)) {
     if (span.design !== "painted blocks") continue;
     for (let s = span.from + blockLength; s < span.to; s += blockLength) {
-      const station = stationAt(site.list, site.length, s);
+      const station = besideRun(site, run, s);
       const axes = [
         [station.lx, 0, station.lz],
         up,
         [-station.lz, 0, station.lx],
       ];
-      const wall = run.lateral(station) - boardStandoff - 0.02;
+      const wall = run.lateral(station) - boardStandoff - 0.03;
       box(
         builder,
         place(station, run.sign * wall, (boardLow + boardHigh) / 2),
@@ -1055,96 +1058,30 @@ function panelFace(
   );
 }
 
-function craneHook(
-  builder: Builder,
-  rubber: Builder,
-  foot: number[],
-  tip: number[],
-  base: number,
-  axes: number[][],
-): void {
-  const [across = [1, 0, 0], , along = [0, 0, 1]] = axes;
-  const reach = tip.map((v, i) => v - (foot[i] ?? 0));
-  const length = Math.hypot(...reach) || 1;
-  const boom = reach.map((v) => v / length);
-  const rise = [0, 1, 2].map(
-    (i) =>
-      (up[i] ?? 0) * Math.hypot(boom[0] ?? 0, boom[2] ?? 0) -
-      (along[i] ?? 0) * (boom[1] ?? 0),
-  );
-  box(
-    builder,
-    foot.map((v, i) => v + (reach[i] ?? 0) / 2),
-    [0.32, 0.36, length / 2],
-    [across, rise, boom],
-    fill(rowOf("courier yellow")),
-  );
-  const [x = 0, , z = 0] = tip;
-  const top = tip[1] ?? 0;
-  box(
-    rubber,
-    [x, (top + base + 3.2) / 2, z],
-    [0.03, (top - base - 3.2) / 2, 0.03],
-    axes,
-  );
-  box(rubber, [x, base + 3.1, z], [0.2, 0.25, 0.2], axes);
-}
-
-function crane(
-  builder: Builder,
-  rubber: Builder,
-  site: OasisSite,
-  station: Station,
-  run: Run,
-): void {
-  const along = [-station.lz, 0, station.lx];
-  const across = outward(station, run.sign);
-  const axes = [across, up, along];
-  const at = place(station, run.sign * (run.lateral(station) + craneBack), 0);
-  const base = site.ground(at[0] ?? 0, at[2] ?? 0);
-  const point = (a: number, h: number, c = 0) =>
-    [0, 1, 2].map(
-      (i) =>
-        (at[i] ?? 0) * (i === 1 ? 0 : 1) +
-        (i === 1 ? base + h : 0) +
-        (along[i] ?? 0) * a +
-        (across[i] ?? 0) * c,
-    );
-  const yellow = fill(rowOf("courier yellow"));
-  box(builder, point(0, 1.15), [1.25, 0.35, 4.2], axes, yellow);
-  box(builder, point(3.3, 2.05), [1.2, 0.6, 0.9], axes, yellow);
-  box(rubber, point(4.21, 2.25), [1.05, 0.32, 0.02], axes);
-  for (const a of [-3.1, -1.7, 1.2, 3.3])
-    for (const c of [-1, 1])
-      box(rubber, point(a, 0.55, c * 1.1), [0.22, 0.55, 0.55], axes);
-  box(builder, point(-1.2, 1.9, 0), [1, 0.45, 1.3], axes, yellow);
-  const foot = point(-1.2, 2.3);
-  const tip = point(-1.2 + craneBoom * 0.55, 2.3 + craneBoom * 0.83);
-  craneHook(builder, rubber, foot, tip, base, axes);
-  for (const a of [-3.6, 3.6])
-    for (const c of [-1, 1])
-      box(rubber, point(a, 0.15, c * 2.1), [0.25, 0.15, 0.25], axes);
-}
-
-function cranes(
-  builder: Builder,
-  rubber: Builder,
-  frame: Builder,
-  site: OasisSite,
-): void {
+function cranes(frame: Builder, site: OasisSite): Part[] {
+  const kit = craneMeshes();
   for (const spot of plan.cranes) {
     const sign = spot.side === "left" ? 1 : -1;
     const run = site.runs.find((r) => r.sign === sign && !r.backed);
     if (!run) continue;
     const station = nearest(site.list, spot.at);
-    crane(builder, rubber, site, station, run);
+    const across = run.sign * (run.lateral(station) + craneBack);
+    parkCrane(kit, station, across, (x, z) => site.ground(x, z));
     for (const a of [-gateWide / 2, gateWide / 2])
-      gateFrame(
-        frame,
-        stationAt(site.list, site.length, station.s + 7 + a),
-        run,
-      );
+      gateFrame(frame, besideRun(site, run, station.s + 7 + a), run);
   }
+  return craneSolid(kit);
+}
+
+function clearOfPads(site: OasisSite, side: number, s: number): number {
+  const at = wrap(s, site.length);
+  for (const pad of pads) {
+    const from = pad.from - padClear;
+    const to = pad.to + padClear;
+    if (pad.side === side && at > from && at < to)
+      return at - from < to - at ? from : to;
+  }
+  return at;
 }
 
 function postsOf(site: OasisSite, run: Run): number[] {
@@ -1155,7 +1092,7 @@ function postsOf(site: OasisSite, run: Run): number[] {
   const offset = run.sign > 0 ? 0 : plan.panels.every / 2;
   const out: number[] = [];
   for (let along = offset + 40; along < span - 20; along += plan.panels.every)
-    out.push(from + along);
+    out.push(clearOfPads(site, run.sign, from + along));
   return out;
 }
 
@@ -1168,11 +1105,11 @@ function panels(
   const equipment: [Station, number][] = [];
   for (const run of site.runs)
     for (const s of postsOf(site, run)) {
-      const station = stationAt(site.list, site.length, s);
+      const station = besideRun(site, run, s);
       panelFace(builder, station, run.sign, run.lateral(station));
       marshalHut(printed, site, station, run);
       equipment.push([station, run.sign * (run.lateral(station) + hutBack)]);
-      gateFrame(frame, stationAt(site.list, site.length, s + gateGap), run);
+      gateFrame(frame, besideRun(site, run, s + gateGap), run);
     }
   return equipment;
 }
@@ -1269,11 +1206,26 @@ function pitWallGates(builder: Builder, site: OasisSite, run: Run): void {
       );
 }
 
+function pitWallBody(site: OasisSite): Part {
+  const blocks = new Builder(3);
+  for (const run of site.runs)
+    if (run.backed)
+      wallBlocks(blocks, runPath(runStations(site, run), run, 0, 0), {
+        thick: pitWallThick,
+        high: pitWallHigh,
+        back: false,
+        climate: -0.7,
+      });
+  return blocks.part("wall concrete", "track wall concrete");
+}
+
 export function oasisBarrierParts(site: OasisSite): Part[] {
-  const rails = new Builder(1);
+  const hits = wallHits(site.list);
+  const rails = new Builder(3);
   const posts = new Builder(1);
+  const soil = new Builder(3);
   const printed = new Builder(1);
-  const mesh = new Builder(1);
+  const fence = newCage();
   const frame = new Builder(1);
   const steel = new Builder(1);
   const signs = new Builder(1);
@@ -1282,17 +1234,22 @@ export function oasisBarrierParts(site: OasisSite): Part[] {
   for (const run of site.runs) {
     const rows = runStations(site, run);
     if (!run.backed) {
-      armco(rails, rows, run);
-      railPosts(posts, site, run);
+      armco({ rails, posts: fence.steel }, rows, run, hits);
     } else {
       pitWallSkin(skin, rows, run);
       pitWallGates(frame, site, run);
     }
     boards(printed, posts, site, run);
     blockJoints(signs, site, run);
-    fenceSheet(mesh, rows, run);
-    fenceFrame(frame, site, run);
+    cage(fence, rows, run);
+    footDrift(
+      soil,
+      runPath(rows, run, run.backed ? 0 : 0.18, 0),
+      drifts.sand,
+      () => !run.backed,
+    );
   }
+  const until = printed.index.length;
   const platforms = bridges(site, steel, printed);
   const housing = new Builder(1);
   startBridge(site, steel, printed, housing);
@@ -1300,23 +1257,26 @@ export function oasisBarrierParts(site: OasisSite): Part[] {
   const rubber = new Builder(1);
   tyres(printed, rubber, site);
   const equipment = panels(signs, printed, frame, site);
-  cranes(printed, rubber, frame, site);
+  const recovery = cranes(frame, site);
   screens(site, steel, glow);
   return [
     ...fieldEquipment(site, platforms, equipment),
-    printed.part("oasis boards", "track oasis boards"),
-    signs.part("oasis distance boards", "track oasis boards"),
+    ...recovery,
+    hungPart(printed.part("oasis boards", "track oasis boards"), {
+      list: site.list,
+      sheet: 1,
+      until,
+    }),
+    loosePart(signs.part("oasis distance boards", "track oasis boards")),
     rails.part("oasis armco", "track oasis armco steel"),
     posts.part("oasis armco posts", "track oasis post steel"),
-    barrierBody(
-      site.list,
-      site.track,
-      site.runs.filter((run) => run.backed),
-    ),
+    soil.part("barrier soil", "track barrier soil"),
+    pitWallBody(site),
     rubber.part("oasis tyre walls", "track oasis tyre rubber"),
     skin.part("oasis pit wall skin", "track oasis pit wall skin"),
-    mesh.part("oasis debris fence", "track mesh fence"),
-    frame.part("oasis fence steel", "track oasis fence steel"),
+    fence.mesh.part("oasis debris fence", "track mesh fence"),
+    fence.steel.part("oasis fence steel", "track oasis fence steel"),
+    frame.part("oasis gate steel", "track oasis gate steel"),
     steel.part("oasis gantry steel", "track oasis gantry steel"),
     glow.part("oasis screens", "track oasis screen"),
     housing.part("start light housing", "track oasis gantry steel"),

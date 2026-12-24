@@ -1,6 +1,6 @@
 import * as THREE from "three/webgpu";
 
-const galvanised = new THREE.Color(0.62, 0.64, 0.66);
+const galvanised = new THREE.Color(0.28, 0.292, 0.305);
 
 export function galvanisedSteel(material: THREE.Material): void {
   if (!(material instanceof THREE.MeshStandardNodeMaterial)) return;

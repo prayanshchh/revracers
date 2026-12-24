@@ -1,6 +1,6 @@
 import { lightHaze } from "./oasis-stands-kit.ts";
 import type { LampSpot } from "./desert-lamps.ts";
-import { box, Builder, type Part, up } from "./training-layout.ts";
+import { Builder, type Part, up } from "./training-layout.ts";
 
 const poolSteps = 16;
 const lotPool = 24;
@@ -27,20 +27,6 @@ function pool(mesh: Builder, spot: LampSpot, radius: number, gain: number) {
     mesh.index.push(first, first + 1 + ((k + 1) % poolSteps), first + 1 + k);
 }
 
-function bulb(mesh: Builder, spot: LampSpot) {
-  const [x = 0, y = 0, z = 0] = spot.head;
-  box(
-    mesh,
-    [x, y - bulbDrop, z],
-    [0.32, 0.05, 0.14],
-    [[1, 0, 0], up, [0, 0, 1]],
-    [
-      [0, 0],
-      [1, 0],
-    ],
-  );
-}
-
 export function avenueLights(lamps: LampSpot[]): Part {
   const pools = new Builder(2);
   for (const lamp of lamps) pool(pools, lamp, 7.9, 1.8);
@@ -64,20 +50,16 @@ export function oasisLampPools(
     );
   };
   const pools = new Builder(2);
-  const bulbs = new Builder(2);
   lots.forEach((spot) => {
     pool(pools, spot, lotPool, 1.47);
     glow(spot, 0.62);
-    bulb(bulbs, spot);
   });
   roads.forEach((spot) => {
     pool(pools, spot, roadPool, 1.09);
     glow(spot, 0.49);
-    bulb(bulbs, spot);
   });
   return [
     haze.part("oasis street lighting", "track oasis light haze"),
     pools.part("lamp pools", "track oasis lamp pool"),
-    bulbs.part("lamp bulbs", "track oasis lamp bulb"),
   ];
 }

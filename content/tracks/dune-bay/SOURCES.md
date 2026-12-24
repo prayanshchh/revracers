@@ -12,12 +12,23 @@ physics track stay aligned.
   `source/osm.json` by `tools/track/dunebay_fetch.py`; see
   `source/LICENSE.md`.
 - Track edges (`source/survey.json`), kerb, gravel and sealed run-off spans
-  (`source/surface.json`) and the run-off paint masks
-  (`textures/apron_a.png`, `textures/apron_b.png`): measured from aerial
+  (`source/surface.json`) and the ground classes
+  (`source/ground_a.png`, `source/ground_b.png`): measured from aerial
   imagery. The imagery itself is not in the repo; only the measured lines
   and class masks are.
-- Run-off paint colours: measured frame by frame from reference onboard
-  footage that is not in the repo.
+- Run-off paint (`source/paint.json`) and its colours: shapes, patterns and
+  lettering places measured in track metres from 2026 race and onboard footage
+  that is not in the repo.
+- Distance boards (`markers`) and the corner-exit kerbs with a white band and a
+  thin teal line (`exitKerbs`), both in `venue.json`: read from the same onboard
+  lap. The 100 m boards are blue and the others white. Positions are within about
+  10 m.
+- Barrier board colours by section, the stretches of bare steel rail
+  (`"bare"` in `boards`), the tall fences (`fences`), the small foam boards at
+  the corners (`apexBoards`), the palms behind the wall (`palmRows`), the
+  yellow line across the road (`crossLines`) and the overhead signs
+  (`gantries`), all in `venue.json`: read from the same footage. All lettering
+  is our own.
 - Corner numbers and sector lines: published circuit maps.
 
 ## Venue architecture
@@ -45,6 +56,14 @@ Run `python3 tools/track/dunebay_sand.py` to rebuild `textures/sand.png`.
 The four channels store mineral colour variation, ripple height, stone detail
 and compaction. The client samples those layers at different scales in metres.
 The separate survey masks still control the limits of gravel, paint and asphalt.
+
+Run `python3 tools/track/dunebay_paint.py` to rebuild `textures/apron_a.png` and
+`textures/apron_b.png` from the ground classes, `source/paint.json` and
+`track.json`. `apron_a` holds paint, white lines, asphalt and the plain pads;
+`apron_b` holds the woven pattern, gravel, the pattern's border and the deeper
+tone away from the track. On bare tarmac the deeper tone marks the light strips
+beside the kerbs; service roads stay dark. `apps/client/src/game/dune-paint.ts` gives each part of
+the lap its colours.
 
 ## Pipeline
 

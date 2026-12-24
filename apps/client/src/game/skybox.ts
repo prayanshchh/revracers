@@ -14,14 +14,11 @@ import {
   floor,
   Fn,
   fract,
-  fwidth,
   If,
   max,
   min,
   mix,
   modelViewProjection,
-  mx_fractal_noise_float,
-  mx_worley_noise_float,
   normalize,
   positionLocal,
   pow,
@@ -39,8 +36,20 @@ import { releaseOnceUploaded } from "./preload.ts";
 import { alphaTestedOrder } from "./road.ts";
 import type { DayLook, NightLook, SkyLook } from "./circuits.ts";
 import { sessionLight } from "./daylight.ts";
+import { cloudShadowMap } from "./scenery-look.ts";
 import { prime, primed } from "./prime.ts";
-import { picturePixels, type SkyTexels } from "./sky-pack.ts";
+import {
+  cloudFilesFor,
+  SkyClouds,
+  type Aim,
+  type CloudLight,
+} from "./sky-clouds.ts";
+import {
+  picturePixels,
+  type CloudTexels,
+  type SkyPicture,
+  type SkyTexels,
+} from "./sky-pack.ts";
 
 const skyFiles = import.meta.glob<string>(
   "../../../../content/tracks/hill-country/sky/*.hdr",
@@ -85,49 +94,14 @@ const overcastGround = 0.8;
 const overcastTint = [0.93, 0.96, 1.0] as const;
 const overcastEnvGround = 0.55;
 const envStep = 0.04;
-const cloudScale = 1.4;
-const cloudContrast = 0.16;
-const cloudMassScale = 0.35;
-const cloudMassContrast = 0.42;
-const cloudHorizon = 0.18;
-const cloudDrift = 0.004;
-const cumulusSilver = 1.2;
 const photoCloudy = 0.4;
 const sunFrom = 4;
 const milkMost = 0.92;
 const milkTint = [1.0, 0.97, 0.9] as const;
 const sunTo = 20;
-const manyCover = 0.65;
-const fairBase = 1.6;
-const fairScale = 0.9;
-const fairDrift = 0.004;
-const fairClear = 0.15;
-const fairCrowded = -0.25;
-const fairEdge = 0.2;
-const fairCore = 0.45;
-const fairCells = 1.6;
-const fairJitter = 0.85;
-const fairDetail = 2.6;
-const fairErosion = 0.4;
-const fairClusters = 0.08;
-const fairClustering = 0.7;
-const fairLit = 1.65;
-const fairShade = 0.6;
-const fairShadeShare = 0.92;
-const fairSmall = 2.7;
-const fairSmallShare = 0.85;
-const fairUnder = 0.25;
-const fairBaseEdge = 0.12;
-const fairBaseShade = 0.75;
-const fairBacklitFrom = 0.6;
-const fairBacklit = 0.85;
-const fairRim = 0.3;
-const fairSight = 60;
-const fairAspect = 0.45;
-const fairBlurFrom = 0.08;
-const fairBlurTo = 0.4;
-const fairLow = 0.15;
-const fairHigh = 0.5;
+const sunnySide = 0.7;
+const sunnyShare = 0.8;
+const rainDim = 0.65;
 const clearTint = new THREE.Vector3(0.41, 1.08, 1.28);
 const clearHaze = new THREE.Vector3(0.95, 1.42, 0.7);
 const hazeTint = new THREE.Vector3(0.82, 1.2, 1.72);
@@ -220,35 +194,64 @@ function radianceMap(
   return map;
 }
 
-function skyTexelsOf(picture: Blob): Promise<SkyTexels> {
+function texelsFrom<T>(message: SkyPicture): Promise<T> {
   const worker = new Worker(new URL("./sky-worker.ts", import.meta.url), {
     type: "module",
   });
-  return new Promise<SkyTexels>((resolve, reject) => {
-    worker.onmessage = (event: MessageEvent<SkyTexels | null>) => {
+  return new Promise<T>((resolve, reject) => {
+    worker.onmessage = (event: MessageEvent<T | null>) => {
       if (event.data) resolve(event.data);
       else reject(new Error("the sky picture could not be decoded"));
     };
     worker.onerror = () => {
       reject(new Error("the sky decoder could not start"));
     };
-    worker.postMessage(picture);
+    worker.postMessage(message);
   }).finally(() => {
     worker.terminate();
   });
 }
 
-async function packedDome(url: string): Promise<THREE.DataTexture> {
+async function unpacked(
+  url: string,
+  mapOf: (picture: Blob) => Promise<THREE.DataTexture>,
+): Promise<THREE.DataTexture> {
   const manager = THREE.DefaultLoadingManager;
   manager.itemStart(url);
   try {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`failed to load ${url}`);
-    const { data, width, height } = await skyTexelsOf(await response.blob());
-    return radianceMap(data, width, height);
+    return await mapOf(await response.blob());
   } finally {
     manager.itemEnd(url);
   }
+}
+
+function packedDome(url: string): Promise<THREE.DataTexture> {
+  return unpacked(url, async (picture) => {
+    const { data, width, height } = await texelsFrom<SkyTexels>({
+      picture,
+      clouds: false,
+    });
+    return radianceMap(data, width, height);
+  });
+}
+
+function cloudMap(url: string): Promise<THREE.DataTexture> {
+  return unpacked(url, async (picture) => {
+    const { data, width, height } = await texelsFrom<CloudTexels>({
+      picture,
+      clouds: true,
+    });
+    const map = new THREE.DataTexture(data, width, height, THREE.RGFormat);
+    map.wrapS = THREE.RepeatWrapping;
+    map.minFilter = THREE.LinearMipmapLinearFilter;
+    map.magFilter = THREE.LinearFilter;
+    map.generateMipmaps = true;
+    map.unpackAlignment = 1;
+    map.needsUpdate = true;
+    return releaseOnceUploaded(map);
+  });
 }
 
 function daylightFiles(name: string): [string, string] {
@@ -258,6 +261,22 @@ function daylightFiles(name: string): [string, string] {
 
 function domeOf(url: string, loader: HDRLoader): Promise<THREE.DataTexture> {
   return url.endsWith(".webp") ? packedDome(url) : loader.loadAsync(url);
+}
+
+function cloudKey(url: string): string {
+  return `clouds:${url}`;
+}
+
+async function cloudMaps(
+  circuit: string,
+): Promise<[THREE.DataTexture, THREE.DataTexture]> {
+  const urls = cloudFilesFor(circuit);
+  expectDownloads(urls);
+  const [puffs, layers] = urls;
+  return Promise.all([
+    primed(cloudKey(puffs), () => cloudMap(puffs)),
+    primed(cloudKey(layers), () => cloudMap(layers)),
+  ]);
 }
 
 function skyKey(url: string): string {
@@ -271,20 +290,22 @@ function skyPicture(
   return primed(skyKey(url), () => domeOf(url, loader));
 }
 
-export function skyPrimes(hours: number): string[] {
-  return skyFor(hours).map(skyKey);
+export function skyPrimes(hours: number, circuit: string): string[] {
+  return [
+    ...lightFor(hours).map(skyKey),
+    ...cloudFilesFor(circuit).map(cloudKey),
+  ];
 }
 
-export function primeSky(hours: number): void {
+export function primeSky(hours: number, circuit: string): void {
   const loader = new HDRLoader();
-  for (const url of skyFor(hours))
-    prime(
-      skyKey(url),
-      () => domeOf(url, loader),
-      (map) => {
-        map.dispose();
-      },
-    );
+  const drop = (map: THREE.DataTexture) => {
+    map.dispose();
+  };
+  for (const url of lightFor(hours))
+    prime(skyKey(url), () => domeOf(url, loader), drop);
+  for (const url of cloudFilesFor(circuit))
+    prime(cloudKey(url), () => cloudMap(url), drop);
 }
 
 async function skyTextures(
@@ -344,7 +365,11 @@ function fileUrl(name: string): string {
   return entry[1];
 }
 
-export function skyFor(hours: number): string[] {
+export function skyFor(hours: number, circuit: string): string[] {
+  return [...lightFor(hours), ...cloudFilesFor(circuit)];
+}
+
+function lightFor(hours: number): string[] {
   const light = sessionLight(hours);
   if (light.night >= 1) return [];
   return daylightFiles(chooseSky(light.elevation, light.afternoon).name);
@@ -379,6 +404,19 @@ function chooseSky(
   );
 }
 
+function printOf(colour: THREE.Node<"vec3">): THREE.QuadMesh {
+  const material = new THREE.MeshBasicNodeMaterial({
+    depthTest: false,
+    depthWrite: false,
+  });
+  material.colorNode = colour;
+  return new THREE.QuadMesh(material);
+}
+
+function shadowPrintOf(clouds: SkyClouds | null): THREE.QuadMesh | null {
+  return clouds && printOf(vec3(clouds.shadow()));
+}
+
 export class SkyBox {
   readonly mesh: THREE.Mesh;
   readonly environmentRotation = new THREE.Euler();
@@ -406,11 +444,13 @@ export class SkyBox {
   private readonly nightHorizon: THREE.Vector3;
   private readonly nightGlow: THREE.Vector3;
   private readonly nightDome: number;
+  private readonly clouds: SkyClouds | null;
 
   readonly environment: THREE.Texture;
   private readonly envOvercast = uniform(0);
   private readonly envLight = uniform(1);
   private readonly envBlend: THREE.QuadMesh;
+  private readonly shadowPrint: THREE.QuadMesh | null;
   private readonly envTarget: THREE.RenderTarget;
   private envShown = -1;
   private envLightShown = -1;
@@ -424,6 +464,8 @@ export class SkyBox {
     private readonly grade: THREE.Vector3,
     look: NightLook | null,
     readonly day: SkyLook | null,
+    circuit: string,
+    cloudPictures: [THREE.Texture, THREE.Texture] | null,
   ) {
     if (day) {
       this.tint.value.set(...day.tint);
@@ -440,6 +482,7 @@ export class SkyBox {
       : nightHorizon;
     this.nightGlow = look ? new THREE.Vector3(...look.glow) : nightGlow;
     this.nightDome = look ? look.dome : 1;
+    this.clouds = this.cloudsOver(circuit, cloudPictures);
     const { width, height } = (clearEnvironment?.image ?? {
       width: 1024,
       height: 512,
@@ -454,15 +497,13 @@ export class SkyBox {
     this.environment = this.envTarget.texture;
     this.environment.mapping = THREE.EquirectangularReflectionMapping;
     this.environment.colorSpace = THREE.LinearSRGBColorSpace;
-    const blend = new THREE.MeshBasicNodeMaterial({
-      depthTest: false,
-      depthWrite: false,
-    });
     const up = uv().y.sub(0.5).mul(Math.PI).sin();
-    blend.colorNode = clearEnvironment
-      ? this.dayEnvironment(up, clearEnvironment)
-      : this.nightEnvironment(up);
-    this.envBlend = new THREE.QuadMesh(blend);
+    this.envBlend = printOf(
+      clearEnvironment
+        ? this.dayEnvironment(up, clearEnvironment)
+        : this.nightEnvironment(up),
+    );
+    this.shadowPrint = shadowPrintOf(this.clouds);
     const material = new THREE.MeshBasicNodeMaterial({
       side: THREE.BackSide,
       depthWrite: false,
@@ -482,6 +523,19 @@ export class SkyBox {
     this.mesh.frustumCulled = false;
   }
 
+  private cloudsOver(
+    circuit: string,
+    pictures: [THREE.Texture, THREE.Texture] | null,
+  ): SkyClouds | null {
+    if (!pictures) return null;
+    return new SkyClouds(circuit, ...pictures, {
+      time: this.cloudTime,
+      broken: this.broken,
+      overcast: this.overcast,
+      rain: float(1).sub(this.overcastLight).div(rainDim).clamp(0, 1),
+    });
+  }
+
   private get horizonLevel(): number {
     const [hr = 1, hg = 1, hb = 1] = this.meta.horizon;
     const day =
@@ -489,7 +543,10 @@ export class SkyBox {
     return day + (nightCloudLevel - day) * this.nightShare;
   }
 
-  private nightSky(up: THREE.Node<"float">): THREE.Node<"vec3"> {
+  private nightSky(
+    up: THREE.Node<"float">,
+    uneven: THREE.Node<"float"> = float(1),
+  ): THREE.Node<"vec3"> {
     const above = up.max(0);
     const gradient = mix(
       vec3(this.nightHorizon.x, this.nightHorizon.y, this.nightHorizon.z),
@@ -497,7 +554,7 @@ export class SkyBox {
       smoothstep(0, 0.6, above),
     );
     const glow = vec3(this.nightGlow.x, this.nightGlow.y, this.nightGlow.z).mul(
-      exp(above.div(nightGlowHeight).negate()),
+      exp(above.div(nightGlowHeight).negate()).mul(uneven),
     );
     return mix(
       vec3(nightGround.x, nightGround.y, nightGround.z).mul(0.2),
@@ -564,6 +621,12 @@ export class SkyBox {
     overcast: number,
     light: number,
   ): void {
+    if (
+      this.clouds?.show(this.cloudTime.value, this.broken.value) &&
+      this.shadowPrint
+    )
+      this.print(renderer, this.shadowPrint, cloudShadowMap);
+    if (this.envShown < 0) renderer.initRenderTarget(cloudShadowMap);
     const level = Math.round(overcast / envStep) * envStep;
     const shade = Math.round(light / envStep) * envStep;
     if (level === this.envShown && shade === this.envLightShown) return;
@@ -576,16 +639,24 @@ export class SkyBox {
       useNightAmbient(this.nightAmbient(true), this.nightAmbient(false));
     setAmbientOvercast(level, this.horizonLevel * shade);
     if (nightReady) return;
+    this.print(renderer, this.envBlend, this.envTarget);
+    this.environment.needsPMREMUpdate = true;
+  }
+
+  private print(
+    renderer: THREE.WebGPURenderer,
+    picture: THREE.QuadMesh,
+    target: THREE.RenderTarget,
+  ): void {
     const previous = renderer.getRenderTarget();
     const { toneMapping, outputColorSpace } = renderer;
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
-    renderer.setRenderTarget(this.envTarget);
-    this.envBlend.render(renderer);
+    renderer.setRenderTarget(target);
+    picture.render(renderer);
     renderer.setRenderTarget(previous);
     renderer.toneMapping = toneMapping;
     renderer.outputColorSpace = outputColorSpace;
-    this.environment.needsPMREMUpdate = true;
   }
 
   renewEnvironment(): void {
@@ -599,15 +670,48 @@ export class SkyBox {
   }
 
   radiance(direction: THREE.Node<"vec3">, detailed = true): THREE.Node<"vec3"> {
-    if (this.nightShare >= 1) return this.nightSky(direction.z);
-    const day = this.dayRadiance(direction, detailed);
-    if (this.nightShare <= 0) return day;
-    return mix(day, this.nightSky(direction.z), this.night);
+    const { clouds } = this;
+    if (!clouds || !detailed)
+      return this.dayAndNight(
+        () => this.plainDay(direction),
+        () => this.nightSky(direction.z),
+      );
+    return Fn(() => {
+      const aim = clouds.aim(direction);
+      return this.dayAndNight(
+        () => this.cloudyDay(direction, clouds, aim),
+        () =>
+          clouds.atNight(
+            this.nightSky(direction.z, clouds.cityGlow(aim)),
+            aim,
+            this.nightDome,
+          ),
+      );
+    })();
   }
 
-  private dayRadiance(
+  private dayAndNight(
+    day: () => THREE.Node<"vec3">,
+    night: () => THREE.Node<"vec3">,
+  ): THREE.Node<"vec3"> {
+    if (this.nightShare >= 1) return night();
+    if (this.nightShare <= 0) return day();
+    return mix(day(), night(), this.night);
+  }
+
+  private get cloudLight(): CloudLight {
+    const { sunColor, skyRadiance } = this.meta;
+    const sun = (this.sunIntensity * sunnyShare) / Math.PI;
+    const lit = [0, 1, 2].map(
+      (i) => sunnySide * ((sunColor[i] ?? 1) * sun + (skyRadiance[i] ?? 1)),
+    );
+    const [r = 1, g = 1, b = 1] = lit;
+    return { lit: [r, g, b] };
+  }
+
+  private clearDay(
     direction: THREE.Node<"vec3">,
-    detailed: boolean,
+    uneven: THREE.Node<"float"> | null,
   ): THREE.Node<"vec3"> {
     const u = fract(
       this.kappa
@@ -620,45 +724,46 @@ export class SkyBox {
     const grade = vec3(this.grade.x, this.grade.y, this.grade.z);
     const photoCloud = (this.meta.clouds ?? 0) > photoCloudy;
     const radiance = photoCloud
-      ? this.photoSky(u, v, direction, detailed)
+      ? this.photoSky(u, v, direction, uneven)
       : this.tintedPhoto(min(texture(this.sky, vec2(u, v)).rgb, vec3(sunPeak)));
     const graded = radiance.mul(grade);
     const grey = graded.dot(vec3(0.2126, 0.7152, 0.0722));
-    const clear = mix(vec3(grey), graded, skySaturation).mul(skyGain);
-    const gradient = this.overcastLevelAt(direction.z);
-    const plane = direction.xy
-      .div(max(direction.z, 0.06))
-      .mul(cloudScale)
-      .add(vec2(this.cloudTime.mul(cloudDrift), 0))
-      .toVar();
-    const masses = mx_fractal_noise_float(
-      vec3(plane.mul(cloudMassScale), this.cloudTime.mul(0.001)),
-      2,
+    return mix(vec3(grey), graded, skySaturation).mul(skyGain);
+  }
+
+  private greyDay(up: THREE.Node<"float">): THREE.Node<"vec3"> {
+    return vec3(...(this.day?.overcast?.sky ?? overcastTint)).mul(
+      this.overcastLevelAt(up).mul(this.horizonLevel).mul(this.overcastLight),
     );
-    const clouds = detailed
-      ? float(1).add(
-          mx_fractal_noise_float(vec3(plane, this.cloudTime.mul(0.002)), 3)
-            .mul(cloudContrast)
-            .add(masses.mul(cloudMassContrast))
-            .mul(smoothstep(-0.02, cloudHorizon, direction.z)),
-        )
-      : float(1);
-    const cloudy = vec3(...(this.day?.overcast?.sky ?? overcastTint)).mul(
-      gradient.mul(clouds).mul(this.horizonLevel).mul(this.overcastLight),
+  }
+
+  private plainDay(direction: THREE.Node<"vec3">): THREE.Node<"vec3"> {
+    return mix(
+      this.clearDay(direction, null),
+      this.greyDay(direction.z),
+      this.overcast,
     );
-    if (!detailed) return mix(clear, cloudy, this.overcast);
-    const towardSun = direction.dot(this.sunAt).mul(0.5).add(0.5).toVar();
-    return Fn(() => {
-      const result = clear.toVar();
-      if (!photoCloud)
-        If(this.broken.greaterThan(0), () => {
-          result.assign(this.fairWeather(result, direction, towardSun));
-        });
-      If(this.overcast.greaterThan(0), () => {
-        result.assign(mix(result, cloudy, this.overcast));
+  }
+
+  private cloudyDay(
+    direction: THREE.Node<"vec3">,
+    clouds: SkyClouds,
+    aim: Aim,
+  ): THREE.Node<"vec3"> {
+    const light = this.cloudLight;
+    const result = vec3(0).toVar();
+    If(clouds.hidden.not(), () => {
+      const clear = this.clearDay(direction, clouds.uneven(aim));
+      result.assign(clouds.veiled(clear, aim, light));
+      If(this.broken.greaterThan(0), () => {
+        result.assign(clouds.puffed(result, aim, light));
       });
-      return result;
-    })();
+    });
+    If(this.overcast.greaterThan(0), () => {
+      const cloudy = clouds.covered(this.greyDay(direction.z), aim);
+      result.assign(mix(result, cloudy, this.overcast));
+    });
+    return result;
   }
 
   private tintedPhoto(photo: THREE.Node<"vec3">): THREE.Node<"vec3"> {
@@ -674,7 +779,7 @@ export class SkyBox {
     u: THREE.Node<"float">,
     v: THREE.Node<"float">,
     direction: THREE.Node<"vec3">,
-    detailed: boolean,
+    uneven: THREE.Node<"float"> | null,
   ): THREE.Node<"vec3"> {
     const up = direction.z;
     const at = vec2(u, v).toVar();
@@ -687,7 +792,11 @@ export class SkyBox {
       this.veilHigh,
       up.div(hazeRise).clamp(0, 1),
     ).mul(this.haze.y.mul(0.2126 * hr + 0.7152 * hg + 0.0722 * hb));
-    const hazy = mix(tinted, veil, hazed);
+    const hazy = mix(
+      tinted,
+      veil,
+      uneven ? hazed.mul(uneven).clamp(0, 1) : hazed,
+    );
     const path = float(1).sub(this.sunAt.z.mul(this.sunAt.z));
     const lobe = pow(max(direction.dot(this.sunAt), 0), this.milkPower)
       .mul(this.milk)
@@ -696,94 +805,7 @@ export class SkyBox {
     const milky = vec3(hazy.dot(vec3(0.2126, 0.7152, 0.0722)))
       .mul(vec3(milkTint[0], milkTint[1], milkTint[2]))
       .mul(lobe.mul(this.milkLift).add(1));
-    const blue = mix(hazy, milky, lobe).toVar();
-    if (!detailed) return blue;
-    const towardSun = direction.dot(this.sunAt).mul(0.5).add(0.5);
-    return Fn(() => {
-      const result = blue.toVar();
-      If(this.broken.greaterThan(0), () => {
-        result.assign(this.fairWeather(result, direction, towardSun));
-      });
-      return result;
-    })();
-  }
-
-  private fairWeather(
-    clear: THREE.Node<"vec3">,
-    direction: THREE.Node<"vec3">,
-    towardSun: THREE.Node<"float">,
-  ): THREE.Node<"vec3"> {
-    const rise = direction.z.max(0);
-    const lifted = rise.div(fairAspect);
-    const reach = float((2 * fairBase) / fairAspect).div(
-      lifted.add(lifted.mul(lifted).add(1).sqrt()),
-    );
-    const sight = float(fairBase).div(rise.max(0.015));
-    const spot = direction.xy
-      .mul(reach)
-      .add(vec2(this.cloudTime.mul(fairDrift), 0))
-      .mul(fairScale);
-    const large = float(1).sub(
-      mx_worley_noise_float(spot.mul(fairCells), fairJitter),
-    );
-    const under = float(1).sub(
-      mx_worley_noise_float(
-        spot.add(direction.xy.normalize().mul(fairUnder)).mul(fairCells),
-        fairJitter,
-      ),
-    );
-    const puffs = large.max(
-      float(fairSmallShare).sub(
-        mx_worley_noise_float(spot.mul(fairSmall).add(3.1), fairJitter),
-      ),
-    );
-    const erosion = mx_fractal_noise_float(
-      vec3(spot.mul(fairDetail), this.cloudTime.mul(0.0004)),
-      4,
-    );
-    const clusters = mx_fractal_noise_float(
-      vec3(spot.mul(fairClusters), 7.3),
-      2,
-    );
-    const shape = puffs
-      .add(erosion.mul(fairErosion))
-      .add(clusters.mul(fairClustering))
-      .sub(0.55);
-    const crowd = this.broken.div(manyCover).clamp(0, 1);
-    const threshold = mix(float(fairClear), float(fairCrowded), crowd);
-    const blur = smoothstep(
-      fairBlurFrom,
-      fairBlurTo,
-      fwidth(spot.x).add(fwidth(spot.y)),
-    );
-    const density = mix(
-      smoothstep(threshold, threshold.add(fairEdge), shape),
-      mix(float(fairLow), float(fairHigh), crowd),
-      blur,
-    );
-    const core = smoothstep(threshold, threshold.add(fairCore), shape);
-    const [hr = 1, hg = 1, hb = 1] = this.meta.horizon;
-    const horizon = vec3(hr, hg, hb).mul(skyGain);
-    const [sr = 1, sg = 1, sb = 1] = this.meta.sunColor;
-    const lit = horizon.mul(fairLit).mul(mix(vec3(1), vec3(sr, sg, sb), 0.5));
-    const shade = horizon.mul(fairShade).mul(vec3(0.92, 0.95, 1.0));
-    const base = smoothstep(0, fairBaseEdge, large.sub(under));
-    const backlit = smoothstep(fairBacklitFrom, 1, towardSun);
-    const rim = float(1)
-      .sub(smoothstep(threshold, threshold.add(fairRim), shape))
-      .mul(backlit);
-    const cloud = mix(
-      lit,
-      shade,
-      core
-        .mul(fairShadeShare)
-        .max(base.mul(fairBaseShade))
-        .max(backlit.mul(fairBacklit)),
-    ).mul(rim.mul(cumulusSilver).add(1));
-    const shown = density
-      .mul(exp(sight.div(fairSight).negate()))
-      .mul(smoothstep(0, 0.02, direction.z));
-    return mix(clear, cloud, shown);
+    return mix(hazy, milky, lobe);
   }
 
   static async load(
@@ -793,13 +815,12 @@ export class SkyBox {
     compact: CompactSky | null = null,
     look: NightLook | null = null,
     day: DayLook | null = null,
+    circuit = "",
   ): Promise<SkyBox> {
-    const { name, meta, sky, environment } = await skyTextures(
-      compact,
-      elevation,
-      afternoon,
-      night,
-    );
+    const [{ name, meta, sky, environment }, clouds] = await Promise.all([
+      skyTextures(compact, elevation, afternoon, night),
+      compact ? null : cloudMaps(circuit),
+    ]);
     const grade = new THREE.Vector3(...(skyGrades[name] ?? [1, 1, 1]));
     if (environment) {
       releaseOnceUploaded(sky);
@@ -820,6 +841,8 @@ export class SkyBox {
       grade,
       look,
       day ? { ...day, ...day.skies[name] } : null,
+      circuit,
+      clouds,
     );
     return box;
   }
@@ -884,6 +907,7 @@ export class SkyBox {
 
   update(sun: THREE.Vector3, eyeX: number, eyeY: number, scene: THREE.Scene) {
     this.sunAt.value.copy(sun);
+    this.clouds?.face(sun, eyeX, eyeY);
     const kappa = this.meta.azimuth + Math.atan2(sun.y, sun.x);
     this.kappa.value = kappa;
     this.mesh.position.set(eyeX, eyeY, 0);

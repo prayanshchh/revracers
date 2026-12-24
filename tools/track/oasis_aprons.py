@@ -7,6 +7,8 @@ import numpy as np
 from PIL import Image, ImageDraw
 from scipy.ndimage import binary_closing, distance_transform_edt, gaussian_filter, gaussian_filter1d, map_coordinates
 
+import open_corner
+
 REACH = 120
 FOLD = 5412
 CELL = 0.25
@@ -153,7 +155,11 @@ def build(root):
     every += [r for paint in surface["paint"] for r in paint["rings"]]
     canvas = Canvas(every)
     blur = lambda m: gaussian_filter(m.astype(np.float32), 0.6)
-    areas = {name: blur(canvas.fill(rings)) for name, rings in surface["areas"].items()}
+    masks = {name: canvas.fill(rings) for name, rings in surface["areas"].items()}
+    corners = open_corner.paved(open_corner.loaded(root))
+    if corners:
+        masks["cream"] |= canvas.fill(corners) & ~masks["asphalt"]
+    areas = {name: blur(mask) for name, mask in masks.items()}
     painted = np.zeros((canvas.h, canvas.w), np.uint8)
     for k, paint in enumerate(surface["paint"]):
         painted[canvas.fill(paint["rings"])] = k + 1

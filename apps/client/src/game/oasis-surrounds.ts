@@ -3,7 +3,7 @@ import { neighbourhoods } from "./oasis-districts.ts";
 import { hospitality } from "./oasis-festival.ts";
 import { services } from "./oasis-services.ts";
 import { lotParts } from "./desert-lots.ts";
-import { pavingParts } from "./desert-paving.ts";
+import { clearOfLots, pavingParts } from "./desert-paving.ts";
 import { oasisHorizon, type Relief } from "./oasis-horizon.ts";
 import type { OasisSite } from "./oasis-site.ts";
 import { oasisBuildings } from "./oasis-surrounds-buildings.ts";
@@ -38,8 +38,8 @@ export function oasisSurroundParts(site: OasisSite): Part[] {
   const base = list[0]?.y ?? 0;
   const grounds = venue.lots ?? [];
   const lots = [
-    ...lotParts(grounds.slice(0, 2), base, lotLamps),
-    ...lotParts(grounds.slice(2).reverse(), base, lotLamps),
+    ...lotParts(grounds.slice(0, 2), base, lotLamps, "gulf"),
+    ...lotParts(grounds.slice(2).reverse(), base, lotLamps, "gulf"),
   ];
   return [
     ...oasisBuildings(venue.buildings, ground),
@@ -49,8 +49,15 @@ export function oasisSurroundParts(site: OasisSite): Part[] {
     ...oasisPonds(extra.ponds ?? [], ground),
     oasisGroundDetail(list, ground),
     ...lots,
-    services(site, extra.ponds ?? [], lots),
-    ...pavingParts(venue.roads ?? [], venue.lawns ?? [], base, roadLamps, null),
+    services(site, extra.ponds ?? []),
+    ...pavingParts(
+      clearOfLots(venue.roads, venue.lots),
+      venue.lawns ?? [],
+      base,
+      roadLamps,
+      null,
+      "gulf",
+    ),
     ...oasisLampPools(lotLamps, roadLamps, ground),
     neighbourhoods(site),
     ...oasisHorizon(extra.relief, centre),

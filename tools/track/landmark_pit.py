@@ -1,6 +1,8 @@
 import numpy as np
 
-from landmark_mesh import UP, Part, fan, louvres, railing, srgb
+from landmark_frontages import Face
+from landmark_mesh import UP, Part, fan, louvres, printed, railing, shade, srgb
+from landmark_services import Wall, cabinet, condenser, downpipe, dumpster, louvre, pallets
 
 LAP = 5477.877
 GARAGES = (5473.877, 357.992)
@@ -18,6 +20,7 @@ PLANT_EVERY = 26.0
 PLANT_SKIP = 0.5
 PLANT_SEED = 41
 PLINTH = 0.3
+BACK_SEED = 23
 RACK_LATERAL = ROOF_SPAN[0] + 12.8
 RACK_EVERY = 6.0
 RACK_PIPES = ((0.45, 0.11), (0.68, 0.08))
@@ -46,6 +49,7 @@ PLANT_DARK = srgb("#a9adb0")
 PLINTH_GREY = srgb("#9d9b96")
 PIPE = srgb("#d4d6d6")
 GLASS = srgb("#28323a")
+INTERIOR = srgb("#1c1e20")
 
 
 def span():
@@ -59,8 +63,8 @@ def banner(line, parts, write):
     low, high = BANNER
     steps = np.arange(s0, s1, 4.0).tolist() + [s1]
     for a, b in zip(steps, steps[1:]):
-        paint.poly([line.at(a, BANNER_LATERAL, low, True), line.at(b, BANNER_LATERAL, low, True), line.at(b, BANNER_LATERAL, high, True), line.at(a, BANNER_LATERAL, high, True)], YELLOW)
-        paint.poly([line.at(b, BANNER_LATERAL, high, True), line.at(a, BANNER_LATERAL, high, True), line.at(a, BANNER_LATERAL + BANNER_LIP, high, True), line.at(b, BANNER_LATERAL + BANNER_LIP, high, True)], YELLOW)
+        paint.poly([line.at(a, BANNER_LATERAL, low, True), line.at(b, BANNER_LATERAL, low, True), line.at(b, BANNER_LATERAL, high, True), line.at(a, BANNER_LATERAL, high, True)], printed(YELLOW))
+        paint.poly([line.at(b, BANNER_LATERAL, high, True), line.at(a, BANNER_LATERAL, high, True), line.at(a, BANNER_LATERAL + BANNER_LIP, high, True), line.at(b, BANNER_LATERAL + BANNER_LIP, high, True)], printed(YELLOW))
         paint.poly([line.at(b, BANNER_LATERAL + BANNER_LIP, high, True), line.at(a, BANNER_LATERAL + BANNER_LIP, high, True), line.at(a, BANNER_DECK, high, True), line.at(b, BANNER_DECK, high, True)], WHITE)
     out = BANNER_LATERAL - 0.03
     for s in np.arange(s0 + 2.0, s1 - WORD_EVERY, WORD_EVERY):
@@ -71,7 +75,7 @@ def banner(line, parts, write):
         for k in range(3):
             z = WORD_HEIGHT * (0.2 + 0.28 * k)
             corner = base + UP * z + along * (k * 0.12)
-            paint.poly([corner, corner + along * length, corner + along * length + UP * thick + along * 0.1, corner + UP * thick + along * 0.1], RED)
+            paint.poly([corner, corner + along * length, corner + along * length + UP * thick + along * 0.1, corner + UP * thick + along * 0.1], printed(RED))
         write(paint, "REVRACERS", "barlow", WORD_HEIGHT, base + along * (length + gap + 0.3), along, UP, facing, RED)
 
 
@@ -157,8 +161,9 @@ def club(line, parts, write):
     write(paint, "PADDOCK CLUB", "montserrat", CLUB_SIGN, line.at(s1 + 0.08, FRONT + 9.0, 1.6, True), np.array([-along[1], along[0], 0.0]), UP, along, srgb("#3a3d42"))
 
 
-def back(line, parts):
+def back(line, parts, ground):
     paint, glass = parts("pit", "paint"), parts("pit", "glass")
+    rng = np.random.default_rng(BACK_SEED)
     s0, s1 = span()
     face = FRONT + 24.0 + 0.06
     steps = np.arange(s0, s1, 6.0).tolist() + [s1]
@@ -167,10 +172,27 @@ def back(line, parts):
         for z0, z1 in ((6.6, 8.6), (10.2, 12.2)):
             glass.poly([line.at(b - 0.6, face + 0.02, z0, True), line.at(a + 0.6, face + 0.02, z0, True), line.at(a + 0.6, face + 0.02, z1, True), line.at(b - 0.6, face + 0.02, z1, True)], GLASS)
         if k % 2 == 0:
-            paint.poly([line.at(b - 1.2, face + 0.03, 0.0, True), line.at(a + 1.2, face + 0.03, 0.0, True), line.at(a + 1.2, face + 0.03, 4.2, True), line.at(b - 1.2, face + 0.03, 4.2, True)], PLANT)
-            for z in np.arange(0.3, 4.2, 0.35):
+            tone = shade(PLANT, rng.uniform(0.72, 1.0))
+            raised = rng.uniform(0.9, 2.9) if rng.random() < 0.25 else 0.0
+            paint.poly([line.at(b - 1.2, face + 0.03, 0.0, True), line.at(a + 1.2, face + 0.03, 0.0, True), line.at(a + 1.2, face + 0.03, 4.2, True), line.at(b - 1.2, face + 0.03, 4.2, True)], INTERIOR if raised else tone)
+            if raised:
+                paint.poly([line.at(b - 1.2, face + 0.04, raised, True), line.at(a + 1.2, face + 0.04, raised, True), line.at(a + 1.2, face + 0.04, 4.2, True), line.at(b - 1.2, face + 0.04, 4.2, True)], tone)
+            for z in np.arange(raised + 0.3, 4.2, 0.35):
                 paint.poly([line.at(b - 1.2, face + 0.05, z, True), line.at(a + 1.2, face + 0.05, z, True), line.at(a + 1.2, face + 0.05, z + 0.05, True), line.at(b - 1.2, face + 0.05, z + 0.05, True)], PLANT_DARK)
         paint.box(line.at(a, face + 0.15, ROOF / 2, True), line.direction(a) * 0.08, np.array([-line.direction(a)[1], line.direction(a)[0], 0.0]) * 0.08, UP * ROOF / 2, PLANT_DARK)
+        middle = (a + b) / 2
+        along = line.direction(middle)
+        out = np.cross(UP, along)
+        wall = Wall(Face(parts, "pit", line.at(middle, face, 0.0, True), -along, out), b - a, ROOF, ground, rng, paint)
+        if k % 5 == 0:
+            downpipe(wall, 2.55, ROOF - 0.2, PIPE)
+        if k % 2 == 1:
+            for build, half, chance in ((condenser, 0.75, 0.55), (cabinet, 0.8, 0.4), (dumpster, 1.1, 0.16), (pallets, 0.8, 0.22)):
+                x = wall.spot(half) if rng.random() < chance else None
+                if x is not None:
+                    build(wall, x)
+        if rng.random() < 0.35:
+            louvre(wall, rng.uniform(-1.6, 1.6), 5.4, rng.uniform(0.6, 1.3), rng.uniform(0.35, 0.6))
 
 
 def end_board(line, parts, write):
@@ -187,7 +209,7 @@ def end_board(line, parts, write):
 
     for sign in (1.0, -1.0):
         paint.poly([at(near - frame, low - frame, 0.02 * sign), at(far + frame, low - frame, 0.02 * sign), at(far + frame, high + frame, 0.02 * sign), at(near - frame, high + frame, 0.02 * sign)][:: int(sign)], BLACK)
-        paint.poly([at(near, low, 0.05 * sign), at(far, low, 0.05 * sign), at(far, high, 0.05 * sign), at(near, high, 0.05 * sign)][:: int(sign)], RED)
+        paint.poly([at(near, low, 0.05 * sign), at(far, low, 0.05 * sign), at(far, high, 0.05 * sign), at(near, high, 0.05 * sign)][:: int(sign)], printed(RED))
     top = high + frame
     metal.beam(at(near - frame, top + END_BEAM / 2), at(END_ANCHOR, top + END_BEAM / 2), END_BEAM, BLACK, depth=END_BEAM)
     for lateral in (near + 1.0, (near + far) / 2, far - 1.0):
@@ -199,7 +221,7 @@ def end_board(line, parts, write):
 
 def build(parts, site):
     banner(site.line, parts, site.write)
-    back(site.line, parts)
+    back(site.line, parts, site.ground)
     roof(site.line, parts)
     club(site.line, parts, site.write)
     end_board(site.line, parts, site.write)

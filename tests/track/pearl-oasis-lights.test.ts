@@ -32,7 +32,7 @@ describe("Pearl Oasis floodlights", () => {
       expect(fromTrack(pole.base.x, pole.base.z)).toBeGreaterThan(12);
   });
 
-  it("lights the track and leaves the desert beyond the walls dark", () => {
+  it("lights the whole lap evenly and leaves the desert beyond the walls dark", () => {
     const lamps = poles.map((pole) => ({
       ...pole,
       base: toWorld(pole.base),
@@ -57,7 +57,7 @@ describe("Pearl Oasis floodlights", () => {
       return sampleFlood(map, p.x, p.y);
     };
     const onRoad = points
-      .filter((_, i) => i % 10 === 0)
+      .filter((_, i) => i % 3 === 0)
       .map((p) => at(p.x, p.z));
     const desert: number[] = [];
     for (let x = -200; x < 900; x += 20)
@@ -65,8 +65,10 @@ describe("Pearl Oasis floodlights", () => {
         const gap = fromTrack(x, z);
         if (gap > 90 && gap < 150) desert.push(at(x, z));
       }
-    expect(median(onRoad)).toBeGreaterThan(0.8);
-    expect(Math.min(...onRoad)).toBeGreaterThan(0.25);
+    expect(median(onRoad)).toBeGreaterThan(0.95);
+    expect(median(onRoad)).toBeLessThan(1.05);
+    expect(Math.min(...onRoad)).toBeGreaterThan(0.75);
+    expect(Math.max(...onRoad)).toBeLessThan(1.25);
     expect(median(desert)).toBeLessThan(0.02);
   });
 });

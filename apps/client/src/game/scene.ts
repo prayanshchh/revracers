@@ -11,15 +11,23 @@ import {
 import { liteCarFiles } from "./teams.ts";
 import { buildTrainingGround } from "./training-ground.ts";
 import { buildDesertCircuit } from "./desert-ground.ts";
+import { buildMonzaCircuit } from "./monza-ground.ts";
+import { roadHistory } from "./road-history-map.ts";
+import { monzaSeats } from "./monza-layout.ts";
 import { buildOasisCircuit, oasisVenue } from "./oasis-ground.ts";
+import { desertMastsOf } from "./desert-lights.ts";
+import { monzaMasts } from "./monza-lights.ts";
 import { oasisMasts } from "./oasis-lights.ts";
+import { parkMastsOf } from "./park-lights.ts";
 import type { DesertVenue } from "./desert-layout.ts";
+import { lookoutTrees } from "./desert-lookout-plan.ts";
 import {
   buildStreetCircuit,
   crewOf,
   garageCarsOf,
   polesOf,
 } from "./street-ground.ts";
+import { rigMeshes } from "./street-rig.ts";
 import {
   type CityData,
   cityGlow,
@@ -111,11 +119,11 @@ import {
   type SessionLight,
 } from "./daylight.ts";
 import {
+  darkMap,
   floodMap,
   Floodlights,
   inWorld,
   layoutPoles,
-  desertMasts,
   type MastStyle,
   parkMasts,
   type Pole,
@@ -145,6 +153,7 @@ import {
 } from "./gravel-spray.ts";
 import { type DustLook, KerbDust, plainDust } from "./kerb-dust.ts";
 import { Marbles } from "./marbles.ts";
+import { settleSand } from "./car-wear.ts";
 import { setTyreDustTint, tyreWetness } from "./tyre-paint.ts";
 import { frustumContains, WorldCuller } from "./world-culler.ts";
 import type { TyreInfo } from "./tyres.ts";
@@ -169,6 +178,8 @@ const nightLift = 0.35;
 const rainVisibility = 190;
 const rainFogCurve = 2.1;
 const overcastSun = 0.86;
+const closedLowSun = 0.98;
+const lowSunReach = 2;
 const overcastExposure = 0.3;
 const overcastAmbient = 0.4;
 const rainDarkening = 0.42;
@@ -232,8 +243,15 @@ function shareTyreDust(
   field: FieldCars | null,
 ): void {
   setTyreDustTint(dust.tint);
+  settleSand(dust);
   car.useTyreDust(film);
   field?.useTyreDust(film);
+}
+
+function throughClosedSky(overcast: number, strength: number): number {
+  const closed = THREE.MathUtils.smoothstep(overcast, overcastDry, 1);
+  const low = Math.min(1, lowSunReach * (1 - strength));
+  return 1 - closedLowSun * closed * low;
 }
 
 function coverOf(clouds: string): number {
@@ -262,6 +280,8 @@ function venueLamps(road: THREE.Object3D): Pole[] {
       aim,
       power: spot.gain * head.distanceToSquared(aim),
       reach: spot.reach,
+      ...(spot.cone ? { cone: spot.cone } : {}),
+      ...(spot.plot ? { plot: spot.plot.map(vector) } : {}),
     };
   });
 }
@@ -270,6 +290,7 @@ function buildFloodlights(
   data: TrackData,
   frame: TrackFrame,
   start: [number, number, number],
+  night: boolean,
   style: MastStyle,
   extra: Pole[] = [],
 ): Floodlights {
@@ -285,22 +306,17 @@ function buildFloodlights(
     new THREE.Vector3(p.x, p.y, p.z).applyMatrix4(toWorld),
   );
   const lamps = inWorld([...poles, ...extra], toWorld);
+  const wash = style.wash
+    ? {
+        level: style.wash,
+        near: style.washNear ?? 0,
+        far: style.washFar ?? 1,
+      }
+    : null;
+  const { brightest, spill, floor } = style;
   const lights = new Floodlights(
     poles,
-    floodMap(
-      track,
-      lamps,
-      style.brightest,
-      style.spill,
-      style.floor,
-      style.wash
-        ? {
-            level: style.wash,
-            near: style.washNear ?? 0,
-            far: style.washFar ?? 1,
-          }
-        : null,
-    ),
+    night ? floodMap(track, lamps, brightest, spill, floor, wash) : darkMap,
     style,
     lamps.map((lamp) => lamp.head),
   );
@@ -314,6 +330,8 @@ function buildStreetLights(
   poles: StreetPole[],
   frame: TrackFrame,
   start: [number, number, number],
+  night: boolean,
+  people: number[],
 ): Floodlights {
   const holder = new THREE.Group();
   const placed = placeOnTrack(holder, frame, start);
@@ -333,12 +351,17 @@ function buildStreetLights(
     new THREE.Vector3(p.x, p.y, p.z).applyMatrix4(toWorld),
   );
   const placedLamps = inWorld(lamps, toWorld);
-  return new Floodlights(
+  const lights = new Floodlights(
     [],
-    floodMap(track, placedLamps),
+    night ? floodMap(track, placedLamps) : darkMap,
     parkMasts,
     placedLamps.map((lamp) => lamp.head),
   );
+  const bays = poles.flatMap(({ bay }) => (bay ? [bay] : []));
+  lights.mount(rigMeshes(bays, lights.glow, people));
+  holder.add(lights.root);
+  lights.placed = placed;
+  return lights;
 }
 
 function needsMasts(circuit: Circuit, lamps: number): boolean {
@@ -347,12 +370,16 @@ function needsMasts(circuit: Circuit, lamps: number): boolean {
 
 function cullMasts(
   culler: WorldCuller,
-  circuit: Circuit,
   lights: Floodlights | null,
+  lamps: number,
 ): void {
-  if (!lights || !circuit.night?.permanentMasts) return;
-  for (const mesh of lights.root.children)
-    if (mesh instanceof THREE.InstancedMesh) culler.add(mesh);
+  if (!lights) return;
+  if (lamps === 0) lights.unlit();
+  culler.scatter(lights.scattered());
+}
+
+async function spectatorsOf(loads: SharedLoads): Promise<number[]> {
+  return (await loads.city)?.spectators ?? [];
 }
 
 function circuitLights(
@@ -361,14 +388,45 @@ function circuitLights(
   road: THREE.Object3D,
   frame: TrackFrame,
   start: [number, number, number],
+  night: boolean,
+  people: number[],
 ): Floodlights {
   if (circuit.ground === "street")
-    return buildStreetLights(data, polesOf(road), frame, start);
+    return buildStreetLights(data, polesOf(road), frame, start, night, people);
   if (circuit.ground === "desert")
-    return buildFloodlights(data, frame, start, desertMasts, venueLamps(road));
+    return buildFloodlights(
+      data,
+      frame,
+      start,
+      night,
+      desertMastsOf(road),
+      venueLamps(road),
+    );
+  if (circuit.ground === "monza")
+    return buildFloodlights(
+      data,
+      frame,
+      start,
+      night,
+      monzaMasts(road),
+      venueLamps(road),
+    );
   if (circuit.ground === "oasis")
-    return buildFloodlights(data, frame, start, oasisMasts, venueLamps(road));
-  return buildFloodlights(data, frame, start, parkMasts);
+    return buildFloodlights(
+      data,
+      frame,
+      start,
+      night,
+      oasisMasts,
+      venueLamps(road),
+    );
+  return buildFloodlights(
+    data,
+    frame,
+    start,
+    night,
+    parkMastsOf(road, data.pitLane),
+  );
 }
 
 const dryWeather: WeatherInfo = {
@@ -478,7 +536,9 @@ export async function fetchJson<T>(url: string): Promise<T> {
 function venueOf(circuit: Circuit): Promise<DesertVenue> | null {
   if (!circuit.plan) return null;
   if (circuit.ground === "oasis") return oasisVenue(circuit.plan, fetchJson);
-  return circuit.ground === "desert" ? fetchJson(circuit.plan) : null;
+  return circuit.ground === "desert" || circuit.ground === "monza"
+    ? fetchJson(circuit.plan)
+    : null;
 }
 
 interface SharedLoads {
@@ -503,6 +563,7 @@ function sharedLoads(
     circuit.sky,
     circuit.night,
     circuit.day,
+    circuit.id,
   ).then((loaded) => {
     loaded.refreshEnvironment(renderer, 0, 1);
     return loaded;
@@ -535,6 +596,13 @@ function framesOf(loads: SharedLoads): Promise<Frames> {
   });
 }
 
+const venueBuilders: Partial<
+  Record<Circuit["ground"], typeof buildDesertCircuit>
+> = {
+  oasis: buildOasisCircuit,
+  monza: buildMonzaCircuit,
+};
+
 function groundOf(
   circuit: Circuit,
   renderer: THREE.WebGPURenderer,
@@ -544,7 +612,7 @@ function groundOf(
   if (loads.plan) {
     return Promise.all([loads.track, loads.line, loads.plan]).then(
       ([data, line, plan]) =>
-        (circuit.ground === "oasis" ? buildOasisCircuit : buildDesertCircuit)(
+        (venueBuilders[circuit.ground] ?? buildDesertCircuit)(
           data as unknown as StreetTrack,
           line as LinePath,
           plan,
@@ -572,6 +640,16 @@ function groundOf(
       textureLimit(renderer),
       loads.radiance,
       framesOf(loads),
+      Promise.all([framesOf(loads), loads.track, loads.line]).then(
+        ([{ list }, data, line]) =>
+          roadHistory(
+            data as unknown as TrainingTrack,
+            list,
+            line,
+            anisotropy,
+            true,
+          ),
+      ),
     );
   return Promise.all([loads.track, loads.line]).then(([data, line]) =>
     buildTrainingGround(
@@ -597,6 +675,15 @@ function parkedOf(circuit: Circuit): Promise<CarParks> | null {
   return circuit.parked ? CarParks.load(circuit.parked) : null;
 }
 
+function treeRows(url: string, circuit: Circuit, loads: SharedLoads) {
+  if (circuit.ground === "desert" && loads.plan)
+    return lookoutTrees(url, loads.plan);
+  if (circuit.ground !== "glb") return url;
+  return clearedTrees(url, framesOf(loads), treeStride).then((trees) =>
+    unbuilt(trees, treeStride),
+  );
+}
+
 function plantTrees(
   circuit: Circuit,
   loads: SharedLoads,
@@ -605,11 +692,7 @@ function plantTrees(
   const kinds = treeKinds(circuit);
   if (circuit.trees)
     return Trees.load(
-      circuit.ground === "glb"
-        ? clearedTrees(circuit.trees, framesOf(loads), treeStride).then(
-            (trees) => unbuilt(trees, treeStride),
-          )
-        : circuit.trees,
+      treeRows(circuit.trees, circuit, loads),
       anisotropy,
       kinds,
       circuit.floraDress,
@@ -640,7 +723,7 @@ async function streetCrowd(
 async function desertCrowd(
   loads: SharedLoads,
   planLoad: Promise<DesertVenue>,
-  oasis: boolean,
+  ground: Circuit["ground"],
 ): Promise<Float32Array> {
   const [plan, data, line] = await Promise.all([
     planLoad,
@@ -649,6 +732,14 @@ async function desertCrowd(
   ]);
   const track = data as unknown as TrainingTrack;
   const list = stations(track, line);
+  if (ground === "monza")
+    return placedCrowd(
+      [],
+      monzaSeats(list, track.length, plan),
+      [],
+      plainSprites,
+    );
+  const oasis = ground === "oasis";
   const seats = oasis
     ? oasisSeats()
     : standSeats(list, track.length, plan.stands.map(dressed));
@@ -671,7 +762,7 @@ async function venueExtras(
   if (!circuit.venue) return { people: null, crews: [] };
   const [people, crews] = await Promise.all([
     loads.plan
-      ? Crowd.load(desertCrowd(loads, loads.plan, circuit.ground === "oasis"))
+      ? Crowd.load(desertCrowd(loads, loads.plan, circuit.ground))
       : loads.city
         ? Crowd.load(streetCrowd(loads, loads.city))
         : circuit.ground === "glb"
@@ -714,11 +805,9 @@ function standingCars(
   frame: Promise<PitFrame>,
   loads: SharedLoads,
 ): Promise<GridCars> {
-  return circuit.ground === "street" ||
-    circuit.ground === "desert" ||
-    circuit.ground === "oasis"
-    ? garagedCars(engine, road, frame, loads)
-    : parkedGrid(engine, team, loads);
+  return circuit.ground === "glb" || circuit.ground === "training"
+    ? parkedGrid(engine, team, loads)
+    : garagedCars(engine, road, frame, loads);
 }
 
 async function parkedGrid(
@@ -1149,11 +1238,20 @@ export class Scene {
     cityGlow.value = light.lamps;
     crowdLamps.value = light.lamps;
     crowdTint.value.setRGB(...crowdAt(circuit, light));
+    const spectators = await spectatorsOf(loads);
     const floodlights =
       venue && needsMasts(circuit, light.lamps)
-        ? circuitLights(circuit, gridData, road, frame, start)
+        ? circuitLights(
+            circuit,
+            gridData,
+            road,
+            frame,
+            start,
+            light.night >= 1,
+            spectators,
+          )
         : null;
-    cullMasts(culler, circuit, floodlights);
+    cullMasts(culler, floodlights, light.lamps);
     const track = new THREE.Group();
     track.add(
       placed,
@@ -1570,8 +1668,12 @@ export class Scene {
     const shaded = overcast * this.cloudLight;
     const blocking =
       (Math.max(0, broken - sunnyCover) / (1 - sunnyCover)) * this.cloudLight;
-    this.sunlight.dim((1 - overcastSun * shaded) * (1 - brokenSun * blocking));
-    setCloudShadows(blocking * (1 - overcast), time);
+    this.sunlight.dim(
+      (1 - overcastSun * shaded) *
+        (1 - brokenSun * blocking) *
+        throughClosedSky(shaded, this.skyBox.sunStrength),
+    );
+    setCloudShadows(broken > 0 ? this.cloudLight * (1 - overcast) : 0);
     this.scene.environmentIntensity = 1 - overcastAmbient * shaded;
     this.atmosphere.exposure =
       this.baseExposure *

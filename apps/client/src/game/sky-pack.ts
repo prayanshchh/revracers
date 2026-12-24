@@ -2,17 +2,25 @@ import { DataUtils } from "three";
 
 const halfLimit = 65504;
 
-export interface SkyTexels {
-  data: Uint16Array;
+interface Texels<T> {
+  data: T;
   width: number;
   height: number;
+}
+
+export type SkyTexels = Texels<Uint16Array<ArrayBuffer>>;
+export type CloudTexels = Texels<Uint8Array<ArrayBuffer>>;
+
+export interface SkyPicture {
+  picture: Blob;
+  clouds: boolean;
 }
 
 export function skyHalves(
   stacked: Uint8Array | Uint8ClampedArray,
   width: number,
   height: number,
-): Uint16Array {
+): Uint16Array<ArrayBuffer> {
   const pixels = width * height;
   const one = DataUtils.toHalfFloat(1);
   const tables = new Map<number, Uint16Array>();
@@ -35,6 +43,20 @@ export function skyHalves(
     halves[i * 4 + 3] = one;
   }
   return halves;
+}
+
+export function stackedPair(
+  stacked: Uint8Array | Uint8ClampedArray,
+  width: number,
+  height: number,
+): Uint8Array<ArrayBuffer> {
+  const pixels = width * height;
+  const pair = new Uint8Array(pixels * 2);
+  for (let i = 0; i < pixels; i++) {
+    pair[i * 2] = stacked[i * 4] ?? 0;
+    pair[i * 2 + 1] = stacked[(pixels + i) * 4] ?? 0;
+  }
+  return pair;
 }
 
 export async function picturePixels(picture: Blob): Promise<{

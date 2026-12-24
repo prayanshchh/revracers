@@ -11,7 +11,7 @@ from shapely.ops import unary_union
 from oasis import fitted_lap
 from oasis_terrain import Terrain
 from circuit_map import flat, tag_height
-from dunebay_flora import SPECIES, STRIDE, along, pack, scattered
+from dunebay_flora import SPECIES, STRIDE, along, pack, scattered, shadow_column
 from dunebay_map import ROAD_WIDTHS as DUNE_ROADS
 from dunebay_map import classify as dune_classify
 from dunebay_map import dense, frame_points, map_output, on_arc, split_runs
@@ -41,6 +41,7 @@ TOWER_OUT = 30.0
 TOWER_CLEAR = 46.0
 PADDOCK_CLEAR = 20.0
 PADDOCK_BEHIND = 22.0
+LOW_SUNS = ((85.4, 7.2), (274.6, 13.1))
 BRANDS = (
     "northwind", "voltara", "aurenne", "kestrel", "marlowe", "torqua", "cordave", "verdale", "albaren", "nimbara",
     "maison", "halden",
@@ -838,6 +839,7 @@ def main():
     trees, counts = flora(osm, frame, venue, keep_out, np.random.default_rng(SEED + 1))
     assert trees.shape[1] == STRIDE
     trees[:, 2] += Terrain(root)(trees[:, 0], -trees[:, 1])
+    trees[:, 6] = shadow_column(trees, LOW_SUNS, frame.outside)
     (root / "trees.bin").write_bytes(trees.tobytes())
     print({k: len(v) for k, v in {**output, **venue}.items() if isinstance(v, list)})
     print(f"flora {len(trees)} {counts}")

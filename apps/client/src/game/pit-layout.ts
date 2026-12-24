@@ -73,9 +73,6 @@ export const tiles = {
   release: 10,
   entry: 11,
   garage: 32,
-  channel: 13,
-  apex: 14,
-  club: 15,
   fabulous: 16,
   badge: 20,
   welcome: 22,
@@ -132,6 +129,37 @@ export class PitLayout {
           this.point(at, offset, this.vegas ? 0.009 : 0.032),
           up,
           [uv],
+        );
+      }
+    }
+    this.paint.grid(rows + 1, 2, first);
+  }
+  plate(
+    tile: number,
+    start: number,
+    end: number,
+    lateral: number,
+    width: number,
+  ) {
+    const middle = (start + end) / 2;
+    const [x = 0, , z = 0] = this.point(this.at(middle), lateral, 0);
+    const [ax = 0, , az = 0] = this.point(this.at(middle - 2), lateral, 0);
+    const [bx = 0, , bz = 0] = this.point(this.at(middle + 2), lateral, 0);
+    const chord = Math.hypot(bx - ax, bz - az);
+    const fx = (bx - ax) / chord;
+    const fz = (bz - az) / chord;
+    const rows = Math.ceil((end - start) / 0.65);
+    const first = this.paint.count;
+    for (let i = 0; i <= rows; i++) {
+      const t = i / rows;
+      const u = (end - start) * (t - 0.5);
+      const height = this.at(middle + u).y + 0.009;
+      for (const j of [0, 1]) {
+        const v = width * (0.5 - j);
+        this.paint.vertex(
+          [x + fx * u - fz * v, height, z + fz * u + fx * v],
+          up,
+          [tileUv(tile, t, 1 - j)],
         );
       }
     }

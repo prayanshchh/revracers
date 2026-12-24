@@ -171,12 +171,14 @@ bool sdGravelSealedAt(tTrackSeg *near, double x, double y)
         return false;
     tTrkLocPos main;
     __real__Z19RtTrackGlobal2LocalP8trackSegffP9TrkLocPosi(near, (tdble)x, (tdble)y, &main, TR_LPOS_MAIN);
+    sdOpenCornerFrom(near, (tdble)x, (tdble)y, &main, TR_LPOS_MAIN);
     return cellSet(beds.sealed, RtGetDistFromStart2(&main), main.toMiddle);
 }
 
 extern "C" void __wrap__Z19RtTrackGlobal2LocalP8trackSegffP9TrkLocPosi(tTrackSeg *seg, tdble x, tdble y, tTrkLocPos *p, int type)
 {
     __real__Z19RtTrackGlobal2LocalP8trackSegffP9TrkLocPosi(seg, x, y, p, type);
+    seg = sdOpenCornerFrom(seg, x, y, p, type);
     if (type != TR_LPOS_SEGMENT || !p->seg)
         return;
     p->seg = sdKerbSeg(p->seg, p->toRight);

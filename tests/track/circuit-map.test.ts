@@ -30,6 +30,7 @@ describe.each([
   { id: vegas, count: 17, corner: 14, lead: 140 },
   { id: austin, count: 20, corner: 12, lead: 180 },
   { id: "pearl-oasis", count: 15, corner: 1, lead: 196.5 },
+  { id: "monza", count: 11, corner: 1, lead: 190 },
 ])("$id timing map", ({ id, count, corner, lead }) => {
   const map = content(id, "circuit-map.json") as CourseMap;
   const track = content(id, "track.json") as TrainingTrack & {

@@ -16,8 +16,10 @@ import {
   stationAt,
   wrap,
 } from "./training-layout.ts";
+import { markPiece } from "./wall-wear.ts";
 
 export type Spot = [number, number, number];
+const flatPaint = 0.12;
 type Finish = number[][];
 
 export function teamFinish(bay: number, glow = 0.2): Finish {
@@ -66,6 +68,7 @@ export class Kit {
     paint: PaintName | Finish,
   ) {
     const station = this.at((s0 + s1) / 2);
+    const first = this.out.count;
     box(
       this.out,
       place(station, (l0 + l1) / 2, (h0 + h1) / 2),
@@ -73,6 +76,8 @@ export class Kit {
       axesOf(station),
       typeof paint === "string" ? finish(paint, kindOf(paint)) : paint,
     );
+    if (Math.abs(h1 - h0) > flatPaint)
+      markPiece(this.out, first, Math.min(h0, h1) < flatPaint);
   }
 
   beam(a: Spot, b: Spot, size: number, paint: PaintName | Finish) {

@@ -15,6 +15,7 @@ export const raceCircuits = [
   "neon-boulevard",
   "dune-bay",
   "pearl-oasis",
+  "monza",
 ];
 
 function walk(dir) {

@@ -28,6 +28,8 @@ const glassRadius = 12.9;
 const bandRadius = 14.6;
 const petals = 14;
 const mullions = 64;
+const panels = 32;
+const tired = 0.035;
 
 const towerGlass: Coat = {
   colour: [0.03, 0.052, 0.062],
@@ -35,6 +37,7 @@ const towerGlass: Coat = {
   gloss: 1,
   light: 0.3,
 };
+const blind: Coat = { colour: [0.2, 0.19, 0.165], glow: 0.03, gloss: 1 };
 const lobbyGlass: Coat = {
   colour: [0.04, 0.06, 0.07],
   glow: 0,
@@ -111,14 +114,40 @@ class Lathe {
   }
 }
 
-function floorBand(lathe: Lathe, y: number) {
-  lathe.ring(
-    [
-      [bandRadius + 0.019, y + 0.091],
-      [bandRadius + 0.019, y + 0.367],
-    ],
-    { ...ledBand, gloss: 0.684, light: 1.27 },
-  );
+function toned(coat: Coat, by: number): Coat {
+  const [r, g, b] = coat.colour;
+  return { ...coat, colour: [r * by, g * by, b * by] };
+}
+
+function floorBand(lathe: Lathe, y: number, level: number) {
+  const age = 0.95 + hash(level * 7.3 + 2) * 0.1;
+  for (let i = 0; i < panels; i++) {
+    const from = (turn * i) / panels;
+    const to = (turn * (i + 1)) / panels;
+    const own = hash(level * 57 + i * 3.1);
+    const power = own < tired ? 0.4 : 0.94 + own * 0.12;
+    lathe.ring(
+      [
+        [bandRadius + 0.019, y + 0.091],
+        [bandRadius + 0.019, y + 0.367],
+      ],
+      { ...ledBand, gloss: 0.684, light: 1.27 * age * power },
+      from,
+      to,
+    );
+    lathe.ring(
+      [
+        [bandRadius, y - 0.18],
+        [bandRadius, y + 0.38],
+        [bandRadius - 0.12, y + 0.6],
+        [bandRadius - 0.35, y + 0.68],
+        [glassRadius - 0.1, y + 0.68],
+      ],
+      toned(silver, 0.93 + hash(level * 31 + i * 1.7) * 0.1),
+      from,
+      to,
+    );
+  }
   lathe.ring(
     [
       [glassRadius - 0.1, y - 0.55],
@@ -130,16 +159,6 @@ function floorBand(lathe: Lathe, y: number) {
   );
   lathe.ring(
     [
-      [bandRadius, y - 0.18],
-      [bandRadius, y + 0.38],
-      [bandRadius - 0.12, y + 0.6],
-      [bandRadius - 0.35, y + 0.68],
-      [glassRadius - 0.1, y + 0.68],
-    ],
-    silver,
-  );
-  lathe.ring(
-    [
       [bandRadius - 0.38, y + 0.68],
       [bandRadius - 0.38, y + 1.12],
     ],
@@ -147,20 +166,48 @@ function floorBand(lathe: Lathe, y: number) {
   );
 }
 
+function paneCoat(level: number, pane: number): Coat {
+  const room = Math.floor((pane + hash(level * 11.3) * 4) / 4);
+  const lit = hash(level * 131 + room * 7);
+  const light = lit < 0.5 ? 0.016 : lit < 0.85 ? 0.119 : 0.361;
+  const own = hash(level * 17 + pane * 2.9);
+  return {
+    ...toned(towerGlass, 0.8 + own * 0.45),
+    light: light * (0.75 + own * 0.5),
+  };
+}
+
+function blindDrop(level: number, pane: number): number {
+  const room = Math.floor(pane / 4);
+  const used = hash(level * 41 + room * 5.3);
+  const own = hash(level * 23 + pane * 1.3);
+  if (used < 0.62 || own < 0.25) return 0;
+  return used > 0.93 ? 0.96 : 0.18 + own * 0.42;
+}
+
 function glazing(lathe: Lathe, y0: number, y1: number, level: number) {
   for (let i = 0; i < mullions; i++) {
     const a0 = (turn * i) / mullions;
     const a1 = (turn * (i + 1)) / mullions;
-    const lit = hash(level * 131 + Math.floor(i / 4) * 7);
-    lathe.kit.face(
-      [
-        lathe.at(a0, glassRadius, y0),
-        lathe.at(a0, glassRadius, y1),
-        lathe.at(a1, glassRadius, y1),
-        lathe.at(a1, glassRadius, y0),
-      ],
-      { ...towerGlass, light: lit < 0.5 ? 0.016 : lit < 0.85 ? 0.119 : 0.361 },
-    );
+    const coat = paneCoat(level, i);
+    const drop = y1 - (y1 - y0) * blindDrop(level, i);
+    const pane = (low: number, high: number, paint: Coat) => {
+      lathe.kit.face(
+        [
+          lathe.at(a0, glassRadius, low),
+          lathe.at(a0, glassRadius, high),
+          lathe.at(a1, glassRadius, high),
+          lathe.at(a1, glassRadius, low),
+        ],
+        paint,
+      );
+    };
+    pane(y0, drop, coat);
+    if (drop < y1)
+      pane(drop, y1, {
+        ...toned(blind, 0.85 + hash(i * 3.7 + level) * 0.25),
+        light: (coat.light ?? 0) * 0.45,
+      });
     lathe.kit.beam(
       lathe.at(a0, glassRadius + 0.04, y0),
       lathe.at(a0, glassRadius + 0.04, y1),
@@ -520,14 +567,14 @@ export function oasisTowerParts(site: OasisSite): Part[] {
   gardens(lathe);
   for (let level = 0; level < floors; level++) {
     const y = lobby + level * storey;
-    floorBand(lathe, y);
+    floorBand(lathe, y, level);
     for (let arc = 0; arc < 32; arc++) {
       const a = (arc * turn) / 32;
       kit.glow(lathe.at(a, bandRadius + 0.13, y + 0.19), 3.35, 0.125, 1.43);
     }
     glazing(lathe, y + 0.68, y + storey - 0.55, level);
   }
-  floorBand(lathe, roofLevel);
+  floorBand(lathe, roofLevel, floors);
   crown(lathe, kit);
   tents(lathe, kit);
   return [

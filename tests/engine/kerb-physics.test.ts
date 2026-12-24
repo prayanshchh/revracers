@@ -30,6 +30,7 @@ interface Frame {
 const circuits = [
   "hill-country",
   "pearl-oasis",
+  "monza",
   "dune-bay",
   "neon-boulevard",
   "training-ground",

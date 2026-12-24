@@ -1,12 +1,13 @@
 import * as THREE from "three/webgpu";
 import {
   float,
-  fwidth,
+  mix,
+  normalLocal,
   positionLocal,
   smoothstep,
+  step,
   texture,
   uv,
-  vec2,
   vec3,
 } from "three/tsl";
 import { screenBump } from "./track-surface.ts";
@@ -14,7 +15,7 @@ import { cityGlow } from "./street-city.ts";
 import boardsUrl from "../../../../content/tracks/pearl-oasis/textures/boards/boards.webp?url";
 import type { AreaMaterials, OasisLook } from "./oasis-site.ts";
 import { releaseOnceUploaded } from "./preload.ts";
-import { decorations } from "./street-ground.ts";
+import { decorations, wordPrint } from "./street-ground.ts";
 
 export const oasisBarrierFiles = [boardsUrl];
 
@@ -79,13 +80,6 @@ function panelPrint() {
   return mat;
 }
 
-function joint(x: THREE.Node<"float">, width: number) {
-  const pixel = fwidth(x).max(0.0001);
-  return smoothstep(pixel.add(width), 0, x.add(0.5).fract().sub(0.5).abs()).mul(
-    smoothstep(width * 12, width, pixel),
-  );
-}
-
 export function oasisBarrierMaterials(look: OasisLook): AreaMaterials {
   const map = atlas(look.maps.asphalt.anisotropy);
   const spill = decorations["track fence steel"];
@@ -118,6 +112,11 @@ export function oasisBarrierMaterials(look: OasisLook): AreaMaterials {
         roughness: 0.45,
         metalness: 0.35,
       }),
+      "track oasis gate steel": made("track oasis gate steel", {
+        color: new THREE.Color(0.27, 0.29, 0.31),
+        roughness: 0.45,
+        metalness: 0.35,
+      }),
       "track oasis pit wall skin": made("track oasis pit wall skin", {
         color: new THREE.Color(0.84, 0.85, 0.86),
         roughness: 0.3,
@@ -134,73 +133,32 @@ export function oasisBarrierMaterials(look: OasisLook): AreaMaterials {
       }),
     },
     decorate: {
-      "track mesh fence": (made, src) => {
-        if (!src.map) return;
-        const texel = texture(src.map, uv());
-        const fade = smoothstep(1.4, 0.14, fwidth(uv()).length());
+      "track mesh fence": (made) => {
         made.colorNode = vec3(0.18, 0.205, 0.22);
-        made.opacityNode = texel.a.mul(fade.mul(0.72).add(0.17));
         made.emissiveNode = vec3(0.026, 0.033, 0.043).mul(cityGlow);
       },
-      "track oasis boards": (made) => {
-        const ink = texture(map, uv()).rgb;
-        const jointLine = joint(uv().x, 0.0023);
-        const grain = texture(
-          look.maps.pavement,
-          positionLocal.xz.add(positionLocal.y).mul(0.34),
-        );
-        const age = grain.g.sub(0.5).mul(0.29);
-        const fleck = grain.b.mul(0.51);
-        const shade = age.add(0.97).sub(jointLine.mul(0.67)).sub(fleck);
-        const face = ink.mul(shade.max(0.14));
-        made.colorNode = face;
-        made.emissiveNode = face.mul(cityGlow.mul(0.36));
-        made.roughnessNode = age.add(0.36).add(jointLine.mul(0.44));
-        made.normalNode = screenBump(
-          jointLine.mul(-0.017).add(age.mul(0.012)),
-          1,
-        );
-      },
-      "track oasis armco steel": (made, src) => {
-        spill?.(made, src);
-        const overlap = joint(uv().x.div(4), 0.005);
-        const slot = uv().y.sub(0.35).div(0.33);
-        const heads = joint(slot, 0.07).mul(
-          joint(uv().x.add(0.055).div(2), 0.017),
-        );
-        const chips = texture(
-          look.maps.pavement,
-          vec2(uv().x.mul(0.15), uv().y.mul(2.1)),
-        );
-        const gouge = smoothstep(0.25, 0.68, chips.b);
-        const tone = float(0.8)
-          .add(chips.g.mul(0.35))
-          .sub(overlap.mul(0.51))
-          .sub(gouge.mul(0.38));
-        made.colorNode = vec3(0.42, 0.43, 0.44).mul(tone).add(heads.mul(0.18));
-        made.roughnessNode = float(0.42)
-          .add(gouge.mul(0.24))
-          .sub(heads.mul(0.16));
-        made.normalNode = screenBump(
-          heads.mul(0.046).sub(overlap.mul(0.026)).sub(gouge.mul(0.016)),
-          1,
-        );
-      },
-
+      "track oasis boards": wordPrint(0.36),
+      ...(spill ? { "track oasis armco steel": spill } : {}),
       "track oasis tyre rubber": (made) => {
-        const gap = joint(positionLocal.y.div(0.27), 0.085);
+        const worn = uv().x;
         const dust = texture(
           look.maps.pavement,
           positionLocal.xz.add(positionLocal.y).mul(0.81),
         ).g;
-        made.colorNode = vec3(0.042, 0.039, 0.04).mul(
-          dust.add(0.48).sub(gap.mul(0.45)),
+        const settled = smoothstep(0.5, 0.95, normalLocal.y)
+          .mul(0.5)
+          .add(dust.sub(0.42).max(0).mul(0.5));
+        made.colorNode = mix(
+          vec3(0.044, 0.041, 0.041).mul(mix(float(1), worn, step(0.1, worn))),
+          vec3(0.26, 0.21, 0.145),
+          settled.clamp(0, 0.6),
         );
-        made.normalNode = screenBump(gap.mul(-0.024).add(dust.mul(0.006)), 1);
+        made.normalNode = screenBump(dust.mul(0.006), 1);
       },
       ...(spill
         ? {
             "track oasis fence steel": spill,
+            "track oasis gate steel": spill,
             "track oasis gantry steel": spill,
             "track oasis pit wall skin": spill,
           }

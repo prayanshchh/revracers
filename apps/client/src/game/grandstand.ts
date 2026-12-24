@@ -5,7 +5,21 @@ import {
   stationAt,
   wrap,
 } from "./training-layout.ts";
-import { beam, spanRows, wallAt } from "./street-layout.ts";
+import { between, marksOf, plus, vec } from "./barrier-kit.ts";
+import { beam, spanRows, straights, wallAt, wordFit } from "./street-layout.ts";
+import { dripLine, emptyStructure, type Structure } from "./stand-footing.ts";
+import type { Site } from "./stand-members.ts";
+import {
+  type Canopy,
+  frameCount,
+  girder,
+  panelCount,
+  pier,
+  rakers,
+  sheetHeight,
+  type Section,
+} from "./stand-structure.ts";
+import { type Rake, rakerTop, soffits, teeth } from "./stand-soffit.ts";
 import { hash } from "./street-shell.ts";
 import { boardRow, wrapAspect, wrapV } from "./trackside-plan.ts";
 import { signAspect, signRow, signV } from "./stand-signs.ts";
@@ -35,7 +49,7 @@ export interface StandSpec extends StandLook {
   lift?: number;
 }
 
-export interface StandParts {
+export interface StandParts extends Structure {
   deck: Builder;
   aisle: Builder;
   skirt: Builder;
@@ -56,8 +70,15 @@ const rowDepth = 0.8;
 const rowRise = 0.45;
 const frontRise = 2.3;
 const bannerTall = 1.1;
+const bannerWords: Record<Site, number> = {
+  dust: 0,
+  street: 2,
+  sand: 2,
+  damp: 1,
+};
 const skirtBury = 1.2;
 const walkway = 1.4;
+const rearInset = 0.08;
 const step = 2;
 const aisleEvery = 13;
 const aisleWidth = 1.3;
@@ -67,16 +88,12 @@ const seatSpacing = 0.52;
 const seatsTaken = 0.93;
 const postSpacing = 3.2;
 const post = 0.1;
-const braceSize = 0.07;
-const braceReach = 3.4;
 const railRise = 1.1;
 const roofLift = 5.2;
 const roofFront = 4.5;
 const roofBack = 1.2;
 const roofRise = 0.7;
 const roofThick = 0.35;
-const columnSpacing = 9.6;
-const columnSize = 0.32;
 const lampInset = 1.2;
 const lampWidth = 0.3;
 const lineSeed = 500;
@@ -91,10 +108,8 @@ const backTall = 2.6;
 const backLift = 1.2;
 const cladTall = 4;
 const cladLift = 0.42;
-const coverClearance = 3.4;
+const coverClearance = 4.65;
 const coverRise = 0.45;
-const coverColumns = 12;
-const coverColumn = 0.24;
 const railPost = 0.04;
 const railTube = 0.03;
 const railPosts = 2.4;
@@ -108,13 +123,63 @@ const stairWide = 1.3;
 const stairGap = 0.2;
 const stairRise = 2.2;
 const stairReach = 5.5;
-const stairPost = 0.09;
-const stringer = 0.35;
-const underRows = 4;
+const stairPost = 0.17;
+
+const runLimit = 24;
+const runSlack = 0.012;
+
+type Reach = Pick<Shape, "base" | "lift" | "depth"> & { spec: StandSpec };
+
+function edgesOf(shape: Reach, station: Station): number[] {
+  const base = shape.base(station);
+  const lift = shape.lift(station);
+  return [base, base + walkway + shape.depth].flatMap((d) =>
+    place(station, shape.spec.side * d, lift),
+  );
+}
+
+function straightTo(
+  edges: number[][],
+  from: number,
+  to: number,
+  slack = runSlack,
+): boolean {
+  const a = edges[from] ?? [];
+  const b = edges[to] ?? [];
+  for (let i = from + 1; i < to; i++) {
+    const t = (i - from) / (to - from);
+    const off = (edges[i] ?? []).some(
+      (v, k) =>
+        Math.abs(v - (a[k] ?? 0) - ((b[k] ?? 0) - (a[k] ?? 0)) * t) > slack,
+    );
+    if (off) return false;
+  }
+  return true;
+}
+
+function runsOf(shape: Reach, rows: Station[]): Station[] {
+  const edges = rows.map((station) => edgesOf(shape, station));
+  const kept: Station[] = [];
+  let from = 0;
+  while (from < rows.length) {
+    const start = rows[from];
+    if (start) kept.push(start);
+    let to = from + 1;
+    while (
+      to + 1 < rows.length &&
+      (to + 1 - from) * step <= runLimit &&
+      straightTo(edges, from, to + 1)
+    )
+      to++;
+    from = to;
+  }
+  return kept;
+}
 
 interface Shape {
   spec: StandSpec;
   rows: Station[];
+  runs: Station[];
   span: number;
   reads: number;
   at: (offset: number) => Station;
@@ -124,6 +189,8 @@ interface Shape {
   rise: number;
   top: number;
   scaffolded: boolean;
+  ground: Ground | null;
+  original?: Shape;
 }
 
 export interface StandLine extends StandLook {
@@ -135,8 +202,9 @@ export interface StandLine extends StandLook {
   board?: string;
 }
 
-export function emptyStand(): StandParts {
+export function emptyStand(site: Site = "dust"): StandParts {
   return {
+    ...emptyStructure(site),
     deck: new Builder(1),
     aisle: new Builder(1),
     skirt: new Builder(1),
@@ -180,9 +248,13 @@ function shapeOf(
   const rise = riseOf(spec, spec.rows);
   const raised = (station: Station) =>
     ground ? ground(station, spec.side * base(station)) - station.y : 0;
-  return {
+  const depth = spec.rows * rowDepth;
+  const lift = (station: Station) => spec.lift ?? raised(station);
+  const rows = spanRows(list, length, spec.from, span, step);
+  const shape: Shape = {
     spec,
-    rows: spanRows(list, length, spec.from, span, step),
+    rows,
+    runs: runsOf({ spec, base, lift, depth }, rows),
     span,
     reads: spec.side,
     at: (offset) => {
@@ -190,15 +262,50 @@ function shapeOf(
       return { ...stationAt(list, length, s), s };
     },
     base,
-    lift: (station) => spec.lift ?? raised(station),
-    depth: spec.rows * rowDepth,
+    lift,
+    depth,
     rise,
     top: frontRise + spec.rows * rise,
     scaffolded: !spec.solid,
+    ground,
+  };
+  return spec.sign === "turn4" ? turnFour(shape) : shape;
+}
+
+function turnFour(shape: Shape): Shape {
+  const end = (offset: number) => {
+    const st = shape.at(offset);
+    return place(st, shape.spec.side * shape.base(st));
+  };
+  const [x0 = 0, , z0 = 0] = end(0);
+  const [x1 = 0, , z1 = 0] = end(shape.span);
+  const at = (offset: number) => {
+    const t = offset / shape.span;
+    const station = shape.at(offset);
+    const x = x0 + (x1 - x0) * t + 40 * t * (1 - t);
+    const z = z0 + (z1 - z0) * t + 46 * t * (1 - t);
+    const dx = x1 - x0 + 40 * (1 - 2 * t);
+    const dz = z1 - z0 + 46 * (1 - 2 * t);
+    const norm = Math.hypot(dx, dz);
+    return { ...station, x, z, lx: dz / norm, lz: -dx / norm };
+  };
+  const rows = shape.rows.map((row) => at(row.s - shape.spec.from));
+  const level = {
+    base: () => 0,
+    lift: (station: Station) =>
+      shape.ground ? shape.ground(station, 0) - station.y : 0,
+  };
+  return {
+    ...shape,
+    ...level,
+    original: shape,
+    at,
+    rows,
+    runs: runsOf({ ...shape, ...level }, rows),
   };
 }
 
-function lineShape(line: StandLine): Shape {
+function lineShape(line: StandLine, ground: Ground | null = null): Shape {
   const [ax = 0, az = 0] = line.from;
   const [bx = 0, bz = 0] = line.to;
   const span = Math.hypot(bx - ax, bz - az) || 1;
@@ -222,6 +329,9 @@ function lineShape(line: StandLine): Shape {
   );
   const count = Math.max(2, Math.round(span / step) + 1);
   const rise = riseOf(line, rows);
+  const ends = Math.max(2, Math.ceil(span / runLimit) + 1);
+  const evenly = (n: number) =>
+    Array.from({ length: n }, (_, k) => at((span * k) / (n - 1)));
   return {
     spec: {
       from: 0,
@@ -234,7 +344,8 @@ function lineShape(line: StandLine): Shape {
       ...(line.board ? { board: line.board } : {}),
       ...looks(line),
     },
-    rows: Array.from({ length: count }, (_, k) => at((span * k) / (count - 1))),
+    rows: evenly(count),
+    runs: evenly(ends),
     span,
     reads: -1,
     at,
@@ -243,7 +354,8 @@ function lineShape(line: StandLine): Shape {
     depth: rows * rowDepth,
     rise,
     top: frontRise + rows * rise,
-    scaffolded: false,
+    scaffolded: !line.solid,
+    ground,
   };
 }
 
@@ -253,7 +365,6 @@ function sweep(
   rows: Station[],
   profile: [number, number][],
   uv: (station: Station, along: number, rise: number) => number[],
-  turned = false,
 ): void {
   const first = builder.count;
   const { side } = shape.spec;
@@ -280,7 +391,7 @@ function sweep(
       );
     });
   }
-  builder.grid(rows.length, profile.length, first, side < 0 !== turned);
+  builder.grid(rows.length, profile.length, first, shape.reads < 0);
 }
 
 function plain(station: Station, along: number): number[] {
@@ -288,10 +399,16 @@ function plain(station: Station, along: number): number[] {
 }
 
 function steps(rows: number, rise: number): [number, number][] {
-  const profile: [number, number][] = [[0, frontRise]];
-  for (let k = 0; k < rows; k++) {
-    profile.push([walkway + k * rowDepth, frontRise + k * rise]);
-    profile.push([walkway + k * rowDepth, frontRise + (k + 1) * rise]);
+  const profile: [number, number][] = [
+    [0, frontRise],
+    [walkway, frontRise],
+  ];
+  for (let k = 1; k <= rows; k++) {
+    const edge = walkway + k * rowDepth - (k === rows ? rearInset : 0);
+    profile.push(
+      [edge, frontRise + (k - 1) * rise],
+      [edge, frontRise + k * rise],
+    );
   }
   profile.push([walkway + rows * rowDepth, frontRise + rows * rise]);
   return profile;
@@ -311,7 +428,7 @@ function signStrip(
   sweep(
     builder,
     shape,
-    shape.rows,
+    shape.runs,
     [
       [lateral, from],
       [lateral, from + tall],
@@ -323,13 +440,65 @@ function signStrip(
   );
 }
 
+interface Lettering {
+  rows: Station[];
+  u: (station: Station) => number;
+}
+
+const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+
+function reached(marks: number[], at: number): [number, number] {
+  const next = marks.findIndex((mark) => mark >= at);
+  const k = next < 0 ? marks.length - 1 : Math.max(1, next);
+  const [from = 0, to = from] = [marks[k - 1], marks[k]];
+  return [k - 1, to === from ? 0 : (at - from) / (to - from)];
+}
+
+function lettering(shape: Shape, words: number): Lettering[] {
+  const { reads, runs, spec } = shape;
+  const tile = bannerTall * wrapAspect;
+  if (!words)
+    return [{ rows: runs, u: ({ s }) => (reads * (s - spec.from)) / tile }];
+  const footOf = (station: Station) =>
+    vec(place(station, spec.side * shape.base(station)));
+  return straights(runs, footOf).flatMap((rows) => {
+    const marks = marksOf(rows.map(footOf));
+    const total = marks.at(-1) ?? 0;
+    const spots = rows.map(({ s }) => s);
+    const read = ({ s }: Station) => {
+      const [k, t] = reached(spots, s);
+      const mark = mix(marks[k] ?? 0, marks[k + 1] ?? total, t);
+      return reads > 0 ? mark : total - mark;
+    };
+    const [plain, word] = wordFit(total, tile / words);
+    const print = (station: Station) =>
+      (read(station) - plain / 2) / (word * words);
+    if (!plain) return [{ rows, u: print }];
+    const blank = (station: Station) => (read(station) - total) / tile;
+    const cuts = [plain / 2, total - plain / 2].flatMap((mark) => {
+      const [k, t] = reached(marks, mark);
+      const [a, b] = [rows[k], rows[k + 1]];
+      if (!a || !b) return [];
+      const [x, y, z] = plus(footOf(a), between(footOf(a), footOf(b), t), -1);
+      const s = mix(a.s, b.s, t);
+      return [{ ...a, s, x: a.x - x, y: a.y - y, z: a.z - z }];
+    });
+    const edges = [...rows.slice(0, 1), ...cuts, ...rows.slice(-1)];
+    return edges.slice(1).map((to, i) => {
+      const from = edges[i] ?? to;
+      const inside = rows.filter(({ s }) => s > from.s && s < to.s);
+      return { rows: [from, ...inside, to], u: i === 1 ? print : blank };
+    });
+  });
+}
+
 function front(parts: StandParts, shape: Shape): void {
   const { sign } = shape.spec;
   const tall = sign ? signTall : bannerTall;
   sweep(
     parts.skirt,
     shape,
-    shape.rows,
+    shape.runs,
     [
       [0, -skirtBury],
       [0, frontRise - tall],
@@ -341,38 +510,39 @@ function front(parts: StandParts, shape: Shape): void {
     return;
   }
   const row = boardRow(shape.spec.board ?? "revracers");
-  const tile = bannerTall * wrapAspect;
-  sweep(
-    parts.banner,
-    shape,
-    shape.rows,
-    [
-      [-0.02, frontRise - bannerTall],
-      [-0.02, frontRise],
-    ],
-    (station, _, rise) => [
-      (shape.reads * (station.s - shape.spec.from)) / tile,
-      wrapV(row, rise),
-    ],
+  for (const { rows, u } of lettering(shape, bannerWords[parts.site]))
+    sweep(
+      parts.banner,
+      shape,
+      rows,
+      [
+        [-0.02, frontRise - bannerTall],
+        [-0.02, frontRise],
+      ],
+      (station, _, rise) => [u(station), wrapV(row, rise)],
+    );
+}
+
+function underside(shape: Shape, d: number) {
+  return (
+    frontRise - 0.22 + (Math.max(0, d - walkway) / rowDepth - 1) * shape.rise
   );
 }
 
 function end(parts: StandParts, shape: Shape, station: Station): void {
   const { side } = shape.spec;
-  const outward = station === shape.rows[0] ? -1 : 1;
-  const normal = [-station.lz * outward, 0, station.lx * outward];
+  const outward = station === shape.runs[0] ? -1 : 1;
+  const direction = outward * shape.reads * side;
+  const normal = [-station.lz * direction, 0, station.lx * direction];
   const lift = shape.lift(station);
   const open = shape.scaffolded && !shape.spec.clad;
-  const skin = shape.spec.clad
-    ? parts.red
-    : shape.scaffolded
-      ? parts.frame
-      : parts.aisle;
-  const strip = (from: number, to: number, height: number, low: number) => {
+  const skin = shape.spec.clad ? parts.red : parts.aisle;
+  const strip = (from: number, to: number, height: number) => {
     const first = skin.count;
+    const low = (d: number) => (open ? underside(shape, d) : -skirtBury);
     const corners: [number, number][] = [
-      [from, low],
-      [to, low],
+      [from, low(from)],
+      [to, low(to)],
       [to, height],
       [from, height],
     ];
@@ -382,27 +552,23 @@ function end(parts: StandParts, shape: Shape, station: Station): void {
         normal,
         [[lateral, rise]],
       );
-    skin.quad(first, first + 1, first + 2, first + 3);
+    if (shape.reads * outward > 0)
+      skin.quad(first, first + 1, first + 2, first + 3);
+    else skin.quad(first, first + 3, first + 2, first + 1);
   };
-  if (!open) strip(0, walkway, frontRise, -skirtBury);
-  for (let k = 0; k < shape.spec.rows; k++) {
-    const height = frontRise + (k + 1) * shape.rise;
+  strip(0, walkway, frontRise);
+  for (let k = 0; k < shape.spec.rows; k++)
     strip(
       walkway + k * rowDepth,
       walkway + (k + 1) * rowDepth,
-      height,
-      open ? height - stringer : -skirtBury,
+      frontRise + k * shape.rise,
     );
-  }
 }
 
-function underframe(parts: StandParts, shape: Shape): void {
-  for (const at of bays(shape, postSpacing))
-    for (let k = 0; k < shape.spec.rows; k += underRows) {
-      const lateral = walkway + k * rowDepth;
-      const floor = frontRise + k * shape.rise;
-      beam(parts.frame, at(lateral, -skirtBury), at(lateral, floor), post);
-    }
+function runsWithin(shape: Shape, from: number, to: number): number[] {
+  return shape.runs
+    .map((station) => station.s - (shape.runs[0]?.s ?? 0))
+    .filter((s) => s > from + 0.2 && s < to - 0.2);
 }
 
 function aisleSpans(shape: Shape): [number, number][] {
@@ -418,7 +584,13 @@ function aisles(parts: StandParts, shape: Shape): void {
     ([lateral, height]): [number, number] => [lateral, height + aisleLift],
   );
   for (const [from, to] of aisleSpans(shape))
-    sweep(parts.aisle, shape, [shape.at(from), shape.at(to)], profile, plain);
+    sweep(
+      parts.aisle,
+      shape,
+      [from, ...runsWithin(shape, from, to), to].map(shape.at),
+      profile,
+      plain,
+    );
 }
 
 type Spot = (lateral: number, height: number) => number[];
@@ -441,108 +613,173 @@ function bays(shape: Shape, spacing: number): Spot[] {
   );
 }
 
-function scaffold(parts: StandParts, shape: Shape): void {
-  const back = walkway + shape.depth;
-  let before: number[] | null = null;
-  for (const at of bays(shape, postSpacing)) {
-    const rail = at(back, shape.top + railRise);
-    beam(parts.frame, at(back, -skirtBury), rail, post);
-    beam(
-      parts.frame,
-      at(back, shape.top),
-      at(back + braceReach, -skirtBury),
-      braceSize,
+function sectionAt(shape: Shape, offset: number): Section {
+  const { spec } = shape;
+  const station = shape.at(offset);
+  const at = spotAt(shape, offset);
+  const side = [-station.lz * spec.side, 0, station.lx * spec.side];
+  const grade = (d: number, along = 0) => {
+    if (!shape.ground) return 0;
+    const near = {
+      ...station,
+      x: station.x + (side[0] ?? 0) * along,
+      z: station.z + (side[2] ?? 0) * along,
+    };
+    return (
+      shape.ground(near, spec.side * (shape.base(station) + d)) -
+      station.y -
+      shape.lift(station)
     );
-    beam(
-      parts.frame,
-      at(back + braceReach, -skirtBury),
-      at(back + braceReach, shape.top * 0.55),
-      post,
-    );
-    beam(
-      parts.frame,
-      at(back, shape.top * 0.55),
-      at(back + braceReach, shape.top * 0.55),
-      braceSize,
-    );
-    if (before) beam(parts.frame, before, rail, braceSize);
-    before = rail;
-  }
+  };
+  const out = [station.lx * spec.side, 0, station.lz * spec.side];
+  return { at, grade, side, out };
 }
 
-function backWall(parts: StandParts, shape: Shape): void {
-  const back = walkway + shape.depth;
+const castSites = new Set<Site>(["sand", "damp"]);
+const soffitSlack = 0.025;
+
+function rakeOf(shape: Shape, cast: boolean): Rake {
+  return {
+    rows: shape.spec.rows,
+    rise: shape.rise,
+    depth: rowDepth,
+    start: walkway,
+    level: frontRise,
+    cast,
+  };
+}
+
+function soffitBays(shape: Shape, count: number): Section[][] {
+  return Array.from({ length: count }, (_, i) => {
+    const from = (shape.span * i) / count;
+    const to = (shape.span * (i + 1)) / count;
+    const spots = [from, ...runsWithin(shape, from, to), to];
+    const edges = spots.map((s) => edgesOf(shape, shape.at(s)));
+    let last = 0;
+    return spots
+      .filter((_, k) => {
+        const kept =
+          k === 0 ||
+          k === spots.length - 1 ||
+          !straightTo(edges, last, k + 1, soffitSlack);
+        if (kept) last = k;
+        return kept;
+      })
+      .map((s) => sectionAt(shape, s));
+  });
+}
+
+function structure(parts: StandParts, shape: Shape) {
+  const rear = walkway + shape.depth;
+  const count = frameCount(shape.span);
+  const sections: Section[] = Array.from({ length: count + 1 }, (_, i) =>
+    sectionAt(shape, (shape.span * i) / count),
+  );
+  const roof = canopy(parts, shape, rear);
+  drips(parts, shape, roof ? [roof.rear + 0.12] : [rear + 0.1]);
+  if (!shape.scaffolded) {
+    sweep(
+      parts.aisle,
+      shape,
+      shape.runs,
+      [
+        [rear, shape.top + railRise],
+        [rear, -skirtBury],
+      ],
+      plain,
+    );
+    return;
+  }
+  const cast = castSites.has(parts.site) && roof !== undefined;
+  const rake = rakeOf(shape, cast);
   sweep(
     parts.aisle,
     shape,
-    shape.rows,
+    shape.runs,
     [
-      [back, shape.top + railRise],
-      [back, -skirtBury],
+      [rear, shape.top],
+      [rear, underside(shape, rear)],
     ],
     plain,
   );
+  soffits(parts, soffitBays(shape, count), rake);
+  rakers(parts, sections, rake, roof);
+  const posts = bays(shape, postSpacing);
+  posts.forEach((at, i) => {
+    beam(
+      parts.frame,
+      at(rear, shape.top - shape.rise),
+      at(rear, shape.top + railRise),
+      post,
+    );
+    const next = posts[i + 1];
+    if (next)
+      for (const h of [0.54, railRise])
+        beam(
+          parts.frame,
+          at(rear, shape.top + h),
+          next(rear, shape.top + h),
+          0.064,
+        );
+  });
 }
 
-function canopy(parts: StandParts, shape: Shape): void {
-  const back = walkway + shape.depth + roofBack;
-  const reach = shape.spec.overhang ?? roofFront;
-  const low = shape.top + (shape.spec.clearance ?? roofLift);
-  const high = low + roofRise;
-  sweep(
-    parts.roof,
-    shape,
-    shape.rows,
-    [
-      [-reach, high],
-      [back, low],
-      [back, low + roofThick],
-      [-reach, high + roofThick],
-      [-reach, high],
-    ],
-    plain,
-  );
-  sweep(
-    parts.glow,
-    shape,
-    shape.rows,
-    [
-      [-reach + lampInset, high - 0.04],
-      [-reach + lampInset + lampWidth, high - 0.04],
-    ],
-    plain,
-  );
-  for (const at of bays(shape, columnSpacing)) {
-    beam(parts.frame, at(-0.3, -skirtBury), at(-0.3, high), columnSize);
-    beam(
-      parts.frame,
-      at(back - 0.3, -skirtBury),
-      at(back - 0.3, low),
-      columnSize,
+function drips(parts: StandParts, shape: Shape, lines: number[]) {
+  const count = Math.max(2, Math.round(shape.span / 1.5));
+  for (const d of lines)
+    dripLine(
+      parts,
+      Array.from({ length: count + 1 }, (_, i) => {
+        const run = (shape.span * i) / count;
+        const { at, grade } = sectionAt(shape, run);
+        return {
+          run,
+          at: (out: number) => at(d + out, grade(d + out) + 0.016),
+        };
+      }),
+      shape.span + d,
     );
-    beam(
+}
+
+function purlins(parts: StandParts, shape: Shape, roof: Canopy) {
+  const { edge, rear: back } = roof;
+  const panels = panelCount(roof);
+  for (let j = 0; j <= panels; j++) {
+    const d = edge + ((back - 0.5 - edge) * j) / panels;
+    const h = sheetHeight(roof, d);
+    const drop = j === 0 ? 0.72 : 0.16;
+    sweep(
       parts.frame,
-      at(-reach, high - 0.2),
-      at(back, low - 0.2),
-      columnSize * 0.8,
+      shape,
+      shape.runs,
+      [
+        [d - 0.085, h + 0.01],
+        [d + 0.085, h + 0.01],
+        [d + 0.085, h - drop],
+        [d - 0.085, h - drop],
+        [d - 0.085, h + 0.01],
+      ],
+      plain,
     );
   }
 }
 
-function treadAt(shape: Shape, lateral: number): number {
-  const row = Math.min(
-    shape.spec.rows,
-    Math.max(0, Math.floor((lateral - walkway) / rowDepth) + 1),
-  );
-  return frontRise + row * shape.rise;
-}
-
-function cover(parts: StandParts, shape: Shape, share: number): void {
-  const back = walkway + shape.depth + roofBack * 0.5;
-  const edge = walkway + shape.depth * (1 - share);
-  const low = shape.top + coverClearance;
-  const high = low + coverRise;
-  const fascia = 0.6;
+function canopy(
+  parts: StandParts,
+  shape: Shape,
+  rear: number,
+): Canopy | undefined {
+  const { spec } = shape;
+  if (!spec.roof && !spec.cover) return;
+  const edge = spec.cover
+    ? walkway + shape.depth * (1 - spec.cover)
+    : -(spec.overhang ?? roofFront);
+  const back = rear + roofBack;
+  const low =
+    shape.top + (spec.cover ? coverClearance : (spec.clearance ?? roofLift));
+  const pitch = (spec.cover ? coverRise : roofRise) / (back - edge);
+  const roof = { edge, rear: back, low, pitch };
+  const high = sheetHeight(roof, edge);
   const faces: [number, number][][] = [
     [
       [edge, high + roofThick],
@@ -553,44 +790,41 @@ function cover(parts: StandParts, shape: Shape, share: number): void {
       [edge, high],
     ],
     [
-      [edge - 0.02, high - fascia],
-      [edge - 0.02, high + roofThick],
+      [edge, high],
+      [edge, high + roofThick],
     ],
     [
       [back, low + roofThick],
       [back, low],
     ],
   ];
-  for (const face of faces)
-    sweep(
-      parts.roof,
-      shape,
-      shape.rows,
-      face,
-      plain,
-      shape.reads !== shape.spec.side,
-    );
-  const inner = edge + 1.2;
-  for (const at of bays(shape, coverColumns)) {
-    beam(
-      parts.frame,
-      at(back - 0.25, -skirtBury),
-      at(back - 0.25, low),
-      coverColumn,
-    );
-    beam(
-      parts.frame,
-      at(inner, treadAt(shape, inner)),
-      at(inner, high - 0.08),
-      coverColumn * 0.75,
-    );
-    beam(
-      parts.frame,
-      at(edge, high - 0.15),
-      at(back, low - 0.15),
-      coverColumn * 0.7,
-    );
-  }
+  for (const face of faces) sweep(parts.roof, shape, shape.runs, face, plain);
+  purlins(parts, shape, roof);
+  const lamp = edge + lampInset;
+  const light = sheetHeight(roof, lamp) - 0.04;
+  sweep(
+    parts.skirt,
+    shape,
+    shape.runs,
+    [
+      [lamp + lampWidth, light + 0.06],
+      [lamp + lampWidth, light],
+      [lamp, light],
+      [lamp, light + 0.06],
+    ],
+    plain,
+  );
+  sweep(
+    parts.glow,
+    shape,
+    shape.runs,
+    [
+      [lamp + lampWidth, light - 0.01],
+      [lamp, light - 0.01],
+    ],
+    plain,
+  );
+  return roof;
 }
 
 function seatBacks(parts: StandParts, shape: Shape, colour: string): void {
@@ -619,7 +853,7 @@ function seatBacks(parts: StandParts, shape: Shape, colour: string): void {
         rows,
         [
           [lateral, height + seatBack],
-          [lateral + 0.04, height + 0.05],
+          [lateral + 0.04, height - 0.01],
         ],
         (station, _, rise) => [
           (station.s - shape.spec.from) / seatSpacing,
@@ -664,7 +898,7 @@ function stairTower(parts: StandParts, shape: Shape, outward: number): void {
   const front = back - stairReach;
   const edge = outward < 0 ? -0.4 : shape.span + 0.4;
   const lanes = [0, stairWide + stairGap].map((k) => edge + outward * k);
-  const flights = Math.max(1, Math.ceil(shape.top / stairRise));
+  const flights = 1 + 2 * Math.ceil((shape.top / stairRise - 1) / 2);
   const rise = shape.top / flights;
   const spot = (offset: number) => spotAt(shape, offset);
   for (let k = 0; k < flights; k++) {
@@ -680,7 +914,22 @@ function stairTower(parts: StandParts, shape: Shape, outward: number): void {
       [near, to, (k + 1) * rise],
     ] as const)
       parts.aisle.vertex(at(lateral, height), [0, 1, 0], [[lateral, height]]);
-    parts.aisle.quad(first, first + 1, first + 2, first + 3);
+    if (outward * shape.reads * (to - from) > 0)
+      parts.aisle.quad(first, first + 1, first + 2, first + 3);
+    else parts.aisle.quad(first, first + 3, first + 2, first + 1);
+    beam(
+      parts.frame,
+      near(to, (k + 1) * rise - 0.08),
+      far(to, (k + 1) * rise - 0.08),
+      0.19,
+    );
+    for (const edgeAt of [near, far])
+      beam(
+        parts.frame,
+        edgeAt(from, k * rise - 0.07),
+        edgeAt(to, (k + 1) * rise - 0.07),
+        0.16,
+      );
     beam(
       parts.rail,
       near(from, k * rise + aisleRail),
@@ -688,26 +937,57 @@ function stairTower(parts: StandParts, shape: Shape, outward: number): void {
       railTube,
     );
   }
-  const far = lanes[1] ?? edge;
-  for (const offset of [edge, far + outward * stairWide])
-    for (const lateral of [front, back])
+  landings(parts, shape, outward, edge, flights);
+}
+
+function landings(
+  parts: StandParts,
+  shape: Shape,
+  outward: number,
+  edge: number,
+  flights: number,
+) {
+  const back = walkway + shape.depth;
+  const front = back - stairReach;
+  const rise = shape.top / flights;
+  const far = edge + outward * (stairWide + stairGap);
+  const spot = (offset: number) => spotAt(shape, offset);
+  for (let k = 1; k <= flights; k++) {
+    const landing = k % 2 === 1 ? back : front;
+    const h = k * rise;
+    beam(
+      parts.frame,
+      spot(edge)(landing, h - 0.1),
+      spot(far + outward * stairWide)(landing, h - 0.1),
+      0.22,
+    );
+    if (k === flights)
       beam(
-        parts.frame,
-        spot(offset)(lateral, -skirtBury),
-        spot(offset)(lateral, shape.top + railRise),
-        stairPost,
+        parts.aisle,
+        spot(edge)(landing, h - 0.15),
+        spot(outward < 0 ? 0 : shape.span)(back, h - 0.15),
+        0.38,
       );
+  }
+
+  for (const offset of [edge, far + outward * stairWide]) {
+    const section = sectionAt(shape, offset);
+    for (const d of [front, back])
+      pier(parts, section, d, shape.top + railRise, stairPost);
+  }
 }
 
 function crestFlags(parts: StandParts, shape: Shape, spacing: number): void {
-  const back = walkway + shape.depth + 0.3;
+  const back = walkway + shape.depth;
   const row = signRow("flag");
   const count = Math.max(1, Math.floor(shape.span / spacing));
   const share = flagWide / flagTall / signAspect;
-  const normal = [shape.spec.side, 0, 0];
+
   for (let k = 0; k < count; k++) {
     const offset = (shape.span * (k + 0.5)) / count;
     const pole = spotAt(shape, offset);
+    const station = shape.at(offset);
+    const normal = [-station.lx * shape.reads, 0, -station.lz * shape.reads];
     beam(
       parts.rail,
       pole(back, shape.top),
@@ -734,26 +1014,26 @@ function crestFlags(parts: StandParts, shape: Shape, spacing: number): void {
 }
 
 function crestPanel(parts: StandParts, shape: Shape, name: string): void {
-  const back = walkway + shape.depth + 0.15;
+  const back = walkway + shape.depth - 0.045;
   const from = shape.top + backLift;
   signStrip(parts.sign, shape, name, back, from, backTall, 1);
   for (const at of bays(shape, postSpacing))
     beam(
       parts.frame,
-      at(back + 0.12, shape.top),
-      at(back + 0.12, from + backTall),
+      at(back + 0.045, shape.top),
+      at(back + 0.045, from + backTall),
       post,
     );
 }
 
 function cladding(parts: StandParts, shape: Shape, name: string): void {
-  const back = walkway + shape.depth + braceReach + 0.2;
+  const back = walkway + shape.depth + 0.055;
   const band = Math.min(cladTall, shape.top * 0.45);
   const from = shape.top * cladLift;
   sweep(
     parts.red,
     shape,
-    shape.rows,
+    shape.runs,
     [
       [back, -skirtBury],
       [back, from],
@@ -763,7 +1043,7 @@ function cladding(parts: StandParts, shape: Shape, name: string): void {
   sweep(
     parts.red,
     shape,
-    shape.rows,
+    shape.runs,
     [
       [back, from + band],
       [back, shape.top + railRise],
@@ -775,25 +1055,19 @@ function cladding(parts: StandParts, shape: Shape, name: string): void {
 
 function build(parts: StandParts, shape: Shape): void {
   const { spec } = shape;
-  sweep(parts.deck, shape, shape.rows, steps(spec.rows, shape.rise), plain);
+  sweep(parts.deck, shape, shape.runs, steps(spec.rows, shape.rise), plain);
   front(parts, shape);
-  const first = shape.rows[0];
-  const last = shape.rows[shape.rows.length - 1];
+  const first = shape.runs[0];
+  const last = shape.runs.at(-1);
   if (first) end(parts, shape, first);
   if (last) end(parts, shape, last);
   aisles(parts, shape);
-  if (spec.solid) backWall(parts, shape);
-  else {
-    scaffold(parts, shape);
-    underframe(parts, shape);
-  }
-  if (spec.roof) canopy(parts, shape);
+  structure(parts, shape);
   dressed(parts, shape);
 }
 
 function dressed(parts: StandParts, shape: Shape): void {
   const { spec } = shape;
-  if (spec.cover) cover(parts, shape, spec.cover);
   if (spec.seat) {
     seatBacks(parts, shape, spec.seat);
     rails(parts, shape);
@@ -804,7 +1078,7 @@ function dressed(parts: StandParts, shape: Shape): void {
   }
   if (spec.crest) crestPanel(parts, shape, spec.crest);
   if (spec.clad) cladding(parts, shape, spec.clad);
-  if (spec.flags) crestFlags(parts, shape, spec.flags);
+  if (spec.flags && spec.seat) crestFlags(parts, shape, spec.flags);
 }
 
 export function standParts(
@@ -817,8 +1091,47 @@ export function standParts(
   for (const spec of specs) build(parts, shapeOf(list, length, spec, ground));
 }
 
-export function lineStandParts(lines: StandLine[], parts: StandParts): void {
-  for (const line of lines) build(parts, lineShape(line));
+export function tierFrames(
+  list: Station[],
+  length: number,
+  spec: StandSpec,
+  parts: StandParts,
+  ground: Ground,
+  reach: number,
+): void {
+  const shape = shapeOf(list, length, spec, ground);
+  const rear = walkway + shape.depth;
+  const rake = rakeOf(shape, true);
+  const count = frameCount(shape.span);
+  sweep(
+    parts.aisle,
+    shape,
+    shape.runs,
+    [
+      [rear, shape.top],
+      [rear, underside(shape, rear)],
+    ],
+    plain,
+  );
+  soffits(parts, soffitBays(shape, count), rake);
+  const level = (d: number) => rakerTop(rake, d) - 0.23;
+  for (const offset of [0, shape.span]) {
+    const section = sectionAt(shape, offset);
+    const { at } = section;
+    girder(parts, at(0.1, level(walkway)), at(walkway, level(walkway)), 0.46);
+    girder(parts, at(walkway, level(walkway)), at(reach, level(reach)), 0.46);
+    teeth(parts, section, rake);
+    for (const d of [walkway, (walkway + reach) / 2])
+      pier(parts, section, d, level(d) - 0.21, 0.36);
+  }
+}
+
+export function lineStandParts(
+  lines: StandLine[],
+  parts: StandParts,
+  ground: Ground | null = null,
+): void {
+  for (const line of lines) build(parts, lineShape(line, ground));
 }
 
 function seatRow(
@@ -860,14 +1173,31 @@ function gapBetween(a: number[], b: number[]): number {
 
 function seated(shape: Shape, index: number, spots: number[]): void {
   const gaps = aisleSpans(shape);
-  for (let row = 0; row < shape.spec.rows; row++)
+  for (let row = 0; row < shape.spec.rows; row++) {
+    const start = spots.length;
     seatRow(
-      shape,
+      shape.original ?? shape,
       row,
       gaps,
       (seat) => hash(index * 977 + row * 131 + seat * 0.618) < seatsTaken,
       spots,
     );
+    if (shape.original) {
+      const count = (spots.length - start) / 3;
+      spots.length = start;
+      const free = shape.span - gaps.length * aisleWidth;
+      for (let i = 0; i < count; i++) {
+        let s = (free * (i + 0.5)) / count;
+        for (const [from] of gaps) if (s >= from) s += aisleWidth;
+        spots.push(
+          ...spotAt(shape, s)(
+            walkway + (row + seatAt) * rowDepth,
+            frontRise + row * shape.rise,
+          ),
+        );
+      }
+    }
+  }
 }
 
 export function standSeats(

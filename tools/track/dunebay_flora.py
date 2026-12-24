@@ -25,6 +25,14 @@ PIT_CLEAR = 45.0
 BUILDING_CLEAR = 3.0
 ROAD_CLEAR = 4.5
 THIN = 2.2
+CASTER_REACH = 15.0
+CASTER_HEIGHT = 1.5
+CROWN_TOP = 1.1
+CROWN_HALF = 3.0
+SUN_SWING = np.arange(-10.0, 11.0, 5.0)
+LOW_SUNS = ((258.7, 7.2), (77.2, 13.1))
+HOLD_REACH = 110.0
+HOLD_BOTH = 128
 GARDENS = {("leisure", "garden"), ("landuse", "greenery"), ("landuse", "grass"), ("natural", "shrubbery")}
 ROADS = {"motorway", "motorway_link", "trunk", "primary", "secondary", "tertiary", "unclassified", "service", "residential"}
 
@@ -79,7 +87,7 @@ def scattered(polygon, per_area, rng):
     return points[inside][:count]
 
 
-def clear_of_track(points, track):
+def beyond_wall(points, track):
     centre = np.array([[p["x"], p["z"]] for p in track["centerline"]])
     left_wall = np.array([p["wallLeft"] for p in track["centerline"]])
     right_wall = np.array([p["wallRight"] for p in track["centerline"]])
@@ -89,7 +97,57 @@ def clear_of_track(points, track):
     gap, nearest = cKDTree(centre).query(points)
     lateral = np.einsum("ij,ij->i", points - centre[nearest], left[nearest])
     walls = np.where(lateral > 0, left_wall[nearest], right_wall[nearest])
-    keep = np.abs(lateral) > walls + WALL_CLEAR
+    return np.abs(lateral) - walls, gap
+
+
+def casting(trees, beyond):
+    return (beyond < CASTER_REACH) & (trees[:, 3] > CASTER_HEIGHT)
+
+
+def shadow_strip(trees, bearing, elevation):
+    along = np.radians(bearing + SUN_SWING)
+    ahead = np.stack([-np.sin(along), np.cos(along)], 1)
+    across = np.stack([-ahead[:, 1], ahead[:, 0]], 1)
+    reach = trees[:, 3] * CROWN_TOP / np.tan(np.radians(elevation))
+    steps = np.arange(1.0, reach.max() + 1.0)
+    out = steps[:, None, None] * ahead + np.array([-1.0, 0.0, 1.0])[:, None, None, None] * CROWN_HALF * across
+    return out.reshape(-1, 2), np.tile(np.repeat(steps, len(along)), 3)[:, None] <= reach
+
+
+def shadow_room(trees, sun, axis, beyond):
+    offsets, cast = shadow_strip(trees, *sun)
+    feet = trees[:, :2] * np.array([1.0, -1.0])
+    row, tree = np.nonzero(cast)
+    inside = beyond(feet[tree] + offsets[row]) < 0
+    room = np.full(len(trees), np.inf)
+    np.minimum.at(room, tree[inside], np.abs(offsets[row[inside]] @ axis))
+    return room
+
+
+def wall_holds(trees, suns, beyond):
+    dawn, dusk = suns
+    held = np.zeros(len(trees))
+    near = np.nonzero(beyond(trees[:, :2] * np.array([1.0, -1.0])) < HOLD_REACH)[0]
+    away = [np.array([-np.sin(a), np.cos(a)]) for a in np.radians([dawn[0], dusk[0]])]
+    rooms = [shadow_room(trees[near], sun, axis, beyond) for sun, axis in zip(suns, away)]
+    first = rooms[0] <= rooms[1]
+    room = np.floor(np.minimum(*rooms))
+    axis = np.where(first[:, None], away[0], away[1])
+    turn = np.arctan2(axis[:, 1], axis[:, 0]) / (2 * np.pi) % 1.0
+    both = np.isfinite(rooms[0]) & np.isfinite(rooms[1])
+    crossing = np.isfinite(room)
+    held[near[crossing]] = -(np.maximum(room - 1, 0) + both * HOLD_BOTH + turn)[crossing]
+    return held
+
+
+def shadow_column(trees, suns, beyond):
+    outside = beyond(trees[:, :2] * np.array([1.0, -1.0]))
+    return np.where(casting(trees, outside), 1.0, wall_holds(trees, suns, beyond))
+
+
+def clear_of_track(points, track):
+    beyond, gap = beyond_wall(points, track)
+    keep = beyond > WALL_CLEAR
     pit = np.array([[p["x"], p["z"]] for p in track["pitLane"]["centerline"]])
     keep &= cKDTree(pit).query(points)[0] > PIT_CLEAR
     return keep, gap
@@ -108,6 +166,8 @@ ARENA_SMOOTHING = 3
 ARENA_DECK = 1.09
 GARDEN_ROWS = (6.0, 14.0, 27.0, 37.0, 53.0, 63.0)
 GARDEN_ROW_EVERY = 10.0
+PLAZA_REACH = 70.0
+PLAZA_HEIGHT = 0.06
 MEDALLION_EVERY = 92.0
 MEDALLION_AT = 45.0
 MEDALLION_RING = 11.6
@@ -132,6 +192,16 @@ def arena_ring(venue):
     a = points[:, 0] * np.roll(points[:, 1], -1) - np.roll(points[:, 0], -1) * points[:, 1]
     centre = np.array([((points[:, 0] + np.roll(points[:, 0], -1)) * a).sum(), ((points[:, 1] + np.roll(points[:, 1], -1)) * a).sum()]) / (3 * a.sum())
     return points, centre
+
+
+def on_plaza(points, venue):
+    found = arena_ring(venue)
+    if found is None:
+        return np.zeros(len(points), bool)
+    ring, centre = found
+    radius = np.linalg.norm(ring - centre, axis=1).mean()
+    edge = Polygon(centre + (ring - centre) * (ARENA_DECK + PLAZA_REACH / radius))
+    return contains_xy(edge, points[:, 0], points[:, 1])
 
 
 def garden_point(points, centre, along, outward, perimeter, radius):
@@ -219,6 +289,31 @@ def flora(osm, track, venue, rng):
     return pack(points[keep], kind[keep], low[keep], high[keep], rng)
 
 
+WALL_PALM_EVERY = 9.0
+WALL_PALM_BACK = (4.5, 9.0)
+WALL_PALM_HEIGHT = (6.0, 9.0)
+
+
+def wall_palms(track, venue, rng):
+    length = track["length"]
+    points = track["centerline"]
+    centre = np.array([[p["x"], p["z"]] for p in points])
+    out = []
+    for row in venue.get("palmRows", []):
+        side, wall = (1, "wallLeft") if row["side"] == "left" else (-1, "wallRight")
+        spots = np.arange(row["from"], row["to"], WALL_PALM_EVERY)
+        for at in spots + rng.uniform(-2.2, 2.2, len(spots)):
+            i = int(at / length * len(points)) % len(points)
+            tangent = centre[(i + 1) % len(centre)] - centre[i]
+            tangent /= np.linalg.norm(tangent)
+            left = np.array([tangent[1], -tangent[0]])
+            out.append(centre[i] + left * side * (points[i][wall] + rng.uniform(*WALL_PALM_BACK)))
+    placed = np.array(out).reshape(-1, 2)
+    each = np.ones(len(placed))
+    kind = np.full(len(placed), SPECIES.index("palm"))
+    return pack(placed, kind, each * WALL_PALM_HEIGHT[0], each * WALL_PALM_HEIGHT[1], rng)[0]
+
+
 def pack(points, kind, low, high, rng):
     keep = thin(points)
     points, kind, low, high = points[keep], kind[keep], low[keep], high[keep]
@@ -234,7 +329,12 @@ def main():
     track = json.loads((root / "track.json").read_text())
     venue = json.loads((root / "venue.json").read_text())
     out, counts = flora(osm, track, venue, np.random.default_rng(SEED))
+    walls = wall_palms(track, venue, np.random.default_rng(SEED + 1))
+    out = np.vstack([out, walls])
+    counts["palm"] = counts.get("palm", 0) + len(walls)
     assert out.shape[1] == STRIDE
+    out[:, 2] += PLAZA_HEIGHT * on_plaza(out[:, :2] * np.array([1.0, -1.0]), venue)
+    out[:, 6] = shadow_column(out, LOW_SUNS, lambda points: beyond_wall(points, track)[0])
     (root / "trees.bin").write_bytes(out.tobytes())
     print(f"flora {len(out)} {counts}")
 

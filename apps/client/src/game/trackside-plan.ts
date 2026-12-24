@@ -13,6 +13,7 @@ export interface GantrySpec {
   margin?: number;
   left?: number;
   right?: number;
+  post?: "left" | "right";
 }
 
 export interface Atlas {

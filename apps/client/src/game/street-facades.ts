@@ -2,9 +2,6 @@ import { type Ground, pavementHeight } from "./street-roads.ts";
 import * as THREE from "three/webgpu";
 import {
   clamp,
-  cross,
-  dFdx,
-  dFdy,
   exp,
   float,
   floor,
@@ -14,11 +11,9 @@ import {
   max,
   min,
   mix,
-  mx_noise_float,
   normalize,
+  normalView,
   positionLocal,
-  positionView,
-  select,
   sin,
   smoothstep,
   step,
@@ -27,8 +22,20 @@ import {
   uv,
   vec2,
   vec3,
+  vec4,
 } from "three/tsl";
 
+import {
+  calmed,
+  depthBehind,
+  lodger,
+  onlyWhere,
+  quietFloor,
+  rolls,
+  weatherAt,
+} from "./facade-life.ts";
+import { company } from "./gallery-glass.ts";
+import { skyIrradiance } from "./sky-ambient.ts";
 import {
   addAwning,
   addBalconies,
@@ -43,6 +50,7 @@ import {
   addPiers,
   addWalls,
   centroid,
+  grown,
   hash,
   inside,
   Mesh,
@@ -210,7 +218,7 @@ const hotelStyles: Record<string, FacadeStyle> = {
     tier: 0,
     roof: flatRoof,
   },
-  nocturne: bronzeGlass,
+  nocturne: { ...bronzeGlass, shop: 0.95, warmth: 0.8 },
   encore: {
     ...bronzeGlass,
     accent: [1, 0.85, 0.68],
@@ -727,6 +735,7 @@ const parapet = 0.9;
 const ledgeReach = 0.45;
 const ledgeDepth = 0.5;
 const parapetLight = 0.12;
+const parapetFace = 0.2;
 const penthouseLight = 0.12;
 const crownStoreys = 2.5;
 const penthouseShare = 0.5;
@@ -734,17 +743,20 @@ const penthouseLow = 3.5;
 const penthouseHigh = 8;
 const penthouseArea = 500;
 const fill = 0.022;
-const washStoreys = 3.2;
+const washStoreys = 2.6;
 const crownFade = 1.7;
 const floodReach = 9;
 const floodFade = 34;
 const floodHigh = 0.32;
-const glassRough = 0.035;
+const glassRough = 0.075;
 const wallRough = 0.88;
 const untiered = 4096;
 const weathering = 0.22;
 const coursing = 0.1;
 const floodShare = 0.36;
+const sunShare = 0.86;
+const lampRise = 1.5;
+const pavementBounce = 0.26;
 const mansardLimit = 34;
 const awningLimit = 12;
 const awningGap = 0.2;
@@ -755,8 +767,6 @@ const roofGlow = 0.12;
 const recessStone = 0.42;
 const recessGlass = 0.1;
 const roomDepth = 1.1;
-const grazing = 0.22;
-const slideLimit = 3;
 const transomAt = 0.7;
 const frameWidth = 0.045;
 const frameShade = 0.35;
@@ -768,25 +778,31 @@ const blockHeight = 0.62;
 const blockLength = 1.3;
 const jointWidth = 0.012;
 const jointShade = 0.2;
-const curtainShare = 0.55;
-const curtainLight = 0.76;
-const roomDim = 0.36;
-const lampReach = 0.55;
-const lampGain = 3.3;
 const shopModule = 2.2;
-const shopBack = 0.34;
-const shopStock = 0.5;
 const shopSpots = 2.4;
-const shelfColumns = 1.4;
-const farWindows = 0.45;
-const blindShare = 0.4;
-const blindTone: Rgb = [0.2, 0.19, 0.17];
-const slatRows = 9;
+const rackRun = 1.6;
+const farWindows = 0.27;
+const quietShare = 0.17;
+const roomsLet = 0.62;
+const clothSeen = 0.55;
+const clothTinted = 0.2;
+const fittingSwing = 0.62;
+const fittingLeast = 0.56;
+const deadFittings = 0.05;
+const panelStone = 0.13;
+const panelGlass = 0.4;
+const blockTone = 0.14;
+const stainDepth = 0.46;
+const paneTilt = 0.04;
+const beamKnee = 0.5;
+const tubeRun = 2.6;
+const trimPiece = 2.4;
 const glassSheen: Rgb = [0.009, 0.017, 0.034];
+const glassWarm: Rgb = [0.026, 0.02, 0.017];
 const coneSpread = 0.5;
 const coneNeck = 0.07;
 const coneGain = 0.3;
-const coneBright = 4.2;
+const coneBright = 3.3;
 const coneFloor = 0.12;
 const nookFrom = 0.4;
 const nookTo = 1.1;
@@ -795,44 +811,129 @@ const slate: Rgb = [0.045, 0.06, 0.075];
 const tiles: Rgb = [0.2, 0.085, 0.05];
 const copper: Rgb = [0.07, 0.16, 0.13];
 
-function behindWall(
-  u: THREE.Node<"float">,
-  h: THREE.Node<"float">,
-): THREE.Node<"vec2"> {
-  const acrossX = dFdx(positionView);
-  const acrossY = dFdy(positionView);
-  const du = vec2(dFdx(u), dFdy(u));
-  const dh = vec2(dFdx(h), dFdy(h));
-  const turn = du.x.mul(dh.y).sub(du.y.mul(dh.x));
-  const safe = select(turn.abs().lessThan(1e-9), float(1), turn);
-  const along = acrossX.mul(dh.y).sub(acrossY.mul(dh.x)).div(safe);
-  const up = acrossY.mul(du.x).sub(acrossX.mul(du.y)).div(safe);
-  const view = normalize(positionView);
-  const facing = view.dot(normalize(cross(along, up))).abs();
-  return vec2(view.dot(along), view.dot(up))
-    .div(facing.max(grazing))
-    .clamp(-slideLimit, slideLimit);
-}
-
 function ashlar(
   u: THREE.Node<"float">,
   h: THREE.Node<"float">,
   seed: THREE.Node<"float">,
-): THREE.Node<"float"> {
+): { joint: THREE.Node<"float">; tone: THREE.Node<"float"> } {
   const course = h.div(blockHeight);
   const row = floor(course);
   const shift = fract(row.mul(0.5)).mul(blockLength).add(seed.mul(7.1));
-  const bed = fract(course).sub(0.5).abs().mul(blockHeight);
-  const head = fract(u.add(shift).div(blockLength))
-    .sub(0.5)
-    .abs()
-    .mul(blockLength);
+  const bed = float(0.5).sub(fract(course).sub(0.5).abs()).mul(blockHeight);
+  const stretch = u.add(shift).div(blockLength);
+  const head = float(0.5).sub(fract(stretch).sub(0.5).abs()).mul(blockLength);
   const wide = fwidth(h).add(jointWidth);
-  const joint = float(1).sub(
-    smoothstep(wide.mul(0.5), wide, min(bed, head).sub(0).abs()),
-  );
+  const joint = float(1).sub(smoothstep(wide.mul(0.5), wide, min(bed, head)));
   const fade = float(1).sub(smoothstep(0.02, 0.12, fwidth(h)));
-  return joint.mul(fade);
+  const block = rolls(vec2(floor(stretch), row).add(seed.mul(13.7))).x;
+  return { joint: joint.mul(fade), tone: block.sub(0.5).mul(fade) };
+}
+
+function shopWares(
+  along: THREE.Node<"float">,
+  up: THREE.Node<"float">,
+  key: THREE.Node<"vec2">,
+  soft: THREE.Node<"float">,
+): THREE.Node<"vec3"> {
+  const near = smoothstep(0.16, 0.05, soft);
+  const run = along.add(key.x.mul(3.7));
+  const rack = rolls(vec2(floor(run.div(rackRun)), key.y)).toVar();
+  const slot = vec2(run.div(0.23), up.div(0.38));
+  const item = rolls(floor(slot).add(vec2(key.y, 4.7))).toVar();
+  const standing = step(0.12, fract(slot.x))
+    .mul(step(fract(slot.y), item.y.mul(0.5).add(0.34)))
+    .mul(step(0.18, item.x));
+  const shelved = step(0.4, rack.x)
+    .mul(step(0.07, fract(run.div(rackRun))))
+    .mul(step(up, rack.y.mul(0.5).add(1.55)));
+  const stock = mix(float(0.42), standing.mul(item.z).mul(1.15).add(0.1), near);
+  const hue = mix(
+    vec3(1),
+    mix(vec3(1.3, 0.72, 0.5), vec3(0.62, 0.86, 1.15), item.w),
+    near.mul(0.6),
+  );
+  const people = company(run.add(1.9), up, key.y, soft).mul(near).mul(0.78);
+  return mix(vec3(rack.z.mul(0.3).add(0.44)), hue.mul(stock), shelved).mul(
+    people.oneMinus(),
+  );
+}
+
+function trimwork(
+  along: THREE.Node<"float">,
+  drop: THREE.Node<"float">,
+  light: THREE.Node<"float">,
+  seed: THREE.Node<"float">,
+  soft: THREE.Node<"float">,
+): THREE.Node<"vec4"> {
+  const piece = along.div(trimPiece);
+  const own = rolls(vec2(floor(piece), seed.mul(83.1))).toVar();
+  const near = smoothstep(0.35, 0.08, soft).mul(step(-0.5, drop));
+  const joint = smoothstep(
+    soft.add(0.016),
+    soft.mul(0.4),
+    fract(piece).sub(0.5).abs().sub(0.5).abs().mul(trimPiece),
+  );
+  const runs = weatherAt(
+    vec2(along.mul(0.117).add(seed.mul(5.1)), drop.mul(0.09)),
+  );
+  const tone = own.x
+    .sub(0.5)
+    .mul(0.16)
+    .add(1)
+    .mul(joint.mul(0.45).oneMinus())
+    .mul(smoothstep(0.45, 0.8, runs.g).mul(0.32).oneMinus())
+    .mul(runs.r.sub(0.5).mul(0.22).add(1));
+  const strip = smoothstep(0.4, 1, light);
+  const power = own.y
+    .mul(0.42)
+    .add(0.72)
+    .mul(mix(float(1), step(0.035, own.z), strip))
+    .mul(sin(along.mul(5.2)).mul(0.12).add(1));
+  return vec4(mix(float(1), tone, near), mix(float(1), power, near), 0, 0);
+}
+
+function roofDeck(
+  x: THREE.Node<"float">,
+  z: THREE.Node<"float">,
+  seed: THREE.Node<"float">,
+  soft: THREE.Node<"float">,
+): THREE.Node<"vec4"> {
+  const at = vec2(x, z);
+  const decking = weatherAt(at.mul(0.017).add(seed));
+  const seam = fract(at.div(vec2(3.1, 12.4)).add(seed));
+  const lapped = smoothstep(0.03, 0.01, seam.x)
+    .max(smoothstep(0.008, 0.003, seam.y))
+    .mul(smoothstep(1.6, 0.5, soft))
+    .mul(0.22);
+  const deck = mix(
+    vec3(0.3, 0.285, 0.255),
+    vec3(0.13, 0.128, 0.125),
+    step(0.55, seed),
+  )
+    .mul(decking.a.mul(0.7).add(0.5))
+    .mul(smoothstep(0.6, 0.85, decking.b).mul(0.2).oneMinus())
+    .mul(lapped.oneMinus());
+  return vec4(deck, weatherAt(at.mul(0.0061).add(seed)).r.mul(0.2).add(0.03));
+}
+
+function roofCourse(
+  x: THREE.Node<"float">,
+  y: THREE.Node<"float">,
+  z: THREE.Node<"float">,
+  look: THREE.Node<"float">,
+): THREE.Node<"vec4"> {
+  const covering = mix(
+    mix(vec3(...slate), vec3(...tiles), step(0.5, look)),
+    vec3(...copper),
+    step(1.5, look),
+  );
+  const course = smoothstep(0.14, 0, fract(y.mul(roofCourses)))
+    .mul(0.3)
+    .oneMinus();
+  const aged = weatherAt(vec2(x.add(z).mul(0.09), y.mul(0.05)))
+    .g.mul(0.7)
+    .add(0.62);
+  return vec4(covering.mul(course).mul(aged), 1);
 }
 
 function hashNode(p: THREE.Node<"vec2">): THREE.Node<"float"> {
@@ -873,6 +974,24 @@ function addTiers(
       addLedge(mesh, shell, base + h, ledgeReach, ledgeDepth);
   if (crown > style.storey)
     addLedge(mesh, shell, base + crown, ledgeReach, ledgeDepth);
+}
+
+export function gridOf(building: Building): {
+  bay: number;
+  flat: boolean;
+  glazed: boolean;
+  wall: Rgb;
+} {
+  const style = styles[building.style] ?? stone;
+  const plinth =
+    `${building.style}${plinthSuffix}` in styles &&
+    building.height >= style.storey * (plinthStoreys + 2);
+  return {
+    bay: plinth ? style.bay * 2 : style.bay,
+    flat: style.roof === flatRoof,
+    glazed: style.glass > 0.5,
+    wall: style.wall,
+  };
 }
 
 function plinthOf(
@@ -945,6 +1064,27 @@ function addBody(
     );
 }
 
+function addCornice(
+  mesh: Mesh,
+  shell: Shell,
+  top: number,
+  reach: number,
+): void {
+  const setBack = reach * 0.22;
+  const upstand = grown(shell.ring, shell.outward, setBack);
+  addLedge(mesh, shell, top - corniceDrop + 0.2, reach * 0.34, 0.2);
+  addLedge(mesh, shell, top - 0.26, reach * 0.62, 0.26);
+  addLedge(mesh, shell, top + 0.14, reach, 0.4);
+  addWalls(
+    mesh,
+    { ...shell, ring: upstand },
+    top + 0.14,
+    top + parapet - 0.1,
+    parapetFace,
+  );
+  addLedge(mesh, shell, top + parapet, setBack + 0.08, 0.1);
+}
+
 function addFlatRoof(
   mesh: Mesh,
   shell: Shell,
@@ -955,7 +1095,7 @@ function addFlatRoof(
   addCap(mesh, shell, shell.ring, top);
   if (kind === "low") return;
   if (style.cornice > 0) {
-    addLedge(mesh, shell, top + parapet, style.cornice, corniceDrop + parapet);
+    addCornice(mesh, shell, top, style.cornice);
     addWalls(
       mesh,
       { ...shell, outward: -shell.outward },
@@ -1123,7 +1263,8 @@ function facadeMaterial(
   const far = smoothstep(0.35, 0.9, spread);
   const near = float(1).sub(far);
   const cellSize = vec2(bay, storey);
-  const slide = behindWall(u, h).toVar();
+  const relieved = depthBehind(u, h);
+  const slide = relieved.slide.toVar();
   const inner = within
     .add(
       slide
@@ -1166,72 +1307,85 @@ function facadeMaterial(
     far,
   ).mul(isWall);
   const key = cell.add(vec2(seed.mul(173.3), seed.mul(41.7)));
-  const chance = hashNode(key);
   const strength = hashNode(key.add(vec2(7.3, 13.1)));
-  const mood = hashNode(key.add(vec2(3.9, 27.7)));
   const street = step(cell.y, 0.5).mul(shop);
   const busy = step(hashNode(vec2(cell.y.mul(1.7), seed.mul(57.3))), 0.12)
     .mul(glass)
     .mul(2.5)
     .add(1);
-  const share = lit.mul(busy).add(street).min(1);
-  const on = step(chance, share);
+  const share = lit
+    .mul(mix(float(roomsLet), float(1), glass))
+    .mul(busy)
+    .mul(quietFloor(cell.y, seed, quietShare))
+    .add(street)
+    .min(1);
   const tone = mix(
     vec3(0.72, 0.84, 1),
-    vec3(1, 0.74, 0.44),
-    clamp(warmth.add(mood.sub(0.5).mul(0.6)), 0, 1),
+    vec3(1, 0.7, 0.4),
+    clamp(warmth.add(strength.sub(0.5).mul(0.6)), 0, 1),
   );
   const ceiling = smoothstep(sill, head, room.y).mul(0.5).add(0.5);
-  const folds = sin(room.x.mul(Math.PI * 6).add(mood.mul(40)))
-    .mul(0.18)
-    .add(0.82);
-  const drawn = step(strength, curtainShare);
-  const lampAt = vec2(mood.mul(0.5).add(0.25), sill.add(tall.mul(0.45)));
-  const lampSpot = exp(
-    room.sub(lampAt).mul(vec2(bay, storey)).length().div(lampReach).negate(),
-  );
-  const roomLight = mix(
-    ceiling.mul(roomDim).add(lampSpot.mul(lampGain)),
-    folds.mul(curtainLight),
-    drawn,
-  );
+  const within01 = (at: THREE.Node<"vec2">) =>
+    vec2(at.x.sub(side).div(wide), at.y.sub(sill).div(tall));
+  const tenant = lodger({
+    key,
+    cloth: within01(inner),
+    room: within01(room),
+    share,
+    warmth,
+  });
   const aisle = fract(room.x.mul(bay).div(shopModule));
   const downlights = smoothstep(0.1, 0.02, aisle.sub(0.5).abs()).mul(
     smoothstep(0.05, 0.0, room.y.sub(head.sub(0.06)).abs()),
   );
-  const shelves = hashNode(
-    floor(
-      vec2(room.x.mul(bay).mul(shelfColumns), room.y.mul(storey).mul(1.6)),
-    ).add(seed.mul(31)),
-  );
-  const counter = smoothstep(
-    sill.add(tall.mul(0.5)),
-    sill.add(tall.mul(0.42)),
-    room.y,
-  );
-  const shopLight = mix(float(shopBack), shelves.mul(shopStock), counter)
-    .mul(ceiling)
-    .add(downlights.mul(shopSpots));
-  const glowing = on
+  const counter = room.x.mul(bay).toVar();
+  const wares = onlyWhere(
+    street.mul(pane).mul(far.oneMinus()),
+    [
+      counter,
+      room.y.sub(sill).mul(storey),
+      cell.x,
+      seed.mul(61.3),
+      fwidth(counter),
+    ],
+    (along, up, x, y, soft) => vec4(shopWares(along, up, vec2(x, y), soft), 0),
+  ).rgb;
+  const headroom = head.sub(room.y).mul(storey).max(0);
+  const shopLight = wares.mul(exp(headroom.mul(-0.5)).mul(0.62).add(0.2));
+  const shopfront = mix(tone, vec3(1, 0.62, 0.3), 0.6)
     .mul(strength.mul(0.6).add(0.4))
-    .mul(mix(roomLight, shopLight, street));
-  const lamps = tone
-    .mul(mix(glowing, share.mul(farWindows), far))
+    .mul(shopLight.add(downlights.mul(shopSpots)))
+    .toVar();
+  const lamps = mix(
+    mix(tenant.light, shopfront, street),
+    tone.mul(share).mul(farWindows),
+    far,
+  )
     .mul(level)
     .mul(pane);
-  const blinds = step(hashNode(key.add(vec2(17.9, 5.3))), blindShare)
-    .mul(float(1).sub(on))
-    .mul(float(1).sub(street))
-    .mul(float(1).sub(glass));
-  const slats = smoothstep(0.35, 0.5, fract(inner.y.mul(storey).mul(slatRows)));
+  const cloth = tenant.covered.mul(float(1).sub(street)).mul(near);
   const dressed = mix(
     vec3(0.012, 0.014, 0.018),
-    vec3(...blindTone).mul(slats.mul(0.5).add(0.5)),
-    blinds.mul(near),
+    tenant.fabric.mul(mix(float(clothSeen), float(clothTinted), glass)),
+    cloth,
   );
-  const sheen = vec3(...glassSheen)
+  const soil = weatherAt(
+    vec2(u.mul(0.021).add(seed.mul(7.3)), h.mul(0.015).add(seed.mul(3.1))),
+  ).toVar();
+  const own = rolls(key.add(vec2(3.9, 27.1))).toVar();
+  const cast = mix(float(0.8), own.x.mul(own.x).mul(2.1).add(0.18), near);
+  const sheen = mix(vec3(...glassSheen), vec3(...glassWarm), own.y.mul(0.7))
     .mul(within.y.mul(0.9).add(0.35))
-    .mul(float(1).sub(blinds))
+    .mul(tenant.tilt.x.mul(1.3).add(0.85))
+    .mul(cast)
+    .mul(soil.r.mul(1.7).add(0.15))
+    .mul(cloth.mul(0.55).oneMinus())
+    .add(
+      tenant.fabric
+        .mul(cloth)
+        .mul(tenant.on.oneMinus())
+        .mul(own.z.mul(own.z).mul(0.11).add(0.012)),
+    )
     .mul(pane);
   const top = total.sub(h);
   const reach = storey.mul(washStoreys);
@@ -1239,11 +1393,38 @@ function facadeMaterial(
   const crest = floor(total.sub(storey.mul(crownStoreys)).div(storey))
     .mul(storey)
     .max(0);
-  const fall = step(crest, h).mul(
-    exp(h.sub(crest).div(storey.mul(crownFade)).negate()),
-  );
+  const crownRamp = mix(float(4.4), float(1.3), smoothstep(36, 65, total));
+  const fall = smoothstep(
+    crest.sub(crownRamp.mul(0.5)),
+    crest.add(crownRamp.mul(0.7)),
+    h,
+  ).mul(exp(h.sub(crest).max(0).div(storey.mul(crownFade)).negate()));
   const fromPier = fract(coord.x.add(0.5)).sub(0.5).abs();
-  const coneWide = h.mod(tier).div(reach).mul(coneSpread).add(coneNeck);
+  const fitting = rolls(
+    vec2(floor(coord.x.add(0.5)), floor(h.div(tier))).add(
+      vec2(seed.mul(31.7), seed.mul(11.3)),
+    ),
+  ).toVar();
+  const nearFitting = smoothstep(0.5, 0.22, fromPier).mul(near);
+  const burning = mix(
+    float(1),
+    fitting.x
+      .mul(fittingSwing)
+      .add(fittingLeast)
+      .mul(step(deadFittings, fitting.y)),
+    nearFitting,
+  );
+  const beamTint = mix(
+    vec3(1),
+    mix(vec3(1.08, 1, 0.84), vec3(0.93, 1, 1.13), fitting.z),
+    nearFitting,
+  );
+  const coneWide = h
+    .mod(tier)
+    .div(reach)
+    .mul(coneSpread)
+    .add(coneNeck)
+    .mul(fitting.w.mul(0.5).add(0.78));
   const cone = exp(fromPier.div(coneWide).pow(2).negate()).mul(
     float(coneGain).div(coneWide.add(coneGain)),
   );
@@ -1262,15 +1443,29 @@ function facadeMaterial(
     mix(float(1.1), float(0.82), across),
     pier.mul(float(1).sub(far)),
   );
+  const above = h.mod(tier);
+  const kindled = mix(
+    float(1),
+    smoothstep(
+      0,
+      lampRise,
+      above.add(0.12).sub(fromPier.mul(bay).pow(2).mul(0.55)),
+    )
+      .mul(0.86)
+      .add(0.14),
+    pier.mul(float(1).sub(far)),
+  );
   const light = wash
     .mul(lift)
+    .mul(kindled)
     .add(crown.mul(fall))
     .mul(scallop)
+    .mul(mix(float(1), burning, pier))
+    .mul(mix(vec3(1), beamTint, pier))
     .mul(relief)
     .add(fill)
     .mul(nook)
     .mul(depthShade);
-  const trimLight = wash.add(crown).mul(0.5).mul(u).add(fill);
   const solid = float(1).sub(pane);
   const storeyLine = smoothstep(0.1, 0.03, within.y).mul(float(1).sub(far));
   const chosen = step(hashNode(vec2(cell.y, seed.mul(91.7))), 0.3);
@@ -1299,11 +1494,26 @@ function facadeMaterial(
     .mul(0.32)
     .add(pilaster.mul(0.66))
     .add(pinnacle.mul(1.7));
+  const tube = rolls(
+    vec2(floor(u.div(tubeRun)), seed.mul(57.9)).add(floor(h.div(9))),
+  );
+  const lamped = mix(
+    float(0.8),
+    tube.x.mul(0.45).add(0.6).mul(step(0.03, tube.y)),
+    near,
+  );
   const neon = accent
-    .mul(lines.mul(0.68).add(roofline.mul(3.8)))
+    .mul(lines.mul(0.68).add(roofline.mul(2.6)))
     .add(crown.mul(tracery).mul(tower))
+    .mul(lamped)
     .mul(isWall);
-  const stripe = u.mul(0.34).add(slide.x.mul(3.7)).add(seed.mul(27));
+  const wobble = tenant.tilt.mul(near).toVar();
+  const stripe = u
+    .mul(0.34)
+    .add(slide.x.mul(3.7))
+    .add(seed.mul(27))
+    .add(wobble.x.mul(3.4))
+    .add(wobble.y.mul(2.1));
   const horizon = h.div(total.max(1));
   const glint = sin(stripe.add(h.mul(0.008)))
     .mul(0.5)
@@ -1317,11 +1527,18 @@ function facadeMaterial(
     .mul(smoothstep(0.88, 0.16, horizon));
   const skyline = mix(accent, vec3(0.32, 0.45, 0.86), 0.42)
     .mul(glint)
-    .mul(0.5);
-  const reflection = mx_noise_float(
-    vec3(u.mul(0.023), h.mul(0.009), seed.mul(5)),
+    .mul(pane.mul(0.36).add(0.05));
+  const reflection = onlyWhere(
+    glass,
+    [
+      u.mul(0.0061).add(seed.mul(5)).add(wobble.x.mul(0.05)),
+      h.mul(0.0024).add(wobble.y.mul(0.05)),
+    ],
+    (x, y) => weatherAt(vec2(x, y)),
   )
-    .add(0.38)
+    .a.sub(0.5)
+    .mul(1.5)
+    .add(0.36)
     .max(0)
     .pow(3)
     .mul(glass)
@@ -1334,14 +1551,24 @@ function facadeMaterial(
 
   const streetLevel = smoothstep(19, 2, h).mul(near);
   const rimlight = smoothstep(0.25, 1.63, slide.x.abs());
-  const beacon = u.add(slide.x.mul(4.8)).add(seed.mul(32));
-  const echoes = sin(beacon.mul(0.83)).mul(0.5).add(0.5).pow(8);
+  const beacon = u
+    .add(slide.x.mul(4.8))
+    .add(seed.mul(32))
+    .add(wobble.x.mul(2.6));
+  const cityLights = weatherAt(
+    vec2(beacon.mul(0.043), h.add(slide.y.mul(4.8)).mul(0.031)).add(
+      wobble.y.mul(0.17),
+    ),
+  );
+  const echoes = smoothstep(0.56, 0.78, cityLights.r)
+    .mul(cityLights.a.mul(1.3).add(0.12))
+    .mul(own.w.mul(1.3).add(0.2));
   const signReflection = mix(
     vec3(0.088, 0.18, 0.37),
     vec3(0.48, 0.11, 0.042),
     seed,
   )
-    .mul(echoes.add(rimlight.mul(0.42)))
+    .mul(echoes.add(rimlight.mul(0.16)))
     .mul(streetLevel)
     .mul(pane)
     .mul(ceiling);
@@ -1350,27 +1577,62 @@ function facadeMaterial(
     .mul(streetLevel)
     .mul(0.19);
   const stoneLight = mix(float(1), apron.sub(splash), isWall);
-  const grain = mx_noise_float(vec3(u.mul(0.11), h.mul(0.5), seed.mul(40)))
-    .mul(0.5)
-    .add(mx_noise_float(vec3(u.mul(1.3), h.mul(2.1), seed.mul(17))).mul(0.2))
-    .mul(float(1).sub(glass))
+  const matte = float(1).sub(glass);
+  const fine = weatherAt(vec2(u.mul(0.29).add(seed), h.mul(0.31))).b;
+  const streaks = weatherAt(
+    vec2(u.mul(0.105).add(seed.mul(3.7)), h.mul(0.021).add(seed)),
+  ).g;
+  const grain = soil.r
+    .sub(0.5)
+    .mul(1.5)
+    .add(fine.sub(0.5).mul(0.35).mul(near))
+    .mul(matte.mul(0.75).add(0.25))
     .mul(weathering)
     .add(1);
+  const panel = rolls(vec2(floor(coord.x.add(0.5)), cell.y).add(seed.mul(17.9)))
+    .x.sub(0.5)
+    .mul(mix(float(panelStone), float(panelGlass), glass))
+    .mul(near)
+    .add(1);
+  const belowSill = fract(coord.y.sub(sill)).oneMinus().mul(storey);
+  const jamb = min(
+    within.x.sub(side).abs(),
+    within.x.sub(float(1).sub(side)).abs(),
+  ).mul(bay);
+  const sillRun = exp(belowSill.mul(-1.7))
+    .mul(smoothstep(0.13, 0.02, jamb))
+    .mul(tenant.tilt.y.add(0.5))
+    .mul(0.75);
+  const belowShelf = min(tier.sub(h.mod(tier)), top);
+  const shelfRun = exp(belowShelf.mul(-0.55)).mul(
+    smoothstep(0.42, 0.74, streaks),
+  );
+  const footSoil = exp(h.mul(-0.85)).mul(soil.a.mul(0.9).add(0.25));
+  const stain = sillRun
+    .add(shelfRun.mul(0.6))
+    .add(footSoil.mul(0.7))
+    .add(smoothstep(0.55, 0.9, streaks).mul(0.12))
+    .mul(near)
+    .mul(matte.mul(0.75).add(0.25))
+    .clamp(0, 1)
+    .mul(stainDepth)
+    .oneMinus();
   const course = smoothstep(0.05, 0.02, within.y)
     .sub(smoothstep(0.05, 0.02, within.y.sub(0.045).abs()).mul(0.6))
     .mul(float(1).sub(far))
     .mul(float(1).sub(glass))
     .mul(coursing)
     .add(1);
-  const blocks = ashlar(u, h, seed)
-    .mul(near)
-    .mul(float(1).sub(glass))
-    .mul(float(1).sub(open));
+  const masonry = ashlar(u, h, seed);
+  const blocks = masonry.joint.mul(near).mul(matte).mul(float(1).sub(open));
   const tinted = mix(
     wall
       .mul(grain)
       .mul(stoneLight)
       .mul(course)
+      .mul(panel)
+      .mul(stain)
+      .mul(masonry.tone.mul(matte).mul(blockTone).add(1))
       .mul(float(1).sub(blocks.mul(jointShade))),
     vec3(...frameTone),
     frame.mul(isWall),
@@ -1379,28 +1641,53 @@ function facadeMaterial(
   const flood = mix(
     float(1),
     float(floodHigh),
-    smoothstep(floodReach, floodFade, h),
+    smoothstep(floodReach, floodFade, h.mul(isWall)).mul(glow),
   );
-  const roofing = mix(
-    mix(vec3(...slate), vec3(...tiles), step(0.5, h)),
-    vec3(...copper),
-    step(1.5, h),
-  ).mul(
-    smoothstep(0.14, 0, fract(positionLocal.y.mul(roofCourses)))
-      .mul(0.3)
-      .oneMinus(),
+  const daylit = mix(float(sunShare), float(floodShare), glow);
+  const trimmed = onlyWhere(isTrim, [h, total, u, seed, fwidth(h)], trimwork);
+  const strip = { tone: trimmed.x, power: trimmed.y };
+  const bounced = mix(colour.mul(solid), wall.mul(strip.tone), isTrim)
+    .mul(skyIrradiance(float(0.5)).dot(vec3(0.21, 0.72, 0.07)))
+    .mul(vec3(1.5, 1, 0.55))
+    .mul(isRoof.max(isSlope).oneMinus())
+    .mul(glow.oneMinus())
+    .mul(sunShare * pavementBounce);
+  const trimLight = wash.add(crown).mul(0.5).mul(u).mul(strip.power).add(fill);
+  const decked = onlyWhere(
+    isRoof,
+    [positionLocal.x, positionLocal.z, seed, fwidth(positionLocal.x)],
+    roofDeck,
   );
+  const deck = decked.rgb;
+  const deckLight = decked.a;
+  const roofing = onlyWhere(
+    isSlope,
+    [positionLocal.x, positionLocal.y, positionLocal.z, h],
+    roofCourse,
+  ).rgb;
   material.colorNode = mix(
-    mix(colour.mul(flood).mul(floodShare), vec3(0.03, 0.03, 0.032), isRoof),
+    mix(
+      mix(colour.mul(flood), wall.mul(strip.tone), isTrim).mul(daylit),
+      deck,
+      isRoof,
+    ),
     roofing,
     isSlope,
   );
-  material.roughnessNode = mix(float(wallRough), float(glassRough), pane);
+  material.normalNode = normalize(
+    normalView
+      .add(relieved.along.mul(wobble.x).mul(pane).mul(paneTilt))
+      .add(relieved.up.mul(wobble.y).mul(pane).mul(paneTilt)),
+  );
+  material.roughnessNode = mix(
+    float(wallRough),
+    soil.r.mul(0.09).add(glassRough),
+    pane,
+  );
   material.metalnessNode = glass.mul(pane).mul(0.4);
   material.emissiveNode = mix(
     mix(
-      tinted
-        .mul(light)
+      calmed(tinted.mul(light), beamKnee)
         .mul(solid)
         .add(lamps)
         .add(sheen)
@@ -1408,7 +1695,7 @@ function facadeMaterial(
         .add(reflected)
         .add(skyline)
         .add(signReflection),
-      wall.mul(trimLight),
+      calmed(wall.mul(strip.tone).mul(trimLight), beamKnee),
       isTrim,
     ),
     roofing.mul(
@@ -1421,7 +1708,14 @@ function facadeMaterial(
     isSlope,
   )
     .mul(float(1).sub(isRoof))
-    .mul(glow);
+    .add(
+      deck
+        .mul(vec3(1, 0.8, 0.6))
+        .mul(deckLight)
+        .mul(isRoof),
+    )
+    .mul(glow)
+    .add(bounced);
   return material;
 }
 

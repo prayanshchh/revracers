@@ -10,6 +10,8 @@ import {
   waterMesh,
 } from "../../apps/client/src/game/street-roads.ts";
 import { Ornaments } from "../../apps/client/src/game/street-ornaments.ts";
+import { lightingRig } from "../../apps/client/src/game/street-fixtures.ts";
+import { rigMeshes } from "../../apps/client/src/game/street-rig.ts";
 import { frontages } from "../../apps/client/src/game/street-frontages.ts";
 import { decorateHotels } from "../../apps/client/src/game/street-resorts.ts";
 import type { CityData } from "../../apps/client/src/game/street-city.ts";
@@ -36,6 +38,7 @@ import {
   terraceZones,
 } from "../../apps/client/src/game/trackside-terrace.ts";
 import { inZone, outside } from "../../apps/client/src/game/trackside-props.ts";
+import { footings } from "../support/stand-footings.ts";
 import { floating } from "../support/floating.ts";
 import { repoRoot } from "../support/repo.ts";
 
@@ -340,6 +343,30 @@ describe("street city around the circuit", () => {
     expect(inside).toEqual([]);
   });
 
+  test("no tower of the light rig stands in a spectator", () => {
+    const layout = read("track.json") as TrainingTrack;
+    const list = stations(layout, null);
+    const bays = lightingRig(list, layout.length).flatMap(({ bay }) =>
+      bay ? [bay] : [],
+    );
+    const at = new THREE.Vector3();
+    const place = new THREE.Matrix4();
+    const towers = rigMeshes(bays, float(1), city.spectators).filter(
+      ({ name }) => name === "rig towers",
+    );
+    let nearest = Infinity;
+    for (const mesh of towers)
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, place);
+        at.setFromMatrixPosition(place);
+        for (let k = 0; k + 3 <= city.spectators.length; k += 3) {
+          const [x = 0, , z = 0] = city.spectators.slice(k, k + 3);
+          nearest = Math.min(nearest, Math.hypot(x - at.x, z - at.z));
+        }
+      }
+    expect(nearest).toBeGreaterThan(0.6);
+  });
+
   test("no hotel entrance reaches over the walls", () => {
     const inside: number[][] = [];
     for (const entrance of city.entrances) {
@@ -406,7 +433,11 @@ describe("street city around the circuit", () => {
       null,
       city.bridges.map((bridge) => bridge.distance),
       city.venue,
+      city.ground,
     );
+    const { pads, shallowest } = footings(parts, groundAt);
+    expect(pads).toBeGreaterThan(500);
+    expect(shallowest).toBeGreaterThan(0.1);
     expect(parts.length).toBeGreaterThan(20);
     expect(floating(parts, streetLevel(stations(layout, null)))).toEqual([]);
   });

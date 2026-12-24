@@ -10,6 +10,7 @@ export interface KerbStyle {
 }
 
 export const fieldKerbs: KerbStyle = { ribbed: true, skirt: 0.45 };
+export const pavedKerbs: KerbStyle = { ribbed: true, skirt: 0.08 };
 export const streetKerbs: KerbStyle = { ribbed: false, skirt: 0 };
 export const blockKerbs: KerbStyle = { ribbed: false, skirt: 0.1 };
 
@@ -194,11 +195,11 @@ function wobble(x: number): number {
   return hashed(i) + (hashed(i + 1) - hashed(i)) * smooth(x - i);
 }
 
-function skirtReach(row: KerbRow, skirt: number): number {
+export function skirtReach(row: KerbRow, skirt: number): number {
   const taper = THREE.MathUtils.clamp(row.taper, 0, 1);
   const wave =
-    (0.6 + 0.4 * wobble(row.along * 1.6 + 3)) *
-    (0.78 + 0.22 * wobble(row.along * 0.35 + 9));
+    (0.8 + 0.2 * wobble(row.along * 0.55 + 3)) *
+    (0.86 + 0.14 * wobble(row.along * 0.17 + 9));
   return skirt * wave * Math.sqrt(taper);
 }
 

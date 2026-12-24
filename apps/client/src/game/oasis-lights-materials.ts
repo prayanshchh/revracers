@@ -12,15 +12,16 @@ import {
 } from "three/tsl";
 import { cityGlow } from "./street-city.ts";
 import type { AreaMaterials } from "./oasis-site.ts";
+import { keepMirrorMask } from "./mirror-mask.ts";
 
 function glowMaterial() {
   const material = new THREE.MeshBasicNodeMaterial({
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
-    blending: THREE.AdditiveBlending,
   });
   material.name = "oasis light haze";
+  keepMirrorMask(material, true);
   material.forceSinglePass = true;
   const disc = uv();
   const size = uv(1).x;

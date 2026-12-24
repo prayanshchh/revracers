@@ -63,6 +63,15 @@ class Lap:
         forward = np.roll(self.xz, -1, 0) - np.roll(self.xz, 1, 0)
         forward /= np.linalg.norm(forward, axis=1)[:, None]
         self.left = np.stack([forward[:, 1], -forward[:, 0]], 1)
+        self.corners = [{"side": corner["side"], "rows": corner["rows"]} for corner in track["openCorners"]]
+
+    def rises(self, side):
+        out = np.tile([0.0, 1.0, 0.0], (len(self.xz), 1))
+        for corner in self.corners:
+            if corner["side"] == side:
+                for s, near, seam, _, rise, _ in corner["rows"]:
+                    out[int(round(s / self.length * len(self.xz)))] = near, seam, rise
+        return out
 
     def cover(self, xs, zs):
         count = len(self.xz)
@@ -75,6 +84,7 @@ class Lap:
         cell = xs[1] - xs[0]
         for side, sign in ((0, 1.0), (1, -1.0)):
             walls = self.walls[:, side]
+            rises = self.rises(("left", "right")[side])
             rim = self.xz + self.left * (sign * (walls + FAR_PAST))[:, None]
             for a in range(count):
                 b = (a + 1) % count
@@ -101,8 +111,12 @@ class Lap:
                         continue
                     front = wa * ahead[0] + wb * ahead[1] + wc * ahead[2]
                     wall = walls[a] * (1 - front) + walls[b] * front
-                    beyond = (wa * out[0] + wb * out[1] + wc * out[2]) * (wall + FAR_PAST) - wall
+                    lateral = (wa * out[0] + wb * out[1] + wc * out[2]) * (wall + FAR_PAST)
+                    beyond = lateral - wall
                     level = self.level[a] * (1 - front) + self.level[b] * front
+                    if rises[a][2] or rises[b][2]:
+                        near, seam, rise = (p * (1 - front) + q * front for p, q in zip(rises[a], rises[b]))
+                        level = level + rise * np.maximum(lateral - near, 0) / (seam - near)
                     block = (slice(j0, j1 + 1), slice(i0, i1 + 1))
                     deeper = held & (beyond <= 0) & (beyond < deepest[block])
                     deepest[block] = np.where(deeper, beyond, deepest[block])
@@ -362,6 +376,8 @@ class Terrain:
             "paved": bits(self.paved),
             "lap": {
                 "verge": VERGE,
+                "length": lap.length,
+                "corners": lap.corners,
                 "levelUnit": LEVEL_UNIT,
                 "x": packed(lap.xz[:, 0], UNIT),
                 "z": packed(lap.xz[:, 1], UNIT),

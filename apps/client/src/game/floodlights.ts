@@ -1,18 +1,14 @@
 import * as THREE from "three/webgpu";
+import { positionWorld, texture, renderGroup, uniform, vec2 } from "three/tsl";
+import { austinMast, qatarMast } from "./mast-families.ts";
 import {
-  float,
-  fwidth,
-  mix,
-  smoothstep,
-  uv,
-  positionWorld,
-  texture,
-  renderGroup,
-  uniform,
-  vec2,
-  vec3,
-} from "three/tsl";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+  type MastFamily,
+  mastFittings,
+  mastMesh,
+  stanceOf,
+} from "./mast-kit.ts";
+import { type Scatter, scatterOf } from "./scatter-culler.ts";
+import { type LightAt, useLampMap } from "./sky-ambient.ts";
 
 export interface TrackPoint {
   x: number;
@@ -36,6 +32,10 @@ export interface Pole {
   reach?: number;
   cone?: [number, number];
   fade?: [number, number];
+  even?: boolean;
+  gain?: number;
+  hung?: boolean;
+  plot?: THREE.Vector3[];
 }
 
 export interface FloodMap {
@@ -55,34 +55,13 @@ export interface MastStyle {
   heightPerMetre: number;
   tallest: number;
   brightest: number;
-  headWidth: number;
-  headHeight: number;
-  lampColumns: number;
-  lampRows: number;
-  lampSize: number;
-  lampPeak: number;
-  metal: number;
   spill: number;
   floor: number;
   wash?: number;
   washNear?: number;
   washFar?: number;
   place?: (points: TrackPoint[]) => Pole[];
-  shape?: MastShape;
-  lamp?: [number, number, number];
-}
-
-interface MastShape {
-  pole: () => THREE.BufferGeometry;
-  rack: () => THREE.BufferGeometry;
-  lamps: () => THREE.BufferGeometry;
-  dress?: MastDress[];
-}
-
-interface MastDress {
-  geometry: () => THREE.BufferGeometry;
-  material: (glow: THREE.Node<"float">) => THREE.Material;
-  place: (pole: Pole, look: THREE.Matrix4) => THREE.Matrix4 | null;
+  family: MastFamily;
 }
 
 export const parkMasts: MastStyle = {
@@ -93,18 +72,11 @@ export const parkMasts: MastStyle = {
   heightPerMetre: 0.22,
   tallest: 34,
   brightest: 3,
-  headWidth: 3.6,
-  headHeight: 1.9,
-  lampColumns: 4,
-  lampRows: 2,
-  lampSize: 0.74,
-  lampPeak: 60,
-  metal: 0x5a5d60,
   spill: 0,
   floor: 0,
+  family: austinMast,
 };
 
-const buried = 6;
 const aimBeyond = 2.5;
 const beamInner = Math.cos((40 * Math.PI) / 180);
 const beamOuter = Math.cos((78 * Math.PI) / 180);
@@ -112,10 +84,13 @@ const reach = 150;
 const margin = 160;
 const texelTarget = 0.8;
 const largestMap = 2048;
-const poleRadius = 0.2;
-const headDepth = 0.35;
-const lampColour = new THREE.Color(1, 0.96, 0.9);
 const washTail = 3;
+const shelterEdge = 7;
+const shelterLeft = 0.12;
+const balanceRounds = 8;
+const weakest = 0.45;
+const strongest = 2.6;
+const mastCell = 80;
 
 function lengths(points: TrackPoint[]): number[] {
   const along = [0];
@@ -166,7 +141,7 @@ function poleAt(
   );
   const head = new THREE.Vector3(x, point.y + height, z);
   return {
-    base: new THREE.Vector3(x, point.y - buried, z),
+    base: new THREE.Vector3(x, point.y, z),
     head,
     aim,
     power: head.distanceToSquared(aim),
@@ -197,23 +172,17 @@ function sideClearOfPit(
 export const desertMasts: MastStyle = {
   spacing: 26,
   clearance: 4,
-  farthest: 30,
+  farthest: Infinity,
   baseHeight: 25,
   heightPerMetre: 0.1,
   tallest: 30,
   brightest: 1.8,
-  headWidth: 5.2,
-  headHeight: 0.9,
-  lampColumns: 7,
-  lampRows: 1,
-  lampSize: 0.5,
-  lampPeak: 24,
-  metal: 0xb4b8bc,
   spill: 0.4,
   floor: 0.012,
   wash: 0.8,
   washNear: 38,
   washFar: 190,
+  family: qatarMast,
 };
 
 export function layoutPoles(
@@ -256,6 +225,12 @@ export function inWorld(poles: Pole[], toWorld: THREE.Matrix4): Pole[] {
     ...(pole.reach === undefined ? {} : { reach: pole.reach }),
     ...(pole.cone === undefined ? {} : { cone: pole.cone }),
     ...(pole.fade === undefined ? {} : { fade: pole.fade }),
+    ...(pole.even === undefined ? {} : { even: pole.even }),
+    ...(pole.gain === undefined ? {} : { gain: pole.gain }),
+    ...(pole.hung === undefined ? {} : { hung: pole.hung }),
+    ...(pole.plot
+      ? { plot: pole.plot.map((p) => p.clone().applyMatrix4(toWorld)) }
+      : {}),
   }));
 }
 
@@ -273,16 +248,6 @@ interface Wash {
   far: number;
 }
 
-const forwardSteps: [number, number, number][] = [
-  [0, -1, 1],
-  [-1, 0, 1],
-  [-1, -1, Math.SQRT2],
-  [-1, 1, Math.SQRT2],
-];
-const backwardSteps: [number, number, number][] = forwardSteps.map(
-  ([dr, dc, cost]) => [-dr, -dc, cost],
-);
-
 function seeded(track: THREE.Vector3[], grid: Grid): Float32Array {
   const { width, height, originX, originY, texel } = grid;
   const field = new Float32Array(width * height).fill(Infinity);
@@ -295,44 +260,93 @@ function seeded(track: THREE.Vector3[], grid: Grid): Float32Array {
   return field;
 }
 
-function chamfer(
+function besides(
   field: Float32Array,
-  grid: Grid,
-  steps: [number, number, number][],
-  reverse: boolean,
-): void {
-  const { width } = grid;
-  const total = width * grid.height;
-  for (let k = 0; k < total; k++) {
-    const index = reverse ? total - 1 - k : k;
-    const row = Math.floor(index / width);
-    const column = index - row * width;
-    for (const [dr, dc, cost] of steps)
-      relax(field, grid, index, row + dr, column + dc, cost);
-  }
+  past: number,
+  before: number,
+  after: number,
+): number {
+  const straight = (field[past] ?? 0) + 1;
+  const left = (field[past - before] ?? 0) + Math.SQRT2;
+  const right = (field[past + after] ?? 0) + Math.SQRT2;
+  return Math.min(straight, left, right);
 }
 
-function relax(
-  field: Float32Array,
-  grid: Grid,
-  index: number,
-  row: number,
-  column: number,
-  cost: number,
-): void {
-  if (row < 0 || column < 0 || row >= grid.height || column >= grid.width)
-    return;
-  const through = (field[row * grid.width + column] ?? Infinity) + cost;
-  if (through < (field[index] ?? Infinity)) field[index] = through;
+function chamfer(field: Float32Array, grid: Grid, way: 1 | -1): void {
+  const { width, height } = grid;
+  const first = way === 1 ? 0 : width * height - 1;
+  for (let row = 0; row < height; row++)
+    for (let column = 0; column < width; column++) {
+      const index = first + way * (row * width + column);
+      const before = column > 0 ? way : 0;
+      const after = column < width - 1 ? way : 0;
+      let best = field[index] ?? Infinity;
+      if (before) best = Math.min(best, (field[index - way] ?? 0) + 1);
+      if (row > 0)
+        best = Math.min(
+          best,
+          besides(field, index - way * width, before, after),
+        );
+      field[index] = best;
+    }
 }
 
 function distances(track: THREE.Vector3[], grid: Grid): Float32Array {
   const field = seeded(track, grid);
-  chamfer(field, grid, forwardSteps, false);
-  chamfer(field, grid, backwardSteps, true);
+  chamfer(field, grid, 1);
+  chamfer(field, grid, -1);
   for (let i = 0; i < field.length; i++)
     field[i] = (field[i] ?? 0) * grid.texel;
   return field;
+}
+
+function edgeGap(plot: THREE.Vector3[], x: number, y: number): number {
+  let within = false;
+  let gap = Infinity;
+  let last = plot[plot.length - 1];
+  for (const corner of plot) {
+    if (!last) break;
+    const ex = corner.x - last.x;
+    const ey = corner.y - last.y;
+    const px = x - last.x;
+    const py = y - last.y;
+    const run = (px * ex + py * ey) / Math.max(1e-6, ex * ex + ey * ey);
+    const t = Math.min(1, Math.max(0, run));
+    gap = Math.min(gap, Math.hypot(px - ex * t, py - ey * t));
+    if (corner.y > y !== last.y > y && x < last.x + (ex * py) / ey)
+      within = !within;
+    last = corner;
+  }
+  return within ? gap : 0;
+}
+
+function shelter(
+  plot: THREE.Vector3[],
+  field: Float32Array,
+  share: Float32Array,
+  grid: Grid,
+  far: number,
+): void {
+  const { width, height, originX, originY, texel } = grid;
+  const xs = plot.map((p) => (p.x - originX) / texel);
+  const ys = plot.map((p) => (p.y - originY) / texel);
+  const from = Math.max(0, Math.floor(Math.min(...xs)));
+  const to = Math.min(width, Math.ceil(Math.max(...xs)));
+  const top = Math.min(height, Math.ceil(Math.max(...ys)));
+  let row = Math.max(0, Math.floor(Math.min(...ys)));
+  for (; row < top; row++)
+    for (let column = from; column < to; column++) {
+      const index = row * width + column;
+      if ((field[index] ?? Infinity) > far) continue;
+      const x = originX + (column + 0.5) * texel;
+      const y = originY + (row + 0.5) * texel;
+      const deep = THREE.MathUtils.smoothstep(
+        edgeGap(plot, x, y),
+        0,
+        shelterEdge,
+      );
+      share[index] = 1 - (1 - shelterLeft) * deep;
+    }
 }
 
 function washed(
@@ -340,24 +354,71 @@ function washed(
   track: THREE.Vector3[],
   grid: Grid,
   wash: Wash,
+  lamps: Pole[],
 ): void {
   const field = distances(track, grid);
+  const share = new Float32Array(data.length).fill(1);
+  for (const { plot } of lamps)
+    if (plot) shelter(plot, field, share, grid, wash.far);
   const decay = (wash.far - wash.near) / washTail;
   for (let i = 0; i < data.length; i++) {
     const beyond = Math.max(0, (field[i] ?? Infinity) - wash.near);
-    const level = wash.level * Math.exp(-beyond / decay);
+    const level = wash.level * Math.exp(-beyond / decay) * (share[i] ?? 1);
     if (level > (data[i] ?? 0)) data[i] = level;
   }
 }
 
+interface Share {
+  lamp: Pole;
+  light: number;
+}
+
+function sharesAt(lamps: Pole[], { x, y, z }: Pole["aim"], spill: number) {
+  const shares: Share[] = [];
+  for (const lamp of lamps) {
+    const light = worldLamp(lamp, x, y, z, spill) / (lamp.gain ?? 1);
+    if (light > 0) shares.push({ lamp, light });
+  }
+  return shares;
+}
+
+function balanced(lamps: Pole[], spill: number): Pole[] {
+  const shared = lamps.map((lamp) => ({ ...lamp }));
+  const steered = shared.filter((lamp) => lamp.even);
+  const rated = steered.map((lamp) => lamp.gain ?? 1);
+  const shares = steered.map(({ aim }) => sharesAt(shared, aim, spill));
+  for (let round = 0; round < balanceRounds; round++) {
+    const levels = shares.map((near) =>
+      near.reduce((sum, { lamp, light }) => sum + light * (lamp.gain ?? 1), 0),
+    );
+    const mean = levels.reduce((sum, v) => sum + v, 0) / levels.length;
+    steered.forEach((lamp, i) => {
+      const own = rated[i] ?? 1;
+      const gain = (lamp.gain ?? 1) * (mean / (levels[i] ?? mean)) ** 0.6;
+      lamp.gain = Math.min(own * strongest, Math.max(own * weakest, gain));
+    });
+  }
+  return shared;
+}
+
+export const darkMap: FloodMap = {
+  data: new Float32Array(1),
+  width: 1,
+  height: 1,
+  originX: 0,
+  originY: 0,
+  texel: 1,
+};
+
 export function floodMap(
   track: THREE.Vector3[],
-  lamps: Pole[],
+  placed: Pole[],
   brightest = parkMasts.brightest,
   spill = parkMasts.spill,
   floor = parkMasts.floor,
   wash: Wash | null = null,
 ): FloodMap {
+  const lamps = balanced(placed, spill);
   const local = lamps.filter((lamp) => lamp.reach !== undefined);
   const lows = (axis: "x" | "y") => [
     Math.min(...track.map((p) => p[axis])) - margin,
@@ -385,7 +446,7 @@ export function floodMap(
   for (let i = 0; i < data.length; i++)
     data[i] = Math.min(brightest, Math.max(floor, (data[i] ?? 0) / median));
   const grid = { width, height, originX, originY, texel };
-  if (wash) washed(data, track, grid, wash);
+  if (wash) washed(data, track, grid, wash, local);
   return { data, ...grid };
 }
 
@@ -398,10 +459,15 @@ interface Grid {
 }
 
 function faded(lamp: Pole, distance: number): number {
-  if (!lamp.fade) return 1;
+  const gain = lamp.gain ?? 1;
+  if (lamp.even) {
+    const near = Math.min(1, (distance * distance) / lamp.power);
+    return gain * near * Math.sqrt(near);
+  }
+  if (!lamp.fade) return gain;
   const [near, far] = lamp.fade;
   const t = Math.min(1, Math.max(0, (distance - near) / (far - near)));
-  return 1 - t * t * (3 - 2 * t);
+  return gain * (1 - t * t * (3 - 2 * t));
 }
 
 function rangeOf(lamp: Pole): number {
@@ -485,7 +551,7 @@ function worldLamp(
   const ax = pole.aim.x - pole.head.x;
   const ay = pole.aim.y - pole.head.y;
   const az = pole.aim.z - pole.head.z;
-  const axis = Math.hypot(ax, ay, az);
+  const axis = Math.sqrt(ax * ax + ay * ay + az * az);
   const facing = (dx * ax + dy * ay + dz * az) / (distance * axis);
   return (
     (pole.power *
@@ -496,100 +562,13 @@ function worldLamp(
   );
 }
 
-function lampGeometry(style: MastStyle): THREE.BufferGeometry {
-  const parts: THREE.BufferGeometry[] = [];
-  const { lampColumns, lampRows, headWidth, headHeight, lampSize } = style;
-  for (let row = 0; row < lampRows; row++)
-    for (let column = 0; column < lampColumns; column++) {
-      const plane = new THREE.PlaneGeometry(lampSize, lampSize);
-      plane.translate(
-        (column - (lampColumns - 1) / 2) * (headWidth / lampColumns),
-        (row - (lampRows - 1) / 2) * (headHeight / lampRows),
-        headDepth / 2 + 0.01,
-      );
-      parts.push(plane);
-    }
-  return mergeGeometries(parts);
-}
-
-function mastGeometry() {
-  const profile = [
-    [0.43, 0],
-    [0.43, 0.21],
-    [0.32, 0.212],
-    [0.31, 0.235],
-    [0.27, 0.236],
-    [0.233, 0.57],
-    [0.267, 0.571],
-    [0.267, 0.579],
-    [0.22, 0.58],
-    [poleRadius, 0.965],
-    [0.252, 0.967],
-    [0.252, 1],
-    [0, 1],
-  ];
-  return new THREE.LatheGeometry(
-    profile.map(([r, y]) => new THREE.Vector2(r, y)),
-    12,
-  );
-}
-
-function lampRack(style: MastStyle) {
-  const { headWidth: w, headHeight: h, lampColumns: n } = style;
-  const parts: THREE.BufferGeometry[] = [
-    new THREE.BoxGeometry(w, h, headDepth),
-  ];
-  for (let i = 0; i <= n; i++) {
-    const x = (i / n - 0.5) * w;
-    parts.push(
-      new THREE.BoxGeometry(0.046, h + 0.08, 0.17).translate(x, 0, 0.18),
-    );
-    parts.push(
-      new THREE.BoxGeometry(0.065, h * 0.84, 0.31).translate(x, 0, -0.26),
-    );
-  }
-  for (const sign of [-1, 1]) {
-    parts.push(
-      new THREE.BoxGeometry(w + 0.08, 0.068, 0.57).translate(
-        0,
-        sign * h * 0.5,
-        0.068,
-      ),
-    );
-    parts.push(
-      new THREE.BoxGeometry(0.13, h * 0.58, 0.42).translate(
-        sign * w * 0.23,
-        -h * 0.28,
-        -0.37,
-      ),
-    );
-  }
-  return mergeGeometries(parts);
-}
-
-function shapeOf(style: MastStyle) {
-  const { shape } = style;
-  if (!shape)
-    return {
-      pole: mastGeometry(),
-      head: lampRack(style),
-      lamps: lampGeometry(style),
-      dress: [],
-    };
-  return {
-    pole: shape.pole(),
-    head: shape.rack(),
-    lamps: shape.lamps(),
-    dress: shape.dress ?? [],
-  };
-}
-
 export class Floodlights {
   readonly root = new THREE.Group();
   placed: THREE.Object3D | null = null;
   readonly glow = uniform(0).setGroup(renderGroup);
   readonly cover: THREE.Node<"float">;
   private readonly map: THREE.DataTexture;
+  private readonly masts: THREE.InstancedMesh[];
 
   constructor(
     poles: Pole[],
@@ -612,83 +591,42 @@ export class Floodlights {
     this.map.generateMipmaps = false;
     this.map.needsUpdate = true;
     const size = vec2(flood.width * flood.texel, flood.height * flood.texel);
-    const at = positionWorld.xy
-      .sub(vec2(flood.originX, flood.originY))
-      .div(size);
-    this.cover = texture(this.map, at).r;
-    this.root.add(...this.meshes(poles));
+    const origin = vec2(flood.originX, flood.originY);
+    const lightAt: LightAt = (place) =>
+      texture(this.map, place.sub(origin).div(size)).r;
+    this.cover = lightAt(positionWorld.xy);
+    useLampMap(lightAt);
+    this.masts = this.meshes(poles);
+    if (this.masts.length > 0) this.root.add(...this.masts);
   }
 
-  private dressMesh(
-    item: MastDress,
-    poles: Pole[],
-    looks: THREE.Matrix4[],
-  ): THREE.InstancedMesh {
-    const placed = poles.flatMap((pole, i) => {
-      const look = looks[i];
-      const at = look ? item.place(pole, look) : null;
-      return at ? [at] : [];
-    });
-    const mesh = new THREE.InstancedMesh(
-      item.geometry(),
-      item.material(this.glow),
-      placed.length,
-    );
-    placed.forEach((at, i) => {
-      mesh.setMatrixAt(i, at);
-    });
-    return mesh;
+  unlit(): void {
+    for (const mesh of [...this.masts])
+      if (/^mast (beams|halos)$/.test(mesh.name)) {
+        this.masts.splice(this.masts.indexOf(mesh), 1);
+        mesh.removeFromParent();
+      }
   }
 
-  private meshes(poles: Pole[]): THREE.Mesh[] {
-    const { style } = this;
-    const metal = new THREE.MeshStandardNodeMaterial({
-      color: style.metal,
-      roughness: 0.55,
-      metalness: 0.7,
-    });
-    const lamp = new THREE.MeshBasicNodeMaterial();
-    const [lr, lg, lb] = style.lamp ?? [
-      lampColour.r,
-      lampColour.g,
-      lampColour.b,
-    ];
-    lamp.colorNode = vec3(lr, lg, lb).mul(
-      float(style.lampPeak).mul(this.glow).add(0.04),
+  mount(meshes: THREE.InstancedMesh[]): void {
+    this.masts.push(...meshes);
+    this.root.add(...meshes);
+  }
+
+  scattered(): Scatter[] {
+    return this.masts.map((mesh) =>
+      scatterOf(mesh, mastCell, [
+        mesh.geometry.getAttribute("mastMark") as THREE.BufferAttribute,
+      ]),
     );
-    const cell = uv().mul(6).fract().sub(0.5).length();
-    lamp.colorNode = lamp.colorNode.mul(
-      mix(
-        float(1),
-        smoothstep(0.54, 0.25, cell).mul(0.94).add(0.47),
-        smoothstep(0.14, 0.03, fwidth(uv()).length()),
-      ),
-    );
-    const { pole, head, lamps, dress } = shapeOf(style);
-    const poleMesh = new THREE.InstancedMesh(pole, metal, poles.length);
-    const headMesh = new THREE.InstancedMesh(head, metal, poles.length);
-    const lampMesh = new THREE.InstancedMesh(lamps, lamp, poles.length);
-    const matrix = new THREE.Matrix4();
-    const look = new THREE.Matrix4();
-    const looks: THREE.Matrix4[] = [];
-    const up = new THREE.Vector3(0, 1, 0);
-    const level = new THREE.Vector3();
-    poles.forEach((p, i) => {
-      matrix.makeScale(1, p.head.y - p.base.y, 1).setPosition(p.base);
-      poleMesh.setMatrixAt(i, matrix);
-      level.set(p.aim.x, style.shape ? p.head.y : p.aim.y, p.aim.z);
-      look.lookAt(level, p.head, up).setPosition(p.head);
-      headMesh.setMatrixAt(i, look);
-      lampMesh.setMatrixAt(i, look);
-      looks.push(look.clone());
+  }
+
+  private meshes(poles: Pole[]): THREE.InstancedMesh[] {
+    const { family } = this.style;
+    const stances = poles.map((pole) => stanceOf(pole, family));
+    return mastFittings(family, this.glow).flatMap((fitting) => {
+      const mesh = mastMesh(fitting, poles, stances);
+      return mesh ? [mesh] : [];
     });
-    const dressed = dress.map((item) => this.dressMesh(item, poles, looks));
-    for (const mesh of [poleMesh, headMesh, lampMesh, ...dressed]) {
-      mesh.computeBoundingSphere();
-      mesh.frustumCulled = false;
-      mesh.castShadow = false;
-      mesh.receiveShadow = false;
-    }
-    return [poleMesh, headMesh, lampMesh, ...dressed];
   }
 }

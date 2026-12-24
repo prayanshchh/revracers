@@ -7,6 +7,7 @@ export const slopePart = 3;
 const ledgeTop = 0.7;
 const ledgeFace = 0.12;
 const ledgeUnder = 0.04;
+const soffitDrop = -1;
 
 export function hash(value: number): number {
   const x = Math.sin(value * 91.345 + 47.853) * 43758.5453;
@@ -43,10 +44,11 @@ export class Mesh {
     uvs: [number, number][],
     b: [number, number],
     c: [number, number],
+    fall: number[] = [],
   ): void {
     const first = this.position.length / 3;
     corners.forEach((corner, k) =>
-      this.vertex(corner, n, uvs[k] ?? [0, 0], b, c),
+      this.vertex(corner, n, uvs[k] ?? [0, 0], b, [fall[k] ?? c[0], c[1]]),
     );
     this.index.push(first, first + 1, first + 2, first, first + 2, first + 3);
   }
@@ -190,13 +192,14 @@ export function addWalls(
             [start, lift + high - low],
           ]
         : [
-            [trim, 0],
-            [trim, 0],
-            [trim, 0],
-            [trim, 0],
+            [trim, along - span],
+            [trim, along],
+            [trim, along],
+            [trim, along - span],
           ],
       [seed, trim === null ? wallPart : trimPart],
       [total, row],
+      trim === null ? [] : [high - low, high - low, 0, 0],
     );
   });
 }
@@ -229,10 +232,13 @@ function addBand(
   up: number,
   light: number,
 ): void {
+  let along = 0;
   shell.ring.forEach((a, i) => {
     const b = cornerOf(shell.ring, i + 1);
     const c = cornerOf(outer, i + 1);
     const d = cornerOf(outer, i);
+    const from = along;
+    along += a.distanceTo(b);
     mesh.quad(
       [
         [a.x, y, a.y],
@@ -242,13 +248,13 @@ function addBand(
       ],
       [0, up, 0],
       [
-        [light, 0],
-        [light, 0],
-        [light, 0],
-        [light, 0],
+        [light, from],
+        [light, along],
+        [light, along],
+        [light, from],
       ],
       [shell.seed, trimPart],
-      [shell.total, shell.row],
+      [up < 0 ? soffitDrop : 0, shell.row],
     );
   });
 }

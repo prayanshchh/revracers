@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import * as THREE from "three/webgpu";
 import { beforeAll, describe, expect, test } from "vitest";
+import { suiteSupports } from "../../apps/client/src/game/main-stand-frames.ts";
 import {
   emptyStand,
   lineStandParts,
@@ -183,7 +184,14 @@ describe.skipIf(lfsPointer)("Hill Country crowd and grandstands", () => {
       return ground(x, z) ?? station.y;
     };
     standParts(list, track.length, dressing.stands, parts, onGround);
-    lineStandParts(lines, parts);
+    lineStandParts(lines, parts, onGround);
+    suiteSupports(
+      parts,
+      list,
+      track.length,
+      onGround,
+      dressing.stands.find((spec) => (spec.lift ?? 0) > 5),
+    );
     pieces = standPieces(parts);
     const props = venueProps(list, track.length, dressing, ground).parts;
     const blocked = footprints(

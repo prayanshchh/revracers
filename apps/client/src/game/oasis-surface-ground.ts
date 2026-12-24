@@ -21,6 +21,22 @@ import surface from "../../../../content/tracks/pearl-oasis/surface.json";
 import { paintedFinish } from "./pavement.ts";
 import { releaseOnceUploaded } from "./preload.ts";
 import { screenBump } from "./track-surface.ts";
+import { duneEdge } from "./desert-surface.ts";
+import {
+  dressEdge,
+  edgeRelief,
+  edgeRoughness,
+  fieldEdge,
+} from "./ground-edge.ts";
+
+import { type GroundUse, useDistances } from "./ground-use.ts";
+import { strayTracks } from "./kerb-tracks.ts";
+import {
+  groundGrain,
+  type SandLook,
+  sandGrain,
+  wornSand,
+} from "./ground-wear.ts";
 
 type Node = THREE.Node<"float">;
 type Node3 = THREE.Node<"vec3">;
@@ -30,6 +46,8 @@ export const oasisGroundFiles = [apronAUrl, apronBUrl, apronCUrl, mosaicUrl];
 
 const reach = 120;
 const fold = 5412;
+const fieldSpan = 0.54;
+const edgeReach = 0.14;
 const rowStep = 0.5;
 const chalk: Rgb = [0.52, 0.42, 0.29];
 const ochre: Rgb = [0.32, 0.207, 0.116];
@@ -41,6 +59,7 @@ const rubberBlack: Rgb = [0.035, 0.036, 0.034];
 const stripRed: Rgb = [0.47, 0.016, 0.042];
 const stripWhite: Rgb = [0.71, 0.7, 0.63];
 const stripBlock = 5;
+const stripReach = 4.6;
 const grainTile = 3.1;
 const grainMean = 0.0144;
 
@@ -50,6 +69,7 @@ export interface OasisGroundMaps {
   pavement: THREE.Texture;
   grass: THREE.Texture;
   streaks: THREE.Texture;
+  use: GroundUse;
 }
 
 function load(url: string, colour: boolean) {
@@ -99,7 +119,14 @@ function edge(mask: Node): Node {
   return smoothstep(float(0.5).sub(soft), float(0.5).add(soft), mask);
 }
 
-function flatStrip(paint: Node3, s: Node): Node3 {
+interface StripWear {
+  dust: Node;
+  faded: Node;
+  tracks: Node;
+  beside: Node;
+}
+
+function flatStrip(paint: Node3, s: Node, wear: StripWear): Node3 {
   const key = smoothstep(0.12, 0.28, paint.x.sub(paint.y.mul(4)));
   const phase = s.div(stripBlock).fract();
   const soft = fwidth(s.div(stripBlock)).max(1e-4);
@@ -109,7 +136,15 @@ function flatStrip(paint: Node3, s: Node): Node3 {
     phase,
   ).mul(smoothstep(float(1).sub(soft.mul(2)), float(1), phase).oneMinus());
   const blocks = mix(vec3(...stripRed), vec3(...stripWhite), white);
-  return mix(paint, blocks, key);
+  const bright = smoothstep(0.4, 0.54, paint.z).mul(wear.beside);
+  const faded = mix(paint, blocks, key).mul(wear.faded.mul(-0.16).add(1));
+  const pale = mix(float(0.035), float(0.42), white);
+  const dusty = mix(faded, vec3(0.4, 0.35, 0.27), wear.dust.mul(pale));
+  return mix(
+    paint,
+    mix(dusty, vec3(...rubberBlack), wear.tracks.mul(0.72)),
+    key.max(bright),
+  );
 }
 
 function desert(soil: THREE.Texture) {
@@ -201,11 +236,31 @@ function washes(lateral: Node, s: Node, grain: Node, scour: Node) {
   return skidding.mul(0.49).add(streak.mul(fade).mul(0.14));
 }
 
+const sakhirSand: SandLook = {
+  packed: vec3(0.36, 0.27, 0.175),
+  loose: vec3(0.6, 0.49, 0.34),
+  stone: vec3(0.33, 0.28, 0.22),
+};
+
+function usedDesert(soil: THREE.Texture, use: GroundUse) {
+  const bare = desert(soil);
+  return {
+    ...bare,
+    ...wornSand(
+      bare,
+      useDistances(use),
+      sakhirSand,
+      groundGrain(sandGrain(soil)),
+    ),
+  };
+}
+
 export function shadeBasin(
   made: THREE.MeshStandardNodeMaterial,
   soil: THREE.Texture,
+  use: GroundUse,
 ) {
-  const ground = desert(soil);
+  const ground = usedDesert(soil, use);
   made.colorNode = ground.colour;
   made.normalNode = screenBump(ground.relief, 1);
   made.roughnessNode = ground.roughness;
@@ -232,7 +287,7 @@ export function shadeOasisGround(
     .div(grainMean)
     .clamp(0.45, 1.7);
   const finish = paintedFinish(maps.pavement);
-  const ground = desert(maps.soil);
+  const ground = usedDesert(maps.soil, maps.use);
   const verge = smoothstep(26, 6, lateral.abs()).mul(0.1);
   let colour: Node3 = ground.colour.mul(float(1).sub(verge));
   let relief: Node = ground.relief;
@@ -259,7 +314,13 @@ export function shadeOasisGround(
     0.85,
     blades.g.add(nap.g).mul(0.04),
   );
-  const asphalt = edge(surface.r);
+  const { bands, cut } = fieldEdge(
+    surface.r.max(surface.g).max(extra.r),
+    fieldSpan,
+    edgeReach,
+    edge,
+  );
+  const asphalt = cut(surface.r);
   cover(
     asphalt,
     vec3(...runoffAsphalt)
@@ -268,17 +329,35 @@ export function shadeOasisGround(
     0.88,
     finish.relief.mul(0.6),
   );
-  const sealedCream = edge(surface.g);
+  const sealedCream = cut(surface.g);
   const worn = (colour: Node3) =>
     mix(colour, vec3(...cream).mul(0.82), finish.chips.mul(0.35)).mul(
       mix(float(1), grain, 0.12),
     );
   cover(sealedCream, worn(vec3(...cream)), 0.82, finish.relief.mul(0.5));
-  const mural = edge(extra.r);
-  cover(mural, worn(flatStrip(paint, s)), 0.8, finish.relief.mul(0.5));
+  const mural = cut(extra.r);
+  const weather = texture(maps.soil, vec2(lateral.div(3.1), s.div(13)));
+  const stripWear = {
+    dust: smoothstep(0.28, 0.72, weather.r).mul(0.75).add(0.2),
+    faded: smoothstep(0.45, 0.75, weather.a),
+    tracks: strayTracks(lateral, s, sandGrain(maps.soil)),
+    beside: smoothstep(
+      stripReach,
+      stripReach - 0.8,
+      useDistances(maps.use).road,
+    ),
+  };
+  cover(
+    mural,
+    worn(flatStrip(paint, s, stripWear)),
+    0.8,
+    finish.relief.mul(0.5),
+  );
   const sealed = asphalt.max(sealedCream).max(mural);
   const marks = texture(maps.streaks, vec2(lateral.div(0.9), s.div(23))).r;
+  const sand = texture(maps.soil, world.mul(vec2(0.027, 0.055)).add(0.74)).r;
   const rubber = extra.b
+    .mul(smoothstep(0.42, 0.7, sand.mul(0.75).add(marks.mul(0.25))))
     .mul(smoothstep(0.35, 0.75, marks))
     .mul(sealed)
     .mul(0.75);
@@ -287,7 +366,6 @@ export function shadeOasisGround(
   const toWall = uv(2).x;
   const setback = uv(2).y;
   const clear = smoothstep(4.3, 5.1, setback);
-  const sand = texture(maps.soil, world.mul(vec2(0.027, 0.055)).add(0.74)).r;
   const fine = texture(maps.pavement, world.mul(vec2(0.22, 0.17)));
   const drift = smoothstep(sand.mul(3.6).add(0.4), 0, toWall).mul(
     sand.mul(0.86),
@@ -340,8 +418,14 @@ export function shadeOasisGround(
   colour = mix(colour, mix(washed, grate, channel), clear);
   relief = relief.sub(cuts.add(channel.mul(slot)).mul(clear).mul(0.021));
   roughness = mix(roughness, float(0.52), smear.max(channel).mul(clear));
-  made.colorNode = colour;
-  made.normalNode = screenBump(relief, 1);
-  made.roughnessNode = roughness;
+  const bare = turf.oneMinus();
+  const rim = {
+    ...bands,
+    soil: bands.soil.mul(bare),
+    seam: bands.seam.mul(bare),
+  };
+  made.colorNode = dressEdge(colour, rim, duneEdge);
+  made.normalNode = screenBump(relief.add(edgeRelief(rim)), 1);
+  made.roughnessNode = edgeRoughness(roughness, rim);
   return { sealed, gravel: float(0) };
 }

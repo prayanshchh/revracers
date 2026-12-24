@@ -13,6 +13,7 @@ import {
 } from "three/tsl";
 import { geometryOf } from "./street-shell.ts";
 import { cityGlow } from "./street-city.ts";
+import { keepMirrorMask } from "./mirror-mask.ts";
 
 const nozzles = 83;
 const span = 204;
@@ -23,10 +24,10 @@ function spray() {
   const material = new THREE.MeshBasicNodeMaterial({
     transparent: true,
     depthWrite: false,
-    blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
     forceSinglePass: true,
   });
+  keepMirrorMask(material, true);
   const travel = uv().y;
   const phase = positionLocal.z.mul(0.082);
   const wave = sin(phase.sub(time.mul(1.42)));

@@ -4,6 +4,7 @@ import {
   floor,
   fract,
   mix,
+  normalView,
   sin,
   smoothstep,
   step,
@@ -13,18 +14,28 @@ import {
   vec3,
 } from "three/tsl";
 import { floorHeight } from "./trackside-plan.ts";
+import { panelled, weatherAt } from "./facade-life.ts";
+import { hungSheet } from "./finish-boards.ts";
+import { gallery } from "./gallery-glass.ts";
+import type { GarageWall } from "./garage-stone.ts";
 import { cityGlow } from "./street-city.ts";
+import { stripLamps } from "./strip-lamps.ts";
 
 const garageDepth = 12;
 const mullion = 1.6;
 const garageTop = 8.5;
-const hallStrip = 1.6;
-const hallRoom = 0.12;
+const hallLevel = 1.1;
+const hallBand = 0.1;
 const claddingWide = 1.4;
 const claddingTall = 1.45;
 const shutterSlat = 0.11;
 const shutterPane = 1.25;
 const boardDaylight = 0.12;
+const boardFoot = 5.85;
+const bandFoot = 8.5;
+const printTall = 1.1;
+const rigidBoard = 0.22;
+const garageDust = vec3(0.2, 0.175, 0.14);
 const lampPitch = 2.4;
 const daylightLamps = 0.9;
 const daylightWalls = 0.1;
@@ -46,9 +57,16 @@ function cladding(metres: THREE.Node<"vec2">): THREE.Node<"vec3"> {
   const tone = hash(floor(vec2(across, up)))
     .mul(0.14)
     .add(0.93);
-  return vec3(0.105, 0.11, 0.122)
-    .mul(tone)
-    .mul(float(1).sub(joint.mul(0.55)));
+  const soil = weatherAt(metres.mul(vec2(0.083, 0.037)));
+  const dust = smoothstep(0.45, 0.82, soil.g)
+    .mul(0.2)
+    .add(metres.y.mul(-1.2).exp().mul(soil.a).mul(0.62))
+    .clamp(0, 0.6);
+  return mix(
+    vec3(0.105, 0.11, 0.122).mul(tone).mul(soil.r.mul(0.5).add(0.76)),
+    garageDust,
+    dust,
+  ).mul(float(1).sub(joint.mul(0.55)));
 }
 
 function shutter(metres: THREE.Node<"vec2">): THREE.Node<"vec3"> {
@@ -59,7 +77,22 @@ function shutter(metres: THREE.Node<"vec2">): THREE.Node<"vec3"> {
     .mul(step(0.12, pane))
     .mul(step(pane, 0.88));
   const rail = step(metres.y, 0.16);
-  const steel = vec3(0.5, 0.52, 0.55).mul(float(1.07).sub(slat.mul(0.2)));
+  const soil = weatherAt(metres.mul(vec2(0.091, 0.043)));
+  const row = hash(vec2(floor(metres.y.div(shutterSlat)), 3.7));
+  const grime = metres.y
+    .mul(-1.5)
+    .exp()
+    .mul(soil.a.mul(0.8).add(0.2))
+    .add(smoothstep(0.45, 0.85, soil.g).mul(0.22))
+    .clamp(0, 0.7);
+  const steel = mix(
+    vec3(0.47, 0.485, 0.505)
+      .mul(float(1.07).sub(slat.mul(0.2)))
+      .mul(row.mul(0.1).add(0.95))
+      .mul(soil.r.mul(0.36).add(0.82)),
+    garageDust,
+    grime,
+  );
   return mix(
     mix(steel, vec3(0.045, 0.055, 0.07), glass),
     vec3(0.16, 0.17, 0.19),
@@ -67,8 +100,16 @@ function shutter(metres: THREE.Node<"vec2">): THREE.Node<"vec3"> {
   );
 }
 
+const darkWall: GarageWall = {
+  face: cladding,
+  ink: [0.9, 0.91, 0.93],
+  metal: 0.35,
+  glow: 0.2,
+};
+
 export function garageMaterial(
   boards: THREE.CanvasTexture,
+  look: GarageWall = darkWall,
 ): THREE.MeshStandardNodeMaterial {
   const material = new THREE.MeshStandardNodeMaterial({
     side: THREE.DoubleSide,
@@ -82,16 +123,26 @@ export function garageMaterial(
   const isNumber = kindOf(kind, 3);
   const isShutter = kindOf(kind, 4);
   const isTrim = kindOf(kind, 5);
+  const printed = isBoard.add(isBand);
+  const sheet = hungSheet(
+    metres.x,
+    metres.y.sub(mix(float(boardFoot), float(bandFoot), isBand)),
+    printTall,
+    mix(float(rigidBoard), float(1), isBand),
+  );
+  const print = mix(picture.rgb, garageDust, sheet.soil)
+    .mul(sheet.tone)
+    .mul(sheet.light.add(1));
   const isTeam = kindOf(kind, 6);
   const team = vec3(uv(1).x, uv(1).y, uv(2).y);
-  const wall = cladding(metres);
-  const ink = vec3(0.9, 0.91, 0.93);
+  const wall = look.face(metres);
+  const ink = vec3(...look.ink);
   const number = mix(wall, ink, picture.a);
   const door = shutter(metres);
   const white = vec3(0.95, 0.96, 0.97);
   material.colorNode = wall
     .mul(isCladding)
-    .add(picture.rgb.mul(isBoard.add(isBand)))
+    .add(print.mul(isBoard.add(isBand)))
     .add(number.mul(isNumber))
     .add(door.mul(isShutter))
     .add(white.mul(isTrim))
@@ -102,15 +153,16 @@ export function garageMaterial(
     .add(float(0.5).mul(isBand))
     .add(float(0.42).mul(isShutter))
     .add(float(0.3).mul(isTrim.add(isTeam)));
-  material.metalnessNode = float(0.35).mul(isCladding.add(isShutter));
-  material.emissiveNode = picture.rgb
+  material.normalNode = mix(normalView, sheet.bent, printed).normalize();
+  material.metalnessNode = isCladding.mul(look.metal).add(isShutter.mul(0.35));
+  material.emissiveNode = print
     .mul(isBoard.mul(cityGlow.mul(1.1).add(boardDaylight)))
-    .add(picture.rgb.mul(isBand).mul(cityGlow.mul(0.5)))
+    .add(print.mul(isBand).mul(cityGlow.mul(0.5)))
     .add(ink.mul(picture.a).mul(isNumber).mul(cityGlow.mul(0.45)))
     .add(white.mul(isTrim).mul(cityGlow.mul(1.4).add(0.3)))
     .add(team.mul(isTeam).mul(cityGlow.mul(1.2).add(0.25)))
     .add(door.mul(isShutter).mul(cityGlow.mul(0.18)))
-    .add(wall.mul(isCladding).mul(cityGlow.mul(0.2)));
+    .add(wall.mul(isCladding).mul(cityGlow.mul(look.glow)));
   return material;
 }
 
@@ -255,44 +307,37 @@ export function hallMaterial(): THREE.MeshStandardNodeMaterial {
   });
   const s = uv().x;
   const h = uv().y;
-  const level = fract(h.div(floorHeight));
-  const pane = fract(s.div(mullion));
-  const slab = smoothstep(0.86, 0.9, level);
-  const frame = smoothstep(0.04, 0.0, pane)
-    .add(smoothstep(0.96, 1.0, pane))
-    .min(1);
-  const floorIndex = floor(h.div(floorHeight));
-  const room = floor(s.div(mullion * 6));
-  const mood = hash(vec2(room, floorIndex)).mul(0.5).add(0.5);
-  const strip = smoothstep(0.7, 0.74, level).mul(smoothstep(0.84, 0.8, level));
-  const glow = vec3(1.0, 0.9, 0.76)
-    .mul(strip.mul(hallStrip).add(hallRoom))
-    .mul(mood)
-    .mul(float(1).sub(slab))
-    .mul(float(1).sub(frame.mul(0.8)));
+  const lounges = gallery({
+    s,
+    h,
+    storey: float(floorHeight),
+    mullion: float(mullion),
+    unit: 5,
+    low: 0.02,
+    high: 0.875,
+    glass: [0.022, 0.027, 0.036],
+    frame: [0.12, 0.125, 0.135],
+    band: [0.72, 0.73, 0.735],
+    warmth: 0.62,
+    lit: 0.72,
+  });
   const top = step(garageTop - 0.1, h);
-  const glass = mix(
-    vec3(0.025, 0.03, 0.04),
-    vec3(0.62, 0.63, 0.64),
-    frame.mul(0.6),
-  );
-  const facade = mix(glass, vec3(0.78, 0.79, 0.8), slab);
-  material.colorNode = mix(vec3(0.3, 0.31, 0.33), facade, top);
-  material.roughnessNode = mix(
-    float(0.6),
-    mix(float(0.12), float(0.7), slab),
+  const foot = panelled(vec2(s, h), 2.4, 2.1);
+  material.colorNode = mix(
+    vec3(0.27, 0.275, 0.285).mul(foot.tone),
+    lounges.colour,
     top,
   );
-  material.emissiveNode = glow
+  material.roughnessNode = mix(float(0.62), lounges.rough, top);
+  material.normalNode = lounges.normal;
+  material.emissiveNode = lounges.light
+    .mul(hallLevel)
+    .add(vec3(0.85, 0.86, 0.88).mul(lounges.band).mul(hallBand))
     .mul(top)
-    .mul(0.55)
-    .add(vec3(0.85, 0.86, 0.88).mul(slab.mul(top)).mul(0.12))
     .mul(cityGlow);
   return material;
 }
 
 export function lightStripMaterial(): THREE.MeshBasicNodeMaterial {
-  const material = new THREE.MeshBasicNodeMaterial({ side: THREE.DoubleSide });
-  material.colorNode = vec3(1, 0.97, 0.92).mul(cityGlow.mul(9).add(0.4));
-  return material;
+  return stripLamps({ pitch: 2.44, share: 0.95, peak: 9, unlit: 0.4 });
 }

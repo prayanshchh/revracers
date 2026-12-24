@@ -32,6 +32,7 @@ export interface PitOptions {
   penalty?: () => PitPenalty;
   settle?: number;
   driveOn?: number;
+  chicaneSpeed?: number;
 }
 
 export interface Lap {
@@ -57,11 +58,34 @@ const aheadOn = (pit: PitLayout, from: number, to: number) =>
   (((to - from) % pit.length) + pit.length) % pit.length;
 const crewReach = 6;
 
+const cruise = 22;
+const chicaneGap = 80;
+const chicaneLead = 70;
+const chicaneTail = 30;
+
+function chicanesOf(track: string): [number, number][] {
+  const { turns = [] } = JSON.parse(
+    readFileSync(
+      path.join(repoRoot, `content/tracks/${track}/track.json`),
+      "utf8",
+    ),
+  ) as { turns?: { distance: number; side: string }[] };
+  return turns.flatMap((turn, i): [number, number][] => {
+    const next = turns[i + 1];
+    return next &&
+      next.side !== turn.side &&
+      next.distance - turn.distance < chicaneGap
+      ? [[turn.distance - chicaneLead, next.distance + chicaneTail]]
+      : [];
+  });
+}
+
 function approach(
   pit: PitLayout,
   armed: boolean,
   distance: number,
   look: number,
+  slow: (distance: number) => number,
 ): PitDrive {
   const fromEntry = aheadOn(pit, pit.entry - 30, distance + look);
   const entering =
@@ -71,7 +95,7 @@ function approach(
       ? (pit.side ?? 1) * Math.min(pit.fastLane, fromEntry * 0.14)
       : 0,
     lookahead: look,
-    speed: 22,
+    speed: slow(distance),
   };
 }
 
@@ -146,6 +170,7 @@ interface StopRun {
   fuel: () => number;
   status: ReturnType<typeof statusReader>;
   armed: boolean;
+  slow: (distance: number) => number;
 }
 
 function stepStop(run: StopRun): void {
@@ -162,7 +187,13 @@ function stepStop(run: StopRun): void {
   m._sdInputPitHold(control.hold ? 1 : 0);
   const target =
     control.drive ??
-    approach(plan, run.armed, car.distance, Math.max(8, car.speed * 0.45));
+    approach(
+      plan,
+      run.armed,
+      car.distance,
+      Math.max(8, car.speed * 0.45),
+      run.slow,
+    );
   const reach = car.distance + target.lookahead;
   const command = steerCommand(
     car,
@@ -247,6 +278,16 @@ export function launchClearance(lap: Lap) {
   };
 }
 
+function slowFor(options: PitOptions): (distance: number) => number {
+  const speed = options.chicaneSpeed;
+  if (speed === undefined) return () => cruise;
+  const spans = chicanesOf(options.track ?? "hill-country");
+  return (distance) =>
+    spans.some(([from, to]) => distance >= from && distance <= to)
+      ? speed
+      : cruise;
+}
+
 export function driveStop(m: RaceSystems, options: PitOptions = {}): Lap {
   const out = m._malloc(12);
   const hud = m._malloc(8 * 32);
@@ -275,6 +316,7 @@ export function driveStop(m: RaceSystems, options: PitOptions = {}): Lap {
     fuel,
     status: statusReader(m),
     armed: false,
+    slow: slowFor(options),
   };
   const driveOn = options.driveOn ?? 0;
   const penalty = options.penalty ?? (() => noPenalty);

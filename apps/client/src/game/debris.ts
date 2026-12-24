@@ -20,6 +20,7 @@ import {
   wheelHub,
   zoneCentre,
 } from "./car-damage.ts";
+import { keepMirrorMask } from "./mirror-mask.ts";
 
 export type Ground = (x: number, y: number) => number;
 export type Walls = (x: number, y: number) => ArrayLike<number> | null;
@@ -642,8 +643,8 @@ export class Debris {
     const material = new THREE.SpriteNodeMaterial({
       transparent: true,
       depthWrite: false,
-      blending: hot ? THREE.AdditiveBlending : THREE.NormalBlending,
     });
+    keepMirrorMask(material, hot);
     const node = instancedBufferAttribute(data, "vec4" as const);
     const round = length(uv().sub(0.5));
     material.positionNode = vec3(node.x, node.y, node.z);

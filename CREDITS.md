@@ -91,6 +91,20 @@ folder under `content/tracks` has a `SOURCES.md` with the full pipeline.
   the Copernicus DEM GLO-30, © DLR e.V. 2010-2014 and © Airbus Defence and
   Space GmbH 2014-2018, provided under COPERNICUS by the European Union and
   ESA; all rights reserved.
+- [Monza Circuit](content/tracks/monza/SOURCES.md) takes its lap, pit lane,
+  barriers, buildings and woods from OpenStreetMap, as above. Its lap length,
+  corner numbering, sector lines, speed trap and Straight Mode zones follow
+  the figures published by the circuit
+  (<https://www.monzanet.it/en/circuit/>) and on the FIA's 2026 circuit map
+  (<https://www.fia.com/system/files/decision-document/2026_italian_grand_prix_-_competition_notes_-_circuit_map_pit_lane_drawing_emergency_exits_map_and_red_zone.pdf>).
+  Neither document is in the repo. Its height and the land around it come
+  from Regione Lombardia, DTM 5X5 - Modello digitale del terreno (ed. 2015),
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), sampled along
+  the lap and resampled to 10 m cells. Track edges, kerbs and run-offs were
+  measured from aerial imagery (Source: Esri, Vantor, Earthstar Geographics,
+  and the GIS User Community) and the Regione Lombardia 2021 orthophoto
+  (AGEA); only the measurements are in the repo. The boards, signs and paint
+  are our own.
 - Elevation: U.S. Geological Survey 3D Elevation Program, public domain.
 - Aerial imagery: USGS National Agriculture Imagery Program and The National
   Map, public domain.
@@ -99,6 +113,9 @@ folder under `content/tracks` has a `SOURCES.md` with the full pipeline.
   Only the measured lines and masks are in the repo, not the imagery.
 - Surface textures and skies: [Poly Haven](https://polyhaven.com/), CC0 1.0.
   Each file, author and checksum is listed in `TEXTURE-SOURCES.json`.
+- Clouds (`content/scenery/sky`): cut from Poly Haven "Pure Sky" photos by Greg
+  Zaal, Sergej Majboroda and Jarod Guest, CC0 1.0. The photos are named in
+  `content/tracks/hill-country/SOURCES.md`.
 - Trees (`content/scenery/trees`) are pictures rendered from tree models
   that `tools/scenery/grow.py` grows itself: an oak, an elm, an ash, a shrub
   and a feather palm. No outside model is used.
