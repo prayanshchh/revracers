@@ -1,5 +1,5 @@
 diff --git a/build/three.webgpu.js b/build/three.webgpu.js
-index 48b30e6bf4bf114ba5524ae509c81c4a043d27ea..5247035b9bbc23af65614b2090294dd71056e137 100644
+index 48b30e6bf4bf114ba5524ae509c81c4a043d27ea..f6ceafec4b89faa0b2f174c1ed36b565d6c135c0 100644
 --- a/build/three.webgpu.js
 +++ b/build/three.webgpu.js
 @@ -114,6 +114,9 @@ const _geometryCache = new WeakMap();
@@ -239,7 +239,18 @@ index 48b30e6bf4bf114ba5524ae509c81c4a043d27ea..5247035b9bbc23af65614b2090294dd7
  			// delete cached bind groups so they don't point to destroyed textures
  
  			if ( textureData.bindGroups ) {
-@@ -47066,6 +47174,7 @@ class ShadowNode extends ShadowBaseNode {
+@@ -40409,7 +40517,9 @@ const getViewPosition = /*@__PURE__*/ Fn( ( [ screenPosition, depth, projectionM
+ 
+ 	} else {
+ 
+-		clipSpacePosition = vec4( vec3( screenPosition.x, screenPosition.y.oneMinus(), depth ).mul( 2.0 ).sub( 1.0 ), 1.0 );
++		const clipDepth = builder.renderer.reversedDepthBuffer ? depth : depth.mul( 2.0 ).sub( 1.0 );
++
++		clipSpacePosition = vec4( vec2( screenPosition.x, screenPosition.y.oneMinus() ).mul( 2.0 ).sub( 1.0 ), clipDepth, 1.0 );
+ 
+ 	}
+ 
+@@ -47066,6 +47176,7 @@ class ShadowNode extends ShadowBaseNode {
  		shadowMap.texture.name = 'ShadowMap';
  		shadowMap.texture.type = shadow.mapType;
  		shadowMap.depthTexture = depthTexture;
@@ -247,7 +258,7 @@ index 48b30e6bf4bf114ba5524ae509c81c4a043d27ea..5247035b9bbc23af65614b2090294dd7
  
  		return { shadowMap, depthTexture };
  
-@@ -58583,7 +58692,28 @@ class NodeManager extends DataMap {
+@@ -58583,7 +58694,28 @@ class NodeManager extends DataMap {
  		const nodeFrame = this.getNodeFrameForRender( renderObject );
  		const nodeBuilder = renderObject.getNodeBuilderState();
  
@@ -277,7 +288,7 @@ index 48b30e6bf4bf114ba5524ae509c81c4a043d27ea..5247035b9bbc23af65614b2090294dd7
  
  			nodeFrame.updateNode( node );
  
-@@ -65540,7 +65670,13 @@ class Renderer {
+@@ -65540,7 +65672,13 @@ class Renderer {
  			this._nodes.updateForRender( renderObject );
  			this._bindings.updateForRender( renderObject );
  
@@ -292,7 +303,112 @@ index 48b30e6bf4bf114ba5524ae509c81c4a043d27ea..5247035b9bbc23af65614b2090294dd7
  
  			this._nodes.updateBefore( renderObject );
  
-@@ -79674,6 +79810,12 @@ class WebGPUTextureUtils {
+@@ -72977,7 +73115,7 @@ class WebGLTextureUtils {
+ 
+ 				if ( depthTexture && depthTexture.isDepthTexture ) {
+ 
+-					if ( depthTexture.type === gl.FLOAT ) {
++					if ( depthTexture.type === FloatType ) {
+ 
+ 						glInternalFormat = gl.DEPTH_COMPONENT32F;
+ 
+@@ -75046,7 +75184,14 @@ class WebGLBackend extends Backend {
+ 	 */
+ 	_draw( object, renderer, firstVertex, vertexCount, instanceCount, programGPU ) {
+ 
+-		if ( object.isBatchedMesh ) {
++		if ( object.drawList !== undefined ) {
++
++			const { starts, counts, size } = object.drawList;
++			const bytes = object.geometry.index.array.BYTES_PER_ELEMENT;
++
++			for ( let i = 0; i < size; i ++ ) renderer.render( starts[ i ] * bytes, counts[ i ] );
++
++		} else if ( object.isBatchedMesh ) {
+ 
+ 			if ( this.hasFeature( 'WEBGL_multi_draw' ) === false ) {
+ 
+@@ -75147,6 +75292,8 @@ class WebGLBackend extends Backend {
+ 
+ 		state.setVertexState( vaoGPU, indexGPU );
+ 
++		this._setFirstInstance( vaoGPU, attributes, drawParams.firstInstance );
++
+ 		//
+ 
+ 		const lastObject = contextData.lastOcclusionObject;
+@@ -76644,6 +76791,47 @@ class WebGLBackend extends Backend {
+ 
+ 	}
+ 
++	/**
++	 * Points the instanced attributes of the bound VAO at the given first instance.
++	 *
++	 * @private
++	 * @param {WebGLVertexArrayObject} vaoGPU - The bound VAO.
++	 * @param {Array<BufferAttribute>} attributes - The attributes of the VAO.
++	 * @param {number} firstInstance - The first instance to draw.
++	 */
++	_setFirstInstance( vaoGPU, attributes, firstInstance ) {
++
++		if ( ( vaoGPU.firstInstance || 0 ) === firstInstance ) return;
++
++		vaoGPU.firstInstance = firstInstance;
++
++		const { gl } = this;
++
++		for ( let i = 0; i < attributes.length; i ++ ) {
++
++			const attribute = attributes[ i ];
++			const interleaved = attribute.isInterleavedBufferAttribute === true;
++			const instanced = interleaved ? attribute.data.isInstancedInterleavedBuffer : attribute.isInstancedBufferAttribute;
++
++			if ( ! instanced ) continue;
++
++			const { bufferGPU, bytesPerElement, type, isInteger } = this.get( attribute );
++			const step = ( interleaved ? attribute.data.stride : attribute.itemSize ) * bytesPerElement;
++			const divisor = interleaved ? attribute.data.meshPerAttribute : attribute.meshPerAttribute;
++			const stride = interleaved ? step : 0;
++			const offset = ( interleaved ? attribute.offset * bytesPerElement : 0 ) + Math.floor( firstInstance / divisor ) * step;
++
++			gl.bindBuffer( gl.ARRAY_BUFFER, bufferGPU );
++
++			if ( isInteger ) gl.vertexAttribIPointer( i, attribute.itemSize, type, stride, offset );
++			else gl.vertexAttribPointer( i, attribute.itemSize, type, attribute.normalized, stride, offset );
++
++		}
++
++		gl.bindBuffer( gl.ARRAY_BUFFER, null );
++
++	}
++
+ 	/**
+ 	 * Creates a transform feedback from the given transform buffers.
+ 	 *
+@@ -76759,6 +76947,22 @@ class WebGLBackend extends Backend {
+ 					const index = textures ++;
+ 					state.bindTexture( bindingData.glTextureType, bindingData.textureGPU, gl.TEXTURE0 + index );
+ 
++					const { texture } = binding;
++					const textureData = this.get( texture );
++
++					if ( textureData.glFormat !== undefined && textureData.textureGPU === bindingData.textureGPU && ( textureData.wrapS !== texture.wrapS || textureData.wrapT !== texture.wrapT || textureData.anisotropy !== texture.anisotropy || textureData.minFilter !== texture.minFilter || textureData.magFilter !== texture.magFilter ) ) {
++
++						textureData.wrapS = texture.wrapS;
++						textureData.wrapT = texture.wrapT;
++						textureData.anisotropy = texture.anisotropy;
++						textureData.minFilter = texture.minFilter;
++						textureData.magFilter = texture.magFilter;
++
++						state.activeTexture( gl.TEXTURE0 + index );
++						this.textureUtils.setTextureParameters( bindingData.glTextureType, texture );
++
++					}
++
+ 				}
+ 
+ 			}
+@@ -79674,6 +79878,12 @@ class WebGPUTextureUtils {
  
  		// when the multisampled data are discarded, try to use a transient attachment if possible
  
@@ -305,7 +421,7 @@ index 48b30e6bf4bf114ba5524ae509c81c4a043d27ea..5247035b9bbc23af65614b2090294dd7
  		if ( primarySamples > 1 && useTransientDepthAttachment ) {
  
  			usage = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TRANSIENT_ATTACHMENT;
-@@ -84856,67 +84998,87 @@ class WebGPUBindingUtils {
+@@ -84856,67 +85066,87 @@ class WebGPUBindingUtils {
  	 */
  	updateBinding( binding ) {
  
@@ -383,8 +499,7 @@ index 48b30e6bf4bf114ba5524ae509c81c4a043d27ea..5247035b9bbc23af65614b2090294dd7
  
 -				// start next if possible
 +	}
- 
--				if ( next !== undefined ) start = next.start;
++
 +	/**
 +	 * Uniform buffers without update ranges are offered for upload with every
 +	 * draw. Small ones are compared with what the GPU already holds.
@@ -407,7 +522,8 @@ index 48b30e6bf4bf114ba5524ae509c81c4a043d27ea..5247035b9bbc23af65614b2090294dd7
 +			return false;
 +
 +		}
-+
+ 
+-				if ( next !== undefined ) start = next.start;
 +		const { words, uploaded } = bindingData;
 +
 +		let same = true;
@@ -428,7 +544,7 @@ index 48b30e6bf4bf114ba5524ae509c81c4a043d27ea..5247035b9bbc23af65614b2090294dd7
  	}
  
  	/**
-@@ -87902,7 +88064,7 @@ class WebGPUBackend extends Backend {
+@@ -87902,7 +88132,7 @@ class WebGPUBackend extends Backend {
  
  		const depthStencilAttachment = descriptor.depthStencilAttachment;
  		const renderTarget = renderContext.renderTarget;
@@ -437,7 +553,7 @@ index 48b30e6bf4bf114ba5524ae509c81c4a043d27ea..5247035b9bbc23af65614b2090294dd7
  		const discardDepth = renderContext.sampleCount > 1 && renderTarget?.storeMultisampledDepthBuffer === false;
  		const discardStencil = renderContext.sampleCount > 1 && renderTarget?.storeMultisampledStencilBuffer === false;
  
-@@ -89100,9 +89262,20 @@ class WebGPUBackend extends Backend {
+@@ -89100,9 +89330,20 @@ class WebGPUBackend extends Backend {
  
  			}
  
@@ -459,7 +575,7 @@ index 48b30e6bf4bf114ba5524ae509c81c4a043d27ea..5247035b9bbc23af65614b2090294dd7
  
  			const indirect = renderObject.getIndirect();
  
-@@ -89120,7 +89293,7 @@ class WebGPUBackend extends Backend {
+@@ -89120,7 +89361,7 @@ class WebGPUBackend extends Backend {
  
  			} else {
  
@@ -468,7 +584,7 @@ index 48b30e6bf4bf114ba5524ae509c81c4a043d27ea..5247035b9bbc23af65614b2090294dd7
  
  			}
  
-@@ -89128,7 +89301,7 @@ class WebGPUBackend extends Backend {
+@@ -89128,7 +89369,7 @@ class WebGPUBackend extends Backend {
  
  		} else {
  
@@ -477,7 +593,7 @@ index 48b30e6bf4bf114ba5524ae509c81c4a043d27ea..5247035b9bbc23af65614b2090294dd7
  
  			const indirect = renderObject.getIndirect();
  
-@@ -89147,7 +89320,7 @@ class WebGPUBackend extends Backend {
+@@ -89147,7 +89388,7 @@ class WebGPUBackend extends Backend {
  
  			} else {
  

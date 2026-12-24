@@ -4,6 +4,7 @@ import * as THREE from "three/webgpu";
 import { DefaultLoadingManager } from "three/webgpu";
 import "./asset-store.ts";
 
+const fencePollMs = 10;
 const settleFrames = 3;
 let loading = 0;
 let waiting: (() => void)[] = [];
@@ -27,7 +28,8 @@ function loaded(): Promise<void> {
 }
 
 interface GpuBackend {
-  device: GPUDevice;
+  device?: GPUDevice;
+  gl?: WebGL2RenderingContext;
 }
 
 interface UploadRecord {
@@ -310,14 +312,26 @@ export async function uploadEverything(
   drawEverything(scene, draw, pass);
 }
 
+async function fencePassed(gl: WebGL2RenderingContext): Promise<void> {
+  const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (!fence) return;
+  gl.flush();
+  while (
+    !gl.isContextLost() &&
+    gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED
+  )
+    await new Promise((resolve) => setTimeout(resolve, fencePollMs));
+  gl.deleteSync(fence);
+}
+
 export async function settleView(
   renderer: THREE.WebGPURenderer,
   draw: () => void,
 ): Promise<void> {
   for (let frame = 0; frame < settleFrames; frame += 1) draw();
-  await (
-    renderer.backend as unknown as GpuBackend
-  ).device.queue.onSubmittedWorkDone();
+  const { device, gl } = renderer.backend as unknown as GpuBackend;
+  if (device) await device.queue.onSubmittedWorkDone();
+  else if (gl) await fencePassed(gl);
 }
 
 interface NodeFrames {

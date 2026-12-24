@@ -8,6 +8,7 @@ import {
   trainingGround,
 } from "./circuits.ts";
 import { fetchEarly } from "./early.ts";
+import { mayDraw } from "./graphics-support.ts";
 import { onRaceLink } from "./race-link.ts";
 import { showStill } from "./school-still.ts";
 import { openAudio } from "./sound/open-audio.ts";
@@ -91,7 +92,7 @@ export function openingShow(): boolean {
     stored(sessionStorage, "revracers.autostart") !== "1" &&
     !params.has("autostart") &&
     params.get("intro") !== "off" &&
-    "gpu" in navigator;
+    mayDraw();
   if (school) remember(openingKey);
   return show;
 }
@@ -111,7 +112,7 @@ export function gameAudio(): AudioContext {
 }
 
 export function fetchDesktopEarly(): void {
-  if (!("gpu" in navigator)) return;
+  if (!mayDraw()) return;
   const school = schoolFirst();
   fresh = stored(localStorage, "revracers.player") === null;
   void startingDriver();
