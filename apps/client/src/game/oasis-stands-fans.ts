@@ -8,7 +8,7 @@ import {
 import { graphicFace } from "./oasis-pit-signs.ts";
 import type { Builder } from "./training-layout.ts";
 import type { LightShape } from "./oasis-stands-light.ts";
-import { levels, type MainShape, type SeatRow } from "./oasis-stands-main.ts";
+import { levels, type MainShape } from "./oasis-stands-main.ts";
 import { galvanised } from "./oasis-stands-paint.ts";
 
 type Stripes = [number, number, number][];
@@ -97,58 +97,6 @@ export function pennant(kit: Kit, pole: Vec, index: number, tall: number) {
   striped(kit, point, [width, 1.93], design, index % 3 === 0);
 }
 
-function banners(
-  kit: Kit,
-  frame: MainShape["frame"],
-  length: number,
-  [d, top]: [number, number],
-  seed: number,
-) {
-  for (let a = 4; a < length - 6; a += 9) {
-    const r = hash(seed + a * 0.31);
-    if (r > 0.42) continue;
-    const width = 2.2 + 2.6 * hash(seed + a);
-    const design = designs[Math.floor(hash(a * 1.7 + seed) * designs.length)];
-    if (!design) continue;
-    const drop = 0.9 + 0.5 * hash(a + seed * 3);
-    striped(
-      kit,
-      (u, h) => local(frame, a + u, d, top + h),
-      [width, drop],
-      design,
-      r < 0.2,
-    );
-  }
-}
-
-function waved(kit: Kit, rows: SeatRow[], seed: number) {
-  rows.forEach((row, i) => {
-    for (let a = row.from + 3; a < row.to - 3; a += 11) {
-      const at = a + 6 * hash(seed + i * 13 + a);
-      if (hash(seed * 1.3 + i * 7 + a * 0.17) > 0.06) continue;
-      if (row.gaps.some(([lo, hi]) => at > lo - 0.6 && at < hi + 0.6)) continue;
-      const foot = local(row.frame, at, row.d + 0.5, row.h + 0.45);
-      const tip = local(row.frame, at + 0.25, row.d + 0.2, row.h + 2.6);
-      kit.beam(foot, tip, 0.03, galvanised);
-      const design = designs[Math.floor(hash(at + i) * designs.length)];
-      if (!design) continue;
-      striped(
-        kit,
-        (u, h) =>
-          local(
-            row.frame,
-            at + 0.25 + u,
-            row.d + 0.2 + u * 0.21 + u * 0.123 * Math.sin(7 * u + at + h),
-            row.h + 2.6 + h - 0.094 * u * u,
-          ),
-        [1.2, 0.8],
-        design,
-        hash(at * 3 + i) < 0.5,
-      );
-    }
-  });
-}
-
 function fascia(
   kit: Kit,
   print: Builder,
@@ -213,15 +161,6 @@ export function fanDressing(
     levels.lowerLift - 0.565,
     7,
   );
-  banners(kit, main.frame, main.length, [-0.12, levels.lowerLift + 1.3], 3);
-  banners(
-    kit,
-    main.frame,
-    main.length,
-    [levels.walkFront - 0.14, levels.walkLift + 0.9],
-    11,
-  );
-  waved(kit, main.rows, 5);
   light.forEach((shape, i) => {
     fascia(
       kit,
@@ -232,25 +171,5 @@ export function fanDressing(
       shape.lift + 0.028,
       i * 3,
     );
-    banners(kit, shape.frame, shape.length, [-0.1, shape.lift + 1.05], 40 + i);
-    waved(kit, shape.rows, 60 + i);
   });
-}
-
-export function stewards(main: MainShape, light: LightShape[]): number[] {
-  const spots: number[] = [];
-  const line = (
-    frame: MainShape["frame"],
-    length: number,
-    [d, h]: [number, number],
-    step: number,
-  ) => {
-    for (let a = step / 2; a < length; a += step)
-      spots.push(...local(frame, a + 2 * hash(a + d), d, h + 0.24));
-  };
-  line(main.frame, main.length, [1.0, levels.lowerLift], 24);
-  line(main.frame, main.length, [levels.walkFront + 0.8, levels.walkLift], 30);
-  for (const shape of light)
-    line(shape.frame, shape.length, [0.8, shape.lift - 0.5], 28);
-  return spots;
 }

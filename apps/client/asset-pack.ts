@@ -15,7 +15,6 @@ import { losslessWebp, packGlb, pngInfo } from "./asset-codec.ts";
 import { packPavement } from "./pavement-codec.ts";
 import { hillModel, hillSources } from "./hill-model.ts";
 import { packSky } from "./sky-codec.ts";
-import { crowdBounds } from "./crowd-bounds.ts";
 import { groupAssets } from "./asset-groups.ts";
 import type { AssetGroup } from "./src/game/packed-files.ts";
 
@@ -152,11 +151,6 @@ export function assetPack(): Plugin {
     name: "revracers-asset-pack",
     apply: "build",
     enforce: "pre",
-    async config() {
-      return {
-        define: { __CROWD_BOUNDS__: JSON.stringify(await crowdBounds()) },
-      };
-    },
     configResolved(config) {
       cache = new AssetCache(path.join(config.cacheDir, "revracers-assets"));
     },

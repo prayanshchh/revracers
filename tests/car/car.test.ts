@@ -160,7 +160,6 @@ describe.each(teams)("$name car", ({ id }) => {
           "mirror-l",
           "mirror-r",
           "wheel-face",
-          "glove",
           "void",
           "led-red",
         ]),

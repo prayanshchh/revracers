@@ -199,18 +199,23 @@ const handleBack = 0.55;
 const barHalf = 0.17;
 const gunLength = 0.42;
 const nutGap = 0.015;
-const gunReady = 0.22;
+const gunReady = 0.35;
 const gunClear = 0.34;
-const yankOut = 0.27;
-const yankTime = 0.15;
-const dropped = { out: 0.68, along: -0.62, turn: 0.35 };
-const swingLead = 0.06;
-const swingAfter = 0.16;
+const yankOut = 0.22;
+const yankTime = 0.17;
+const dropped = { out: 0.58, along: -0.68, turn: 0.45 };
+const sideways = { from: 0.01, by: 0.18 };
+const outwards = { from: 0.205, by: 0.3 };
+const swingAfter = 0.26;
 const landBounce = 0.022;
-const freshLateral = 0.72;
-const freshAlong = 0.47;
-const freshNear = 0.24;
-const freshTurn = 0.3;
+const freshLateral = 0.81;
+const freshAlong = 0.68;
+const freshNear = 0.3;
+const freshTurn = -0.8;
+const freshSweep = { from: 0.13, by: 0.27 };
+const freshClose = { from: -0.12, by: -0.04 };
+const freshSquare = { from: -0.12, by: 0.27 };
+const freshPush = 0.02;
 const heldDrop = 0.03;
 const seatLift = 0.012;
 const heldBob = 0.004;
@@ -489,6 +494,14 @@ function retried(work: CornerPlan, time: number): number {
       span(time, retry - 0.14, retry) * (1 - span(time, retry, retry + 0.16)),
     );
   return back;
+}
+
+function during(
+  work: CornerPlan | undefined,
+  time: number,
+  { from, by }: { from: number; by: number },
+): number {
+  return work ? span(time, work.nutOff + from, work.tyreOff + by) : 0;
 }
 
 function gunTip(
@@ -969,12 +982,11 @@ export class PitProps {
     const actual = this.actual[c];
     if (!nominal || !actual) return;
     const at = corner.freshAt;
-    const approach = work
-      ? span(time, work.tyreOff - 0.14, work.tyreOff + 0.06)
-      : 0;
-    const push = work ? drive(time, work.tyreOff + 0.02, work.tyreOn) : 0;
-    const along = mix(e * freshAlong, e * 0.03, approach) * (1 - push);
-    const lateral = mix(mix(freshLateral, freshNear, approach), 0, push);
+    const approach = during(work, time, freshSweep);
+    const close = during(work, time, freshClose);
+    const push = work ? drive(time, work.tyreOff + freshPush, work.tyreOn) : 0;
+    const along = e * freshAlong * (1 - approach);
+    const lateral = mix(freshLateral, freshNear, close) * (1 - push);
     this.direction(this.view, along, s * lateral, at.p).add(
       this.c.copy(nominal.p).lerp(actual.p, approach),
     );
@@ -983,7 +995,8 @@ export class PitProps {
       seatLift * approach * (1 - push) -
       heldDrop * waiting +
       heldBob * waiting * Math.sin(this.now * 1.9 + c * 1.7);
-    this.q.setFromAxisAngle(up, s * e * freshTurn * waiting);
+    const askew = 1 - during(work, time, freshSquare);
+    this.q.setFromAxisAngle(up, s * e * freshTurn * askew);
     at.q.copy(this.q).multiply(nominal.q).slerp(actual.q, approach);
     at.s.copy(actual.s);
     const shown = !work || !plan || time < plan.duration + shownAfterStop;
@@ -1016,7 +1029,8 @@ export class PitProps {
     const e = this.end(c);
     const landAt = work.tyreOff + swingAfter;
     const yank = span(time, work.nutOff, work.nutOff + yankTime);
-    const swing = span(time, work.nutOff + swingLead, landAt - 0.02);
+    const swing = during(work, time, sideways);
+    const out = during(work, time, outwards);
     const fall = drive(time, work.nutOff + 0.1, landAt);
     const since = time - landAt;
     const bounce =
@@ -1028,11 +1042,11 @@ export class PitProps {
     this.direction(
       this.car,
       e * dropped.along * swing,
-      s * (yankOut * yank + (dropped.out - yankOut) * swing),
+      s * (yankOut * yank + (dropped.out - yankOut) * out),
       at.p,
     ).add(base.p);
     at.p.z += (corner.radius - base.p.z) * fall + bounce + 0.2 * raise;
-    this.q.setFromAxisAngle(up, -s * e * dropped.turn * swing);
+    this.q.setFromAxisAngle(up, s * e * dropped.turn * out);
     at.q.copy(this.q).multiply(base.q);
     at.s.copy(base.s);
     corner.old.visible = true;

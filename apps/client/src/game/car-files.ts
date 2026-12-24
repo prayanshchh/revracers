@@ -4,6 +4,7 @@ export const defaultTeam = "velza";
 const files = import.meta.glob<string>(
   [
     "../../../../content/cars/*/*.{glb,jpg,png}",
+    "../../../../content/cars/*/crew.webp",
     "../../../../content/cars/*/lite/*.{bin,jpg}",
   ],
   { eager: true, query: "?url", import: "default" },

@@ -34,6 +34,12 @@ export function frustumContains(
   return true;
 }
 
+export interface Follower {
+  bake(): void;
+  cull(forward: SphereTest): void;
+  focus(mirror: boolean): void;
+}
+
 const viewGroups = 6;
 const splitGap = 12000;
 const narrowCellLimit = 4096;
@@ -363,6 +369,7 @@ export class WorldCuller {
   private readonly seen: CulledMesh[] = [];
   private readonly scattered: ScatterCuller[] = [];
   private readonly casters: CasterField[];
+  private readonly followers: Follower[] = [];
 
   constructor(
     root: THREE.Object3D,
@@ -393,8 +400,17 @@ export class WorldCuller {
     for (const item of scattered) this.scattered.push(new ScatterCuller(item));
   }
 
+  follow(follower: Follower): void {
+    this.followers.push(follower);
+  }
+
   bake(): void {
-    for (const item of [...this.seen, ...this.casters, ...this.scattered])
+    for (const item of [
+      ...this.seen,
+      ...this.casters,
+      ...this.scattered,
+      ...this.followers,
+    ])
       item.bake();
   }
 
@@ -410,7 +426,8 @@ export class WorldCuller {
 
   focus(view: SphereTest | null): void {
     for (const item of this.seen) item.focus(view);
-    for (const item of this.scattered) item.focus(view !== null);
+    for (const item of [...this.scattered, ...this.followers])
+      item.focus(view !== null);
   }
 
   update(
@@ -421,6 +438,7 @@ export class WorldCuller {
   ): void {
     for (const item of this.seen) item.update(main, forward);
     for (const item of this.scattered) item.update(forward, backward);
+    for (const item of this.followers) item.cull(forward);
     cascades.forEach((view, cascade) => {
       if (view.needsUpdate?.() === false) return;
       for (const field of this.casters) field.update(cascade, view);

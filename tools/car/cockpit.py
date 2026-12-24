@@ -1,11 +1,10 @@
 import math
 
-import bpy
 import numpy as np
 
 from body import rim_height
-from design import HEAD, HEAD_RADIUS
-from shapes import PARTS, both, box, closed_curve, lathe, loft, open_curve, plate, superellipse, sweep, to_blender, tube, wing
+from design import HEAD, HEAD_RADIUS, WHEEL_HALF
+from shapes import both, closed_curve, lathe, loft, open_curve, superellipse, sweep, tube, wing
 
 WHEEL_X = 0.535
 WHEEL_Z = 0.600
@@ -13,8 +12,6 @@ WHEEL_SCALE = 0.88
 WHEEL_TILT = math.radians(14)
 FACE_WIDTH = 0.17
 FACE_HEIGHT = 0.115
-VOXEL = 0.002
-HAND_LIFT = 0.03
 MIRROR_X = 0.622
 MIRROR_Z = 0.682
 MIRROR_INNER = 0.215
@@ -113,7 +110,7 @@ def hoop_path():
 
 def halo():
     path = hoop_path()
-    t = np.abs(path[:, 1]) / HALO_WIDTH
+    np.abs(path[:, 1]) / HALO_WIDTH
     behind = np.clip((0.25 - path[:, 0]) / 0.35, 0, 1)
     loft("halo-hoop", sweep(path, 0.042 + 0.004 * behind, 0.0170 + 0.009 * behind, 2.8, 32), density=3.0)
     spine = open_curve(np.array([(0.905, 0.0, 0.622), (0.82, 0.0, 0.690), (0.735, 0.0, 0.760), (0.680, 0.0, 0.815), (0.620, 0.0, 0.838)]), 80)
@@ -275,21 +272,7 @@ def mirrors():
 
 
 def wheel_body():
-    plan = np.array(
-        [
-            (0.0, 0.098),
-            (0.060, 0.098),
-            (0.098, 0.085),
-            (0.118, 0.060),
-            (0.128, 0.036),
-            (0.137, 0.018),
-            (0.139, -0.030),
-            (0.128, -0.070),
-            (0.100, -0.094),
-            (0.060, -0.104),
-            (0.0, -0.106),
-        ]
-    )
+    plan = np.array(WHEEL_HALF)
     full = np.concatenate([plan, plan[-2:0:-1] * np.array([-1, 1])], axis=0)
     outline = closed_curve(full, 140)
     rings = []
@@ -399,130 +382,15 @@ def wheel_grips():
         tube(f"wheel-grip.{name}", path, 0.023, 0.026, power=2.4, samples=26, points=20, group="steering-wheel", material_name="grip", atlas=False, up=(1, 0, 0))
         barrel = np.array([wheel_point(-0.030, side * 0.128, 0.052), wheel_point(0.010, side * 0.138, 0.066)])
         tube(f"wheel-thumb-rotary.{name}", barrel, 0.0145, samples=8, points=20, group="steering-wheel", material_name="wheel-rotary", atlas=False, up=(0, 1, 0))
-        mark = np.array([wheel_point(-0.032, side * 0.128, 0.052 + 0.006), wheel_point(-0.032, side * 0.128, 0.052 - 0.006)])
-        tube(f"wheel-mark-a.{name}", mark, 0.0016, samples=4, points=8, group="steering-wheel", material_name="led-green-mark", atlas=False, up=(0, 1, 0))
+        if side < 0:
+            mark = np.array([wheel_point(-0.032, side * 0.128, 0.052 + 0.006), wheel_point(-0.032, side * 0.128, 0.052 - 0.006)])
+            tube(f"wheel-mark-a.{name}", mark, 0.0016, samples=4, points=8, group="steering-wheel", material_name="led-green-mark", atlas=False, up=(0, 1, 0))
         mark = np.array([wheel_point(-0.032, side * 0.122, 0.052), wheel_point(-0.032, side * 0.134, 0.052)])
         tube(f"wheel-mark-b.{name}", mark, 0.0016, samples=4, points=8, group="steering-wheel", material_name="led-green-mark", atlas=False, up=(0, 0, 1))
         outline = [(side * 0.040, 0.030), (side * 0.125, 0.048), (side * 0.128, -0.022), (side * 0.050, -0.036)]
         path = closed_curve(outline, 28)
         rings = [np.array([wheel_point(depth, p[0], p[1]) for p in path]) for depth in (0.034, 0.040)]
         wheel_loft(f"wheel-paddle.{name}", rings, "wheel-metal")
-
-
-def sculpt(mesh, strokes):
-    count = len(mesh.vertices)
-    position = np.empty(count * 3, np.float64)
-    normal = np.empty(count * 3, np.float64)
-    mesh.vertices.foreach_get("co", position)
-    mesh.vertex_normals.foreach_get("vector", normal)
-    position = position.reshape(-1, 3)
-    normal = normal.reshape(-1, 3)
-    for points, radius, strength in strokes:
-        path = to_blender(open_curve(np.asarray(points, np.float64), max(12, len(points) * 8)))
-        reach = np.full(count, np.inf)
-        for sample in path:
-            reach = np.minimum(reach, np.linalg.norm(position - sample, axis=1))
-        falloff = np.exp(-((reach / radius) ** 2))
-        position += normal * (falloff * strength)[:, None]
-    mesh.vertices.foreach_set("co", position.ravel())
-    mesh.update()
-
-
-def glove_strokes(side):
-    strokes = []
-    point = lambda x, y, z: np.array(wheel_point(x, side * y, z + HAND_LIFT))
-    for z in (-0.037, -0.015, 0.007):
-        strokes.append(([point(-0.100, 0.176, z - 0.066), point(-0.070, 0.178, z - 0.034), point(-0.040, 0.184, z)], 0.0052, -0.0034))
-        strokes.append(([point(-0.040, 0.184, z), point(-0.018, 0.205, z), point(0.012, 0.208, z)], 0.0036, -0.0042))
-    for z in (-0.048, -0.026, -0.004, 0.018):
-        strokes.append(([point(-0.040, 0.190, z), point(-0.038, 0.192, z + 0.001)], 0.0105, 0.0042))
-    strokes.append(([point(-0.150, 0.150, -0.150), point(-0.150, 0.178, -0.158), point(-0.150, 0.206, -0.150)], 0.0075, -0.0040))
-    strokes.append(([point(-0.138, 0.150, -0.138), point(-0.138, 0.178, -0.146), point(-0.138, 0.206, -0.138)], 0.0060, 0.0030))
-    strokes.append(([point(-0.094, 0.150, -0.098), point(-0.072, 0.142, -0.062), point(-0.054, 0.126, -0.018)], 0.0060, -0.0030))
-    return strokes
-
-
-def organic(name, build, material_name, group, uv_for, strokes=()):
-    start = len(PARTS)
-    build()
-    pieces = [p["object"] for p in PARTS[start:]]
-    del PARTS[start:]
-    keep = pieces[0]
-    with bpy.context.temp_override(active_object=keep, selected_editable_objects=pieces, object=keep):
-        bpy.ops.object.join()
-    remesh = keep.modifiers.new("remesh", "REMESH")
-    remesh.mode = "VOXEL"
-    remesh.voxel_size = VOXEL
-    remesh.use_smooth_shade = True
-    smooth = keep.modifiers.new("smooth", "SMOOTH")
-    smooth.factor = 0.8
-    smooth.iterations = 12
-    bpy.context.view_layer.objects.active = keep
-    for modifier in list(keep.modifiers):
-        with bpy.context.temp_override(object=keep, active_object=keep, selected_objects=[keep]):
-            bpy.ops.object.modifier_apply(modifier=modifier.name)
-    if strokes:
-        sculpt(keep.data, strokes)
-    keep.name = name
-    mesh = keep.data
-    mesh.materials.clear()
-    mesh.materials.append(bpy.data.materials[material_name])
-    while mesh.uv_layers:
-        mesh.uv_layers.remove(mesh.uv_layers[0])
-    layer = mesh.uv_layers.new(name="UVMap").data
-    for polygon in mesh.polygons:
-        polygon.use_smooth = True
-        for loop in polygon.loop_indices:
-            layer[loop].uv = uv_for(mesh.vertices[mesh.loops[loop].vertex_index].co)
-    PARTS.append({"object": keep, "group": group, "atlas": False, "density": 1.0})
-    return keep
-
-
-def glove_uv(side):
-    def uv_for(co):
-        y, z = wheel_plane(co)
-        return ((0.212 - y) / 0.112 if side > 0 else (-0.100 - y) / 0.112, (z - HAND_LIFT + 0.20) / 0.245)
-
-    return uv_for
-
-
-def hand_pieces(side):
-    bones = []
-
-    def bone(points, radius):
-        bones.append(([np.array(wheel_point(p[0], side * p[1], p[2] + HAND_LIFT)) for p in points], radius))
-
-    wrist = (-0.122, 0.168, -0.132)
-    knuckle_z = (-0.048, -0.026, -0.004, 0.018)
-    for k, z in enumerate(knuckle_z):
-        knuckle = (-0.042, 0.168 + 0.003 * k, z)
-        start = (wrist[0], wrist[1] + 0.004 * k, wrist[2] + 0.006 * k)
-        mid = ((start[0] + knuckle[0]) / 2 - 0.006, (start[1] + knuckle[1]) / 2 + 0.002, (start[2] + knuckle[2]) / 2)
-        bone([start, mid, knuckle], 0.0190)
-        reach = (0.97, 1.03, 1.02, 0.93)[k]
-        bone(
-            [
-                knuckle,
-                (-0.026, 0.192 * reach, z),
-                (0.004, 0.204 * reach, z - 0.002),
-                (0.034, 0.188 * reach, z - 0.004),
-                (0.040, 0.152, z - 0.004),
-            ],
-            0.0102,
-        )
-    bone([(wrist[0] + 0.008, wrist[1] - 0.014, wrist[2] + 0.012), (-0.074, 0.134, -0.058), (-0.052, 0.122, -0.010)], 0.0235)
-    bone([(-0.052, 0.122, -0.010), (-0.046, 0.116, 0.022), (-0.038, 0.118, 0.042)], 0.0122)
-    bone([wrist, (-0.178, 0.178, -0.182)], 0.0270)
-    for points, radius in bones:
-        tube(f"bone-{side}", points, radius, samples=max(8, len(points) * 4), points=16, group="steering-wheel", material_name="glove", atlas=False, density=1.0)
-
-
-def hand(side):
-    name = "l" if side > 0 else "r"
-    organic(f"glove.{name}", lambda: hand_pieces(side), "glove", "steering-wheel", glove_uv(side), glove_strokes(side))
-    wrist = np.array(wheel_point(-0.178, side * 0.178, -0.182 + HAND_LIFT))
-    elbow = np.array((0.03, side * 0.238, 0.42))
-    tube(f"forearm.{name}", [wrist, (wrist + elbow) / 2, elbow], 0.032, 0.030, samples=12, points=18, group="steering-wheel", material_name="suit", atlas=False)
 
 
 def helmet_reach(v):
@@ -583,8 +451,6 @@ def driver():
         taper = 1 - 0.45 * (abs(y) / 0.062) ** 2
         stations.append((y, edge, HEAD[2] + v * HEAD_RADIUS * 1.04 - 0.004, 0.05 * taper, -16))
     wing("helmet-spoiler", stations, samples=24, thickness=0.12, camber=0.04, points=24, sides=False, group="driver-head", material_name="helmet", atlas=True)
-    tube("shoulders", [(-0.015, -0.21, 0.56), (-0.005, 0.0, 0.585), (-0.015, 0.21, 0.56)], 0.085, 0.06, samples=20, points=20, group="driver-head", material_name="suit", atlas=False, up=(1, 0, 0))
-    tube("neck", [(0.055, 0.0, 0.56), (0.075, 0.0, 0.64)], 0.07, samples=6, points=18, group="driver-head", material_name="suit", atlas=False, up=(1, 0, 0))
 
 
 def build_cockpit():
@@ -598,6 +464,4 @@ def build_cockpit():
     wheel_leds()
     wheel_controls()
     wheel_grips()
-    hand(1)
-    hand(-1)
     driver()

@@ -174,8 +174,10 @@ interface Bay extends Span {
   index: number;
 }
 
+export type PitGround = Pick<OasisSite, "track" | "list" | "length" | "at">;
+
 export interface PitPlan {
-  site: OasisSite;
+  site: PitGround;
   sign: number;
   front: number;
   length: number;
@@ -199,7 +201,7 @@ function nearestS(list: Station[], x: number, z: number): number {
   return best.s - ahead;
 }
 
-function garageLine(site: OasisSite) {
+function garageLine(site: PitGround) {
   const pit = site.track.pitLane;
   const count = Math.round(
     wrap(pit.garageEnd - pit.garageStart, site.length) / pit.baySpacing,
@@ -241,7 +243,7 @@ function grown(cores: Core[], first: number, last: number): Core[] {
   return [south, ...inner, north].sort((p, q) => p.u0 - q.u0);
 }
 
-function frameOf(site: OasisSite, point: (s: number) => number[]) {
+function frameOf(site: PitGround, point: (s: number) => number[]) {
   const [nx, nz] = plan.front.north as [number, number];
   const [sx, sz] = plan.front.south as [number, number];
   const sSouth = nearestS(site.list, sx, sz);
@@ -263,7 +265,7 @@ function frameOf(site: OasisSite, point: (s: number) => number[]) {
   return { size, along, inward, origin, uOf };
 }
 
-export function pitPlan(site: OasisSite): PitPlan {
+export function pitPlan(site: PitGround): PitPlan {
   const sign = pitSign(site.track);
   const garages = garageLine(site);
   const point = (s: number) =>

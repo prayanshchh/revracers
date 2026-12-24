@@ -27,9 +27,9 @@ export interface BodyGoal {
 }
 
 const spine: [string, number][] = [
-  ["pelvis", 0.45],
-  ["spine_01", 0.65],
-  ["spine_02", 0.85],
+  ["pelvis", 0.36],
+  ["spine_01", 0.6],
+  ["spine_02", 0.84],
   ["spine_03", 1],
 ];
 const fingerNames = ["index", "middle", "ring", "pinky"];

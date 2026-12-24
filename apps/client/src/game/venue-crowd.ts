@@ -320,6 +320,7 @@ export interface Landmark {
 }
 
 const bowlSeat = 0.55;
+const bowlBench = 0.45;
 const bowlTaken = 0.62;
 
 export function bowlSeats(landmarks: Landmark[]): number[] {
@@ -336,7 +337,7 @@ export function bowlSeats(landmarks: Landmark[]): number[] {
         const z = fz - line.radius * Math.sin(angle);
         const chance = bowlTaken * crowdDensity(x, z, index);
         if (hash(index * 4111 + row * 97 + k * 0.731) < chance)
-          spots.push(x, line.height, z);
+          spots.push(x, line.height - bowlBench, z);
       }
     }
   });
@@ -402,27 +403,13 @@ function toward(x: number, z: number, tx: number, tz: number): number[] {
   return [(tx - x) / length, (tz - z) / length];
 }
 
-export function trackAim(
-  list: Station[],
-  stages: Stage[],
-): (x: number, z: number) => number[] | null {
+export type Aim = (x: number, z: number) => number[] | null;
+
+export function trackAim(list: Station[], stages: Stage[]): Aim {
   return (x, z) => {
     const stage = stages.find((item) => insidePolygon(item.outline, x, z));
     if (stage) return toward(x, z, stage.focus[0] ?? 0, stage.focus[1] ?? 0);
     const found = locate(list, x, z);
     return found ? toward(x, z, found.station.x, found.station.z) : null;
   };
-}
-
-const crowdStride = 8;
-
-export function aimed(
-  values: Float32Array,
-  aim: (x: number, z: number) => number[] | null,
-): void {
-  for (let i = 0; i < values.length; i += crowdStride) {
-    const [fx = 0, fz = 0] = aim(values[i] ?? 0, -(values[i + 1] ?? 0)) ?? [];
-    values[i + 5] = fx;
-    values[i + 6] = -fz;
-  }
 }

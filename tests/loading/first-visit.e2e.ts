@@ -42,6 +42,7 @@ const raceOnly = [
   /^\/assets\/tyre-[\w-]+\.png$/,
   /^\/assets\/terrain_albedo-[\w-]+\.jpg$/,
   /^\/assets\/crowd-[\w-]+\.bin$/,
+  /^\/assets\/(fans|fans-mask|cloth)-[\w-]+\.(bin|webp)$/,
   /^\/assets\/hill-country-[\w-]+\.xml$/,
   /^\/assets\/cockpit-[\w-]+\.bin$/,
   /^\/assets\/(grid|lod)-[\w-]+\.(bin|glb)$/,

@@ -100,12 +100,6 @@ def halo_wing():
         tube(f"halo-wing-strut.{side}", [(0.598, side * 0.075, 0.846), (0.606, side * 0.075, 0.872)], 0.010, 0.0022, samples=4, points=10, up=(0, 1, 0), density=1.0)
 
 
-def harness():
-    for side in (1, -1):
-        tube(f"belt-shoulder.{side}", [(-0.05, side * 0.07, 0.585), (0.05, side * 0.065, 0.575), (0.20, side * 0.055, 0.50)], 0.022, 0.003, samples=12, points=10, material_name="headrest", atlas=False, up=(0, 0, 1))
-        tube(f"belt-buckle.{side}", [(0.205, side * 0.052, 0.498), (0.235, side * 0.048, 0.486)], 0.016, 0.006, samples=3, points=10, material_name="titanium", atlas=False, up=(0, 0, 1))
-
-
 def rear_brake_winglets():
     for i, (z, chord) in enumerate(((0.66, 0.05), (0.695, 0.045), (0.73, 0.04))):
         blade(
@@ -151,4 +145,3 @@ def build_details():
     diffuser_details()
     floor_boards()
     halo_wing()
-    harness()

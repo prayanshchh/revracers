@@ -30,6 +30,13 @@ const playerParts = [
   "bump.jpg",
   "wheel-face.jpg",
   "glove.jpg",
+  "suit.jpg",
+];
+const driverParts = [
+  "driver.glb",
+  "glove-normal.jpg",
+  "suit-normal.jpg",
+  "suit-reach.jpg",
 ];
 const fieldParts = ["lod.glb", "albedo-lod.jpg", "orm-lod.jpg"];
 const tyreParts = ["tyre.png", "tyre-condition.png"];
@@ -71,7 +78,7 @@ function fleetOf(team: string, rivals: string[]): string[] {
 function playerFiles(team: string): string[] {
   return [
     ...playerParts.map((part) => carFile(team, part)),
-    ...tyreParts.map((part) => carFile("shared", part)),
+    ...[...tyreParts, ...driverParts].map((part) => carFile("shared", part)),
   ];
 }
 
@@ -112,7 +119,7 @@ export function raceFiles(
   return [
     ...engineDownloads(circuit),
     ...sceneFiles(circuit, team, rivals),
-    ...fleetOf(team, rivals).map((each) => gridFile(each, "crew.jpg")),
+    ...fleetOf(team, rivals).map((each) => gridFile(each, "crew.webp")),
     ...(builtFiles(circuit)
       ? Object.values(
           circuit.ground === "street" ? streetUpgrades : trainingUpgrades,

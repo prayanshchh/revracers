@@ -31,6 +31,7 @@ import {
   wornLawn,
 } from "./ground-wear.ts";
 import {
+  BasicShadowFilter,
   Fn,
   If,
   dot,
@@ -62,6 +63,7 @@ import {
   vec2,
   vec3,
   vec4,
+  PCFShadowFilter,
 } from "three/tsl";
 import { CSMShadowNode } from "three/examples/jsm/csm/CSMShadowNode.js";
 import { gltfLoader } from "./gltf-loader.ts";
@@ -1789,6 +1791,19 @@ function startLampMaterial(): THREE.MeshStandardNodeMaterial {
   return material;
 }
 
+type ShadowFilter = (taps: object) => THREE.Node<"float">;
+const [sharpShadow, softShadow] = [
+  BasicShadowFilter,
+  PCFShadowFilter,
+] as unknown as [ShadowFilter, ShadowFilter];
+
+const sunFilter: ShadowFilter = (taps) =>
+  Fn((_: unknown, { material }: THREE.NodeBuilder) =>
+    material instanceof SkyLitMaterial && material.small
+      ? sharpShadow(taps)
+      : softShadow(taps),
+  )();
+
 export class Sunlight {
   readonly sun = new THREE.DirectionalLight(0xffffff, 1);
   private readonly tint = uniform(new THREE.Color()).setGroup(renderGroup);
@@ -1819,6 +1834,7 @@ export class Sunlight {
     this.sun.shadow.clone = () => {
       const shadow = Object.assign(cloneShadow(), {
         discardColorBuffer: true,
+        filterNode: sunFilter,
       });
       const cascade = cloned++;
       const pixels = cascadePixels[cascade] ?? shadowMapSize;

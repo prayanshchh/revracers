@@ -1,5 +1,12 @@
 import * as THREE from "three/webgpu";
 import { clone as cloneRig } from "three/examples/jsm/utils/SkeletonUtils.js";
+import {
+  brightenGloves,
+  helmeted,
+  outfit,
+  teamKit,
+  wearOutfit,
+} from "./crew-dress.ts";
 import { bodyGoal, CrewRig, type BodyGoal, type HandGoal } from "./crew-ik.ts";
 import {
   type Build,
@@ -35,6 +42,7 @@ import {
   throughDoor,
   wander,
 } from "./crew-motion.ts";
+import { kneeHands, relief } from "./crew-relief.ts";
 import { carField, carStride } from "./frame-layout.ts";
 import { gltfToSdWorld } from "./gltf.ts";
 import { gltfLoader } from "./gltf-loader.ts";
@@ -56,14 +64,10 @@ import {
 } from "./pit-props.ts";
 import { type CornerPlan, liftTimes, type StopPlan } from "./pit-service.ts";
 import type { PitPhase } from "./pitstop.ts";
-import { releaseOnceUploaded } from "./preload.ts";
-import { surface } from "./road.ts";
-import { gridFile } from "./car-files.ts";
 import { type TyreLook, treadOf, tyreLook } from "./tyre-paint.ts";
 import type { TyreMount } from "./tyre-stones.ts";
 import { compounds } from "./tyres.ts";
 
-const kitMaterials = new Set(["crew suit", "crew shell"]);
 const gaitClips = ["ready", "walk", "run"];
 const memberCentre = new THREE.Vector3(0, 0, 1);
 const memberReach = 2.5;
@@ -73,12 +77,19 @@ const rearLow = 0.25;
 const cradleInset = { front: 0.08, rear: -0.05 };
 const runSpeed = 3.6;
 const jogSpeed = 2.9;
-const rearSwingAt = -0.4;
+const swingInAt: [number, number] = [-0.72, 0.14];
 const asideAhead = 0.75;
-const spareSpot: [number, number] = [2.75, 2.3];
-const chiefSpot: [number, number] = [4.2, 2.6];
-const chiefFacing = -2.53;
+const spareSpot: [number, number] = [2.2, 3];
+const chiefSpot: [number, number] = [5.5, 2.7];
+const chiefFacing = -2.65;
 const asideOut = 1.45;
+const jackLeft = {
+  ahead: 1.35,
+  out: 1.5,
+  after: 0.25,
+  before: 0.5,
+  reach: 0.45,
+};
 const sidepodTop = 0.74;
 const wingTop = 0.26;
 const walkSpeedFallback = 1.25;
@@ -98,6 +109,10 @@ const crabReach = 1.2;
 const stepTurn = 0.35;
 const stepTime = 0.2;
 const stepLift = 0.07;
+const stepLead = 0.6;
+const leadPace = 2;
+const stepOverlap = 0.5;
+const hurriedStep = 0.2;
 const ballHeight = 0.015;
 const homeRow = 5;
 const homeAfter = 1.7;
@@ -145,10 +160,11 @@ const stillSpeed = 0.3;
 const rollTime = 0.6;
 const hurryTime = 0.45;
 const jumpLimit = 3;
-const readyOut = 1.62;
+const readyOut = 1.66;
+const readyBack = 1.5;
 const bodyRadius = 0.2;
 const clearOut = 1.72;
-const clearBack = 0.3;
+const wingClear = { ahead: 0.3, out: 2.35 };
 const homeApproach = 1.4;
 const homeLetGo = 0.45;
 const outSpread = 1.4;
@@ -158,15 +174,20 @@ const poseStep = 0.1;
 const cameraHide = 0.5;
 const cameraShow = 0.65;
 const cameraHeight = 2;
-const gunnerGap = 0.56;
-const tyreReach = { near: 0.72, lean: 0.94, off: 1.26, on: 1.08 };
+const gunnerGap = 0.86;
+const tyreReach = { near: 0.72, wait: 1.2, off: 1.32, on: 1.36 };
 const offLine: [number, number] = [0.643, -0.766];
 const onLine: [number, number] = [0.661, 0.751];
-const closeAt = -1.6;
+const nearAt: [number, number] = [-0.24, 0.16];
+const stepInAt: [number, number] = [-0.16, 0.44];
+const besideCar = { wait: 1.95, hold: 1.24 };
+const wingWait = { ahead: 0.32, out: 0.62 };
+const tenseFrom = 2.4;
+const tenseBy = 0.9;
 const wingPost: [number, number] = [0.42, 0.12];
-const jackWait = 0.3;
+const jackWait = 0.55;
 const jackLead = 0.07;
-const gunBack = 0.2;
+const gunBack = 0.3;
 const gunTravel = 0.34;
 const offGrip = 0.95;
 const hoverBack = 0.36;
@@ -181,6 +202,10 @@ const settleTime = 0.45;
 const adjustTurn = 0.018;
 const adjustRate = 9;
 const strayed = 0.8;
+const innerElbow = 0.25;
+const overTyreAt = { back: 0.15, high: 0.92 };
+const lowElbow: V3 = [-0.35, 0, -1];
+const overTyreElbow: V3 = [-0.2, 0, 1];
 const leaveRate = 1.6;
 
 const kneelStance = stance(
@@ -194,11 +219,11 @@ kneelStance.feet[0].pole = [1, 0.25, 0.4];
 kneelStance.feet[1].pole = [0.35, -0.1, -1];
 const offStances = {
   wait: stance(
-    [-0.08, 0, 0.75],
-    0.5,
-    0,
-    [0.12, 0.26, 0.3, 0],
-    [-0.12, -0.26, -0.3, 0.05],
+    [-0.06, 0, 0.5],
+    0.56,
+    0.06,
+    [0.27, 0.2, 0.2, 0],
+    [-0.44, -0.2, -0.1, 1.15],
   ),
   reach: stance(
     [0.12, 0, 0.6],
@@ -222,14 +247,14 @@ const offStances = {
     [-0.2, -0.27, -0.2, 0.05],
   ),
 };
-const offLean = blendStance(offStances.wait, offStances.reach, 0.5);
+offStances.wait.feet[1].pole = [0.3, -0.15, -1];
 const onStances = {
   wait: stance(
-    [-0.14, 0, 0.62],
-    0.9,
+    [-0.12, 0, 0.52],
+    0.7,
     0,
-    [0.14, 0.27, 0.3, 0],
-    [-0.16, -0.26, -0.3, 0.1],
+    [0.22, 0.27, 0.3, 0],
+    [-0.42, -0.24, -0.15, 1.1],
   ),
   push: stance(
     [0.14, 0, 0.6],
@@ -246,6 +271,7 @@ const onStances = {
     [-0.12, -0.26, -0.3, 0],
   ),
 };
+onStances.wait.feet[1].pole = [0.3, -0.15, -1];
 const jackStances = {
   high: stance(
     [-0.14, 0, 0.79],
@@ -273,11 +299,9 @@ const guardHands: [HandDraft, HandDraft] = [
   hand([0.36, 0.2, 0.7], [-0.5, 0.9, -0.5], 0.25),
   hand([0.36, -0.2, 0.7], [-0.5, -0.9, -0.5], 0.25),
 ];
-const kneeHands: [HandDraft, HandDraft] = [
-  hand([0.17, 0.25, 0.56], [-0.2, 1, 0.3], 0.5),
-  hand([0.15, -0.25, 0.56], [-0.2, -1, 0.3], 0.5),
-];
 const gunCarry = hand([0.14, -0.27, 0.74], [-1, -0.5, -0.2], 0.9);
+
+const reliefAfter = 0.55;
 
 type Role =
   | "gunner"
@@ -320,11 +344,9 @@ interface Planted {
   fromX: number;
   fromY: number;
   fromYaw: number;
-  toX: number;
-  toY: number;
-  toYaw: number;
   since: number;
   stepping: boolean;
+  raise: number;
 }
 
 interface Member {
@@ -390,12 +412,22 @@ function planted(): Planted {
     fromX: 0,
     fromY: 0,
     fromYaw: 0,
-    toX: 0,
-    toY: 0,
-    toYaw: 0,
     since: 0,
     stepping: false,
+    raise: 0,
   };
+}
+
+function landAt(foot: Planted, { x, y, yaw }: Spot): void {
+  Object.assign(foot, { x, y, yaw, stepping: false });
+}
+
+function strayOf(foot: Planted, goal: Spot | undefined): number {
+  if (!goal) return 0;
+  return Math.max(
+    Math.hypot(goal.x - foot.x, goal.y - foot.y),
+    (Math.abs(angleTo(foot.yaw, goal.yaw)) * stepDistance) / stepTurn,
+  );
 }
 
 function shareSkeleton(meshes: THREE.SkinnedMesh[]): void {
@@ -484,34 +516,6 @@ interface Gait {
   runCycle: number;
 }
 
-export async function crewKit(
-  team: string,
-  anisotropy: number,
-): Promise<THREE.Texture> {
-  const kit = await new THREE.TextureLoader().loadAsync(
-    gridFile(team, "crew.jpg"),
-  );
-  kit.flipY = false;
-  kit.colorSpace = THREE.SRGBColorSpace;
-  kit.anisotropy = anisotropy;
-  releaseOnceUploaded(kit);
-  return kit;
-}
-
-const teamKits = new Map<string, Promise<THREE.Texture>>();
-
-export function teamKit(
-  team: string,
-  anisotropy: number,
-): Promise<THREE.Texture> {
-  const key = `${team} ${String(anisotropy)}`;
-  const known = teamKits.get(key);
-  if (known) return known;
-  const loading = crewKit(team, anisotropy);
-  teamKits.set(key, loading);
-  return loading;
-}
-
 function measureGait(member: Member | undefined): Gait {
   const walk = member?.actions.get("walk");
   const run = member?.actions.get("run");
@@ -574,6 +578,23 @@ export function draftGoal(
     : null;
 }
 
+function overTyre(
+  free: HandDraft,
+  grip: HandDraft,
+  top: V3,
+  k: number,
+  side: number,
+): HandDraft {
+  const arc = Math.sqrt(Math.sin(Math.PI * k));
+  const held = blendHand(grip, free, k, side);
+  return {
+    ...held,
+    at: mixV(mixV(grip.at, top, k), mixV(top, free.at, k), k),
+    pole: mixV(mixV(lowElbow, free.pole, k), overTyreElbow, arc),
+    hold: 1 - k,
+  };
+}
+
 export class PitCrew {
   readonly root = new THREE.Group();
   private readonly members: Member[] = [];
@@ -630,39 +651,19 @@ export class PitCrew {
       teamKit(team, anisotropy),
       Promise.all(others.map((other) => teamKit(other, anisotropy))),
     ]);
-    const kitSources = new Map<string, THREE.MeshStandardMaterial>();
-    gltf.scene.traverse((object) => {
-      if (!(object instanceof THREE.Mesh)) return;
-      const source = object.material as THREE.MeshStandardMaterial;
-      if (kitMaterials.has(source.name)) {
-        source.map = kit;
-        kitSources.set(source.name, source);
-      }
-      object.material = surface(source, anisotropy);
-    });
     const ownKit = (map: THREE.Texture) => {
-      const model = cloneRig(gltf.scene);
-      const made = new Map<string, THREE.Material>();
-      model.traverse((object) => {
-        if (!(object instanceof THREE.Mesh)) return;
-        const name = (object.material as THREE.Material).name;
-        const source = kitSources.get(name);
-        if (!source) return;
-        const copy = source.clone();
-        copy.map = map;
-        const material = made.get(name) ?? surface(copy, anisotropy);
-        made.set(name, material);
-        object.material = material;
-      });
+      const model = helmeted(cloneRig(gltf.scene));
+      wearOutfit(model, outfit(gltf.scene, map, anisotropy));
       return model;
     };
-    return [
-      new PitCrew(gltf.scene, gltf.animations, team),
-      ...others.map(
-        (other, i) =>
-          new PitCrew(ownKit(otherKits[i] ?? kit), gltf.animations, other),
-      ),
-    ];
+    return [team, ...others].map(
+      (name, i) =>
+        new PitCrew(
+          ownKit(i === 0 ? kit : (otherKits[i - 1] ?? kit)),
+          gltf.animations,
+          name,
+        ),
+    );
   }
 
   private constructor(
@@ -726,6 +727,7 @@ export class PitCrew {
     inner.matrixAutoUpdate = false;
     inner.matrix.copy(gltfToSdWorld);
     const body = cloneRig(this.model);
+    if (role === "gunner") brightenGloves(body);
     const skinned: THREE.SkinnedMesh[] = [];
     body.traverse((object) => {
       if (object instanceof THREE.Mesh) object.castShadow = true;
@@ -894,7 +896,7 @@ export class PitCrew {
       case "rearJack":
         return this.at(rearPoint + cradleInset.rear - jackReach.rear, 0, 0);
       case "stabiliser":
-        return this.at(-0.2, side * 1.22, toCar);
+        return this.at(-0.2, side * besideCar.hold, toCar);
       case "wing":
         return this.wingSpot(side, 0, 0);
       case "spare":
@@ -914,31 +916,48 @@ export class PitCrew {
     }
   }
 
-  private closing(): boolean {
-    if (this.stopAt !== null) return true;
-    return Math.abs(this.live.y) < 1 && this.live.x > closeAt;
+  private arrival(): number {
+    if (this.stopAt !== null) return this.state.time;
+    return Math.abs(this.live.y - this.car.y) < 1 ? -this.eta() : -Infinity;
   }
 
   private nearing(): number {
+    return span(this.arrival(), ...nearAt);
+  }
+
+  private tense(): number {
     if (this.stopAt !== null) return 1;
-    if (Math.abs(this.live.y - this.car.y) >= 1) return 0;
-    return span(this.live.x - this.car.x, -0.34, -0.03);
+    return Number.isFinite(this.live.x)
+      ? 1 - span(this.eta(), tenseBy, tenseFrom)
+      : 0;
+  }
+
+  private stepIn(): number {
+    if (this.garage || this.state.plan?.service === false) return 1;
+    return span(this.arrival(), ...stepInAt);
   }
 
   private onReach(work: CornerPlan | undefined, time: number): number {
-    return work && time > work.tyreOff - 0.2 && time < work.tyreOn + 0.2
-      ? tyreReach.near
-      : tyreReach.on;
+    if (!work) return tyreReach.on;
+    const push = span(time, work.nutOff + 0.08, work.tyreOn + 0.04);
+    const back = span(time, work.tyreOn + 0.12, work.tyreOn + 0.7);
+    return mix(tyreReach.on, tyreReach.near, push * (1 - back));
+  }
+
+  private offReach(work: CornerPlan | undefined, time: number): number {
+    const near = this.reaching() ? this.nearing() : 0;
+    const reach = mix(tyreReach.wait, tyreReach.near, near);
+    if (!work) return reach;
+    const away = span(time, work.nutOff - 0.03, work.tyreOff + 0.16);
+    return mix(reach, tyreReach.off, away);
   }
 
   private tyreReach(member: Member): number {
     const { plan, time } = this.state;
     const work = plan?.service ? plan.corners[member.corner] : undefined;
-    if (member.role === "tyreOn") return this.onReach(work, time);
-    const waiting = plan?.service !== false && this.closing();
-    return waiting && (!work || time < work.nutOff + 0.02)
-      ? mix(tyreReach.lean, tyreReach.near, this.nearing())
-      : tyreReach.off;
+    return member.role === "tyreOn"
+      ? this.onReach(work, time)
+      : this.offReach(work, time);
   }
 
   private tyreSpot(member: Member): Spot {
@@ -951,17 +970,16 @@ export class PitCrew {
   }
 
   private shuffling(member: Member): boolean {
-    if (member.role === "wing") return !!this.carriedWing() || this.clearing();
-    if (member.role === "stabiliser") return this.clearing();
-    if (member.role !== "tyreOff" && member.role !== "tyreOn") return false;
-    return this.closing();
+    if (member.role === "gunner" || member.role === "spare") return false;
+    if (member.role === "chief") return false;
+    return this.nearing() > 0;
   }
 
   private frontJackSpot(): Spot {
     const lined = Math.abs(this.live.y) < 1;
     const meet =
       this.stopAt === null
-        ? jackWait * (1 - (lined ? span(this.live.x, -1.5, -0.3) : 0))
+        ? jackWait * (1 - (lined ? span(this.live.x, -0.5, -0.05) : 0))
         : 0;
     const ahead = noseTip - cradleInset.front + jackReach.front + meet;
     const pushed =
@@ -981,7 +999,7 @@ export class PitCrew {
   private readySpot(member: Member): Spot {
     if (member.role === "rearJack") {
       const [x, y] = this.carPoint(
-        rearPoint - 0.55,
+        rearPoint - readyBack,
         this.garageSide * readyOut,
         0,
       );
@@ -1000,9 +1018,8 @@ export class PitCrew {
     return time >= (plan.service ? plan.frontDown : plan.release - 0.6);
   }
 
-  private rearSwing(): boolean {
-    if (this.stopAt !== null) return true;
-    return Math.abs(this.live.y) < 1 && this.live.x - this.car.x > rearSwingAt;
+  private rearSwing(): number {
+    return span(this.arrival(), ...swingInAt);
   }
 
   update(
@@ -1312,29 +1329,71 @@ export class PitCrew {
     );
   }
 
-  private jackMove(member: Member): Spot | null {
-    if (member.role === "frontJack")
-      return this.clearing()
-        ? this.at(
-            noseTip + asideAhead,
-            this.garageSide * asideOut,
-            (this.garageSide * Math.PI) / 2,
-          )
-        : null;
-    if (member.role !== "rearJack" || this.state.plan?.service === false)
-      return null;
-    return this.rearSwing()
-      ? this.workSpot("rearJack", 0, 1)
-      : this.readySpot(member);
+  private jackAlone(): [number, number] | null {
+    const { plan } = this.state;
+    if (!plan?.wing) return null;
+    const { unlock, fit } = plan.wing;
+    return [unlock + jackLeft.after, fit - jackLeft.before];
   }
 
-  private standClear(member: Member): Spot | null {
-    if (!this.clearing()) return null;
+  private frontJackAside(): Spot | null {
+    if (this.clearing())
+      return this.at(
+        noseTip + asideAhead,
+        this.garageSide * asideOut,
+        (this.garageSide * Math.PI) / 2,
+      );
+    const [from, to] = this.jackAlone() ?? [0, 0];
+    const { time } = this.state;
+    if (time <= from || time >= to) return null;
+    return this.at(
+      noseTip + jackLeft.ahead,
+      -this.garageSide * jackLeft.out,
+      (this.garageSide * Math.PI * 3) / 4,
+    );
+  }
+
+  private jackMove(member: Member): Spot | null {
+    if (member.role === "frontJack") return this.frontJackAside();
+    if (member.role !== "rearJack" || this.state.plan?.service === false)
+      return null;
+    const swing = this.rearSwing();
+    const from = this.at(
+      rearPoint - readyBack,
+      this.garageSide * readyOut,
+      Math.PI,
+    );
+    const to = this.workSpot("rearJack", 0, 1);
+    return {
+      x: mix(from.x, to.x, swing),
+      y: mix(from.y, to.y, swing),
+      yaw: from.yaw + this.garageSide * Math.PI * swing,
+    };
+  }
+
+  private aside(member: Member): Spot | null {
+    const away = 1 - this.stepIn();
+    if (away <= 0) return null;
     if (member.role === "wing")
       return this.wingSpot(
         member.side,
-        -clearBack,
-        member.side * (clearOut - wingGrip[1] - wingPost[1]),
+        wingWait.ahead * away,
+        member.side * wingWait.out * away,
+      );
+    return this.at(
+      -0.2,
+      member.side * mix(besideCar.hold, besideCar.wait, away),
+      member.side > 0 ? -Math.PI / 2 : Math.PI / 2,
+    );
+  }
+
+  private standClear(member: Member): Spot | null {
+    if (!this.clearing()) return this.aside(member);
+    if (member.role === "wing")
+      return this.wingSpot(
+        member.side,
+        wingClear.ahead,
+        member.side * (wingClear.out - wingGrip[1] - wingPost[1]),
       );
     return this.at(
       -0.2,
@@ -1399,7 +1458,7 @@ export class PitCrew {
   private swinging(member: Member): boolean {
     if (member.pressed) return true;
     if (member.resting) return false;
-    if (member.role === "rearJack") return this.rearSwing();
+    if (member.role === "rearJack") return this.rearSwing() > 0;
     if (member.role === "frontJack") return this.clearing();
     return this.shuffling(member);
   }
@@ -1607,6 +1666,10 @@ export class PitCrew {
   }
 
   private jackSpot(role: Role): Spot {
+    const alone = this.jackAlone();
+    const { time, plan } = this.state;
+    if (role === "frontJack" && alone && plan)
+      if (time > alone[0] && time < plan.frontDown) return this.frontJackSpot();
     return (
       this.members.find((member) => member.role === role)?.spot ?? this.car
     );
@@ -1650,64 +1713,64 @@ export class PitCrew {
     const { spot } = member;
     const c = Math.cos(spot.yaw);
     const s = Math.sin(spot.yaw);
-    draft.feet.forEach((wanted, i) => {
-      const [f, l] = wanted.ball;
-      const x = spot.x + f * c - l * s;
-      const y = spot.y + f * s + l * c;
-      const yaw = spot.yaw + wanted.yaw;
+    const goals = draft.feet.map(({ ball: [f, l], yaw }) => ({
+      x: spot.x + f * c - l * s,
+      y: spot.y + f * s + l * c,
+      yaw: spot.yaw + yaw,
+    }));
+    if (!member.feetReady)
+      member.feet.forEach((foot, i) => {
+        const goal = goals[i];
+        if (goal) landAt(foot, goal);
+      });
+    member.feetReady = true;
+    const [left, right] = member.feet;
+    const order = strayOf(left, goals[0]) >= strayOf(right, goals[1]);
+    for (const i of order ? [0, 1] : [1, 0]) {
       const foot = member.feet[i];
-      const other = member.feet[1 - i];
-      if (!foot || !other) return;
-      if (!member.feetReady) {
-        Object.assign(foot, {
-          x,
-          y,
-          yaw,
-          toX: x,
-          toY: y,
-          toYaw: yaw,
-          stepping: false,
-        });
-        return;
-      }
-      if (foot.stepping) {
-        foot.toX = x;
-        foot.toY = y;
-        foot.toYaw = yaw;
-      } else if (
-        !other.stepping &&
-        (Math.hypot(x - foot.x, y - foot.y) > stepDistance ||
-          Math.abs(angleTo(foot.yaw, yaw)) > stepTurn)
-      ) {
-        Object.assign(foot, {
-          fromX: foot.x,
-          fromY: foot.y,
-          fromYaw: foot.yaw,
-          toX: x,
-          toY: y,
-          toYaw: yaw,
-          since: this.now,
-          stepping: true,
-        });
-      }
-      let raise = 0;
-      if (foot.stepping) {
-        const k = clamp01((this.now - foot.since) / stepTime);
-        const e = smooth(k);
-        foot.x = mix(foot.fromX, foot.toX, e);
-        foot.y = mix(foot.fromY, foot.toY, e);
-        foot.yaw = foot.fromYaw + angleTo(foot.fromYaw, foot.toYaw) * e;
-        raise = stepLift * Math.sin(Math.PI * k);
-        if (k >= 1) foot.stepping = false;
-      }
+      const goal = goals[i];
+      const wanted = draft.feet[i];
+      if (!foot || !goal || !wanted) continue;
+      this.step(member, foot, member.feet[1 - i], goal);
       const dx = foot.x - spot.x;
       const dy = foot.y - spot.y;
       wanted.ball = [dx * c + dy * s, -dx * s + dy * c];
       wanted.yaw = angleTo(spot.yaw, foot.yaw);
-      wanted.heel += raise * 2.5;
-      (wanted as FootDraft & { raise?: number }).raise = raise;
-    });
-    member.feetReady = true;
+      wanted.heel += foot.raise * 2.5;
+      (wanted as FootDraft & { raise?: number }).raise = foot.raise;
+    }
+  }
+
+  private step(
+    member: Member,
+    foot: Planted,
+    other: Planted | undefined,
+    goal: Spot,
+  ): void {
+    foot.raise = 0;
+    const stray = strayOf(foot, goal);
+    const free =
+      !other?.stepping ||
+      (stray > hurriedStep && this.now - other.since > stepTime * stepOverlap);
+    if (!foot.stepping && free && stray > stepDistance)
+      Object.assign(foot, {
+        fromX: foot.x,
+        fromY: foot.y,
+        fromYaw: foot.yaw,
+        since: this.now,
+        stepping: true,
+      });
+    if (!foot.stepping) return;
+    const k = clamp01((this.now - foot.since) / stepTime);
+    const e = smooth(k);
+    const pace = Math.hypot(member.vx, member.vy);
+    const lead =
+      stepTime * stepLead * Math.min(1, leadPace / Math.max(pace, 1));
+    foot.x = mix(foot.fromX, goal.x + member.vx * lead, e);
+    foot.y = mix(foot.fromY, goal.y + member.vy * lead, e);
+    foot.yaw = foot.fromYaw + angleTo(foot.fromYaw, goal.yaw) * e;
+    foot.raise = stepLift * Math.sin(Math.PI * k);
+    if (k >= 1) foot.stepping = false;
   }
 
   private sight(member: Member, draft: Draft): V3 | null {
@@ -1803,6 +1866,7 @@ export class PitCrew {
     this.act(member, draft, time, plan);
     calmed(draft, standing(member.build, this.now, member.seed), here);
     member.lift = Math.max(member.lift, 1 - here);
+    this.unwind(member, draft, time, plan);
     this.cradle(member, draft);
     this.breathe(member, draft, time, plan);
     draft.look = this.watch(member, draft.look, plan, time);
@@ -1844,6 +1908,22 @@ export class PitCrew {
         this.chief(member, draft, time, plan);
         break;
     }
+  }
+
+  private unwind(
+    member: Member,
+    draft: Draft,
+    time: number,
+    plan: StopPlan | null,
+  ): void {
+    if (!plan || !this.state.release || this.carrying(member)) return;
+    if (member.role === "frontJack" || member.role === "rearJack") return;
+    const start = plan.duration + reliefAfter + member.leaveAt * 0.7;
+    relief(draft, time - start, {
+      seed: member.seed,
+      tempo: member.build.tempo,
+      busy: member.role === "gunner",
+    });
   }
 
   private breathe(
@@ -1924,9 +2004,9 @@ export class PitCrew {
     const reach = clamp01(
       (this.local(member, gun.tip)[0] - gunBack) / gunTravel,
     );
-    draft.hips[0] += mix(-0.07, 0.07, reach) * down;
+    draft.hips[0] += mix(-0.08, 0.15, reach) * down;
     draft.hips[2] += mix(0.035, -0.02, reach) * down;
-    draft.lean += (mix(0, 0.3, reach) + member.build.hunch) * down;
+    draft.lean += (mix(-0.04, 0.4, reach) + member.build.hunch) * down;
     draft.twist -= 0.12 * down;
     const axis = this.localDir(member, gun.axis);
     const trigger: HandDraft = {
@@ -1990,7 +2070,7 @@ export class PitCrew {
     const hold = this.props.tyreGrips(member.corner, which, angle);
     const grip = (from: Grip, side: number): HandDraft => ({
       at: this.local(member, from.at),
-      pole: [-0.35, side, -0.45],
+      pole: [-0.35, side * (side === member.mirror ? innerElbow : 1), -0.45],
       fingers: this.localDir(member, from.fingers),
       palm: this.localDir(member, from.palm),
       grip: 0.7,
@@ -2011,19 +2091,32 @@ export class PitCrew {
     ];
   }
 
+  private poised(): [HandDraft, HandDraft] {
+    const k = this.tense();
+    return [
+      blendHand(kneeHands[0], guardHands[0], k, 0),
+      blendHand(kneeHands[1], guardHands[1], k, 1),
+    ];
+  }
+
   private offStance(
     work: CornerPlan | undefined,
     plan: StopPlan | null,
     time: number,
   ): Stance {
     if (!work)
-      return plan?.service !== false && this.closing()
-        ? blendStance(offLean, offStances.reach, this.nearing())
-        : offStances.wait;
-    const pulled = span(time, work.nutOff, work.tyreOff + 0.06);
+      return plan?.service === false
+        ? offStances.wait
+        : blendStance(offStances.wait, offStances.reach, this.nearing());
+    const reached = blendStance(
+      offStances.wait,
+      offStances.reach,
+      this.nearing(),
+    );
+    const pulled = span(time, work.nutOff, work.tyreOff + 0.1);
     const rest = span(time, work.tyreOff + 0.45, work.tyreOff + 0.9);
     return blendStance(
-      blendStance(offStances.reach, offStances.pulled, pulled),
+      blendStance(reached, offStances.pulled, pulled),
       offStances.rest,
       rest,
     );
@@ -2045,7 +2138,7 @@ export class PitCrew {
   private offHands(
     member: Member,
     draft: Draft,
-    hover: boolean,
+    hover: number,
     phases: { grab: number; rest: number; lift: number },
   ): void {
     const spare = member.mirror > 0 ? 1 : 0;
@@ -2064,7 +2157,7 @@ export class PitCrew {
         grip: 0.15,
       };
       const on = phases.grab * (i === spare ? 1 - freed : 1);
-      return this.take(hover ? open : free, grip, on, i);
+      return this.take(blendHand(free, open, hover, i), grip, on, i);
     }) as [HandDraft, HandDraft];
   }
 
@@ -2077,18 +2170,24 @@ export class PitCrew {
     const c = member.corner;
     const work = plan?.service ? plan.corners[c] : undefined;
     const up = this.standUp(plan, time, member);
+    const close = this.nearing();
     const phases = this.offPhases(work, plan, time);
     strike(draft, this.offStance(work, plan, time), 1 - up);
     draft.lean += member.build.hunch * (1 - up);
-    this.idleHands(draft, phases.rest > 0.5 ? kneeHands : guardHands, up);
+    this.idleHands(draft, phases.rest > 0.5 ? kneeHands : this.poised(), up);
     if (member.mirror < 0) flip(draft);
-    this.offHands(member, draft, !!work || this.reaching(plan, up), phases);
+    this.offHands(
+      member,
+      draft,
+      work || (this.reaching() && up <= 0) ? smooth(close * 1.6) : 0,
+      phases,
+    );
     if (this.carrying(member)) member.lift = smooth(up);
     draft.look = this.offLook(c, work, time, phases.rest);
   }
 
-  private reaching(plan: StopPlan | null, up: number): boolean {
-    return plan?.service !== false && this.closing() && up <= 0;
+  private reaching(): boolean {
+    return this.state.plan?.service !== false && this.nearing() > 0;
   }
 
   private offLook(
@@ -2099,6 +2198,21 @@ export class PitCrew {
   ): V3 {
     const carrying = !!work && time >= work.nutOff && rest < 0.5;
     return carrying ? this.props.tyreCentre(c, "old") : this.hub(c);
+  }
+
+  private fitHands(member: Member, draft: Draft, since: number): void {
+    const letGo = span(since, 0.1, 0.26);
+    const back = span(since, 0.1, 0.45);
+    const grips = this.tyreHands(member, "new", onGrip);
+    const near = member.mirror > 0 ? 1 : 0;
+    const [ahead, across] = this.local(member, this.hub(member.corner));
+    const top: V3 = [ahead - overTyreAt.back, across, overTyreAt.high];
+    draft.hands = draft.hands.map((free, i) => {
+      const grip = grips[i] ?? free;
+      return i === near
+        ? overTyre(free, grip, top, back, i)
+        : this.take(free, grip, 1 - letGo, i);
+    }) as [HandDraft, HandDraft];
   }
 
   private tyreOn(
@@ -2112,8 +2226,9 @@ export class PitCrew {
     const lunge = work
       ? span(time, work.tyreOff - 0.14, work.tyreOn - 0.02)
       : 0;
-    const clear = work ? span(time, work.tyreOn + 0.16, work.tyreOn + 0.55) : 0;
-    const letGo = work ? span(time, work.tyreOn + 0.1, work.tyreOn + 0.26) : 0;
+    const since = work ? time - work.tyreOn : -1;
+    const clear = span(since, 0.16, 0.55);
+    const letGo = span(since, 0.1, 0.26);
     const up = letGo < 1 ? 0 : this.standUp(plan, time, member);
     strike(
       draft,
@@ -2127,10 +2242,7 @@ export class PitCrew {
     draft.lean += member.build.hunch * (1 - up);
     this.idleHands(draft, clear > 0.7 ? kneeHands : guardHands, up);
     if (member.mirror < 0) flip(draft);
-    const grips = this.tyreHands(member, "new", onGrip);
-    draft.hands = draft.hands.map((free, i) =>
-      this.take(free, grips[i] ?? free, 1 - letGo, i),
-    ) as [HandDraft, HandDraft];
+    this.fitHands(member, draft, since);
     draft.look = letGo > 0.5 ? this.props.gun(c).tip : this.hub(c);
   }
 
@@ -2188,7 +2300,9 @@ export class PitCrew {
     which: "front" | "rear",
     time: number,
     plan: StopPlan | null,
+    holding = 1,
   ): void {
+    const free = draft.hands;
     strike(
       draft,
       blendStance(
@@ -2200,9 +2314,14 @@ export class PitCrew {
         jackStances.rest,
         this.eased(which, time, plan),
       ),
+      holding,
     );
-    draft.lean += member.build.hunch;
-    draft.hands = this.jackHands(member, which);
+    draft.lean += member.build.hunch * holding;
+    const grips = this.jackHands(member, which);
+    draft.hands = [
+      blendHand(free[0], grips[0], holding, 0),
+      blendHand(free[1], grips[1], holding, 1),
+    ];
   }
 
   private frontJack(
@@ -2211,7 +2330,12 @@ export class PitCrew {
     time: number,
     plan: StopPlan | null,
   ): void {
-    this.heave(member, draft, "front", time, plan);
+    const alone = this.jackAlone();
+    const gone = alone
+      ? span(time, alone[0], alone[0] + jackLeft.reach) *
+        (1 - span(time, alone[1] + 0.55, alone[1] + 0.55 + jackLeft.reach))
+      : 0;
+    this.heave(member, draft, "front", time, plan, 1 - gone);
     draft.look = this.seen(noseTip, 0, noseLow);
     if (!plan?.service) return;
     if (time > 0.3 && time < plan.frontDown)
@@ -2271,8 +2395,8 @@ export class PitCrew {
     const hold = plan?.service
       ? span(
           time,
-          plan.hold + plan.settle + 0.02,
-          plan.hold + plan.settle + 0.25,
+          plan.hold + plan.settle + 0.24,
+          plan.hold + plan.settle + 0.5,
         ) *
         (1 - span(time, plan.rearDown - 0.06, plan.rearDown + 0.14))
       : 0;
@@ -2472,8 +2596,8 @@ export class PitCrew {
     const steady = plan?.service
       ? span(
           time,
-          plan.hold + plan.settle + 0.05,
           plan.hold + plan.settle + 0.3,
+          plan.hold + plan.settle + 0.6,
         ) *
         (1 - span(time, plan.frontDown, plan.frontDown + 0.2))
       : 0;

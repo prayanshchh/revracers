@@ -102,10 +102,11 @@ from the same sources, so they stay aligned.
   `skyline.json`. The distant woodland edges 1.5-6.5 km out come from the
   regional USGS aerial (`source/region-aerial.jpg`), classified with
   thresholds fitted to the lidar canopy where the two overlap.
-- Spectators: pictures of 34 Microsoft Rocketbox adult avatars (MIT) in
-  sitting and standing poses, in `content/scenery/crowd`, shared by every
-  circuit. Shirts and caps are left white in a mask so each spectator gets a
-  fan colour.
+- Spectators: 17 adult and 3 child Microsoft Rocketbox avatars (MIT) reduced
+  to light figures with 37 short animations, in `content/scenery/crowd`,
+  shared by every circuit. Skin and shoes keep their picture; shirts, trousers
+  and caps are left white in a mask so each spectator gets team or plain
+  clothes.
 - Advertising boards use twelve fictional brands (Northwind, Voltara, Aurenne,
   Kestrel, Marlowe Outfitters, Torqua, Cordave Rail, Verdale, Albaren Air,
   Nimbara Cloud, Maison Luce, Halden) set in Anton, Oswald, Playfair Display,
@@ -170,12 +171,14 @@ sunlight it receives from three sides, and
 `uv run --project tools/track python tools/scenery/pack.py <bake dir> content/scenery/trees`
 packs the renders and writes `trees.json` (name species to repack only those).
 
-The spectator pictures are shared too.
-`blender -b --factory-startup -P tools/scenery/crowd.py -- <rocketbox dir> <bake dir>`
-renders the 64 people from a download of the Rocketbox `Adults` avatars
-(`avatars/<name>/`) and animations (`anims/`), and
-`uv run --project tools/track python tools/scenery/crowd_pack.py <bake dir> content/scenery/crowd`
-packs them.
+The spectators are shared too.
+`blender -b --factory-startup -P tools/scenery/fans/extract.py -- <rocketbox dir> <work dir>`
+reads the avatars and animations of a Rocketbox download, and
+`uv run --project tools/track python tools/scenery/fans/pack.py <work dir> <rocketbox dir> node apps/client content/scenery/crowd`
+fits the clips to one skeleton, reduces each figure to three levels of detail
+and writes `fans.bin`, `fans.webp` and `fans-mask.webp`.
+`uv run --project tools/track python tools/scenery/fans/cloth.py content/scenery/crowd/cloth.bin` simulates the
+swinging flags and writes `cloth.bin`.
 
 ## Accuracy
 
@@ -224,3 +227,6 @@ Rebuild the apron masks with `tools/track/track.py` for changes to bands or star
 ## Pit crew
 
 - Character models, hair and animations in `source/crew/` are the Standard versions of [Universal Base Characters](https://quaternius.itch.io/universal-base-characters) and [Universal Animation Library](https://quaternius.itch.io/universal-animation-library) by Quaternius, CC0 1.0. The licence files are alongside them.
+- The body and face are Male_Adult_10 from the [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox), MIT.
+- `blender -b --python-exit-code 1 --factory-startup -P tools/track/crew.py --` builds `crew.glb`: it drapes the overalls over the body as cloth, adds the gloves, boots, belt, radio and helmet, and bakes their folds and wear.
+- `tools/track/textures.py` paints one `content/cars/<team>/crew.webp` for each team. Every logo on it is a made-up brand.

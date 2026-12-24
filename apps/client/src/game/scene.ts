@@ -13,7 +13,7 @@ import { buildTrainingGround } from "./training-ground.ts";
 import { buildDesertCircuit } from "./desert-ground.ts";
 import { buildMonzaCircuit } from "./monza-ground.ts";
 import { roadHistory } from "./road-history-map.ts";
-import { monzaSeats } from "./monza-layout.ts";
+import { monzaSeats, monzaStandPlans } from "./monza-layout.ts";
 import { buildOasisCircuit, oasisVenue } from "./oasis-ground.ts";
 import { desertMastsOf } from "./desert-lights.ts";
 import { monzaMasts } from "./monza-lights.ts";
@@ -36,6 +36,7 @@ import {
   type Clear,
 } from "./street-city.ts";
 import {
+  pitSign,
   type StreetPole,
   type StreetTrack,
   terraced,
@@ -44,11 +45,16 @@ import { outside } from "./trackside-props.ts";
 import { trainingTextures } from "./training-files.ts";
 import {
   type LinePath,
+  stationAt,
   stations,
   type TrainingTrack,
 } from "./training-layout.ts";
-import { standSeats } from "./grandstand.ts";
-import { oasisSeats, oasisStewards } from "./oasis-stands.ts";
+import { benchAhead, standPlans, standSeats } from "./grandstand.ts";
+import { balconyGuests } from "./oasis-pit-building.ts";
+import { pitPlan } from "./oasis-pit-plan.ts";
+import type { OasisTrack } from "./oasis-site.ts";
+import { galleryGuests } from "./monza-pits.ts";
+import { oasisSeats, oasisStandPlans } from "./oasis-stands.ts";
 import { clearedTrees, type Frames, venuePeople } from "./venue-dressing.ts";
 import { unbuilt } from "./landmark-footprints.ts";
 import { dressed } from "./street-venue.ts";
@@ -136,12 +142,13 @@ import { type OpenCorner, rowsToBarriers } from "./open-corner.ts";
 import { useFloodAmbient } from "./sky-ambient.ts";
 import {
   Crowd,
+  type CrowdSource,
   crowdLamps,
   crowdTint,
-  nearestCars,
   placedCrowd,
-  plainSprites,
+  type Scheme,
 } from "./crowd.ts";
+import { schemeOf } from "./crowd-schemes.ts";
 import { Trees, treeStride } from "./scenery-trees.ts";
 import { Skyline } from "./skyline.ts";
 import { CarParks } from "./car-parks.ts";
@@ -162,7 +169,6 @@ import { frustumContains, WorldCuller } from "./world-culler.ts";
 import type { TyreInfo } from "./tyres.ts";
 
 const gateLead = 30;
-const cheerFields = 3;
 const onboardReach = 3;
 const chaseFollow = 0.5;
 const cameraListSlot = 21;
@@ -710,10 +716,12 @@ function plantTrees(
   return Trees.load(rows, anisotropy, kinds);
 }
 
+const chairAhead = 0.37;
+
 async function streetCrowd(
   loads: SharedLoads,
   cityLoad: Promise<CityData>,
-): Promise<Float32Array> {
+): Promise<CrowdSource> {
   const [city, data, line] = await Promise.all([
     cityLoad,
     loads.track,
@@ -721,16 +729,23 @@ async function streetCrowd(
   ]);
   const track = data as unknown as TrainingTrack;
   const list = stations(track, line);
-  const seats = standSeats(list, track.length, city.venue.stands.map(dressed));
+  const stands = city.venue.stands.map(dressed);
+  const seats = standSeats(list, track.length, stands);
   const clear = clearOf({ list, length: track.length });
-  return placedCrowd(sidewalkCrowd(city, clear), seats);
+  return {
+    rows: placedCrowd({ stands: sidewalkCrowd(city, clear), seats }),
+    list,
+    length: track.length,
+    plans: standPlans(list, track.length, stands),
+    seatAhead: benchAhead,
+  };
 }
 
 async function desertCrowd(
   loads: SharedLoads,
   planLoad: Promise<DesertVenue>,
   ground: Circuit["ground"],
-): Promise<Float32Array> {
+): Promise<CrowdSource> {
   const [plan, data, line] = await Promise.all([
     planLoad,
     loads.track,
@@ -738,43 +753,80 @@ async function desertCrowd(
   ]);
   const track = data as unknown as TrainingTrack;
   const list = stations(track, line);
+  const { length } = track;
   if (ground === "monza")
-    return placedCrowd(
-      [],
-      monzaSeats(list, track.length, plan),
-      [],
-      plainSprites,
-    );
-  const oasis = ground === "oasis";
-  const seats = oasis
-    ? oasisSeats()
-    : standSeats(list, track.length, plan.stands.map(dressed));
-  return placedCrowd(
-    oasis ? oasisStewards() : clubGuests(list, track.length, plan.paddock),
-    seats,
-    [],
-    plainSprites,
-  );
+    return {
+      rows: placedCrowd({
+        seats: monzaSeats(list, length, plan),
+        guests: plan.paddock
+          ? galleryGuests(
+              list,
+              length,
+              plan.paddock,
+              pitSign(data as unknown as StreetTrack),
+            )
+          : [],
+      }),
+      list,
+      length,
+      plans: monzaStandPlans(list, length, plan),
+      seatAhead: benchAhead,
+    };
+  if (ground === "oasis")
+    return {
+      rows: placedCrowd({
+        seats: oasisSeats(),
+        guests: balconyGuests(
+          pitPlan({
+            track: data as unknown as OasisTrack,
+            list,
+            length,
+            at: (s) => stationAt(list, length, s),
+          }),
+        ),
+      }),
+      list,
+      length,
+      plans: oasisStandPlans(),
+      seatAhead: chairAhead,
+    };
+  const stands = plan.stands.map(dressed);
+  return {
+    rows: placedCrowd({
+      seats: standSeats(list, length, stands),
+      guests: clubGuests(list, length, plan.paddock),
+    }),
+    list,
+    length,
+    plans: standPlans(list, length, stands),
+    seatAhead: benchAhead,
+  };
+}
+
+function crowdSource(
+  circuit: Circuit,
+  loads: SharedLoads,
+  road: Promise<THREE.Object3D>,
+): Promise<CrowdSource> | null {
+  if (loads.plan) return desertCrowd(loads, loads.plan, circuit.ground);
+  if (loads.city) return streetCrowd(loads, loads.city);
+  return circuit.ground === "glb" ? venuePeople(road, framesOf(loads)) : null;
 }
 
 async function venueExtras(
   circuit: Circuit,
-  anisotropy: number,
+  renderer: THREE.WebGPURenderer,
   team: string,
   loads: SharedLoads,
   others: string[],
   road: Promise<THREE.Object3D>,
+  scheme: Scheme,
 ): Promise<{ people: Crowd | null; crews: PitCrew[] }> {
   if (!circuit.venue) return { people: null, crews: [] };
+  const source = crowdSource(circuit, loads, road);
   const [people, crews] = await Promise.all([
-    loads.plan
-      ? Crowd.load(desertCrowd(loads, loads.plan, circuit.ground))
-      : loads.city
-        ? Crowd.load(streetCrowd(loads, loads.city))
-        : circuit.ground === "glb"
-          ? Crowd.load(venuePeople(road))
-          : null,
-    PitCrew.load(crewFile, anisotropy, team, others),
+    source ? Crowd.load(renderer, source, scheme) : null,
+    PitCrew.load(crewFile, renderer.getMaxAnisotropy(), team, others),
   ]);
   return { people, crews };
 }
@@ -787,6 +839,7 @@ function cullScatter(
 ): void {
   for (const spread of [people, parked])
     if (spread) culler.scatter(spread.scattered);
+  if (people) culler.follow(people);
   if (skyline) culler.add(skyline.mesh);
 }
 
@@ -920,11 +973,6 @@ export class Scene {
   private readonly eye = new THREE.Vector3();
   private readonly sunShine = new THREE.Color();
   private readonly carPosition = new THREE.Vector3();
-  private readonly cheering = Array.from(
-    { length: cheerFields + 1 },
-    () => new THREE.Vector3(),
-  );
-  private readonly cheerReach = new Float64Array(cheerFields);
   private viewMirrored = false;
   private cinematic: CameraPose | null = null;
   private readonly sunlight: Sunlight;
@@ -975,7 +1023,7 @@ export class Scene {
   private mirrorViews: THREE.Frustum[] = [];
   private insetView: THREE.Frustum | null = null;
   private liveFrame: Float64Array | null = null;
-  private liveDraw: [boolean, boolean, boolean, boolean] | null = null;
+  private liveDraw: GltfCar["drawn"] | null = null;
   private liveShown: boolean[] = [];
   private readonly forward = {
     intersectsSphere: (sphere: THREE.Sphere): boolean =>
@@ -1154,7 +1202,8 @@ export class Scene {
 
   private drawCar(current: boolean, driver: boolean, onboard: boolean): void {
     const rear = this.rearMirror > 0 && !this.cinematic;
-    this.car.setDraw(current, driver, onboard, rear);
+    const wheel = onboard || (driver && this.cinematic !== null);
+    this.car.setDraw(current, driver, onboard, rear, wheel);
     this.atmosphere.rearView = this.car.rearViewShown ? this.rearMirror : 0;
   }
 
@@ -1180,7 +1229,7 @@ export class Scene {
     lineMode: RacingLineMode,
     rivals: string[],
     lights: StartLights,
-    clouds: string,
+    weather: { clouds: string; rain: string },
     circuit: Circuit,
   ): Promise<Scene> {
     const venue = circuit.venue;
@@ -1192,7 +1241,7 @@ export class Scene {
       timeOfDay: lightHour(sdLocal.timeOfDay / 3600) * 3600,
     };
     const light = sessionLight(local.timeOfDay / 3600);
-    const cover = coverOf(clouds);
+    const cover = coverOf(weather.clouds);
     const loads = sharedLoads(renderer, light, circuit);
     const carLoad = loads.env.then((env) =>
       GltfCar.load(team, renderer, env, venue ? "race" : "school"),
@@ -1217,11 +1266,12 @@ export class Scene {
       frameLoad,
       venueExtras(
         circuit,
-        anisotropy,
+        renderer,
         team,
         loads,
         otherTeams(team, rivals),
         roadLoad,
+        schemeOf(circuit.id, weather.rain, light.night >= 1),
       ),
       plantTrees(circuit, loads, anisotropy),
       skylineOf(circuit),
@@ -1353,13 +1403,6 @@ export class Scene {
   restartLights(lights: StartLights, signalAt: number): void {
     this.lights = lights;
     this.signalAt = signalAt;
-  }
-
-  private nearCars(): THREE.Vector3[] {
-    const [player, ...slots] = this.cheering;
-    player?.copy(this.carPosition);
-    nearestCars(this.cars, carStride, this.eye, slots, this.cheerReach);
-    return this.cheering;
   }
 
   get fieldCars(): Float64Array | null {
@@ -1754,6 +1797,10 @@ export class Scene {
     return this.shake.amount;
   }
 
+  watchButtons(mode: number, overtake: boolean): void {
+    this.car.watchButtons(mode, overtake);
+  }
+
   private feelKerbs(): void {
     if (this.ride && this.kerbRises) this.ride.useRises(this.kerbRises());
   }
@@ -2041,7 +2088,7 @@ export class Scene {
     this.ride?.useRises(null);
     this.car.pose(frame);
     this.car.showPastLamps(frame);
-    this.car.setDraw(true, true, false);
+    this.car.setDraw(true, true, false, false, true);
     for (const root of this.presentOnly()) root.visible = false;
     this.field?.showPast(cars, eye, frame[frameIndex.time] ?? 0);
     this.commitPoses();
@@ -2107,7 +2154,14 @@ export class Scene {
     const lit = this.lights.lit(time - this.signalAt);
     setStartLights(this.cinematic ? 0 : lit);
     this.updateSky(time, eyeX, eyeY, eyeZ);
-    this.people?.update(this.eye.set(eyeX, eyeY, eyeZ), this.nearCars());
+    this.eye.set(eyeX, eyeY, eyeZ);
+    this.people?.update(
+      this.camera,
+      this.carPosition,
+      this.cars,
+      carStride,
+      time,
+    );
     this.trees?.update(
       this.eye,
       this.sunlight.direction,

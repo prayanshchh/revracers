@@ -1,0 +1,13 @@
+human.npz holds the MakeHuman base mesh, two body shape targets, the default
+skeleton and its skin weights, cut to the visible body by extract.py. Source:
+
+https://github.com/makehumancommunity/makehuman (makehuman/data)
+
+Copyright (C) 2020 Data Collection AB, https://www.datacollection.se
+Copyright (C) 2020 Joel Palmius
+Copyright (C) 2020 Jonas Hauquier
+
+The copyright holders released these assets under CC0 1.0 Universal in
+September 2020:
+
+https://creativecommons.org/publicdomain/zero/1.0/

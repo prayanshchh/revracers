@@ -1,5 +1,4 @@
 import json
-import math
 import sys
 from pathlib import Path
 
@@ -9,7 +8,9 @@ from scipy.ndimage import gaussian_filter
 
 import brands
 import runoff
-from palette import PALETTE, PALETTE_CELLS, TEAMS, shade
+from crew_cloth import fabric
+from crew_kit import crew_kit
+from palette import PALETTE, PALETTE_CELLS, TEAMS
 from pitlane import FACADE_SIZE, FACADE_TILE, NUMBER_COLUMNS, NUMBER_TILE, TEAM_BAYS, bay_count
 
 GRASS_HUE = 0.25
@@ -433,30 +434,6 @@ def pit_signs():
 CREW_ATLAS = (2048, 1408)
 CREW_WIDTH = 2.0
 CREW_HEIGHT = 2.2
-CREW_KIT = {"suit": "#1b4fa8", "dark": "#0d2a66", "trim": "#f28a12", "accent": "#f4c43f", "white": "#eef0f2", "black": "#0c0d10", "back": "STEALTH", "full": "STEALTH RACING", "chest": "NORTHWIND", "legs": "VOLTARA", "arm": "KESTREL", "collar": "AURENNE"}
-CREW_DARKEN = 0.55
-CREW_LIGHT_SUIT = 0.55
-
-
-def crew_kit(team):
-    primary = team["colours"]["primary"]
-    light = np.dot([int(primary[i : i + 2], 16) / 255 for i in (1, 3, 5)], [0.2126, 0.7152, 0.0722]) > CREW_LIGHT_SUIT
-    return {
-        "suit": primary,
-        "dark": shade(primary, CREW_DARKEN),
-        "trim": team["brand"],
-        "accent": team["colours"]["accent"],
-        "white": "#15171b" if light else "#eef0f2",
-        "black": "#0c0d10",
-        "back": team["name"].upper(),
-        "full": team["fullName"].upper(),
-        "chest": team["sponsors"][0],
-        "legs": team["sponsors"][1],
-        "arm": team["sponsors"][2],
-        "collar": team["sponsors"][3],
-    }
-
-
 def atlas_pen(draw):
     width, height = CREW_ATLAS
     half = width // 2
@@ -475,100 +452,6 @@ def atlas_pen(draw):
         draw.text((cx - (box[2] + box[0]) / 2, cy - (box[3] + box[1]) / 2), text, font=face, fill=colour)
 
     return to, band, label
-
-
-def crew_suit(kit=CREW_KIT):
-    width, height = CREW_ATLAS
-    half = width // 2
-    image = Image.new("RGB", CREW_ATLAS, kit["suit"])
-    draw = ImageDraw.Draw(image)
-    to, band, label = atlas_pen(draw)
-
-    def upright(side, x, z, text, size, colour, turn):
-        face = font(size, 760)
-        box = draw.textbbox((0, 0), text, font=face)
-        layer = Image.new("RGBA", (box[2] + 8, box[3] + 8), (0, 0, 0, 0))
-        ImageDraw.Draw(layer).text((4 - box[0], 4 - box[1] + box[1]), text, font=face, fill=colour)
-        layer = layer.rotate(turn, expand=True)
-        cx, cy = to(side, x, z)
-        image.paste(layer, (round(cx - layer.width / 2), round(cy - layer.height / 2)), layer)
-
-    def disc(side, x, z, radius, fill, text, ink, size):
-        cx, cy = to(side, x, z)
-        r = radius / CREW_WIDTH * half
-        draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=fill, outline=kit["white"], width=2)
-        label(side, x, z, text, size, ink)
-
-    def badge(side, x, z, size):
-        cx, cy = to(side, x, z)
-        w = size / CREW_WIDTH * half
-        shape = [(cx - w, cy - w * 1.1), (cx + w, cy - w * 1.1), (cx + w, cy + w * 0.2), (cx, cy + w * 1.25), (cx - w, cy + w * 0.2)]
-        draw.polygon(shape, fill=kit["accent"], outline=kit["white"])
-        draw.polygon([(px, py + w * 0.18) for px, py in shape[:2]] + [(cx + w * 0.62, cy + w * 0.12), (cx, cy + w * 0.9), (cx - w * 0.62, cy + w * 0.12)], fill=kit["black"])
-        label(side, x, z - 0.004, kit["back"][:1], 15, kit["accent"])
-
-    def patch(side, x, z, text, size, ink, fill):
-        face = font(size, 800)
-        box = draw.textbbox((0, 0), text, font=face)
-        cx, cy = to(side, x, z)
-        w, h = (box[2] - box[0]) / 2 + 6, (box[3] - box[1]) / 2 + 4
-        draw.rounded_rectangle([cx - w, cy - h, cx + w, cy + h], radius=4, fill=fill)
-        label(side, x, z, text, size, ink)
-
-    for side in (0, 1):
-        band(side, -1.0, 1.0, 0.0, 0.03, kit["black"])
-        band(side, -1.0, 1.0, 0.03, 0.14, kit["suit"])
-        for sign in (1, -1):
-            draw.polygon([to(side, sign * 0.04, 0.05), to(side, sign * 0.2, 0.085), to(side, sign * 0.2, 0.1), to(side, sign * 0.04, 0.068)], fill=kit["white"])
-        band(side, -1.0, 1.0, 0.14, 0.16, kit["dark"])
-        for sign in (1, -1):
-            band(side, sign * 0.69, sign * 1.0, 1.2, 1.7, kit["black"])
-            band(side, sign * 0.66, sign * 0.69, 1.2, 1.7, kit["dark"])
-            band(side, sign * 0.13, sign * 0.66, 1.44, 1.478, kit["white"])
-            band(side, sign * 0.17, sign * 0.185, 1.02, 1.36, kit["white"])
-            band(side, sign * 0.205, sign * 0.22, 1.0, 1.4, kit["dark"])
-        band(side, -0.2, 0.2, 0.985, 1.01, kit["dark"])
-        band(side, -0.11, 0.11, 1.5, 1.53, kit["white"])
-        band(side, -0.11, 0.11, 1.53, 1.62, kit["suit"])
-    badge(0, 0.085, 1.33, 0.032)
-    disc(0, -0.09, 1.335, 0.034, kit["trim"], kit["chest"][:2].lower(), "#ffffff", 17)
-    label(0, 0.0, 1.18, kit["legs"], 19, kit["white"])
-    band(0, -0.06, 0.06, 1.162, 1.166, kit["trim"])
-    label(0, 0.0, 1.07, kit["arm"], 12, kit["white"], 700)
-    label(0, 0.0, 1.512, kit["collar"], 9, kit["suit"], 700)
-    for sign in (1, -1):
-        patch(0, sign * 0.36, 1.41, kit["chest"], 10, kit["suit"], kit["white"])
-        patch(1, sign * 0.36, 1.41, kit["arm"], 10, kit["suit"], kit["white"])
-        label(0, sign * 0.5, 1.405, kit["collar"], 9, kit["white"], 700)
-        upright(0, sign * 0.13, 0.6, kit["full"], 15, kit["white"], 90 * sign)
-        upright(1, sign * 0.13, 0.6, kit["full"], 15, kit["white"], -90 * sign)
-        label(0, sign * 0.1, 0.92, kit["arm"], 11, kit["white"], 700)
-    disc(1, 0.0, 1.33, 0.06, kit["trim"], kit["chest"][:2].lower(), "#ffffff", 30)
-    label(1, 0, 1.19, kit["back"], 30, kit["white"])
-    label(1, 0, 1.1, kit["legs"], 16, kit["white"])
-    label(1, 0, 0.99, kit["chest"], 12, kit["white"], 700)
-    helmet(draw, width, round(height * 0.14), kit)
-    return image
-
-
-def helmet(draw, width, top, kit):
-    draw.rectangle([0, 0, width, top], fill=kit["suit"])
-    stripe, radius, crown = 0.035, 0.11, 0.116
-    for y in range(top):
-        z = 0.13 - 0.27 * y / top
-        ring = radius * math.sqrt(max(1e-4, 1 - min(1.0, (z / crown) ** 2)))
-        reach = min(0.5, stripe / (2 * math.pi * ring)) * width
-        for centre, floor in ((0.5, 0.025), (0.0, -0.09), (1.0, -0.09)):
-            if z > floor:
-                draw.line([centre * width - reach, y, centre * width + reach, y], fill=kit["white"])
-    draw.rectangle([0, top * 0.88, width, top], fill=kit["black"])
-    face = font(20, 800)
-    for side in (0.25, 0.75):
-        cx, cy = side * width, top * (0.13 - 0.0) / 0.27
-        box = draw.textbbox((0, 0), kit["chest"], font=face)
-        w, h = (box[2] - box[0]) / 2 + 8, (box[3] - box[1]) / 2 + 5
-        draw.rounded_rectangle([cx - w, cy - h, cx + w, cy + h], radius=6, fill=kit["white"])
-        draw.text((cx - (box[2] + box[0]) / 2, cy - (box[3] + box[1]) / 2), kit["chest"], font=face, fill=kit["suit"])
 
 
 STATIC_TILE = (512, 352)
@@ -638,23 +521,6 @@ def track_marks():
     return Image.fromarray(np.round(rgba * 255).astype(np.uint8), "RGBA")
 
 
-def crew_normal():
-    width, height = CREW_ATLAS[0] // 2, CREW_ATLAS[1] // 2
-    rng = np.random.default_rng(31)
-    fine = rng.normal(0, 1, (height, width))
-    blur = lambda values, sx, sy: np.real(np.fft.ifft2(np.fft.fft2(values) * np.exp(-2 * np.pi**2 * ((np.fft.fftfreq(height)[:, None] * sy) ** 2 + (np.fft.fftfreq(width)[None, :] * sx) ** 2))))
-    folds = blur(rng.normal(0, 1, (height, width)), 2.4, 7)
-    folds = folds / folds.std()
-    weave = blur(fine, 0.8, 0.8)
-    weave = weave / weave.std()
-    relief = folds * 1.4 + weave * 0.18
-    dx = np.roll(relief, -1, 1) - np.roll(relief, 1, 1)
-    dy = np.roll(relief, -1, 0) - np.roll(relief, 1, 0)
-    normal = np.stack([-dx * 0.14, dy * 0.14, np.ones_like(relief)], -1)
-    normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
-    return Image.fromarray(np.round((normal * 0.5 + 0.5) * 255).astype(np.uint8), "RGB")
-
-
 def distance_boards():
     size = DISTANCE_BOARD
     atlas = Image.new("RGB", (size, size * len(DISTANCES)))
@@ -722,10 +588,9 @@ def main():
     garage_back().save(out / "garage_back_base_color.png")
     pit_facade().save(out / "pit_facade_base_color.png")
     pit_signs().save(out / "pit_signs_base_color.png")
-    crew_suit().save(out / "crew_suit_base_color.png")
+    np.savez(out / "crew_fabric.npz", **dict(zip("hrd", fabric())))
     for team in TEAMS:
-        crew_suit(crew_kit(team)).save(root.parent.parent / "cars" / team["id"] / "crew.jpg", quality=88)
-    crew_normal().save(out / "crew_suit_normal.png")
+        crew_kit(team, FONT).save(root.parent.parent / "cars" / team["id"] / "crew.webp", quality=90, method=6, use_sharp_yuv=True)
     track_marks().save(out / "track_marks_base_color.png")
     crew_static_atlas().save(out / "crew_static_base_color.png")
 

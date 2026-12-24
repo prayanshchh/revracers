@@ -1,3 +1,4 @@
+import { chance } from "./crowd-chance.ts";
 import { fabricSheet } from "./oasis-pit-fabric.ts";
 import { courtyard } from "./oasis-pit-loggia.ts";
 import { coreSigns, graphicFace } from "./oasis-pit-signs.ts";
@@ -12,6 +13,7 @@ import {
   type Span,
 } from "./oasis-pit-plan.ts";
 import { litFromWithin } from "./tower-light.ts";
+import { Builder } from "./training-layout.ts";
 
 const { storeys: level, facade } = plan;
 const back = plan.depth;
@@ -78,6 +80,25 @@ function balcony(block: Block, { u0, u1 }: Span) {
       "rail",
       kinds.metal,
     );
+}
+
+const guestStep = 0.62;
+const guestRows = [0.44, 1.12] as const;
+
+export function balconyGuests(pit: PitPlan): number[] {
+  const block = pit.block(new Builder(1));
+  return moduleSpans(pit).flatMap(({ u0, u1 }) =>
+    guestRows.flatMap((behind, row) => {
+      const spots: number[] = [];
+      for (let u = u0 + 0.5; u < u1 - 0.5; u += guestStep) {
+        const crowdy = chance(Math.floor(u / 6), row, 81);
+        if (chance(u, row, 82) > 0.25 + crowdy * (row ? 0.35 : 0.75)) continue;
+        const drift = 0.2 * (chance(u, row, 83) - 0.5);
+        spots.push(...block.at(u + drift, behind - facade.balcony, level.slab));
+      }
+      return spots;
+    }),
+  );
 }
 
 function glazing(block: Block, { u0, u1 }: Span, seed: number) {

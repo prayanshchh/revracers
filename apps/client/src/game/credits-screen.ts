@@ -84,6 +84,12 @@ const credits: Credit[] = [
     url: "https://quaternius.com/",
   },
   {
+    name: "MakeHuman",
+    role: "Driver's hands and body",
+    licence: "CC0 1.0",
+    url: "https://github.com/makehumancommunity/makehuman",
+  },
+  {
     name: "Microsoft Rocketbox Avatar Library",
     role: "Pit crew body, build-up people and spectators",
     licence: "MIT",

@@ -71,6 +71,13 @@ async function pack(from, to, wanted) {
 }
 
 const root = path.resolve(process.argv[2] ?? "content/cars");
+const shared = path.join(root, "shared");
+mkdirSync(path.join(shared, "lite"), { recursive: true });
+const driver = await pack(
+  path.join(shared, "driver.glb"),
+  path.join(shared, "lite", "driver.bin"),
+);
+process.stdout.write(`driver: ${(driver / 1e6).toFixed(2)} MB raw\n`);
 const teams = readdirSync(root).filter((team) =>
   existsSync(path.join(root, team, "car.glb")),
 );

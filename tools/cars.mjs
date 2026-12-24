@@ -37,7 +37,12 @@ for (const team of teams) {
     { stdio: "inherit" },
   );
 }
-for (const script of ["tools/car/art.py", "tools/car/tyre.py"])
+for (const script of [
+  "tools/car/art.py",
+  "tools/car/tyre.py",
+  "tools/car/driver/build.py",
+  "tools/car/driver/dress.py",
+])
   execFileSync("uv", ["run", "--project", "tools/track", "python", script], {
     stdio: "inherit",
   });

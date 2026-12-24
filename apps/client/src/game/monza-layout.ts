@@ -1,5 +1,12 @@
 import { chicanes, escapePaving } from "./monza-chicanes.ts";
-import { type StandLine, lineStandSeats, standSeats } from "./grandstand.ts";
+import {
+  type StandLine,
+  type StandPlan,
+  lineStandPlans,
+  lineStandSeats,
+  standPlans,
+  standSeats,
+} from "./grandstand.ts";
 import { anello, type OvalSection } from "./monza-anello.ts";
 import type { DesertVenue } from "./desert-layout.ts";
 import { lotParts } from "./desert-lots.ts";
@@ -63,6 +70,17 @@ export function monzaSeats(list: Station[], length: number, venue: MonzaVenue) {
   return standSeats(list, length, venue.stands.map(dressed)).concat(
     lineStandSeats(venue.standLines ?? []),
   );
+}
+
+export function monzaStandPlans(
+  list: Station[],
+  length: number,
+  venue: MonzaVenue,
+): StandPlan[] {
+  return [
+    ...standPlans(list, length, venue.stands.map(dressed)),
+    ...lineStandPlans(venue.standLines ?? []),
+  ];
 }
 
 function braking(list: Station[], track: StreetTrack) {

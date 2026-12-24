@@ -44,6 +44,7 @@ import { floating } from "../support/floating.ts";
 import { readModel } from "../support/gltf.ts";
 import { repoRoot } from "../support/repo.ts";
 
+const benchHeight = 0.45;
 const directory = path.join(repoRoot, "content/tracks/hill-country");
 const read = (name: string): unknown =>
   JSON.parse(readFileSync(path.join(directory, name), "utf8"));
@@ -223,12 +224,11 @@ describe.skipIf(lfsPointer)("Hill Country crowd and grandstands", () => {
     expect(inside.slice(0, 10)).toEqual([]);
   });
 
-  test("amphitheatre spectators sit on the bowl's seat rows, at their heights", () => {
+  test("amphitheatre spectators sit on the bowl's seat rows, their feet a bench below", () => {
     const seats = bowlSeats(bowl);
     if (bowl.length === 0) return;
     const rows = bowl.flatMap((sector) => sector.rows ?? []);
-    const low = Math.min(...rows.map((row) => row.height));
-    const high = Math.max(...rows.map((row) => row.height));
+    const floors = rows.map((row) => row.height - benchHeight);
     const off: number[][] = [];
     for (let i = 0; i < seats.length; i += 3) {
       const x = Number(seats[i]);
@@ -239,7 +239,8 @@ describe.skipIf(lfsPointer)("Hill Country crowd and grandstands", () => {
           insidePolygon(sector.outline, x + dx, z + dz),
         ),
       );
-      if (!on || y < low || y > high) off.push([Math.round(x), Math.round(z)]);
+      const level = floors.some((floor) => Math.abs(floor - y) < 1e-6);
+      if (!on || !level) off.push([Math.round(x), Math.round(z)]);
     }
     expect(seats.length / 3).toBeGreaterThan(1000);
     expect(off.slice(0, 10)).toEqual([]);

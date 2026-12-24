@@ -2,22 +2,28 @@ import { hungPart } from "./hung-print.ts";
 import { structureParts } from "./stand-footing.ts";
 import plan from "../../../../content/tracks/pearl-oasis/stands.json";
 import { arcade, mainEnds } from "./oasis-stands-ends.ts";
-import { fanDressing, stewards } from "./oasis-stands-fans.ts";
+import { fanDressing } from "./oasis-stands-fans.ts";
 import { Kit } from "./oasis-stands-kit.ts";
 import { screen, type ScreenSpec } from "./oasis-stands-screens.ts";
 import {
   type LightSpec,
+  lightRoof,
   lightShape,
   lightStand,
   seatPalette,
+  walkwayFloor,
 } from "./oasis-stands-light.ts";
 import {
+  levels,
   type MainSpec,
+  mainRoof,
   mainShape,
   mainStand,
+  seatPlan,
   seats,
   seatSpots,
 } from "./oasis-stands-main.ts";
+import type { StandPlan } from "./grandstand.ts";
 import type { OasisSite } from "./oasis-site.ts";
 import { bleachers } from "./oasis-fanzones.ts";
 import { height } from "./oasis-terrain.ts";
@@ -73,7 +79,36 @@ export function oasisSeats(ground: Ground = height): number[] {
   return spots;
 }
 
-export function oasisStewards(ground: Ground = height): number[] {
+export function oasisStandPlans(ground: Ground = height): StandPlan[] {
   const { main, light } = shapes(ground);
-  return stewards(main, light);
+  const lower = main.rows.filter((row) => row.d < levels.walkFront);
+  const upper = main.rows.filter((row) => row.d > levels.walkFront);
+  const roof = mainRoof(main);
+  return [
+    seatPlan(
+      lower,
+      main.length,
+      { lateral: 0, height: levels.lowerLift, top: 1.25, back: 0.78 },
+      roof,
+    ),
+    seatPlan(
+      upper,
+      main.length,
+      { lateral: levels.walkFront - 0.05, height: levels.walkLift, top: 0.95 },
+      roof,
+    ),
+    ...light.map((shape) =>
+      seatPlan(
+        shape.rows,
+        shape.length,
+        {
+          lateral: 0,
+          height: shape.lift,
+          top: 1.05,
+          floor: walkwayFloor(shape),
+        },
+        lightRoof(shape),
+      ),
+    ),
+  ].filter((plan) => plan !== null);
 }

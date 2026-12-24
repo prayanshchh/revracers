@@ -1,5 +1,6 @@
 import * as THREE from "three/webgpu";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { offDuty } from "./crew-dress.ts";
 
 const capCentre = [0, 1.674, 0.01] as const;
 const capRadii = [0.095, 0.124, 0.113] as const;
@@ -25,9 +26,7 @@ const boom = [
 const boomThick = 0.005;
 const tipRadius = 0.012;
 const waist = 0.96;
-const wrist = 0.745;
 const armFrom = 0.4;
-const cheek = [0.633, 0.461] as const;
 const carried = ["uv", "uv1", "skinIndex", "skinWeight"];
 
 type Shape = THREE.BufferGeometry;
@@ -181,21 +180,14 @@ function piece(
   return kept;
 }
 
-function cut(
-  from: Shape,
-  corners: number[],
-  names: string[],
-  patch?: readonly number[],
-): Shape {
+function cut(from: Shape, corners: number[], names: string[]): Shape {
   const used = [...new Set(corners)];
   const at = new Map(used.map((old, to) => [old, to]));
   const out = new THREE.BufferGeometry();
   for (const name of names) {
     const values = from.getAttribute(name);
     const size = values.itemSize;
-    const fixed = name === "uv1" ? patch : undefined;
     const row = (i: number) =>
-      fixed ??
       Array.from({ length: size }, (_, c) => values.getComponent(i, c));
     out.setAttribute(
       name,
@@ -206,7 +198,6 @@ function cut(
 }
 
 const isArm = (x: number) => x > armFrom;
-const isHand = (x: number) => x > wrist;
 const isLeg = (x: number, y: number) => !isArm(x) && y < waist;
 
 function wornMeshes(rig: THREE.Object3D): Map<string, THREE.Mesh> {
@@ -236,7 +227,7 @@ export function wearCap(rig: THREE.Object3D): void {
     side: THREE.DoubleSide,
   });
   const phones = wornLike(headset(), visor.geometry);
-  const whole = suit.geometry;
+  const { suit: whole, hands } = offDuty(suit.geometry);
   visor.geometry = mergeGeometries([
     phones,
     cut(whole, piece(whole, isLeg), Object.keys(phones.attributes)),
@@ -246,9 +237,7 @@ export function wearCap(rig: THREE.Object3D): void {
   const names = Object.keys(head.attributes);
   skin.geometry = mergeGeometries([
     cut(head, [...(head.index?.array ?? [])], names),
-    cut(whole, piece(whole, isHand), names, cheek),
+    cut(hands, [...(hands.index?.array ?? [])], names),
   ]);
-  suit.geometry = whole
-    .clone()
-    .setIndex(piece(whole, (x, y) => !isHand(x) && !isLeg(x, y)));
+  suit.geometry = whole.clone().setIndex(piece(whole, (x, y) => !isLeg(x, y)));
 }
