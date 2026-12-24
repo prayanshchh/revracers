@@ -246,6 +246,9 @@ export class Lobby {
   ticket(entrant: Applicant, token: string): TicketAnswer {
     const refused = this.refusal(entrant);
     if (refused) return refused;
+    this.state.tickets = this.state.tickets.filter(
+      (each) => each.entrant.id !== entrant.id,
+    );
     this.state.tickets.push({
       token,
       entrant,

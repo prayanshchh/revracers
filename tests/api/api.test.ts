@@ -944,6 +944,8 @@ describe.each(backends)("api on %s", (_name, open) => {
         ).json()) as { ticket?: string; refused?: string };
         const peer: Peer & { driverId: string | null } = {
           key: {},
+          open: true,
+          line: null,
           driverId: null,
           identify(id) {
             this.driverId = id;

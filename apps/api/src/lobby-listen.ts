@@ -6,31 +6,25 @@ import {
   lobbySocket,
   lobbySocketPath,
   type MemoryLobbies,
+  type PageLine,
   type Peer,
 } from "./lobby-room.ts";
 import { ping, pong } from "./pad.ts";
 import { raceSocket, raceSocketPath } from "./race-room.ts";
 import type { MemoryRaceRooms } from "./race-rooms.ts";
+import { OpenPeer } from "./socket-peer.ts";
 
-class NodePeer implements Peer {
+class NodePeer extends OpenPeer<WebSocket> {
   driverId: string | null = null;
+  line: PageLine | null = null;
 
-  constructor(readonly key: WebSocket) {}
+  get open(): boolean {
+    return this.key.readyState === WebSocket.OPEN;
+  }
 
-  identify(driverId: string): void {
+  identify(driverId: string, line: PageLine | null = null): void {
     this.driverId = driverId;
-  }
-
-  send(text: string): void {
-    if (this.key.readyState === WebSocket.OPEN) this.key.send(text);
-  }
-
-  sendBytes(data: ArrayBuffer): void {
-    if (this.key.readyState === WebSocket.OPEN) this.key.send(data);
-  }
-
-  close(code: number, reason: string): void {
-    this.key.close(code, reason);
+    this.line = line;
   }
 }
 

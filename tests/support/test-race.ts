@@ -1,4 +1,4 @@
-import type { Peer } from "../../apps/api/src/lobby-room.ts";
+import type { PageLine, Peer } from "../../apps/api/src/lobby-room.ts";
 import type { RaceSettings } from "../../apps/api/src/lobby-settings.ts";
 import type { RaceDrive } from "../../apps/api/src/race-drive.ts";
 import type { Launch, RacePlan } from "../../apps/api/src/race-plan.ts";
@@ -17,6 +17,7 @@ import { lobbyDrivers, raceSettings } from "./race-room.ts";
 
 export class TestPeer implements Peer {
   driverId: string | null = null;
+  line: PageLine | null = null;
   readonly heard: RaceMessage[] = [];
   snapshots = 0;
   lastSnapshot: ArrayBuffer | null = null;
@@ -28,8 +29,13 @@ export class TestPeer implements Peer {
     return this;
   }
 
-  identify(driverId: string): void {
+  get open(): boolean {
+    return !this.closed;
+  }
+
+  identify(driverId: string, line: PageLine | null = null): void {
     this.driverId = driverId;
+    this.line = line;
   }
 
   send(text: string): void {
@@ -177,11 +183,14 @@ export class TestRace implements RacePort {
     return tokens;
   }
 
-  async connect(token: string): Promise<TestPeer> {
+  async connect(
+    token: string,
+    line: PageLine | null = null,
+  ): Promise<TestPeer> {
     const peer = new TestPeer(this);
     this.connected.push(peer);
     await this.room.join(
-      { id: "race-test", token, engine: this.fingerprint },
+      { id: "race-test", token, engine: this.fingerprint, line },
       peer,
     );
     return peer;
