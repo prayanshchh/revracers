@@ -1,5 +1,14 @@
 import * as THREE from "three/webgpu";
-import { float, mix, normalWorld, uniform, vec3, renderGroup } from "three/tsl";
+import {
+  diffuseColor,
+  float,
+  mix,
+  normalView,
+  normalWorld,
+  uniform,
+  vec3,
+  renderGroup,
+} from "three/tsl";
 
 const rowStep = 4;
 const columnStep = 8;
@@ -74,14 +83,48 @@ export class MatteLighting extends THREE.PhysicalLightingModel {
   }
 }
 
+const clothSheen = 0.018;
+
+class ClothLighting extends THREE.LightingModel {
+  private lit(light: THREE.Node<"vec3">): THREE.Node<"vec3"> {
+    return light.mul(diffuseColor.rgb.add(clothSheen)).div(Math.PI);
+  }
+
+  override direct({
+    lightDirection,
+    lightColor,
+    reflectedLight,
+  }: DirectInput): void {
+    const facing = normalView.dot(lightDirection as THREE.Node<"vec3">).clamp();
+    (
+      reflectedLight.directDiffuse as unknown as ReturnType<typeof vec3>
+    ).addAssign(this.lit(facing.mul(lightColor as THREE.Node<"vec3">)));
+  }
+
+  override indirect(builder: THREE.NodeBuilder): void {
+    const { irradiance, iblIrradiance, reflectedLight } = builder.context as {
+      irradiance: THREE.Node<"vec3">;
+      iblIrradiance: THREE.Node<"vec3">;
+      reflectedLight: { indirectDiffuse: ReturnType<typeof vec3> };
+    };
+    reflectedLight.indirectDiffuse.addAssign(
+      this.lit(irradiance.add(iblIrradiance)),
+    );
+  }
+}
+
 export class SkyLitMaterial extends THREE.MeshStandardNodeMaterial {
   gloss: THREE.Node<"float"> | null = null;
+  cloth = false;
+  small = false;
 
   override setupEnvironment(): THREE.EnvironmentNode {
     return new SkyAmbient() as unknown as THREE.EnvironmentNode;
   }
 
   override setupLightingModel(): THREE.PhysicalLightingModel {
+    if (this.cloth)
+      return new ClothLighting() as unknown as THREE.PhysicalLightingModel;
     return this.gloss
       ? new MatteLighting(this.gloss)
       : super.setupLightingModel();

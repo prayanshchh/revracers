@@ -193,11 +193,22 @@ export function panelCount(roof: Canopy) {
   return Math.max(3, Math.ceil((roof.rear - 0.5 - roof.edge) / 3.8));
 }
 
+const haunchDrop = 1.15;
+
+const trussDepth = (span: number) => Math.min(2.35, 0.52 + span * 0.062);
+
+export function trussFoot(roof: Canopy, d: number): number {
+  const span = roof.rear - 0.5 - roof.edge;
+  const t = Math.min(1, Math.max(0, (d - roof.edge) / span));
+  const corner = Math.max(0, 1 - (1 - t) * panelCount(roof)) * haunchDrop;
+  return sheetHeight(roof, d) - 0.75 - (trussDepth(span) - 0.42) * t - corner;
+}
+
 function truss(parts: Structure, at: Section["at"], roof: Canopy) {
   const root = roof.rear - 0.5;
   const span = root - roof.edge;
   const panels = panelCount(roof);
-  const depth = Math.min(2.35, 0.52 + span * 0.062);
+  const depth = trussDepth(span);
   const node = (j: number, bottom: boolean) => {
     const t = j / panels;
     const d = roof.edge + t * span;
@@ -211,5 +222,10 @@ function truss(parts: Structure, at: Section["at"], roof: Canopy) {
     brace(parts, node(j, false), node(j + 0.5, true), 0.105);
     brace(parts, node(j + 0.5, true), node(j + 1, false), 0.105);
   }
-  brace(parts, at(root, roof.low - depth - 1.15), node(panels - 1, true), 0.27);
+  brace(
+    parts,
+    at(root, roof.low - depth - haunchDrop),
+    node(panels - 1, true),
+    0.27,
+  );
 }

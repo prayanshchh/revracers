@@ -5,11 +5,9 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { clone as cloneRig } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { wearCap } from "./crew-cap.ts";
 import { gltfLoader } from "./gltf-loader.ts";
-import { teamKit } from "./pit-crew.ts";
-import { surface } from "./road.ts";
+import { helmeted, kitMaterials, kitted, teamKit } from "./crew-dress.ts";
 import type { CrewSpot } from "./street-pit.ts";
 
-const kitMaterials = new Set(["crew suit", "crew shell", "crew cap"]);
 const poseShare = 0.4;
 const figureError = 0.01;
 const keptAttributes = ["position", "normal", "uv", "uv1"] as const;
@@ -137,6 +135,7 @@ function bake(
 ): Pose {
   const rig = cloneRig(model);
   if (capped) wearCap(rig);
+  else helmeted(rig);
   const mixer = new THREE.AnimationMixer(rig);
   mixer.clipAction(clip).play();
   const pose: Pose = new Map();
@@ -176,9 +175,7 @@ function teamMaterial(
   map: THREE.Texture | null,
   anisotropy: number,
 ): THREE.Material {
-  const copy = (source as THREE.MeshStandardMaterial).clone();
-  if (map) copy.map = map;
-  const made = surface(copy, anisotropy);
+  const made = kitted(source as THREE.MeshStandardMaterial, map, anisotropy);
   const phase = attribute("phase", "float");
   const cycle = time.mul(phase.mul(0.12).add(1.6)).add(phase);
   const weight = sin(cycle).mul(0.5).add(0.5);

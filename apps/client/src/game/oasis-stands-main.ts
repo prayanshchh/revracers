@@ -26,6 +26,7 @@ import {
   white,
   yellow,
 } from "./oasis-stands-paint.ts";
+import type { Rail, Shelter, StandPlan } from "./grandstand.ts";
 import { litFromWithin } from "./tower-light.ts";
 
 export interface SeatRow {
@@ -218,6 +219,32 @@ export function seatSpots(rows: SeatRow[], spots: number[], emptyTop = 0) {
       spots.push(...local(row.frame, a, row.d + 0.45, row.h));
     }
   });
+}
+
+export function seatPlan(
+  rows: SeatRow[],
+  length: number,
+  rail: Rail,
+  roof: Shelter,
+): StandPlan | null {
+  const [first, second] = rows;
+  if (!first || !second) return null;
+  return {
+    span: length,
+    rows: rows.length,
+    rise: (second.h - first.h) / (second.d - first.d),
+    front: first.d,
+    deck: first.h,
+    rails: [rail],
+    aisles: first.gaps
+      .filter(([from]) =>
+        rows.every(({ gaps }) => gaps.some(([start]) => start === from)),
+      )
+      .map(([from, to]) => (from + to) / 2),
+    roof,
+    at: (offset, lateral, height) =>
+      local(first.frame, offset, lateral, height),
+  };
 }
 
 const seatCoat = (k: number) => {
@@ -658,6 +685,14 @@ function roofHeight(shape: MainShape, a: number, d: number): number {
     edge = Math.max(edge, Math.exp(-((a - m) ** 2) / 260));
   }
   return 25.2 + 0.02 * d + 5.2 * cone ** 1.3 + 0.6 * edge * (1 - d / 40);
+}
+
+export function mainRoof(shape: MainShape): Shelter {
+  return {
+    from: 0,
+    to: backLine,
+    foot: (a, d) => roofHeight(shape, a, d) - 2,
+  };
 }
 
 function scallop(shape: MainShape, a: number): number {

@@ -6,27 +6,34 @@ import dressing from "../../../../content/tracks/hill-country/dressing.json";
 import structures from "../../../../content/tracks/hill-country/structures.json";
 import screensUrl from "../../../../content/tracks/neon-boulevard/textures/screens.webp?url";
 import wrapsUrl from "../../../../content/tracks/neon-boulevard/textures/wraps.webp?url";
-import { crowdData, placedCrowd, riseShare, standingFrom } from "./crowd.ts";
+import { crowdData, type CrowdSource } from "./crowd.ts";
+import { roles } from "./crowd-acts.ts";
+import { placedCrowd } from "./crowd-rows.ts";
 import {
+  benchAhead,
   emptyStand,
   type Ground,
   type StandLine,
   lineStandParts,
   lineStandSeats,
   standParts,
+  lineStandPlans,
+  type StandPlan,
+  standPlans,
   standSeats,
 } from "./grandstand.ts";
 import {
   bankSpots,
+  type Blocked,
   footprints,
   standDecks,
   standLine,
-  aimed,
   standPieces,
   trackAim,
 } from "./venue-crowd.ts";
 import {
   amphitheatreSeats,
+  awnings,
   buildingOutlines,
   stages,
   standFiles,
@@ -75,9 +82,11 @@ export interface Frames {
 }
 
 interface People {
+  plans: StandPlan[];
   seated: number[];
   standing: number[];
   fans: number[];
+  blocked: Blocked;
 }
 
 export const venueFiles = [wrapsUrl, screensUrl, boardsFile, ...standFiles];
@@ -104,6 +113,7 @@ const groundMeshes = /^(terrain|verges)$/;
 const fallbackBoard = "revracers";
 const wheelMeshes = /^prop_(hut|marquee)$/;
 const crowdStride = 8;
+const bakedSeats = 64;
 
 function sources(
   map: THREE.Texture,
@@ -489,12 +499,17 @@ export function dressVenue(
     standDecks(pieces),
   );
   const people: People = {
+    plans: [
+      ...standPlans(list, length, dressing.stands, ground),
+      ...lineStandPlans(lines),
+    ],
     seated: [
       ...standSeats(list, length, dressing.stands, ground),
       ...lineStandSeats(lines),
     ],
     standing: placed.marshals,
     fans: bankSpots(list, length, dressing.banks, height, blocked),
+    blocked,
   };
   scene.userData["people"] = people;
   scene.userData["frames"] = frames;
@@ -506,37 +521,41 @@ function keptCrowd(known: Float32Array, frames: Frames): number[] {
     const row = known.subarray(i, i + crowdStride);
     const x = Number(row[0]);
     const z = -Number(row[1]);
-    if (Number(row[4]) < standingFrom) continue;
+    if (Number(row[4]) < bakedSeats) continue;
     if (inZone(dressing.clear, frames.list, frames.length, x, z)) continue;
-    kept.push(...row);
+    kept.push(...row.subarray(0, 3), roles.guest, 0, 0, 0, 0);
   }
   return kept;
 }
 
 export async function venuePeople(
   road: Promise<THREE.Object3D>,
-): Promise<Float32Array> {
-  const [scene, buffer] = await Promise.all([
+  framesLoad: Promise<Frames>,
+): Promise<CrowdSource> {
+  const [scene, buffer, frames] = await Promise.all([
     road,
     fetch(crowdData).then((response) => response.arrayBuffer()),
+    framesLoad,
   ]);
-  const known = new Float32Array(buffer);
-  const people = scene.userData["people"] as People | undefined;
-  const frames = scene.userData["frames"] as Frames | undefined;
-  if (!people || !frames) return known;
-  const kept = keptCrowd(known, frames);
-  const added = placedCrowd(
-    people.standing,
-    [...people.seated, ...amphitheatreSeats],
-    people.fans,
-    standingFrom,
-    riseShare,
-  );
-  const all = new Float32Array(kept.length + added.length);
-  all.set(kept);
-  all.set(added, kept.length);
-  aimed(all, trackAim(frames.list, stages));
-  return all;
+  const people = scene.userData["people"] as People;
+  const kept = keptCrowd(new Float32Array(buffer), frames);
+  const added = placedCrowd({
+    stewards: people.standing,
+    seats: [...people.seated, ...amphitheatreSeats],
+    banks: people.fans,
+  });
+  const rows = new Float32Array(kept.length + added.length);
+  rows.set(kept);
+  rows.set(added, kept.length);
+  return {
+    rows,
+    ...frames,
+    aim: trackAim(frames.list, stages),
+    blocked: people.blocked,
+    awnings,
+    plans: people.plans,
+    seatAhead: benchAhead,
+  };
 }
 
 export async function clearedTrees(

@@ -67,6 +67,9 @@ const components: Record<string, number> = {
   TEXCOORD_0: 2,
   TEXCOORD_1: 2,
   TEXCOORD_2: 2,
+  JOINTS_0: 4,
+  WEIGHTS_0: 4,
+  _DRESS: 4,
 };
 
 function summary(values: ArrayLike<number>, stride: number): number[] {
@@ -104,45 +107,47 @@ function merged(parts: Shape[]): Shape {
   };
 }
 
-const packs: [string, string[]][] = [
-  ["car.glb", ["car.bin", "cockpit.bin"]],
-  ["lod.glb", ["lod.bin"]],
+const packs: [string, string, string[]][] = [
+  ...teams.flatMap((team): [string, string, string[]][] => [
+    [team, "car.glb", ["car.bin", "cockpit.bin"]],
+    [team, "lod.glb", ["lod.bin"]],
+  ]),
+  ["shared", "driver.glb", ["driver.bin"]],
 ];
 
 describe.skipIf(lfsMissing)("lite cars for the first download", () => {
-  test("every team's packed car, body and cockpit together, is its full car with the same parts, materials and vertices, to a fraction of a millimetre", async () => {
+  test("every team's packed car, body and cockpit together, and the packed driver are the full models with the same parts, materials and vertices, to a fraction of a millimetre", async () => {
     await MeshoptDecoder.ready;
     const io = new NodeIO()
       .registerExtensions(ALL_EXTENSIONS)
       .registerDependencies({ "meshopt.decoder": MeshoptDecoder });
-    for (const team of teams)
-      for (const [file, pieces] of packs) {
-        const full = shape(
-          await io.readBinary(readFileSync(path.join(cars, team, file))),
-        );
-        const parts: Shape[] = [];
-        for (const piece of pieces)
-          parts.push(
-            shape(
-              await io.readBinary(
-                readFileSync(path.join(cars, team, "lite", piece)),
-              ),
+    for (const [team, file, pieces] of packs) {
+      const full = shape(
+        await io.readBinary(readFileSync(path.join(cars, team, file))),
+      );
+      const parts: Shape[] = [];
+      for (const piece of pieces)
+        parts.push(
+          shape(
+            await io.readBinary(
+              readFileSync(path.join(cars, team, "lite", piece)),
             ),
-          );
-        const lite = merged(parts);
-        expect(lite.nodes, `${team} ${file}`).toEqual(full.nodes);
-        expect(lite.primitives, `${team} ${file}`).toEqual(full.primitives);
-        for (const [key, values] of full.arrays) {
-          const semantic = key.split(" ").at(-1) ?? "";
-          const packed = lite.arrays.get(key);
-          expect(packed, `${team} ${file} ${key}`).toBeDefined();
-          if (!packed) continue;
-          expect(packed.length).toBe(values.length);
-          expect(
-            largestError(values, packed, components[semantic] ?? 1),
-            `${team} ${file} ${key}`,
-          ).toBeLessThan(tolerance[semantic] ?? 1e-6);
-        }
+          ),
+        );
+      const lite = merged(parts);
+      expect(lite.nodes, `${team} ${file}`).toEqual(full.nodes);
+      expect(lite.primitives, `${team} ${file}`).toEqual(full.primitives);
+      for (const [key, values] of full.arrays) {
+        const semantic = key.split(" ").at(-1) ?? "";
+        const packed = lite.arrays.get(key);
+        expect(packed, `${team} ${file} ${key}`).toBeDefined();
+        if (!packed) continue;
+        expect(packed.length).toBe(values.length);
+        expect(
+          largestError(values, packed, components[semantic] ?? 1),
+          `${team} ${file} ${key}`,
+        ).toBeLessThan(tolerance[semantic] ?? 1e-6);
       }
+    }
   });
 });

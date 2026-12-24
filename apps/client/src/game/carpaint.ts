@@ -29,13 +29,13 @@ import { carFile } from "./teams.ts";
 import { loadPicture, releaseOnceUploaded } from "./preload.ts";
 import { scraped } from "./car-damage.ts";
 import { bareRim } from "./cockpit-rim.ts";
+import { type ClothMaps, gloveCloth, suitCloth } from "./driver-cloth.ts";
 import {
   bakeWear,
   carPlane,
   cleanCars,
   dusted,
   evenlyDusted,
-  gloveUse,
   handled,
   heated,
   wornFinish,
@@ -50,9 +50,9 @@ const mirrorDim = 0.86;
 const mirrorShare = 0.8;
 const mirrorAside = 0.1;
 const bumpStrength = 0.5;
-const knitPitch = 1 / 0.0012;
+const clothStart = "#2c2c30";
+const reliefStart = "#8080ff";
 const screenLift = 1.15;
-const knitBump = 0.35;
 const weavePitch = 1 / 0.0025;
 const weaveDepth = 0.36;
 const weaveLift = 1.48;
@@ -111,7 +111,6 @@ const handledParts: Record<string, number> = {
   "wheel-bezel": 0.7,
   "wheel-carbon": 0.7,
   headrest: 0.5,
-  suit: 0.45,
 };
 const dustedParts: Record<string, number> = {
   "carbon-part": 0.3,
@@ -122,8 +121,6 @@ const dustedParts: Record<string, number> = {
   caliper: 0.45,
   "wheel-nut": 0.3,
 };
-const gloveTone = 0.82;
-const gloveSoil = vec3(0.045, 0.04, 0.036);
 const satinParts = /^(wheel-carbon|btn-)/;
 const satinRoughness = 0.68;
 const mirrorLayout = {
@@ -232,7 +229,7 @@ export interface CarTextures {
   orm: THREE.Texture;
   bump: THREE.Texture;
   wheelFace: THREE.Texture;
-  glove: THREE.Texture;
+  driver: ClothMaps;
 }
 
 function loaded(url: string, sRgb: boolean, anisotropy: number): THREE.Texture {
@@ -296,18 +293,62 @@ function heightMap(
   return releaseOnceUploaded(map);
 }
 
+function plain(colour: string): THREE.Texture {
+  const canvas = new OffscreenCanvas(1, 1);
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("no 2d canvas for a plain colour");
+  context.fillStyle = colour;
+  context.fillRect(0, 0, 1, 1);
+  const map = new THREE.Texture(canvas);
+  map.needsUpdate = true;
+  return map;
+}
+
 function upgraded(
   first: string | null,
   later: string,
   sRgb: boolean,
   anisotropy: number,
 ): THREE.Texture {
-  const map = first ? loaded(first, sRgb, anisotropy) : new THREE.Texture();
+  let map = new THREE.Texture();
+  if (first?.startsWith("#")) map = plain(first);
+  else if (first) map = loaded(first, sRgb, anisotropy);
   map.flipY = false;
   map.colorSpace = sRgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   map.anisotropy = anisotropy;
   swapLater(map, later);
   return map;
+}
+
+function repeating(map: THREE.Texture): THREE.Texture {
+  map.wrapS = THREE.RepeatWrapping;
+  return map;
+}
+
+function driverMaps(team: string, anisotropy: number): ClothMaps {
+  const relief = (name: string) =>
+    repeating(loaded(carFile("shared", name), false, anisotropy));
+  return {
+    glove: loaded(carFile(team, "glove.jpg"), true, anisotropy),
+    gloveNormal: relief("glove-normal.jpg"),
+    suit: loaded(carFile(team, "suit.jpg"), true, anisotropy),
+    suitNormal: relief("suit-normal.jpg"),
+    suitReach: relief("suit-reach.jpg"),
+  };
+}
+
+function liteDriverMaps(team: string, anisotropy: number): ClothMaps {
+  const cloth = (name: string) =>
+    upgraded(clothStart, carFile(team, `lite/${name}`), true, anisotropy);
+  const relief = (name: string) =>
+    upgraded(reliefStart, carFile("shared", `lite/${name}`), false, anisotropy);
+  return {
+    glove: repeating(cloth("glove.jpg")),
+    gloveNormal: repeating(relief("glove-normal.jpg")),
+    suit: repeating(cloth("suit.jpg")),
+    suitNormal: repeating(relief("suit-normal.jpg")),
+    suitReach: null,
+  };
 }
 
 export function carTextures(
@@ -340,15 +381,20 @@ export function carTextures(
         true,
         anisotropy,
       ),
-      glove: upgraded(null, carFile(team, "glove.jpg"), true, anisotropy),
+      driver: liteDriverMaps(team, anisotropy),
     };
   return {
     albedo: loaded(carFile(team, "albedo.jpg"), true, anisotropy),
     orm: loaded(carFile(team, "orm.jpg"), false, anisotropy),
     bump: heightMap(carFile(team, "bump.jpg"), anisotropy),
     wheelFace: loaded(carFile(team, "wheel-face.jpg"), true, anisotropy),
-    glove: loaded(carFile(team, "glove.jpg"), true, anisotropy),
+    driver: driverMaps(team, anisotropy),
   };
+}
+
+export function disposeMaps({ driver, ...paint }: CarTextures): void {
+  const maps: (THREE.Texture | null)[] = Object.values(paint);
+  for (const map of maps.concat(Object.values(driver))) map?.dispose();
 }
 
 interface Weave {
@@ -509,14 +555,6 @@ function atlasMaterial(
     .normalize();
   material.normalNode = bumpMap(worn.height, float(bumpStrength));
   return material;
-}
-
-function knit() {
-  const p = positionGeometry.mul(knitPitch);
-  const stitch = fract(p.x.add(p.y)).sub(0.5).abs().mul(2);
-  const row = fract(p.z.sub(p.y)).sub(0.5).abs().mul(2);
-  const fade = float(1).sub(smoothstep(0.3, 0.8, fwidth(p.x)));
-  return mix(float(1), stitch.mul(row).mul(0.3).add(0.85), fade);
 }
 
 function copied(
@@ -724,6 +762,7 @@ export interface CarMaterials {
   screen: WheelScreen;
   rev: { value: number };
   heat: { value: number };
+  folds: { value: THREE.Vector2 };
 }
 
 const rev = uniform(0).setGroup(renderGroup);
@@ -775,19 +814,12 @@ function ledGlow(physical: THREE.MeshPhysicalNodeMaterial): void {
 function texturedPart(
   physical: THREE.MeshPhysicalNodeMaterial,
   textures: CarTextures,
+  folds: THREE.Node<"vec2">,
 ): void {
-  if (physical.name === "glove") {
-    const fabric = knit();
-    const { soil, crease, faded } = gloveUse();
-    const cloth = texture(textures.glove, uv()).rgb.mul(gloveTone);
-    const grey = vec3(cloth.dot(vec3(0.2126, 0.7152, 0.0722)));
-    const washed = mix(cloth, grey.mul(1.25), faded.mul(0.16).add(0.05));
-    physical.colorNode = mix(washed, gloveSoil, soil.mul(0.34))
-      .mul(crease.mul(0.3).oneMinus())
-      .mul(fabric);
-    physical.normalNode = bumpMap(fabric, float(knitBump));
-    physical.roughness = 0.98;
-  }
+  if (physical.name === "glove")
+    gloveCloth(physical, textures.driver, carWetness);
+  if (physical.name === "suit")
+    suitCloth(physical, textures.driver, folds, carWetness);
   if (physical.name === "wheel-face") {
     const face = texture(textures.wheelFace, uv()).rgb;
     const bare = float(1).sub(smoothstep(0.02, 0.06, luminance(face)));
@@ -835,12 +867,13 @@ function partMaterial(
   source: THREE.MeshStandardMaterial,
   textures: CarTextures,
   env: CarEnvironment,
+  folds: THREE.Node<"vec2">,
 ): THREE.Material {
   const physical = copied(source, env);
   const name = source.name;
   physical.envMapIntensity *= shadedReflection[name] ?? 1;
   if (name === "brake") brakeGlow(physical);
-  texturedPart(physical, textures);
+  texturedPart(physical, textures, folds);
   if (satinParts.test(name)) physical.roughness = satinRoughness;
   if (carbonMaterials.has(name)) {
     const pattern = weave();
@@ -863,6 +896,7 @@ export function carMaterials(
   rearView: THREE.Texture,
 ): CarMaterials {
   const made = new Map<string, THREE.Material>();
+  const folds = uniform(new THREE.Vector2());
   const screen = new WheelScreen();
   const special: Record<string, () => THREE.Material> = {
     void: () =>
@@ -880,7 +914,9 @@ export function carMaterials(
   const create = (source: THREE.MeshStandardMaterial): THREE.Material => {
     if (atlasMaterials.has(source.name))
       return atlasMaterial(textures, env, source.name);
-    return special[source.name]?.() ?? partMaterial(source, textures, env);
+    return (
+      special[source.name]?.() ?? partMaterial(source, textures, env, folds)
+    );
   };
   const build = (
     source: THREE.MeshStandardMaterial,
@@ -895,5 +931,5 @@ export function carMaterials(
     made.set(key, material);
     return material;
   };
-  return { build, screen, rev, heat: brakeHeat };
+  return { build, screen, rev, heat: brakeHeat, folds };
 }

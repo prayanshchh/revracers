@@ -14,7 +14,6 @@ import { wrap } from "./training-layout.ts";
 import {
   charcoal,
   flag,
-  green,
   type MonzaKit,
   print,
   scarlet,
@@ -156,29 +155,6 @@ export function tifosi(kit: MonzaKit, spec: StandSpec) {
         shade < 0.25 ? scarlet : undefined,
       );
     }
-    spectatorFlags(s, z);
-  }
-  function spectatorFlags(s: number, z: number) {
-    const f = kit.frame(s),
-      shade = hash(s + 17);
-    const flags = 2 + Number(shade > 0.52);
-    for (let j = 0; j < flags; j++) {
-      const roll = hash(s * 2 + j);
-      const row = Math.floor(roll * rows * 0.94);
-      const x = pitch * ((j + 0.07 + 0.55 * hash(s - j)) / flags - 0.5);
-      const y = 2.3 + (spec.lift ?? 0) + row * 0.45;
-      const size = 0.72 + 0.37 * hash(y + x);
-      flag(
-        kit,
-        f,
-        x,
-        y,
-        z - side * (1.68 + row * 0.8),
-        size,
-        s + j,
-        roll < 0.37 ? scarlet : roll > 0.93 ? green : undefined,
-      );
-    }
   }
 }
 
@@ -217,17 +193,6 @@ export function angledStands(
         line.roof ? 0 : back,
         1.8,
         x + ax,
-      );
-      const row = Math.floor(hash(ax + x) * rows);
-      flag(
-        kit,
-        f,
-        x + 0.15,
-        2.3 + row * 0.45,
-        1.7 + row * 0.8,
-        1.07,
-        x,
-        hash(x) < 0.35 ? scarlet : undefined,
       );
     }
   }

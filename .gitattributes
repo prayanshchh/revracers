@@ -11,9 +11,12 @@ content/tracks/**/source/crew/*.bin filter=lfs diff=lfs merge=lfs -text
 content/tracks/**/source/crew/*.fbx filter=lfs diff=lfs merge=lfs -text
 content/cars/**/*.glb filter=lfs diff=lfs merge=lfs -text
 content/cars/**/*.jpg filter=lfs diff=lfs merge=lfs -text
+content/cars/**/crew.webp filter=lfs diff=lfs merge=lfs -text
 content/cars/**/*.png filter=lfs diff=lfs merge=lfs -text
 content/music/*.ogg filter=lfs diff=lfs merge=lfs -text
 apps/client/public/intro/*.mp4 filter=lfs diff=lfs merge=lfs -text
 content/cars/**/lite/*.bin filter=lfs diff=lfs merge=lfs -text
 content/tracks/**/*.webp filter=lfs diff=lfs merge=lfs -text
 content/scenery/**/*.webp filter=lfs diff=lfs merge=lfs -text
+tools/car/driver/*.npz filter=lfs diff=lfs merge=lfs -text
+content/scenery/**/*.bin filter=lfs diff=lfs merge=lfs -text

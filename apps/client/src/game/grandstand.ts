@@ -18,6 +18,7 @@ import {
   rakers,
   sheetHeight,
   type Section,
+  trussFoot,
 } from "./stand-structure.ts";
 import { type Rake, rakerTop, soffits, teeth } from "./stand-soffit.ts";
 import { hash } from "./street-shell.ts";
@@ -677,7 +678,7 @@ function structure(parts: StandParts, shape: Shape) {
   const sections: Section[] = Array.from({ length: count + 1 }, (_, i) =>
     sectionAt(shape, (shape.span * i) / count),
   );
-  const roof = canopy(parts, shape, rear);
+  const roof = canopy(parts, shape);
   drips(parts, shape, roof ? [roof.rear + 0.12] : [rear + 0.1]);
   if (!shape.scaffolded) {
     sweep(
@@ -766,21 +767,23 @@ function purlins(parts: StandParts, shape: Shape, roof: Canopy) {
   }
 }
 
-function canopy(
-  parts: StandParts,
-  shape: Shape,
-  rear: number,
-): Canopy | undefined {
+function canopyOf(shape: Shape): Canopy | undefined {
   const { spec } = shape;
   if (!spec.roof && !spec.cover) return;
   const edge = spec.cover
     ? walkway + shape.depth * (1 - spec.cover)
     : -(spec.overhang ?? roofFront);
-  const back = rear + roofBack;
+  const back = walkway + shape.depth + roofBack;
   const low =
     shape.top + (spec.cover ? coverClearance : (spec.clearance ?? roofLift));
   const pitch = (spec.cover ? coverRise : roofRise) / (back - edge);
-  const roof = { edge, rear: back, low, pitch };
+  return { edge, rear: back, low, pitch };
+}
+
+function canopy(parts: StandParts, shape: Shape): Canopy | undefined {
+  const roof = canopyOf(shape);
+  if (!roof) return;
+  const { edge, rear: back, low } = roof;
   const high = sheetHeight(roof, edge);
   const faces: [number, number][][] = [
     [
@@ -1136,6 +1139,9 @@ export function lineStandParts(
   for (const line of lines) build(parts, lineShape(line, ground));
 }
 
+const bodyDepth = 0.36;
+const headRoom = 1;
+
 function seatRow(
   shape: Shape,
   row: number,
@@ -1157,7 +1163,9 @@ function seatRow(
     const before = shape.rows[index] ?? station;
     const near = at(before);
     const far = at(station);
-    const count = Math.max(1, Math.round(gapBetween(near, far) / seatSpacing));
+    const wide = gapBetween(near, far);
+    if (row % rowsApart(shape, wide / Math.abs(station.s - before.s))) return;
+    const count = Math.max(1, Math.round(wide / seatSpacing));
     for (let n = 0; n < count; n++) {
       seat += 1;
       const t = (n + 0.5) / count;
@@ -1167,6 +1175,13 @@ function seatRow(
         spots.push(...near.map((v, k) => v + ((far[k] ?? v) - v) * t));
     }
   });
+}
+
+function rowsApart(shape: Shape, stretch: number): number {
+  const deep = rowDepth / stretch;
+  if (deep >= bodyDepth) return 1;
+  const room = Math.ceil(headRoom / shape.rise);
+  return Math.min(room, Math.round(bodyDepth / deep));
 }
 
 function gapBetween(a: number[], b: number[]): number {
@@ -1200,6 +1215,68 @@ function seated(shape: Shape, index: number, spots: number[]): void {
       }
     }
   }
+}
+
+export const benchAhead = 0.14;
+
+export interface StandPlan {
+  span: number;
+  rows: number;
+  rise: number;
+  front: number;
+  deck: number;
+  rails: Rail[];
+  aisles: number[];
+  at(offset: number, lateral: number, height: number): number[];
+  roof?: Shelter;
+}
+
+export interface Rail {
+  lateral: number;
+  height: number;
+  top: number;
+  back?: number;
+  floor?(offset: number, lateral: number): number | null;
+}
+
+export interface Shelter {
+  from: number;
+  to: number;
+  foot(offset: number, lateral: number): number;
+}
+
+function planOf(shape: Shape): StandPlan {
+  const roof = canopyOf(shape);
+  return {
+    span: shape.span,
+    rows: shape.spec.rows,
+    rise: shape.rise / rowDepth,
+    front: walkway,
+    deck: frontRise,
+    rails: [{ lateral: 0.12, height: frontRise, top: railRise }],
+    aisles: aisleSpans(shape).map(([from, to]) => (from + to) / 2),
+    at: (offset, lateral, height) => spotAt(shape, offset)(lateral, height),
+    ...(roof && {
+      roof: {
+        from: roof.edge,
+        to: roof.rear,
+        foot: (_: number, lateral: number) => trussFoot(roof, lateral),
+      },
+    }),
+  };
+}
+
+export function standPlans(
+  list: Station[],
+  length: number,
+  specs: StandSpec[],
+  ground: Ground | null = null,
+): StandPlan[] {
+  return specs.map((spec) => planOf(shapeOf(list, length, spec, ground)));
+}
+
+export function lineStandPlans(lines: StandLine[]): StandPlan[] {
+  return lines.map((line) => planOf(lineShape(line)));
 }
 
 export function standSeats(

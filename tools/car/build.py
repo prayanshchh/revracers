@@ -59,8 +59,6 @@ def materials(rim):
     material("wheel-rotary", (0.03, 0.03, 0.033), 0.4, 0.8)
     material("wheel-screen", (0.0, 0.0, 0.0), 0.15)
     material("grip", (0.025, 0.025, 0.027), 0.92)
-    material("glove", (1.0, 1.0, 1.0), 0.94)
-    material("suit", (0.05, 0.05, 0.055), 0.85)
     material("helmet", (0.8, 0.8, 0.8), 0.18)
     material("visor", (0.015, 0.018, 0.022), 0.05, 0.8)
     material("mirror-l", (0.8, 0.8, 0.8), 0.04, 1.0)

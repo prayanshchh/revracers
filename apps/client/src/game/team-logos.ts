@@ -19,6 +19,8 @@ const marks: Record<string, string> = {
     "M32 1c2 8 14 13 14 24 0 8-6 14-14 14s-14-6-14-14c0-6 4-9 6-14 1 3 2 5 4 6 1-6 1-11 4-16Zm0 20c-1 3-5 5-5 9 0 3 2 5 5 5s5-2 5-5c0-4-4-6-5-9Z",
 };
 
+export const teamMark = (team: string): string => marks[team] ?? "";
+
 const svgNamespace = "http://www.w3.org/2000/svg";
 
 export function teamLogo(team: string, colour: string): SVGSVGElement {
@@ -27,7 +29,7 @@ export function teamLogo(team: string, colour: string): SVGSVGElement {
   svg.setAttribute("class", "team-logo");
   svg.setAttribute("aria-hidden", "true");
   const path = document.createElementNS(svgNamespace, "path");
-  path.setAttribute("d", marks[team] ?? "");
+  path.setAttribute("d", teamMark(team));
   path.setAttribute("fill", colour);
   path.setAttribute("fill-rule", "evenodd");
   svg.append(path);

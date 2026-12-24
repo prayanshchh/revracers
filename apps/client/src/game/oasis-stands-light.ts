@@ -8,6 +8,7 @@ import {
   type Vec,
 } from "./oasis-stands-kit.ts";
 import { flight } from "./oasis-stands-ends.ts";
+import type { Shelter } from "./grandstand.ts";
 import { frameOf, type SeatRow, spans } from "./oasis-stands-main.ts";
 import {
   blue,
@@ -48,6 +49,7 @@ export interface LightShape {
 
 const rowDepth = 0.8;
 const firstRow = 1.8;
+const mastRoom = 0.5;
 
 export function lightShape(
   spec: LightSpec,
@@ -205,6 +207,21 @@ function walkwayLevel(shape: LightShape, a0: number, a1: number) {
   };
 }
 
+export function walkwayFloor(
+  shape: LightShape,
+): (offset: number, lateral: number) => number | null {
+  const levels = shape.frames
+    .slice(1)
+    .map((a1, i) => walkwayLevel(shape, shape.frames[i] ?? 0, a1));
+  const bay = shape.length / levels.length;
+  return (offset, lateral) => {
+    const level = levels[Math.floor(offset / bay)];
+    const mast = Math.abs(offset - Math.round(offset / bay) * bay) < mastRoom;
+    if (!level || (mast && shape.spec.style === "portal")) return null;
+    return level.front + ((level.back - level.front) * lateral) / firstRow;
+  };
+}
+
 function walkway(kit: Kit, shape: LightShape) {
   const { frame, frames } = shape;
   frames.forEach((a0, i) => {
@@ -283,6 +300,18 @@ function roofAt(shape: LightShape, u: number, v: number): number {
       base + 1.3 * (1 - Math.abs(2 * v - 1)) - 0.35 * Math.sin(Math.PI * u)
     );
   return base + 0.95 * Math.sin(Math.PI * u) * (0.45 + 0.55 * (1 - v));
+}
+
+export function lightRoof(shape: LightShape): Shelter {
+  const { roofFront, roofBack } = shape;
+  return {
+    from: roofFront,
+    to: roofBack,
+    foot: (_, d) => {
+      const v = (d - roofFront) / (roofBack - roofFront);
+      return roofAt(shape, 0, v) - 0.65 - 0.5 * Math.sin(Math.PI * v);
+    },
+  };
 }
 
 function roof(kit: Kit, shape: LightShape) {

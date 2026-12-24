@@ -32,6 +32,17 @@ export const amphitheatreSeats = bowlSeats(
   landmarks.filter((landmark) => landmark.rows),
 );
 
+const terraceRoom = 2.4;
+const mainStand = { name: "cleared 376713393", foot: 19.2 };
+
+export const awnings = landmarks.flatMap(({ name, outline, rows }) => {
+  if (name === mainStand.name) return [{ outline, foot: mainStand.foot }];
+  const floor = rows?.[0]?.height;
+  return floor !== undefined && name.endsWith("terrace")
+    ? [{ outline, foot: floor + terraceRoom }]
+    : [];
+});
+
 export const stages: Stage[] = landmarks
   .filter((landmark) => landmark.name === "amphitheatre bowl")
   .map((bowl) => ({

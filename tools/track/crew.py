@@ -8,21 +8,17 @@ import numpy as np
 from mathutils import Matrix, Quaternion, Vector, noise
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from materials import flat_material, material
+from crew_model import dressed
 
 ATLAS_WIDTH = 2.0
 ATLAS_HEIGHT = 2.2
-HELMET_TILE = (0.86, 1.0)
-HELMET_CENTRE = (0.0, 0.0, 1.705)
 HELMET_ABOVE_EYES = 0.04
 HELMET_BEHIND_NOSE = 0.12
-FACE_CUT_BELOW = 0.06
 BODY_FBX = "rocketbox_male_adult_10.fbx"
-BODY_NORMAL = "rocketbox_m024_body_normal.png"
-BODY_SKIN = "rocketbox_m024_head_color.png"
-KIT_JOINTS = {"wrist": ("hand_l", 0), "shoulder": ("upperarm_l", 0), "arm": ("upperarm_l", 2), "ankle": ("foot_l", 2), "waist": ("spine_01", 2), "neck": ("neck_01", 2)}
-VISOR_RADII = (0.113, 0.132, 0.072)
-VISOR_FRONT = 0.07
+HEAD_PICTURE = "rocketbox_m024_head_color.png"
+HEAD_SLOT = "m024_head"
+HEAD_CUT_BELOW = 0.06
+HEAD_RATIO = 0.6
 GLOVE_REACH = 0.69
 BOOT_HEIGHT = 0.14
 SUIT_SMOOTHING = 6
@@ -175,7 +171,7 @@ def primitive(bm, kind, matrix, **options):
     if kind == "sphere":
         result = bmesh.ops.create_uvsphere(bm, u_segments=options.get("u", 14), v_segments=options.get("v", 10), radius=1.0)
     else:
-        result = bmesh.ops.create_cone(bm, cap_ends=options.get("caps", True), segments=options.get("u", 8), radius1=options["r0"], radius2=options["r1"], depth=options["depth"])
+        result = bmesh.ops.create_cone(bm, cap_ends=True, segments=options.get("u", 8), radius1=options["r0"], radius2=options["r1"], depth=options["depth"])
     bmesh.ops.transform(bm, matrix=matrix, verts=result["verts"])
 
 
@@ -183,45 +179,6 @@ def along(start, end):
     direction = end - start
     rotation = direction.to_track_quat("Z", "Y").to_matrix().to_4x4()
     return Matrix.Translation((start + end) / 2) @ rotation, direction.length
-
-
-def make_helmet(centre=Vector(HELMET_CENTRE)):
-    shell = bmesh.new()
-    primitive(shell, "sphere", Matrix.Translation(centre) @ Matrix.Diagonal((0.108, 0.126, 0.116, 1.0)), u=24, v=16)
-    primitive(shell, "sphere", Matrix.Translation(centre + Vector((0, -0.03, -0.085))) @ Matrix.Diagonal((0.082, 0.095, 0.05, 1.0)), u=16, v=10)
-    primitive(shell, "sphere", Matrix.Translation(centre + Vector((0, 0.045, -0.08))) @ Matrix.Diagonal((0.086, 0.07, 0.055, 1.0)), u=14, v=8)
-    for sign in (1, -1):
-        primitive(shell, "sphere", Matrix.Translation(centre + Vector((sign * 0.102, -0.005, -0.012))) @ Matrix.Diagonal((0.016, 0.036, 0.046, 1.0)), u=12, v=8)
-    primitive(shell, "cone", Matrix.Translation(centre + Vector((0, 0.0, 0.113))) @ Matrix.Rotation(math.radians(90), 4, "X") @ Matrix.Diagonal((1.0, 0.35, 1.0, 1.0)), r0=0.02, r1=0.018, depth=0.14, u=8)
-    shell_data = bpy.data.meshes.new("crew helmet")
-    shell.to_mesh(shell_data)
-    shell.free()
-    for polygon in shell_data.polygons:
-        polygon.use_smooth = True
-    layer = shell_data.uv_layers.new(name="UVMap")
-    v0, v1 = HELMET_TILE
-    for polygon in shell_data.polygons:
-        corners = [shell_data.vertices[shell_data.loops[i].vertex_index].co - centre for i in polygon.loop_indices]
-        around = [0.5 + math.atan2(co.x, -co.y) / (2 * math.pi) for co in corners]
-        if max(around) - min(around) > 0.5:
-            around = [a + 1.0 if a < 0.5 else a for a in around]
-        for loop_index, co, u in zip(polygon.loop_indices, corners, around):
-            height = max(0.0, min(1.0, (co.z + 0.14) / 0.27))
-            layer.data[loop_index].uv = (u, v0 + (v1 - v0) * height)
-    visor = bmesh.new()
-    primitive(visor, "sphere", Matrix.Translation(centre + Vector((0, -0.004, -0.012))) @ Matrix.Diagonal(VISOR_RADII + (1.0,)), u=32, v=14)
-    bmesh.ops.delete(visor, geom=[v for v in visor.verts if v.co.y > centre.y - VISOR_FRONT], context="VERTS")
-    visor_data = bpy.data.meshes.new("crew visor")
-    visor.to_mesh(visor_data)
-    visor.free()
-    for polygon in visor_data.polygons:
-        polygon.use_smooth = True
-    result = []
-    for name, data in (("crew helmet", shell_data), ("crew visor", visor_data)):
-        obj = bpy.data.objects.new(name, data)
-        bpy.context.scene.collection.objects.link(obj)
-        result.append((obj, "Head"))
-    return result
 
 
 def make_headset(skin, arm):
@@ -547,10 +504,6 @@ def rebind(body, arm, mapping):
     body.modifiers.new("rig", "ARMATURE").object = arm
 
 
-def kit_joints(arm):
-    return {key: (arm.matrix_world @ arm.data.bones[bone].head_local)[axis] for key, (bone, axis) in KIT_JOINTS.items()}
-
-
 def realistic_body(source, arm):
     objects = import_fbx(source / BODY_FBX)
     bip = next(o for o in objects if o.type == "ARMATURE")
@@ -558,7 +511,6 @@ def realistic_body(source, arm):
     for obj in objects:
         if obj not in (bip, body):
             bpy.data.objects.remove(obj)
-    reference = kit_joints(arm)
     mapping, child, tails = bip_bones()
     joints = align_pose(bip, arm, mapping, child)
     bake_pose(body)
@@ -569,77 +521,32 @@ def realistic_body(source, arm):
     eyes = (joints["Bip01 LEye"] + joints["Bip01 REye"]) / 2
     nose = joints["Bip01 MNose"]
     centre = Vector((0.0, nose.y + HELMET_BEHIND_NOSE, eyes.z + HELMET_ABOVE_EYES))
-    return body, centre, reference, kit_joints(arm)
+    return body, centre
 
 
-def spread(value, source, target):
-    return float(np.interp(value, source, target))
-
-
-def project_kit(data, reference, actual):
-    saved = [tuple(loop.uv) for loop in data.uv_layers[0].data]
-    while data.uv_layers:
-        data.uv_layers.remove(data.uv_layers[0])
-    xs = ([0.0, actual["shoulder"], actual["wrist"], actual["wrist"] + 1.0], [0.0, reference["shoulder"], reference["wrist"], reference["wrist"] + 1.0])
-    zs = (
-        [0.0, actual["ankle"], actual["waist"], actual["arm"], actual["neck"], actual["neck"] + 1.0],
-        [0.0, reference["ankle"], reference["waist"], reference["arm"], reference["neck"], reference["neck"] + 1.0],
-    )
-    layer = data.uv_layers.new(name="UVMap")
-    for polygon in data.polygons:
-        front = polygon.normal.y <= 0
-        for loop_index in polygon.loop_indices:
-            co = data.vertices[data.loops[loop_index].vertex_index].co
-            x = math.copysign(spread(abs(co.x), *xs), co.x)
-            across = x if front else -x
-            u = (across / ATLAS_WIDTH + 0.5) * 0.5
-            layer.data[loop_index].uv = (u + (0.0 if front else 0.5), spread(co.z, *zs) / ATLAS_HEIGHT)
-    detail = data.uv_layers.new(name="Detail")
-    for loop, uv in zip(detail.data, saved):
-        loop.uv = uv
-
-
-def detail_image(mat, path, colour):
-    nodes, links = mat.node_tree.nodes, mat.node_tree.links
-    image = nodes.new("ShaderNodeTexImage")
-    image.image = bpy.data.images.load(str(path))
-    if not colour:
-        image.image.colorspace_settings.name = "Non-Color"
-    coords = nodes.new("ShaderNodeUVMap")
-    coords.uv_map = "Detail"
-    links.new(coords.outputs["UV"], image.inputs["Vector"])
-    return image
-
-
-def dress(body, source, textures, centre, reference, actual):
-    slots = [slot.material.name if slot.material else "" for slot in body.material_slots]
+def bare_head(body, centre, picture):
+    head = copy_object(body, "crew face")
+    slots = [slot.material.name if slot.material else "" for slot in head.material_slots]
     bm = bmesh.new()
-    bm.from_mesh(body.data)
-    cut = centre.z - FACE_CUT_BELOW
-    doomed = [f for f in bm.faces if slots[f.material_index].startswith("m024_opacity") or (slots[f.material_index].startswith("m024_head") and f.calc_center_median().z > cut)]
-    bmesh.ops.delete(bm, geom=doomed, context="FACES")
-    skinned = [1 if slots[face.material_index].startswith("m024_head") else 0 for face in bm.faces]
+    bm.from_mesh(head.data)
+    hidden = [f for f in bm.faces if not slots[f.material_index].startswith(HEAD_SLOT) or f.calc_center_median().z > centre.z - HEAD_CUT_BELOW]
+    bmesh.ops.delete(bm, geom=hidden, context="FACES")
     for face in bm.faces:
+        face.material_index = 0
         face.smooth = True
-    bm.to_mesh(body.data)
+    bm.to_mesh(head.data)
     bm.free()
-    project_kit(body.data, reference, actual)
-    body.data.materials.clear()
-    suit = material("crew suit", textures / "crew_suit_base_color.png")
-    bsdf = suit.node_tree.nodes["Principled BSDF"]
-    bsdf.inputs["Roughness"].default_value = 0.72
-    folds = detail_image(suit, source / BODY_NORMAL, False)
-    bend = suit.node_tree.nodes.new("ShaderNodeNormalMap")
-    bend.uv_map = "Detail"
-    suit.node_tree.links.new(folds.outputs["Color"], bend.inputs["Color"])
-    suit.node_tree.links.new(bend.outputs["Normal"], bsdf.inputs["Normal"])
+    decimate(head, HEAD_RATIO)
     skin = bpy.data.materials.new("crew skin")
-    skin_bsdf = skin.node_tree.nodes["Principled BSDF"]
-    skin_bsdf.inputs["Roughness"].default_value = 0.6
-    skin.node_tree.links.new(detail_image(skin, source / BODY_SKIN, True).outputs["Color"], skin_bsdf.inputs["Base Color"])
-    body.data.materials.append(suit)
-    body.data.materials.append(skin)
-    body.data.polygons.foreach_set("material_index", skinned)
+    bsdf = skin.node_tree.nodes["Principled BSDF"]
+    bsdf.inputs["Roughness"].default_value = 0.6
+    image = skin.node_tree.nodes.new("ShaderNodeTexImage")
+    image.image = bpy.data.images.load(str(picture))
+    skin.node_tree.links.new(image.outputs["Color"], bsdf.inputs["Base Color"])
+    head.data.materials.clear()
+    head.data.materials.append(skin)
+    for layer in list(head.data.uv_layers)[1:]:
+        head.data.uv_layers.remove(layer)
 
 
 def remake_clips(arm):
@@ -650,22 +557,12 @@ def remake_clips(arm):
 
 def race_crew(parts, textures, source):
     arm = parts["arm"]
-    bpy.data.objects.remove(parts["body"])
-    body, centre, reference, actual = realistic_body(source, arm)
-    remake_clips(arm)
-    dress(body, source, textures, centre, reference, actual)
-    for name in ("eyes", "brows"):
+    for name in ("body", "eyes", "brows"):
         bpy.data.objects.remove(parts[name])
-    shell = material("crew shell", textures / "crew_suit_base_color.png")
-    shell.node_tree.nodes["Principled BSDF"].inputs["Roughness"].default_value = 0.25
-    visor = flat_material("crew visor", (0.018, 0.022, 0.028), 0.2, 0.12)
-    for obj, bone in make_helmet(centre):
-        obj.data.materials.append(shell if obj.name == "crew helmet" else visor)
-        group = obj.vertex_groups.new(name=bone)
-        group.add(list(range(len(obj.data.vertices))), 1.0, "REPLACE")
-        obj.parent = arm
-        modifier = obj.modifiers.new("rig", "ARMATURE")
-        modifier.object = arm
+    body, centre = realistic_body(source, arm)
+    remake_clips(arm)
+    bare_head(body, centre, source / HEAD_PICTURE)
+    dressed(arm, body, centre, np.load(textures / "crew_fabric.npz"), textures)
 
 
 def hair_for(source, name, arm):

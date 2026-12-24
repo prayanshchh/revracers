@@ -4,7 +4,8 @@ from pathlib import Path
 
 from PIL import Image
 
-SHRINK = {"bump.jpg": (1024, 88), "albedo.jpg": (1024, 86), "orm.jpg": (512, 88)}
+SHRINK = {"bump.jpg": (1024, 88), "albedo.jpg": (1024, 86), "orm.jpg": (512, 88), "glove.jpg": (1152, 84), "suit.jpg": (1024, 82)}
+SHARED = {"glove-normal.jpg": (1024, 82), "suit-normal.jpg": (1024, 80)}
 TYRE_WIDTH = 1024
 
 
@@ -34,6 +35,8 @@ def main():
     shared = root / "shared" / "lite"
     shared.mkdir(exist_ok=True)
     (shared / "tyre.jpg").write_bytes(jpeg(resized(tyre, TYRE_WIDTH), 92))
+    for name, (size, quality) in SHARED.items():
+        (shared / name).write_bytes(jpeg(resized(Image.open(root / "shared" / name), size), quality))
     print("lite textures written")
 
 

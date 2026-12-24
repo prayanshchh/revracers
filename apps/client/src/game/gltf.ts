@@ -1,9 +1,9 @@
 import * as THREE from "three/webgpu";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { float, smoothstep, uv, vec3 } from "three/tsl";
-import { carMaterials, carTextures } from "./carpaint.ts";
+import { carMaterials, carTextures, disposeMaps } from "./carpaint.ts";
 import { bakeWear, dirtyCars } from "./car-wear.ts";
-import { DriverArms } from "./driver-arms.ts";
+import { Driver, steeringColumn } from "./driver.ts";
 import { carLamps, fitLamps, PastLamps, setLamps } from "./lamps.ts";
 import {
   damageable,
@@ -123,7 +123,7 @@ const contactDarkness = 0.55;
 const contactLift = 0.02;
 const steeringWheelRotation = 2.0;
 const cockpitOnly =
-  /^(wheel-(face|screen|bezel|rotary|metal)|btn-|grip|glove|led-(green|wheel-red|purple))/;
+  /^(wheel-(face|screen|bezel|rotary|metal)|btn-|grip|led-(green|wheel-red|purple))/;
 
 export interface TrackFrame {
   origin: number[];
@@ -165,15 +165,16 @@ type CarUse = "school" | "studio" | "race";
 async function carModels(
   team: string,
   use: CarUse,
-): Promise<[GLTF, GLTF | null]> {
+): Promise<[GLTF, GLTF | null, GLTF | null]> {
   const loader = gltfLoader();
   if (use === "school")
-    return [await loader.loadAsync(carFile(team, "lite/car.bin")), null];
+    return [await loader.loadAsync(carFile(team, "lite/car.bin")), null, null];
   return Promise.all([
     loader.loadAsync(carFile(team, "car.glb")),
     use === "race"
       ? loader.loadAsync(gridFile(team, "lod.glb"))
       : Promise.resolve(null),
+    loader.loadAsync(carFile("shared", "driver.glb")),
   ]);
 }
 
@@ -296,7 +297,7 @@ export class GltfCar {
   private readonly model = new THREE.Group();
   private readonly wheels: Wheel[] = [];
   private steeringWheel: THREE.Object3D | null = null;
-  private arms: DriverArms | null = null;
+  private driver: Driver | null = null;
   private driverHead: THREE.Object3D | null = null;
   private visualAxleMid = 0;
   private visualWheelHeight = 0;
@@ -333,6 +334,7 @@ export class GltfCar {
   private mirrorsShown = false;
   private rearShown = false;
   private onboard = true;
+  private wheelShown = true;
   private readonly glass: THREE.Object3D[] = [];
   private readonly cockpitParts: THREE.Object3D[] = [];
   private readonly rear = this.addRearView();
@@ -386,7 +388,7 @@ export class GltfCar {
     bakeWear(renderer);
     const car = new GltfCar();
     const anisotropy = renderer.getMaxAnisotropy();
-    const [gltf, lod] = await carModels(team, use);
+    const [gltf, lod, driver] = await carModels(team, use);
     signal?.throwIfAborted();
     car.textures = carTextures(team, anisotropy, lite);
     const materials = carMaterials(car.textures, env, car.rearView);
@@ -394,7 +396,6 @@ export class GltfCar {
     const tyres = tyreMaterial(env, anisotropy, lite);
     car.sharedTyres = tyres;
     car.dress(gltf.scene, materials, tyres);
-    car.fitArms(gltf.scene.getObjectByName("steering-wheel"));
     if (use !== "studio") {
       car.zoned = makeDamageable(gltf.scene, car.damage, withinChassis);
       gltf.scene.traverse((part) => car.loadedParts.add(part));
@@ -414,6 +415,7 @@ export class GltfCar {
     car.fitWheels(gltf.scene, tyres);
     car.measureWheels();
     car.steeringWheel = gltf.scene.getObjectByName("steering-wheel") ?? null;
+    if (driver) car.seat(driver, materials, tyres);
     car.driverHead = gltf.scene.getObjectByName("driver-head") ?? null;
     if (use !== "studio") car.prepareRaceWheels();
     return car;
@@ -442,12 +444,16 @@ export class GltfCar {
     }));
   }
 
-  private fitArms(wheel: THREE.Object3D | undefined): THREE.Object3D | null {
-    const arms = wheel ? DriverArms.take(wheel) : null;
-    if (!arms) return null;
-    wheel?.parent?.add(arms.root);
-    this.arms = arms;
-    return arms.root;
+  private seat(
+    model: GLTF,
+    materials: CarMaterials,
+    tyres: THREE.Material,
+  ): void {
+    this.dress(model.scene, materials, tyres);
+    const driver = new Driver(model, materials.folds);
+    if (this.steeringWheel) driver.hold(this.steeringWheel);
+    this.axes.add(driver.root);
+    this.driver = driver;
   }
 
   private dress(
@@ -467,7 +473,7 @@ export class GltfCar {
       if (source.name.startsWith("mirror-")) this.glass.push(object);
       if (cockpitOnly.test(source.name)) {
         this.cockpitParts.push(object);
-        object.visible = this.onboard;
+        object.visible = this.wheelShown;
       }
       object.material = materials.build(
         source,
@@ -496,23 +502,20 @@ export class GltfCar {
     if (!team || !materials || !sharedTyres || !carScene) return;
     this.later = null;
     const loader = gltfLoader();
-    const [cockpit, lod] = await Promise.all([
+    const [cockpit, lod, driver] = await Promise.all([
       loader.loadAsync(carFile(team, "lite/cockpit.bin")),
       loader.loadAsync(carFile(team, "lite/lod.bin")),
+      loader.loadAsync(carFile("shared", "lite/driver.bin")),
     ]);
     const wheel = cockpit.scene.getObjectByName("steering-wheel");
     const holder = carScene.getObjectByName("car") ?? carScene;
     if (wheel) {
       this.dress(wheel, materials, sharedTyres);
-      const arms = this.fitArms(wheel);
       makeDamageable(wheel, this.damage, withinChassis, this.zoned);
       holder.add(wheel);
-      if (arms) {
-        makeDamageable(arms, this.damage, withinChassis, this.zoned);
-        holder.add(arms);
-      }
       this.steeringWheel = wheel;
     }
+    this.seat(driver, materials, sharedTyres);
     this.axes.add(shadowCaster(lod.scene, this.damage));
   }
 
@@ -523,8 +526,8 @@ export class GltfCar {
       if (object.material !== this.sharedTyres)
         (object.material as THREE.Material).dispose();
     });
-    for (const map of Object.values(this.textures ?? {}))
-      (map as THREE.Texture).dispose();
+    if (this.textures) disposeMaps(this.textures);
+    this.driver?.dispose();
     this.rear.target.dispose();
   }
 
@@ -597,14 +600,17 @@ export class GltfCar {
     driver: boolean,
     onboard: boolean,
     rear = false,
+    wheel = onboard,
   ): void {
     this.root.visible = current;
     this.mirrorsShown = current && onboard;
     this.rearShown = current && rear;
-    if (onboard !== this.onboard)
-      for (const part of this.cockpitParts) part.visible = onboard;
+    if (wheel !== this.wheelShown)
+      for (const part of this.cockpitParts) part.visible = wheel;
+    this.wheelShown = wheel;
     this.onboard = onboard;
     if (this.driverHead) this.driverHead.visible = driver;
+    this.driver?.show(driver || onboard);
   }
 
   useRide(ride: KerbRide): void {
@@ -624,10 +630,15 @@ export class GltfCar {
     return this.ride.lift(0, i, this.spot, seconds);
   }
 
+  watchButtons(mode: number, overtake: boolean): void {
+    this.driver?.watchButtons(mode, overtake);
+  }
+
   setRumble(heave: number, pitch: number, roll: number): void {
     this.body.heave = heave;
     this.body.pitch = pitch;
     this.body.roll = roll;
+    this.driver?.shake(Math.abs(heave) + Math.abs(pitch) + Math.abs(roll));
   }
 
   bodyBounce(share: number, out: THREE.Matrix4): THREE.Matrix4 {
@@ -803,6 +814,7 @@ export class GltfCar {
   }
 
   update(frame: Float64Array): void {
+    this.driver?.follow(frame);
     this.pose(frame);
     dirtyCars(
       (frame[frameIndex.laps] ?? 0) - 1,
@@ -837,12 +849,13 @@ export class GltfCar {
     this.pastLamps.restore(this.lamps);
   }
 
-  get drawn(): [boolean, boolean, boolean, boolean] {
+  get drawn(): [boolean, boolean, boolean, boolean, boolean] {
     return [
       this.root.visible,
       this.driverHead?.visible ?? true,
       this.onboard,
       this.rearShown,
+      this.wheelShown,
     ];
   }
 
@@ -914,8 +927,8 @@ export class GltfCar {
     this.updateTyreShadows();
     this.orientTyres();
     const turned = -(frame[frameIndex.steer] ?? 0) * steeringWheelRotation;
-    this.steeringWheel?.rotation.set(0, 0, turned);
-    this.arms?.pose(turned);
+    this.steeringWheel?.quaternion.setFromAxisAngle(steeringColumn, turned);
+    this.driver?.pose(frame, turned);
   }
 
   useTyreDust(film: ArrayLike<number>): void {

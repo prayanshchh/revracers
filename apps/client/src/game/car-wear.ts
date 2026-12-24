@@ -443,20 +443,11 @@ export function heated(colour: Colour): Colour {
   return mix(colour, colour.mul(tint).mul(1.6), smoothstep(0.08, 0.5, heat));
 }
 
-export function gloveUse(): { soil: Value; crease: Value; faded: Value } {
-  const at = uv();
-  const stain = texture(wearMap(), at.mul(vec2(0.9, 1.15)));
-  const folds = texture(wearMap(), vec2(at.y.mul(1.25), at.x.mul(0.4))).a;
-  const reach = smoothstep(0.42, 0.02, at.y).mul(0.5).add(0.35);
-  const palm = smoothstep(0.2, 0.02, at.x.min(at.x.oneMinus()));
-  return {
-    soil: smoothstep(0.3, 0.9, stain.b)
-      .mul(reach.add(palm.mul(0.4)))
-      .add(stain.g.mul(0.35))
-      .clamp(0, 0.8),
-    crease: smoothstep(0.5, 0.86, folds).mul(
-      smoothstep(0.62, 0.36, at.y).mul(0.8).add(0.2),
-    ),
-    faded: smoothstep(0.62, 0.2, stain.b),
-  };
+export function clothUse(): Value {
+  const stain = texture(wearMap(), uv().mul(vec2(1.7, 1.45)));
+  return smoothstep(0.35, 0.9, stain.b)
+    .mul(0.75)
+    .add(stain.g.mul(0.3))
+    .mul(usedShare())
+    .clamp(0, 0.8);
 }

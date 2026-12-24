@@ -907,9 +907,16 @@ function pitLayout(
   engine: Engine,
   field: WeekendPlan | null,
   pit: PitLayout | null,
+  team: string,
 ): PitLayout {
   if (!pit) return closedPit(engine.trackLength());
-  return field ? { ...pit, boxDistance: engine.playerBox() } : pit;
+  const garage = teams.findIndex(({ id }) => id === team);
+  return {
+    ...pit,
+    boxDistance: field
+      ? engine.playerBox()
+      : engine.teamBox(Math.max(0, garage)),
+  };
 }
 
 function afterFrames(count: number): Promise<void> {
@@ -1606,7 +1613,7 @@ async function main(): Promise<void> {
     settings.racingLine,
     rivalCars(field),
     lights,
-    settings.clouds,
+    { clouds: settings.clouds, rain: settings.rain },
     circuit,
   );
   const [scene, { turns }, sound] = await Promise.all([
@@ -1941,7 +1948,7 @@ async function main(): Promise<void> {
   window.addEventListener("keydown", onKey(true));
   window.addEventListener("keyup", onKey(false));
 
-  const layout = pitLayout(engine, field, scene.pit);
+  const layout = pitLayout(engine, field, scene.pit, settings.car);
   const pit = new PitStop(layout, settings.pitExperience === "broadcast");
   scene.placePit(layout, (d, l) => engine.trackPoint(d, l));
   parkTeamBoxes(scene, engine, layout, circuit.ground === "glb");
@@ -2286,6 +2293,7 @@ async function main(): Promise<void> {
     replay.record(frame, scene.fieldCars);
     const tyres = engine.tyreInfo();
     const energy = engine.energyInfo();
+    scene.watchButtons(energy.mode, energy.overtakeActive);
     const speedKph = Math.abs(frame[frameIndex.speed] ?? 0) * 3.6;
     const weather = engine.weather();
     const audio = engine.carAudio(frame);

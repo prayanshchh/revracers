@@ -122,15 +122,22 @@ folder under `content/tracks` has a `SOURCES.md` with the full pipeline.
 - Pit crew skeleton and animations: Universal Base Characters and
   Universal Animation Library by [Quaternius](https://quaternius.com/),
   CC0 1.0.
-- Pit crew body: Male_Adult_10 from the
+- Pit crew body and face: Male_Adult_10 from the
   [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox),
   MIT License, copyright (c) 2020 Microsoft. The license text is in
   `content/tracks/hill-country/source/crew/LICENSE-rocketbox.txt`.
-- Spectators (`content/scenery/crowd`) are pictures rendered from 34 adult
-  avatars and 16 sitting, standing, clapping, cheering and waving animations
-  of the same Microsoft Rocketbox Avatar Library, MIT License, copyright (c)
-  2020 Microsoft. The license text is in
-  `content/scenery/crowd/LICENSE-rocketbox.txt`.
+- Driver's hands and body: the base mesh, body shapes, skeleton and skin
+  weights of [MakeHuman](https://github.com/makehumancommunity/makehuman) by Data
+  Collection AB, Joel Palmius and Jonas Hauquier, CC0 1.0. The files,
+  checksums and licence note are in `tools/car/driver`. The gloves, suit,
+  belts and every mark on them are our own.
+- Spectators (`content/scenery/crowd`) are light animated figures made from
+  17 adult and 3 child avatars and the sitting, standing, clapping, cheering
+  and waving animations of the same Microsoft Rocketbox Avatar Library, MIT
+  License, copyright (c) 2020 Microsoft. The license text is in
+  `content/scenery/crowd/LICENSE-rocketbox.txt`. Their team clothing, flags
+  and banners are drawn by the game for the eleven invented teams, and the
+  moving flag cloth is simulated by `tools/scenery/fans/cloth.py`.
 - Trackside boards use fictional brands set in Anton, Oswald,
   Playfair Display, Montserrat, Cinzel and Barlow Condensed, all under the
   SIL Open Font License 1.1.

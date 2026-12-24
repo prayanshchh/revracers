@@ -1,6 +1,7 @@
 import type { DesertVenue } from "./desert-layout.ts";
 import { podium } from "./monza-podium.ts";
-import { wrap } from "./training-layout.ts";
+import { place, type Station, stationAt, wrap } from "./training-layout.ts";
+import { chance } from "./crowd-chance.ts";
 import {
   type MonzaKit,
   white,
@@ -102,6 +103,30 @@ function roofPlant(kit: MonzaKit, s: number, z: number) {
     f.bar(x, 23.12, z + deep, 1.5, 0.95, 0.9, weathered);
     f.bar(x, 23.14, z + deep - 0.47, 1.2, 0.66, 0.04, charcoal);
   }
+}
+
+const guestStep = 0.62;
+const galleryFloor = 8.7;
+const galleryRows = [1.14, 0.5] as const;
+
+export function galleryGuests(
+  list: Station[],
+  length: number,
+  { from, to, front }: Paddock,
+  sign: number,
+): number[] {
+  const span = wrap(to - from, length);
+  return galleryRows.flatMap((ahead, row) => {
+    const spots: number[] = [];
+    for (let s = 1; s < span - 1; s += guestStep) {
+      const crowdy = chance(Math.floor(s / 7), row, 84);
+      if (chance(s, row, 85) > 0.15 + crowdy * (row ? 0.35 : 0.8)) continue;
+      const lateral = sign * (front - ahead + 0.12 * chance(s, row, 86));
+      const at = stationAt(list, length, wrap(from + s, length));
+      spots.push(...place(at, lateral, galleryFloor));
+    }
+    return spots;
+  });
 }
 
 export function monzaPits(
