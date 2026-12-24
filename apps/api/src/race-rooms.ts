@@ -5,12 +5,8 @@ import type { Peer, RaceRooms } from "./lobby-room.ts";
 import { MemoryPort } from "./memory-port.ts";
 import { type DriveModule, type RaceDrive, startDrive } from "./race-drive.ts";
 import type { Launch, RacePlan } from "./race-plan.ts";
-import {
-  type RaceFiles,
-  raceFilesFor,
-  type ReplayModule,
-} from "./race-replay.ts";
-import { RaceReplay } from "./race-verifier.ts";
+import type { ReplayModule } from "./race-replay.ts";
+import { RaceReplay, unpackRaceFiles } from "./race-verifier.ts";
 import {
   raceLobby,
   type RaceOpen,
@@ -52,28 +48,35 @@ export async function nodeRaceModule(directory: string): Promise<ReplayModule> {
   });
 }
 
+export function nodeRaceFiles(
+  directory: string,
+  track: string,
+): [string, string][] {
+  return unpackRaceFiles(readFileSync(path.join(directory, `${track}.bin`)));
+}
+
 export function nodeRaceEngine(directory: string): RaceEngine {
-  const listing = path.join(directory, "race-files.json");
-  const files: RaceFiles | null = existsSync(listing)
-    ? (JSON.parse(readFileSync(listing, "utf8")) as RaceFiles)
+  const listing = path.join(directory, "race-build.json");
+  const build = existsSync(listing)
+    ? (JSON.parse(readFileSync(listing, "utf8")) as { fingerprint: string })
     : null;
   return {
-    fingerprint: files?.fingerprint ?? "",
+    fingerprint: build?.fingerprint ?? "",
     verifier: async (plan) => {
-      if (!files) throw new Error("the race engine has not been built");
+      if (!build) throw new Error("the race engine has not been built");
       return RaceReplay.boot(
         await nodeRaceModule(directory),
         plan,
-        raceFilesFor(files, plan.track),
+        nodeRaceFiles(directory, plan.track),
       );
     },
     racer: async (plan, launch) => {
-      if (!files) throw new Error("the race engine has not been built");
+      if (!build) throw new Error("the race engine has not been built");
       return startDrive(
         (await nodeRaceModule(directory)) as DriveModule,
         plan,
         launch,
-        raceFilesFor(files, plan.track),
+        nodeRaceFiles(directory, plan.track),
       );
     },
   };

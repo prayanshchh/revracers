@@ -27,21 +27,6 @@ export interface ReplayModule extends EngineStart {
   _sdRunBest(index: number, out: number): void;
 }
 
-export interface RaceFiles {
-  fingerprint: string;
-  common: string[][];
-  tracks: Record<string, string[][]>;
-}
-
-export function raceFilesFor(
-  files: RaceFiles,
-  track: string,
-): [string, string][] {
-  return [...files.common, ...(files.tracks[track] ?? [])].map(
-    ([target = "", data = ""]) => [target, data],
-  );
-}
-
 export interface Driving {
   assist: boolean;
   antiLock: boolean;

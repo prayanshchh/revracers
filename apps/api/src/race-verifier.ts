@@ -1,4 +1,4 @@
-import { deflateRawSync, inflateRawSync } from "node:zlib";
+import { deflateRawSync, gunzipSync, inflateRawSync } from "node:zlib";
 import { launchEngine } from "./engine-start.ts";
 import { entrySize, type InputEntry, inputSize } from "./race-inputs.ts";
 import { type RacePlan, writeQuickRace } from "./race-plan.ts";
@@ -12,6 +12,10 @@ import {
 } from "./race-replay.ts";
 
 const packLevel = 1;
+
+export function unpackRaceFiles(packed: Uint8Array): [string, string][] {
+  return JSON.parse(gunzipSync(packed).toString("utf8")) as [string, string][];
+}
 
 export class RaceReplay {
   private snapshot: Uint8Array | null = null;

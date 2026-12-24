@@ -8,6 +8,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { gzipSync } from "node:zlib";
 import { minifyTrack } from "./minify-track.mjs";
 
 export const raceCircuits = [
@@ -86,13 +87,25 @@ export function writeRaceFiles(root, options) {
     .digest("hex")
     .slice(0, 24);
   mkdirSync(options.out, { recursive: true });
+  for (const id of raceCircuits)
+    writeFileSync(
+      path.join(options.out, `${id}.bin`),
+      gzipSync(JSON.stringify([...common, ...tracks[id]]), { level: 9 }),
+    );
   writeFileSync(
-    path.join(options.out, "race-files.json"),
-    JSON.stringify({ fingerprint, common, tracks }),
+    path.join(options.out, "race-circuits.js"),
+    [
+      ...raceCircuits.map(
+        (id, at) => `import circuit${at} from "./${id}.bin";`,
+      ),
+      "export default {",
+      ...raceCircuits.map((id, at) => `  "${id}": circuit${at},`),
+      "};",
+      "",
+    ].join("\n"),
   );
-  writeFileSync(
-    path.join(options.ai, "engine.json"),
-    JSON.stringify({ fingerprint }),
-  );
+  const build = JSON.stringify({ fingerprint });
+  writeFileSync(path.join(options.out, "race-build.json"), build);
+  writeFileSync(path.join(options.ai, "engine.json"), build);
   return fingerprint;
 }
