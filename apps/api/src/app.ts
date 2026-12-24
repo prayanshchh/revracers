@@ -9,7 +9,7 @@ import { lobbyRoutes, type PlayerEnv as Env } from "./lobby-routes.ts";
 import { padRoutes } from "./pad.ts";
 import { PadRooms, RoomsFull } from "./pad-rooms.ts";
 import {
-  addLap,
+  type BestLap,
   createSession,
   type Driver,
   driverForKey,
@@ -20,6 +20,7 @@ import {
   listSessions,
   loadReference,
   profileSummary,
+  recordLap,
   saveReference,
   sessionDetail,
   updateProfile,
@@ -51,7 +52,7 @@ export interface ApiOptions {
   lobbies?: Lobbies;
 }
 
-function bestLap(value: unknown) {
+function bestLap(value: unknown): BestLap | null {
   if (value === undefined) return null;
   const data = objectBody(value);
   return {
@@ -92,16 +93,34 @@ export function createApi(fixedDb?: Db, options: ApiOptions = {}): Hono<Env> {
 
   padRoutes(app, options.padRooms ?? new PadRooms(), options.padWait ?? 20_000);
 
-  const playerOf = async (c: Context<Env>): Promise<Driver | null> => {
+  const hashOf = (c: Context<Env>): string | null => {
     const key = bearer.exec(c.req.header("authorization") ?? "")?.[1];
-    return key ? driverForKey(database(c), keyHash(key)) : null;
+    return key ? keyHash(key) : null;
   };
+
+  const playerOf = async (c: Context<Env>): Promise<Driver | null> => {
+    const hash = hashOf(c);
+    return hash ? driverForKey(database(c), hash) : null;
+  };
+
+  const unknownPlayer = (c: Context<Env>) =>
+    c.json({ error: "Unknown player." }, 401);
 
   const knownPlayer = createMiddleware<Env>(async (c, next) => {
     const driver = await playerOf(c);
-    if (!driver) return c.json({ error: "Unknown player." }, 401);
+    if (!driver) return unknownPlayer(c);
     c.set("driver", driver);
     await next();
+    return undefined;
+  });
+
+  const knownPlayerOnFailure = createMiddleware<Env>(async (c, next) => {
+    const hash = hashOf(c);
+    if (!hash) return unknownPlayer(c);
+    c.set("keyHash", hash);
+    await next();
+    if (!c.res.ok && !(await driverForKey(database(c), hash)))
+      c.res = unknownPlayer(c);
     return undefined;
   });
 
@@ -117,10 +136,9 @@ export function createApi(fixedDb?: Db, options: ApiOptions = {}): Hono<Env> {
   });
 
   app.use("/api/me", knownPlayer);
-  app.use("/api/sessions/*", knownPlayer);
+  app.use("/api/sessions/*", knownPlayerOnFailure);
   app.use("/api/references/*", knownPlayer);
-  app.use("/api/profile", knownPlayer);
-  app.use("/api/profile/*", knownPlayer);
+  app.use("/api/profile/sessions/*", knownPlayer);
 
   app.get("/api/me", (c) => c.json({ driver: c.get("driver") }));
 
@@ -139,56 +157,51 @@ export function createApi(fixedDb?: Db, options: ApiOptions = {}): Hono<Env> {
     const session = checkSession(await readBody(c));
     const owned = await createSession(
       database(c),
+      c.get("keyHash"),
       id,
-      c.get("driver").id,
       session,
     );
     return owned ? c.json({ id }) : c.json({ error: "Not found." }, 404);
   });
 
   app.put("/api/sessions/:id/laps/:lap", async (c) => {
-    const lap = checkInteger(Number(param(c, "lap")), "lap", 1, 1000);
-    const saved = await addLap(
+    const number = checkInteger(Number(param(c, "lap")), "lap", 1, 1000);
+    const id = checkId(param(c, "id"));
+    const lap = checkLap(await readBody(c));
+    const record = { session: null, lap, best: null };
+    const saved = await recordLap(
       database(c),
-      checkId(param(c, "id")),
-      c.get("driver").id,
-      lap,
-      checkLap(await readBody(c)),
+      c.get("keyHash"),
+      id,
+      number,
+      record,
     );
     return saved ? c.json({ ok: true }) : c.json({ error: "Not found." }, 404);
   });
 
   app.put("/api/sessions/:id/laps/:lap/record", async (c) => {
     const id = checkId(param(c, "id"));
-    const driver = c.get("driver").id;
     const number = checkInteger(Number(param(c, "lap")), "lap", 1, 1000);
     const body = await readBody(c);
     const lap = checkLap(objectBody(body["lap"]));
     const best = bestLap(body["reference"]);
-    const session = body["session"];
-    if (session !== undefined) {
-      const info = checkSession(objectBody(session));
-      if (!(await createSession(database(c), id, driver, info)))
-        return c.notFound();
-    }
-    if (!(await addLap(database(c), id, driver, number, lap)))
-      return c.notFound();
-    if (best)
-      await saveReference(
-        database(c),
-        driver,
-        best.track,
-        best.car,
-        best.timing,
-      );
-    return c.json({ ok: true });
+    const session =
+      body["session"] === undefined
+        ? null
+        : checkSession(objectBody(body["session"]));
+    const saved = await recordLap(database(c), c.get("keyHash"), id, number, {
+      session,
+      lap,
+      best,
+    });
+    return saved ? c.json({ ok: true }) : c.notFound();
   });
 
   app.post("/api/sessions/:id/finish", async (c) => {
     const done = await finishSession(
       database(c),
+      c.get("keyHash"),
       checkId(param(c, "id")),
-      c.get("driver").id,
     );
     return done ? c.json({ ok: true }) : c.json({ error: "Not found." }, 404);
   });
@@ -239,9 +252,11 @@ export function createApi(fixedDb?: Db, options: ApiOptions = {}): Hono<Env> {
     );
   });
 
-  app.get("/api/profile", async (c) =>
-    c.json(await profileSummary(database(c), c.get("driver").id)),
-  );
+  app.get("/api/profile", async (c) => {
+    const hash = hashOf(c);
+    const summary = hash && (await profileSummary(database(c), hash));
+    return summary ? c.json(summary) : unknownPlayer(c);
+  });
 
   app.get("/api/profile/sessions", async (c) => {
     const before = c.req.query("before");

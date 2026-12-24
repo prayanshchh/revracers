@@ -2,6 +2,7 @@ import pg from "pg";
 import { migrations } from "./schema.ts";
 
 const migrationLock = 727001;
+const undefinedTable = "42P01";
 
 export interface Db {
   query<Row>(text: string, params?: unknown[]): Promise<Row[]>;
@@ -28,14 +29,19 @@ export function serverDb(connectionString: string): Db {
   };
 }
 
+function appliedMigrations(db: Db): Promise<{ version: number }[]> {
+  return db.query("SELECT version FROM schema_migrations");
+}
+
 export async function migrate(db: Db): Promise<void> {
-  await db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
-    version integer PRIMARY KEY,
-    applied_at timestamptz NOT NULL DEFAULT now()
-  )`);
-  const applied = await db.query<{ version: number }>(
-    "SELECT version FROM schema_migrations",
-  );
+  const applied = await appliedMigrations(db).catch(async (error: unknown) => {
+    if ((error as { code?: string }).code !== undefinedTable) throw error;
+    await db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
+      version integer PRIMARY KEY,
+      applied_at timestamptz NOT NULL DEFAULT now()
+    )`);
+    return appliedMigrations(db);
+  });
   const done = new Set(applied.map((row) => row.version));
   for (const [index, sql] of migrations.entries()) {
     if (done.has(index)) continue;

@@ -98,74 +98,109 @@ export async function updateProfile(
   return toDriver(row);
 }
 
+const owner = "(SELECT id FROM drivers WHERE key_hash = $1)";
+
+const openSession = `INSERT INTO sessions (id, driver_id, track, car, team, kind,
+    planned_laps, conditions, started_at, old_road)
+  SELECT $2, id, $3::text, $4, $5, $6, $7, $8::jsonb, $9, $10 FROM drivers
+  WHERE key_hash = $1 AND $3 IS NOT NULL
+  ON CONFLICT (id) DO UPDATE SET driver_id = EXCLUDED.driver_id
+    WHERE sessions.driver_id = EXCLUDED.driver_id
+  RETURNING id, driver_id, track, car, old_road`;
+
+function sessionValues(session: SessionBody | null): unknown[] {
+  if (!session) return new Array<null>(8).fill(null);
+  return [
+    session.track,
+    session.car,
+    session.team,
+    session.kind,
+    session.plannedLaps,
+    JSON.stringify(session.conditions),
+    session.startedAt,
+    session.road < roadVersion(session.track),
+  ];
+}
+
 export async function createSession(
   db: Db,
+  hash: string,
   id: string,
-  driverId: string,
   session: SessionBody,
 ): Promise<boolean> {
-  const inserted = await db.query(
-    `INSERT INTO sessions (id, driver_id, track, car, team, kind, planned_laps,
-       conditions, started_at, old_road)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10)
-     ON CONFLICT (id) DO NOTHING RETURNING id`,
-    [
-      id,
-      driverId,
-      session.track,
-      session.car,
-      session.team,
-      session.kind,
-      session.plannedLaps,
-      JSON.stringify(session.conditions),
-      session.startedAt,
-      session.road < roadVersion(session.track),
-    ],
-  );
-  return inserted.length > 0 || ownsSession(db, id, driverId);
+  const owned = await db.query(openSession, [
+    hash,
+    id,
+    ...sessionValues(session),
+  ]);
+  return owned.length > 0;
 }
 
-async function ownsSession(
+const keepFaster = `ON CONFLICT (driver_id, track, car) DO UPDATE SET
+    time_ms = EXCLUDED.time_ms,
+    sector_ms = EXCLUDED.sector_ms,
+    trace = EXCLUDED.trace,
+    updated_at = now()
+  WHERE EXCLUDED.time_ms < lap_references.time_ms`;
+
+export interface BestLap {
+  track: string;
+  car: string;
+  timing: ReferenceBody;
+}
+
+export interface LapRecord {
+  session: SessionBody | null;
+  lap: LapBody;
+  best: BestLap | null;
+}
+
+export async function recordLap(
   db: Db,
+  hash: string,
   id: string,
-  driverId: string,
+  number: number,
+  { session, lap, best }: LapRecord,
 ): Promise<boolean> {
-  const rows = await db.query(
-    "SELECT 1 FROM sessions WHERE id = $1 AND driver_id = $2",
-    [id, driverId],
-  );
-  return rows.length > 0;
-}
-
-export async function addLap(
-  db: Db,
-  sessionId: string,
-  driverId: string,
-  lap: number,
-  body: LapBody,
-): Promise<boolean> {
+  const current =
+    best && best.timing.road >= roadVersion(best.track) ? best : null;
   const owned = await db.query(
-    `WITH owned AS (
+    `WITH opened AS (${openSession}), owned AS (
+       SELECT * FROM opened
+       UNION ALL
        SELECT id, driver_id, track, car, old_road FROM sessions
-       WHERE id = $1 AND driver_id = $2
+       WHERE $3 IS NULL AND id = $2 AND driver_id = ${owner}
      ), saved AS (
        INSERT INTO laps (session_id, lap, driver_id, track, car, time_ms,
          sector_ms, compound, valid, flashback, old_road)
-       SELECT id, $3, driver_id, track, car, $4, $5::integer[], $6, $7, $8,
-         old_road
+       SELECT id, $11, driver_id, track, car, $12, $13::integer[], $14, $15,
+         $16, old_road
        FROM owned
        ON CONFLICT (session_id, lap) DO NOTHING
+     ), best AS (
+       INSERT INTO lap_references (driver_id, track, car, time_ms, sector_ms,
+         trace)
+       SELECT driver_id, $17::text, $18, $19, $20::integer[],
+         decode($21, 'base64')
+       FROM owned WHERE $17 IS NOT NULL
+       ${keepFaster}
      )
      SELECT 1 FROM owned`,
     [
-      sessionId,
-      driverId,
-      lap,
-      body.timeMs,
-      body.sectorsMs,
-      body.compound,
-      body.valid,
-      body.flashback,
+      hash,
+      id,
+      ...sessionValues(session),
+      number,
+      lap.timeMs,
+      lap.sectorsMs,
+      lap.compound,
+      lap.valid,
+      lap.flashback,
+      current?.track,
+      current?.car,
+      current?.timing.timeMs,
+      current?.timing.sectorsMs,
+      current?.timing.trace,
     ],
   );
   return owned.length > 0;
@@ -173,13 +208,13 @@ export async function addLap(
 
 export async function finishSession(
   db: Db,
-  sessionId: string,
-  driverId: string,
+  hash: string,
+  id: string,
 ): Promise<boolean> {
   const rows = await db.query(
     `UPDATE sessions SET finished_at = COALESCE(finished_at, now())
-     WHERE id = $1 AND driver_id = $2 RETURNING id`,
-    [sessionId, driverId],
+     WHERE id = $2 AND driver_id = ${owner} RETURNING id`,
+    [hash, id],
   );
   return rows.length > 0;
 }
@@ -195,13 +230,7 @@ export async function saveReference(
   const rows = await db.query(
     `INSERT INTO lap_references (driver_id, track, car, time_ms, sector_ms, trace)
      VALUES ($1, $2, $3, $4, $5::integer[], decode($6, 'base64'))
-     ON CONFLICT (driver_id, track, car) DO UPDATE SET
-       time_ms = EXCLUDED.time_ms,
-       sector_ms = EXCLUDED.sector_ms,
-       trace = EXCLUDED.trace,
-       updated_at = now()
-     WHERE EXCLUDED.time_ms < lap_references.time_ms
-     RETURNING time_ms`,
+     ${keepFaster} RETURNING time_ms`,
     [driverId, track, car, body.timeMs, body.sectorsMs, body.trace],
   );
   return rows.length > 0;
@@ -209,7 +238,7 @@ export async function saveReference(
 
 const bestTimes = `ARRAY(SELECT min(u.value)::int
   FROM laps l, unnest(l.sector_ms) WITH ORDINALITY AS u(value, position)
-  WHERE l.driver_id = $1 AND l.valid AND NOT l.legacy_sectors AND NOT l.old_road
+  WHERE l.driver_id = r.driver_id AND l.valid AND NOT l.legacy_sectors AND NOT l.old_road
     AND l.track = r.track AND l.car = r.car
   GROUP BY u.position ORDER BY u.position)`;
 
@@ -262,46 +291,52 @@ export interface ProfileSummary {
 
 export async function profileSummary(
   db: Db,
-  driverId: string,
-): Promise<ProfileSummary> {
-  const [totals] = await db.query<{
-    sessions: number;
-    races: number;
-    laps: number;
-    time_ms: number;
-  }>(
-    `SELECT count(DISTINCT s.id)::int AS sessions,
-       count(DISTINCT s.id) FILTER (WHERE s.kind = 'race')::int AS races,
-       count(*)::int AS laps,
-       COALESCE(sum(l.time_ms), 0)::float8 AS time_ms
-     FROM laps l JOIN sessions s ON s.id = l.session_id
-     WHERE l.driver_id = $1`,
-    [driverId],
-  );
-  const bests = await db.query<{
-    track: string;
-    car: string;
-    team: string;
-    time_ms: number;
-    sector_ms: (number | null)[];
-    set_at: Date | string;
-    fastest: number[];
-  }>(
-    `SELECT r.*, ${bestTimes} AS fastest FROM (
-       SELECT DISTINCT ON (l.track, l.car) l.track, l.car, s.team, l.time_ms,
-         l.sector_ms, l.set_at
-       FROM laps l JOIN sessions s ON s.id = l.session_id
-       WHERE l.driver_id = $1 AND l.valid AND NOT l.old_road
-       ORDER BY l.track, l.car, l.time_ms, l.set_at
-     ) r ORDER BY r.track, r.car`,
-    [driverId],
-  );
+  hash: string,
+): Promise<ProfileSummary | null> {
+  const [[totals], bests] = await Promise.all([
+    db.query<{
+      sessions: number;
+      races: number;
+      laps: number;
+      time_ms: number;
+    }>(
+      `SELECT count(s.id)::int AS sessions,
+         count(s.id) FILTER (WHERE s.kind = 'race')::int AS races,
+         COALESCE(sum(l.laps), 0)::int AS laps,
+         COALESCE(sum(l.time_ms), 0)::float8 AS time_ms
+       FROM drivers d LEFT JOIN (
+         SELECT driver_id, session_id, count(*) AS laps,
+           sum(time_ms) AS time_ms
+         FROM laps WHERE driver_id = ${owner} GROUP BY driver_id, session_id
+       ) l ON l.driver_id = d.id LEFT JOIN sessions s ON s.id = l.session_id
+       WHERE d.key_hash = $1 GROUP BY d.id`,
+      [hash],
+    ),
+    db.query<{
+      track: string;
+      car: string;
+      team: string;
+      time_ms: number;
+      sector_ms: (number | null)[];
+      set_at: Date | string;
+      fastest: number[];
+    }>(
+      `SELECT r.*, s.team, ${bestTimes} AS fastest FROM (
+         SELECT DISTINCT ON (track, car) driver_id, session_id, track, car,
+           time_ms, sector_ms, set_at
+         FROM laps WHERE driver_id = ${owner} AND valid AND NOT old_road
+         ORDER BY track, car, time_ms, set_at
+       ) r JOIN sessions s ON s.id = r.session_id ORDER BY r.track, r.car`,
+      [hash],
+    ),
+  ]);
+  if (!totals) return null;
   return {
     totals: {
-      sessions: totals?.sessions ?? 0,
-      races: totals?.races ?? 0,
-      laps: totals?.laps ?? 0,
-      timeMs: totals?.time_ms ?? 0,
+      sessions: totals.sessions,
+      races: totals.races,
+      laps: totals.laps,
+      timeMs: totals.time_ms,
     },
     bests: bests.map((row) => {
       const { fastest } = row;
@@ -401,22 +436,24 @@ export async function sessionDetail(
   driverId: string,
   id: string,
 ): Promise<SessionDetail | null> {
-  const [row] = await db.query<SessionRow>(
-    `${sessionSelect} WHERE s.driver_id = $1 AND s.id = $2 GROUP BY s.id`,
-    [driverId, id],
-  );
+  const [[row], laps] = await Promise.all([
+    db.query<SessionRow>(
+      `${sessionSelect} WHERE s.driver_id = $1 AND s.id = $2 GROUP BY s.id`,
+      [driverId, id],
+    ),
+    db.query<{
+      lap: number;
+      time_ms: number;
+      sector_ms: (number | null)[];
+      compound: string | null;
+      valid: boolean;
+    }>(
+      `SELECT lap, time_ms, sector_ms, compound, valid FROM laps
+       WHERE session_id = $1 ORDER BY lap`,
+      [id],
+    ),
+  ]);
   if (!row) return null;
-  const laps = await db.query<{
-    lap: number;
-    time_ms: number;
-    sector_ms: (number | null)[];
-    compound: string | null;
-    valid: boolean;
-  }>(
-    `SELECT lap, time_ms, sector_ms, compound, valid FROM laps
-     WHERE session_id = $1 ORDER BY lap`,
-    [id],
-  );
   return {
     ...toSummary(row),
     lapTimes: laps.map((lap) => ({
