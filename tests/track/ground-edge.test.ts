@@ -14,9 +14,14 @@ import { skirtReach } from "../../apps/client/src/game/kerb-shape.ts";
 import { monzaParts } from "../../apps/client/src/game/monza-layout.ts";
 import type { StreetTrack } from "../../apps/client/src/game/street-layout.ts";
 import * as THREE from "three/webgpu";
+import { lfsMissing } from "../support/lfs.ts";
 import { repoRoot } from "../support/repo.ts";
 
 const baked = path.join(repoRoot, "content/tracks/hill-country/textures/baked");
+const masks = ["apron_a.png", "apron_b.png", "apron_c.png"];
+const masksMissing = lfsMissing(
+  ...masks.map((name) => `content/tracks/hill-country/textures/baked/${name}`),
+);
 const wobbles = Array.from({ length: 41 }, (_, i) => i / 20 - 1);
 
 const monza = path.join(repoRoot, "content/tracks/monza");
@@ -137,18 +142,21 @@ describe("weathered ground edges", () => {
     expect(edgeShape.nearFootprint).toBeLessThan(edgeShape.farFootprint);
   });
 
-  test("Hill Country has no stray concrete specks out in the grass", () => {
-    const [a, b, c] = ["apron_a.png", "apron_b.png", "apron_c.png"].map(mask);
-    if (!a || !b || !c) throw new Error("masks missing");
-    const other = paintedOrGravel(a, b, c);
-    const texel = 0.3 * (5513 / b.height);
-    const specks = [0, 1].flatMap((channel) =>
-      lonelyGroups(b, channel, other)
-        .map((size) => size * texel)
-        .filter((area) => area <= 20),
-    );
-    expect(specks).toEqual([]);
-  });
+  test.skipIf(masksMissing)(
+    "Hill Country has no stray concrete specks out in the grass",
+    () => {
+      const [a, b, c] = masks.map(mask);
+      if (!a || !b || !c) throw new Error("masks missing");
+      const other = paintedOrGravel(a, b, c);
+      const texel = 0.3 * (5513 / b.height);
+      const specks = [0, 1].flatMap((channel) =>
+        lonelyGroups(b, channel, other)
+          .map((size) => size * texel)
+          .filter((area) => area <= 20),
+      );
+      expect(specks).toEqual([]);
+    },
+  );
 
   test("the grit behind a kerb ends in a gently wandering line, not teeth", () => {
     const row = (along: number) => ({

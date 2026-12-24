@@ -23,6 +23,7 @@ import {
 } from "../../apps/client/src/game/trackside-plan.ts";
 import type { Part } from "../../apps/client/src/game/training-layout.ts";
 import layout from "../../content/tracks/pearl-oasis/textures/boards/boards.json";
+import { lfsMissing } from "../support/lfs.ts";
 import "../support/oasis-terrain.ts";
 import { repoRoot } from "../support/repo.ts";
 
@@ -279,35 +280,39 @@ describe.each(circuits)("$id prints", (circuit) => {
   });
 });
 
-test("the wall artwork keeps its lettering clear of both ends of a word", async () => {
-  const file = "content/tracks/neon-boulevard/textures/wraps.webp";
-  const { data, info } = await sharp(path.join(repoRoot, file))
-    .greyscale()
-    .raw()
-    .toBuffer({ resolveWithObject: true });
-  const designs = ["neon-boulevard/dressing", "dune-bay/venue"].flatMap(
-    (name) => {
-      const { boards } = content(".", `${name}.json`) as {
-        boards: { left: string; right: string }[];
-      };
-      return boards.flatMap(({ left, right }) => [left, right]);
-    },
-  );
-  const { width, height } = info;
-  const clear = Math.floor(margin * width);
-  const contrast = (row: number, from: number) => {
-    let most = 0;
-    for (let rise = 0.15; rise < 0.85; rise += 0.02) {
-      const line = Math.round(wrapV(row, rise) * height) * width + from;
-      const run = data.subarray(line, line + clear);
-      most = Math.max(most, Math.max(...run) - Math.min(...run));
-    }
-    return most;
-  };
-  const crowded = [...new Set(designs)].filter((name) =>
-    [8, width / 2 - clear - 8, width / 2 + 8, width - clear - 8].some(
-      (from) => contrast(boardRow(name), from) > 40,
-    ),
-  );
-  expect(crowded).toEqual([]);
-});
+const wraps = "content/tracks/neon-boulevard/textures/wraps.webp";
+
+test.skipIf(lfsMissing(wraps))(
+  "the wall artwork keeps its lettering clear of both ends of a word",
+  async () => {
+    const { data, info } = await sharp(path.join(repoRoot, wraps))
+      .greyscale()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const designs = ["neon-boulevard/dressing", "dune-bay/venue"].flatMap(
+      (name) => {
+        const { boards } = content(".", `${name}.json`) as {
+          boards: { left: string; right: string }[];
+        };
+        return boards.flatMap(({ left, right }) => [left, right]);
+      },
+    );
+    const { width, height } = info;
+    const clear = Math.floor(margin * width);
+    const contrast = (row: number, from: number) => {
+      let most = 0;
+      for (let rise = 0.15; rise < 0.85; rise += 0.02) {
+        const line = Math.round(wrapV(row, rise) * height) * width + from;
+        const run = data.subarray(line, line + clear);
+        most = Math.max(most, Math.max(...run) - Math.min(...run));
+      }
+      return most;
+    };
+    const crowded = [...new Set(designs)].filter((name) =>
+      [8, width / 2 - clear - 8, width / 2 + 8, width - clear - 8].some(
+        (from) => contrast(boardRow(name), from) > 40,
+      ),
+    );
+    expect(crowded).toEqual([]);
+  },
+);

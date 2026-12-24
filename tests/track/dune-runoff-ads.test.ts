@@ -4,6 +4,7 @@ import { PNG } from "pngjs";
 import { expect, test } from "vitest";
 import { duneAds } from "../../apps/client/src/game/dune-runoff-ads.ts";
 import type { StreetTrack } from "../../apps/client/src/game/street-layout.ts";
+import { lfsMissing } from "../support/lfs.ts";
 import { repoRoot } from "../support/repo.ts";
 
 const directory = path.join(repoRoot, "content/tracks/dune-bay");
@@ -19,8 +20,14 @@ const track = JSON.parse(
     width: number;
   }[];
 };
+const missing = lfsMissing(
+  "content/tracks/dune-bay/textures/apron_a.png",
+  "content/tracks/dune-bay/textures/apron_b.png",
+);
 const mask = (name: string) =>
-  PNG.sync.read(readFileSync(path.join(directory, "textures", name)));
+  missing
+    ? new PNG({ width: 1, height: 1 })
+    : PNG.sync.read(readFileSync(path.join(directory, "textures", name)));
 const ground = mask("apron_a.png");
 const pattern = mask("apron_b.png");
 const fold = 5429;
@@ -70,50 +77,56 @@ test("Qatar run-off ads sit where the real circuit paints them", () => {
   ]);
 });
 
-test("every Qatar run-off ad lies on painted run-off, clear of the track and kerbs", () => {
-  for (const ad of duneAds) {
-    const kerb = Math.max(
-      0,
-      ...track.surfaces
-        .filter(
-          (span) =>
-            span.kind === "kerb" &&
-            span.side === (ad.side > 0 ? "left" : "right") &&
-            span.from < ad.to &&
-            span.to > ad.from,
-        )
-        .map((span) => span.width),
-    );
-    let inside = 0;
-    let samples = 0;
-    for (let i = 0; i <= 40; i++) {
-      const s = ad.from + ((ad.to - ad.from) * i) / 40;
-      expect(ad.near).toBeGreaterThan(halfWidth(s) + kerb - 0.6);
-      for (let j = 0; j <= 6; j++) {
-        const lateral = ad.side * (ad.near + ((ad.far - ad.near) * j) / 6);
-        const along = s + (ad.lean * j) / 6;
-        samples++;
-        if (paint(along, lateral) || stones(along, lateral)) inside++;
+test.skipIf(missing)(
+  "every Qatar run-off ad lies on painted run-off, clear of the track and kerbs",
+  () => {
+    for (const ad of duneAds) {
+      const kerb = Math.max(
+        0,
+        ...track.surfaces
+          .filter(
+            (span) =>
+              span.kind === "kerb" &&
+              span.side === (ad.side > 0 ? "left" : "right") &&
+              span.from < ad.to &&
+              span.to > ad.from,
+          )
+          .map((span) => span.width),
+      );
+      let inside = 0;
+      let samples = 0;
+      for (let i = 0; i <= 40; i++) {
+        const s = ad.from + ((ad.to - ad.from) * i) / 40;
+        expect(ad.near).toBeGreaterThan(halfWidth(s) + kerb - 0.6);
+        for (let j = 0; j <= 6; j++) {
+          const lateral = ad.side * (ad.near + ((ad.far - ad.near) * j) / 6);
+          const along = s + (ad.lean * j) / 6;
+          samples++;
+          if (paint(along, lateral) || stones(along, lateral)) inside++;
+        }
       }
+      expect(inside / samples, ad.art).toBeGreaterThan(0.95);
     }
-    expect(inside / samples, ad.art).toBeGreaterThan(0.95);
-  }
-});
+  },
+);
 
-test("the wordmarks at Turn 1 and the last corner stand on one plain colour", () => {
-  for (const ad of duneAds.filter(({ art }) =>
-    ["airline", "band"].includes(art),
-  ))
-    for (let s = ad.from + 2; s < ad.to - 2; s += 1)
-      for (let across = ad.near; across < ad.far - 1; across += 0.5) {
-        const lateral = ad.side * across;
-        const plain =
-          paint(s, lateral) || stones(s, lateral)
-            ? plainPad(s, lateral)
-            : false;
-        expect(
-          plain && !lattice(s, lateral) && !border(s, lateral),
-          `${ad.art} at ${String(s)} m, ${String(across)} m out`,
-        ).toBe(true);
-      }
-});
+test.skipIf(missing)(
+  "the wordmarks at Turn 1 and the last corner stand on one plain colour",
+  () => {
+    for (const ad of duneAds.filter(({ art }) =>
+      ["airline", "band"].includes(art),
+    ))
+      for (let s = ad.from + 2; s < ad.to - 2; s += 1)
+        for (let across = ad.near; across < ad.far - 1; across += 0.5) {
+          const lateral = ad.side * across;
+          const plain =
+            paint(s, lateral) || stones(s, lateral)
+              ? plainPad(s, lateral)
+              : false;
+          expect(
+            plain && !lattice(s, lateral) && !border(s, lateral),
+            `${ad.art} at ${String(s)} m, ${String(across)} m out`,
+          ).toBe(true);
+        }
+  },
+);

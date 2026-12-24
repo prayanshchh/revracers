@@ -8,6 +8,7 @@ import {
   cloudFilesFor,
   SkyClouds,
 } from "../../apps/client/src/game/sky-clouds.ts";
+import { lfsMissing } from "../support/lfs.ts";
 
 const circuits = [
   "hill-country",
@@ -19,11 +20,11 @@ const circuits = [
 const horizonRows = 16;
 const seamRows = 4;
 
+const pictureFile = (url: string) =>
+  path.join("content/scenery/sky", path.basename(url.split("?")[0] ?? ""));
+
 async function picture(url: string) {
-  const name = path.basename(url.split("?")[0] ?? "");
-  const { data, info } = await sharp(
-    path.join("content", "scenery", "sky", name),
-  )
+  const { data, info } = await sharp(pictureFile(url))
     .extractChannel(0)
     .raw()
     .toBuffer({ resolveWithObject: true });
@@ -41,7 +42,11 @@ function step({ rows, at }: Picture, left: number, right: number): number {
   return sum / (rows * 2);
 }
 
-test.each(circuits)(
+test
+  .skipIf(
+    lfsMissing(...circuits.flatMap((id) => cloudFilesFor(id).map(pictureFile))),
+  )
+  .each(circuits)(
   "%s has clouds without a seam behind the car or a hard line on the horizon",
   async (circuit) => {
     for (const url of cloudFilesFor(circuit)) {
