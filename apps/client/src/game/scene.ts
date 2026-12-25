@@ -2403,7 +2403,7 @@ export class Scene {
     this.lights = lights;
     this.setWeather(engine.weather());
     this.update(engine.update(performance.now() / 1000));
-    this.redrawShadows();
+    this.sunlight.drawUnshaded(draw);
     this.warmMirrors(renderer);
     await settleView(renderer, draw);
   }

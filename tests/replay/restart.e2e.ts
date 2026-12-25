@@ -1,10 +1,11 @@
 import { expect, type Page, test } from "@playwright/test";
 import { PNG } from "pngjs";
+import { drawnObjects } from "../support/drawn-objects.ts";
 import { countGpuObjects } from "../support/gpu-counters.ts";
 import { stillClock } from "../support/still-clock.ts";
 
 const visible = 4;
-const moments = [60, 300];
+const moments = [1, 59, 300];
 
 async function openRace(page: Page, still = false): Promise<void> {
   await stillClock(page, still);
@@ -86,6 +87,7 @@ if (process.platform !== "linux") {
     await openRace(first, true);
     await racing(first);
     const fresh = await pictures(first);
+    const freshObjects = await drawnObjects(first);
     await first.close();
 
     const page = await context.newPage();
@@ -101,6 +103,7 @@ if (process.platform !== "linux") {
     await racing(page);
     const again = await pictures(page);
     expect(reloads).toEqual([]);
+    expect(await drawnObjects(page)).toEqual(freshObjects);
     expect(
       fresh.map((shot, i) => changedShare(shot, again[i] ?? shot)),
     ).toEqual(moments.map(() => expect.closeTo(0, 3)));

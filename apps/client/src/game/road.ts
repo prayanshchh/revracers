@@ -307,6 +307,7 @@ export const shadowOnlyLayer = 1;
 export const alphaTestedOrder = 1;
 const shadowMask = (1 << 0) | (1 << shadowOnlyLayer);
 const firstCascadeLayer = 2;
+const casterFreeMask = 1 << 31;
 export const cascadeLayers = cascadeEnds.map(
   (_, cascade) => firstCascadeLayer + cascade,
 );
@@ -1926,6 +1927,20 @@ export class Sunlight {
   redraw(): void {
     for (const { shadow } of this.cascades.lights)
       if (shadow) shadow.needsUpdate = true;
+  }
+
+  drawUnshaded(draw: () => void): void {
+    const cameras = this.cascades.lights.flatMap(({ shadow }) =>
+      shadow ? [shadow.camera] : [],
+    );
+    const masks = cameras.map(({ layers }) => layers.mask);
+    for (const { layers } of cameras) layers.mask = casterFreeMask;
+    this.redraw();
+    draw();
+    cameras.forEach(({ layers }, i) => {
+      layers.mask = masks[i] ?? shadowMask;
+    });
+    this.freeze();
   }
 
   private follows(cascade: number): boolean {
