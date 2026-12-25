@@ -1802,6 +1802,9 @@ async function runSession(visit: Visit, kept: Kept | null): Promise<void> {
       session: plan,
     }),
   );
+  signal.addEventListener("abort", () => {
+    engine.timeScale(1);
+  });
   const worldLoad =
     kept ??
     loadWorld(
