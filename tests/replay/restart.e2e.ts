@@ -4,19 +4,40 @@ import { drawnObjects } from "../support/drawn-objects.ts";
 import { countGpuObjects } from "../support/gpu-counters.ts";
 import { stillClock } from "../support/still-clock.ts";
 
-const visible = 4;
+const mostChanged = 0.001;
 const moments = [1, 59, 300];
 
-async function openRace(page: Page, still = false): Promise<void> {
+interface Opening {
+  still?: boolean;
+  session?: "race" | "weekend";
+  stage?: string | null;
+}
+
+const stageKey = "revracers.weekend";
+
+async function openRace(
+  page: Page,
+  { still = false, session = "race", stage = null }: Opening = {},
+): Promise<void> {
   await stillClock(page, still);
   await page.addInitScript(countGpuObjects);
-  await page.addInitScript(() => {
-    localStorage.setItem(
-      "revracers.settings",
-      JSON.stringify({ version: 2, session: "race", buildUp: false }),
-    );
-  });
-  await page.goto("/?autostart=1&autopilot&debug&fullres", {
+  await page.addInitScript(
+    ([picked, key, saved]) => {
+      localStorage.setItem(
+        "revracers.settings",
+        JSON.stringify({
+          version: 2,
+          session: picked,
+          qualifying: "run",
+          buildUp: false,
+        }),
+      );
+      if (saved) sessionStorage.setItem(key, saved);
+    },
+    [session, stageKey, stage] as const,
+  );
+  const driven = session === "race" ? "&autopilot" : "";
+  await page.goto(`/?autostart=1&debug&fullres${driven}`, {
     waitUntil: "commit",
   });
 }
@@ -67,14 +88,50 @@ async function pictures(page: Page): Promise<PNG[]> {
 function changedShare(a: PNG, b: PNG): number {
   let changed = 0;
   for (let at = 0; at < a.data.length; at += 4)
-    if (
-      [0, 1, 2].some(
-        (k) =>
-          Math.abs((a.data[at + k] ?? 0) - (b.data[at + k] ?? 0)) > visible,
-      )
-    )
-      changed++;
+    if ([0, 1, 2].some((k) => a.data[at + k] !== b.data[at + k])) changed++;
   return changed / (a.width * a.height);
+}
+
+interface Difference {
+  reloads: string[];
+  objects: string[];
+  changed: number;
+}
+
+const same = { reloads: [], objects: [] };
+
+async function besideFresh(
+  page: Page,
+  begin: () => Promise<void>,
+  opening: Opening = {},
+): Promise<Difference> {
+  const reloads: string[] = [];
+  page.on("domcontentloaded", () => reloads.push(page.url()));
+  await page.evaluate(() => {
+    window.stillClock.freezeNextRace();
+  });
+  await begin();
+  await racing(page);
+  const kept = await pictures(page);
+  const keptObjects = await drawnObjects(page);
+  const stage = await page.evaluate(
+    (key) => sessionStorage.getItem(key),
+    stageKey,
+  );
+  const context = page.context();
+  await page.close();
+
+  const fresh = await context.newPage();
+  await openRace(fresh, { ...opening, still: true, stage });
+  await racing(fresh);
+  const loaded = await pictures(fresh);
+  const known = new Set(await drawnObjects(fresh));
+  const changed = loaded.map((shot, i) => changedShare(shot, kept[i] ?? shot));
+  return {
+    reloads,
+    objects: keptObjects.filter((object) => !known.has(object)),
+    changed: Math.max(...changed),
+  };
 }
 
 if (process.platform !== "linux") {
@@ -83,30 +140,27 @@ if (process.platform !== "linux") {
   test("a race restarted after a crash looks like a freshly loaded one, on the same page", async ({
     context,
   }) => {
-    const first = await context.newPage();
-    await openRace(first, true);
-    await racing(first);
-    const fresh = await pictures(first);
-    const freshObjects = await drawnObjects(first);
-    await first.close();
-
     const page = await context.newPage();
     await openRace(page);
     await racing(page);
     await crash(page);
-    const reloads: string[] = [];
-    page.on("domcontentloaded", () => reloads.push(page.url()));
-    await page.evaluate(() => {
-      window.stillClock.freezeNextRace();
-    });
-    await restart(page);
+    const { changed, ...rest } = await besideFresh(page, () => restart(page));
+    expect(rest).toEqual(same);
+    expect(changed).toBeLessThan(mostChanged);
+  });
+
+  test("a race started from the garage looks like a freshly loaded one, on the same page", async ({
+    context,
+  }) => {
+    const page = await context.newPage();
+    await openRace(page, { session: "weekend" });
     await racing(page);
-    const again = await pictures(page);
-    expect(reloads).toEqual([]);
-    expect(await drawnObjects(page)).toEqual(freshObjects);
-    expect(
-      fresh.map((shot, i) => changedShare(shot, again[i] ?? shot)),
-    ).toEqual(moments.map(() => expect.closeTo(0, 3)));
+    const skip = page.locator("[data-garage=race]");
+    const { changed, ...rest } = await besideFresh(page, () => skip.click(), {
+      session: "weekend",
+    });
+    expect(rest).toEqual(same);
+    expect(changed).toBeLessThan(mostChanged);
   });
 
   test("restarting again and again puts nothing more on the GPU or the page", async ({
