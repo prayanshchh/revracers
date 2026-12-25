@@ -6,8 +6,8 @@ import { stillClock } from "../support/still-clock.ts";
 const visible = 4;
 const moments = [60, 300];
 
-async function openRace(page: Page): Promise<void> {
-  await stillClock(page);
+async function openRace(page: Page, still = false): Promise<void> {
+  await stillClock(page, still);
   await page.addInitScript(countGpuObjects);
   await page.addInitScript(() => {
     localStorage.setItem(
@@ -83,10 +83,7 @@ if (process.platform !== "linux") {
     context,
   }) => {
     const first = await context.newPage();
-    await openRace(first);
-    await first.evaluate(() => {
-      window.stillClock.arm();
-    });
+    await openRace(first, true);
     await racing(first);
     const fresh = await pictures(first);
     await first.close();
@@ -98,7 +95,7 @@ if (process.platform !== "linux") {
     const reloads: string[] = [];
     page.on("domcontentloaded", () => reloads.push(page.url()));
     await page.evaluate(() => {
-      window.stillClock.arm();
+      window.stillClock.freezeNextRace();
     });
     await restart(page);
     await racing(page);

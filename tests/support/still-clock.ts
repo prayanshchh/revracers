@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
 interface StillClock {
-  arm: () => void;
+  freezeNextRace: () => void;
   run: (frames: number) => Promise<void>;
 }
 
@@ -22,11 +22,12 @@ declare global {
   }
 }
 
-function installStillClock(): void {
+function installStillClock(atOnce: boolean): void {
   const realNow = performance.now.bind(performance);
   const nextFrame = window.requestAnimationFrame.bind(window);
   const frameMs = 1000 / 60;
-  let armed = false;
+  let armed = atOnce;
+  let wanted = false;
   let still = false;
   let now = 0;
   let left = 0;
@@ -67,7 +68,7 @@ function installStillClock(): void {
       const update = next.engine.update.bind(next.engine);
       let started = false;
       next.engine.update = (at) => {
-        if (!still) return update(at);
+        if (!still) return update(armed ? 256 : at);
         if (!started) engineTime = Math.ceil(at / 64) * 64;
         started = true;
         engineTime += frameMs / 1000;
@@ -102,15 +103,17 @@ function installStillClock(): void {
   };
   nextFrame(tick);
   new MutationObserver(() => {
-    if (document.body.dataset["driveStatus"] === "loading") streams.clear();
-  }).observe(document.documentElement, {
+    if (document.body.dataset["driveStatus"] !== "loading") return;
+    streams.clear();
+    armed ||= wanted;
+  }).observe(document, {
     subtree: true,
     attributeFilter: ["data-drive-status"],
   });
 
   window.stillClock = {
-    arm: () => {
-      armed = true;
+    freezeNextRace: () => {
+      wanted = true;
     },
     run: (frames) =>
       new Promise((resolve) => {
@@ -120,6 +123,6 @@ function installStillClock(): void {
   };
 }
 
-export async function stillClock(page: Page): Promise<void> {
-  await page.addInitScript(installStillClock);
+export async function stillClock(page: Page, armed: boolean): Promise<void> {
+  await page.addInitScript(installStillClock, armed);
 }
