@@ -21,15 +21,20 @@ test("the renderer lets go of a disposed car and keeps drawing the car that shar
   const scene = new THREE.Scene().add(old.root, next.root);
   const camera = new THREE.PerspectiveCamera();
   camera.position.z = 5;
-  const drawnOf = (car: GltfCar) => {
-    const parts = new Set<THREE.Object3D>();
-    car.root.traverse((part) => parts.add(part));
-    return records().filter(({ object }) => parts.has(object)).length;
-  };
+  const held = () =>
+    records()
+      .filter(({ object }) => !(object instanceof THREE.QuadMesh))
+      .map(({ object }) => {
+        let top = object;
+        while (top.parent) top = top.parent;
+        return top;
+      });
   renderer.render(scene, camera);
-  expect([drawnOf(old), drawnOf(next)]).toEqual([3, 3]);
+  expect(held()).toHaveLength(6);
   scene.remove(old.root);
-  old.dispose();
+  const worn = old.dispose();
+  expect(held()).not.toContain(old.root);
+  for (const tyre of worn) tyre.dispatchEvent({ type: "dispose" });
   renderer.render(scene, camera);
-  expect([drawnOf(old), drawnOf(next)]).toEqual([0, 3]);
+  expect(held()).toEqual([scene, scene, scene]);
 });

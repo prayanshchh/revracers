@@ -158,6 +158,7 @@ export class Studio {
   private readonly mirrored = new Map<string, THREE.Object3D>();
   private readonly env: ReturnType<typeof carEnvironment>;
   private hero: Hero | null = null;
+  private lastTyres: THREE.Object3D[] = [];
   private selected = "";
   private request?: AbortController;
   private timer = 0;
@@ -323,7 +324,8 @@ export class Studio {
   private dropHero(): void {
     if (!this.hero) return;
     this.stand.remove(this.hero.car.root);
-    this.hero.car.dispose();
+    for (const tyre of this.lastTyres) tyre.dispatchEvent({ type: "dispose" });
+    this.lastTyres = this.hero.car.dispose();
     this.hero = null;
   }
 
