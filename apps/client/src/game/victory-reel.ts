@@ -1,3 +1,4 @@
+import { sessionSignal } from "./session-life.ts";
 import type { CameraPose } from "./buildup-shots.ts";
 import { carStride, frameIndex } from "./frame-layout.ts";
 import { putText } from "./hud-dom.ts";
@@ -69,6 +70,9 @@ export class VictoryReel {
     root.hidden = true;
     this.veil.className = "reel-veil";
     root.after(this.veil);
+    sessionSignal().addEventListener("abort", () => {
+      this.veil.remove();
+    });
   }
 
   get active(): boolean {

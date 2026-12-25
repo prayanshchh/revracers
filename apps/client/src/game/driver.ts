@@ -3,6 +3,7 @@ import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { boostMode } from "./energy.ts";
 import { frameIndex } from "./frame-layout.ts";
 import { Paddles } from "./wheel-paddles.ts";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 const wheelCentre = new THREE.Vector3(0, 0.6, 0.535);
 const wheelTilt = THREE.MathUtils.degToRad(14);
@@ -287,6 +288,11 @@ class ArmSolver {
         foldSpan,
     );
   }
+
+  remember(): Restore {
+    const { fold } = this;
+    return rememberFields(this, { fold });
+  }
 }
 
 export class Driver {
@@ -435,5 +441,21 @@ export class Driver {
 
   dispose(): void {
     for (const mesh of this.meshes) mesh.skeleton.dispose();
+  }
+
+  remember(): Restore {
+    const { left, right, leftArm, rightArm, gear, buttons, time, grip, buzz } =
+      this;
+    return rememberFields(this, {
+      left,
+      right,
+      leftArm,
+      rightArm,
+      gear,
+      buttons,
+      time,
+      grip,
+      buzz,
+    });
   }
 }

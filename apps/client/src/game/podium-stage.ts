@@ -44,6 +44,14 @@ const fontFamily = '"Saira Variable", "Saira", sans-serif';
 
 const painted: THREE.Texture[] = [];
 
+export function painting(canvas: HTMLCanvasElement): THREE.CanvasTexture {
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 16;
+  painted.push(map);
+  return map;
+}
+
 export function releasePaint(): void {
   for (const map of painted.splice(0)) map.dispose();
 }
@@ -58,11 +66,7 @@ export function canvasTexture(
   canvas.height = height;
   const ctx = canvas.getContext("2d");
   if (ctx) draw(ctx, width, height);
-  const map = new THREE.CanvasTexture(canvas);
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 16;
-  painted.push(map);
-  return map;
+  return painting(canvas);
 }
 
 interface Lettering {

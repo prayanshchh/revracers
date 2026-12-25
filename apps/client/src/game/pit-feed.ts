@@ -2,6 +2,7 @@ import * as THREE from "three/webgpu";
 import { renderGroup, uniform } from "three/tsl";
 import type { PitPhase } from "./pitstop.ts";
 import { frameIndex } from "./frame-layout.ts";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 export class PitFeed {
   private readonly canvas = new OffscreenCanvas(256, 128);
@@ -57,5 +58,15 @@ export class PitFeed {
     bar("THR", 88, frameIndex.accel, "#14df85");
     bar("BRAKE", 106, frameIndex.brake, "#f44354");
     this.map.needsUpdate = true;
+  }
+
+  remember(): Restore {
+    const { stamp, box, signal } = this;
+    const restore = rememberFields(this, { stamp, box, signal });
+    return () => {
+      restore();
+      this.context?.clearRect(0, 0, this.canvas.width, this.canvas.height);
+      this.map.needsUpdate = true;
+    };
   }
 }

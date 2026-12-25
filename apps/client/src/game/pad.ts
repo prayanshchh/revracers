@@ -151,6 +151,10 @@ export class PadLink {
     return live && now - this.receivedAt < staleAfter ? this.input : null;
   }
 
+  forgetPresses(): void {
+    Object.assign(this.totals, { boost: 0, ers: 0, page: 0, wing: 0, tyre: 0 });
+  }
+
   pressed(): PadCommands {
     return { ...this.totals };
   }

@@ -1,6 +1,7 @@
 import * as THREE from "three/webgpu";
 import type { KerbRide } from "./kerb-ride.ts";
 import { bounceMatrix, Rumble, type RumbleWheel } from "./rumble.ts";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 const wheelCount = 4;
 const kerb = 1;
@@ -37,5 +38,10 @@ export class FieldBounce {
     const back = this.backs[index]?.elements;
     if (!back) return 0;
     return back[2] * x + back[6] * y + (back[10] - 1) * z + back[14];
+  }
+
+  remember(): Restore {
+    const { rumbles, backs } = this;
+    return rememberFields(this, { rumbles, backs });
   }
 }

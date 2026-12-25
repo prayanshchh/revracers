@@ -66,6 +66,7 @@ import {
   lampMap,
   skyIrradiance,
 } from "./sky-ambient.ts";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 const files = import.meta.glob<string>(
   "../../../../content/scenery/trees/*.webp",
@@ -964,6 +965,11 @@ class ShadeBand {
       mesh.updateWorldMatrix(true, false);
     }
   }
+
+  remember(): Restore {
+    const { rows } = this;
+    return rememberFields(this, { rows });
+  }
 }
 
 class FarShade {
@@ -1003,6 +1009,11 @@ class FarShade {
     const high = shadowRing.value > 0;
     const renewed = this.levels?.follow(sunModel.value, high) ?? false;
     for (const band of this.bands) band.follow(root, renewed);
+  }
+
+  remember(): Restore {
+    const { levels, bands } = this;
+    return rememberFields(this, { levels, bands });
   }
 }
 
@@ -1119,5 +1130,10 @@ export class Trees {
     this.farShade ??= this.layShade?.() ?? null;
     this.layShade = null;
     this.farShade?.follow(this.root);
+  }
+
+  remember(): Restore {
+    const { farShade } = this;
+    return rememberFields(this, { farShade });
   }
 }

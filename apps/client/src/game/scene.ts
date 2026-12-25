@@ -114,6 +114,7 @@ import {
   releaseUploadedImages,
   settleView,
   showLater,
+  showWhole,
   uploadEverything,
   uploadShown,
   warmLater,
@@ -173,6 +174,7 @@ import { type DustLook, KerbDust, plainDust } from "./kerb-dust.ts";
 import { Marbles } from "./marbles.ts";
 import { settleSand } from "./car-wear.ts";
 import { setTyreDustTint, tyreWetness } from "./tyre-paint.ts";
+import { rememberFields, type Restore } from "./session-state.ts";
 import { frustumContains, WorldCuller } from "./world-culler.ts";
 import type { TyreInfo } from "./tyres.ts";
 
@@ -968,9 +970,16 @@ function offTrack(gravel: Float64Array, car: number): boolean {
   return false;
 }
 
+const openingLens = { fov: 67.5, near: 1, far: 41000 };
+
 export class Scene {
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(67.5, 1, 1, 41000);
+  readonly camera = new THREE.PerspectiveCamera(
+    openingLens.fov,
+    1,
+    openingLens.near,
+    openingLens.far,
+  );
   private readonly view = new THREE.Matrix4();
   private readonly rumble = new Rumble();
   private readonly shakeMatrix = new THREE.Matrix4();
@@ -1364,14 +1373,8 @@ export class Scene {
     );
     scene.pitFeed = feed;
     scene.atmosphere.layerBase = start[2];
-    scene.useGround(
-      (x, y) => engine.groundHeight(x, y),
-      (x, y) => engine.barriers(x, y),
-    );
-    scene.useKerbs(new KerbRide(kerbField(placed), engine.carCount), () =>
-      engine.carsKerb(engine.carCount),
-    );
-    engine.barriers(0, 0);
+    scene.useKerbs(new KerbRide(kerbField(placed), engine.carCount));
+    scene.useEngine(engine);
     return scene;
   }
 
@@ -1525,9 +1528,8 @@ export class Scene {
     this.debris.setWalls(walls);
   }
 
-  useKerbs(ride: KerbRide, rises: () => Float64Array): void {
+  useKerbs(ride: KerbRide): void {
     this.ride = ride;
-    this.kerbRises = rises;
     this.car.useRide(ride);
     this.field?.useRide(ride);
   }
@@ -2353,6 +2355,94 @@ export class Scene {
     this.car.setCompound(tyres.compound);
     this.car.setTyreCondition(tyres.wheels);
     this.damageLog.recordTyres(frame[frameIndex.time] ?? 0, tyres.wheels);
+  }
+
+  private rememberParts(): Restore {
+    const { car, crew, field, fieldCrews, sky, skyBox, people, trees } = this;
+    const { racingLine, ride, parked, gate, safetyCar, gravel, spray } = this;
+    const { smoke, rain, farRain, debris, damageLog, rumble, pitFeed } = this;
+    const { marks, marbles, kerbDust, tyreStones, sunlight, culler } = this;
+    const cars = { car, field, ride, smoke, debris, damageLog, rumble };
+    const crews = { crew, fieldCrews, parked, gate, safetyCar, pitFeed };
+    const ground = { marks, marbles, kerbDust, tyreStones, gravel, racingLine };
+    const air = {
+      sky,
+      skyBox,
+      rain,
+      farRain,
+      spray,
+      people,
+      trees,
+      sunlight,
+      culler,
+    };
+    return rememberFields(this, { ...cars, ...crews, ...ground, ...air });
+  }
+
+  remember(): Restore {
+    const { shake, lastFeel, cinematic, damageState, playerParts } = this;
+    const { shockPeak, shockAt, pastShown, weather, overcast } = this;
+    const { bodyWater, weatherTime, iris, irisTurn, cars, pits } = this;
+    const { signalAt, liveShown, liveDraw, crewOut, insetView } = this;
+    const { atmosphere, rearMirror, sprayShare } = this;
+    const felt = { shake, lastFeel, shockPeak, shockAt, pastShown };
+    const sky = { weather, overcast, bodyWater, weatherTime, iris, irisTurn };
+    const shown = { cinematic, liveShown, liveDraw, crewOut, insetView };
+    const known = { damageState, playerParts, cars, pits, signalAt };
+    const look = { atmosphere, rearMirror, sprayShare };
+    const values = { ...felt, ...sky, ...shown, ...known, ...look };
+    const restore = rememberFields(this, values);
+    const parts = this.rememberParts();
+    return () => {
+      this.switchCrew(-1);
+      restore();
+      parts();
+      this.irisClock = 0;
+      this.camera.matrixWorld.identity();
+      this.camera.matrixWorldInverse.identity();
+      this.setLens(openingLens.fov, openingLens.near, openingLens.far);
+    };
+  }
+
+  async startAgain(
+    engine: Engine,
+    lights: StartLights,
+    renderer: THREE.WebGPURenderer,
+    draw: () => void,
+  ): Promise<void> {
+    this.useEngine(engine);
+    this.lights = lights;
+    this.setWeather(engine.weather());
+    this.update(engine.update(performance.now() / 1000));
+    this.warming = true;
+    this.sunlight.drawUnshaded(draw);
+    this.drawOpeningMirrors(renderer);
+    this.crew?.warm();
+    this.fieldCrews?.warm();
+    this.warming = false;
+    this.fieldCrews?.rest();
+    await settleView(renderer, draw);
+  }
+
+  private drawOpeningMirrors(renderer: THREE.WebGPURenderer): void {
+    const hide = showWhole(this.scene);
+    if (this.crew) this.crew.root.visible = false;
+    for (const root of this.fieldCrews?.roots ?? []) root.visible = false;
+    this.commitPoses();
+    try {
+      this.warmMirrors(renderer);
+    } finally {
+      hide();
+    }
+  }
+
+  private useEngine(engine: Engine): void {
+    this.useGround(
+      (x, y) => engine.groundHeight(x, y),
+      (x, y) => engine.barriers(x, y),
+    );
+    this.kerbRises = () => engine.carsKerb(engine.carCount);
+    engine.barriers(0, 0);
   }
 
   resize(width: number, height: number, pixelRatio = 1): void {

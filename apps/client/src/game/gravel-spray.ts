@@ -1,5 +1,6 @@
 import * as THREE from "three/webgpu";
 import { DustCloud, blankPuff } from "./dust-cloud.ts";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 export const grassSurface = 2;
 const gravelSurface = 3;
@@ -390,6 +391,18 @@ export class GravelSpray {
     });
     this.stones.visible = alive > 0;
     this.stones.instanceMatrix.needsUpdate = true;
+  }
+
+  remember(): Restore {
+    const { stoneCursor, lastTime, cloud, stones, flying, owed } = this;
+    return rememberFields(this, {
+      stoneCursor,
+      lastTime,
+      cloud,
+      stones,
+      flying,
+      owed,
+    });
   }
 }
 

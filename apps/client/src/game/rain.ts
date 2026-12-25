@@ -24,6 +24,7 @@ import {
 } from "three/tsl";
 import { carField, carStride, frameIndex } from "./frame-layout.ts";
 import { keepMirrorMask } from "./mirror-mask.ts";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 export interface StreakLayer {
   count: number;
@@ -284,6 +285,11 @@ export class RainStreaks {
     this.brightness.value
       .copy(light)
       .multiplyScalar(this.layer.brightness * Math.min(1, 0.21 + rain));
+  }
+
+  remember(): Restore {
+    const { lastTime, mesh, previousEye, eyeVelocity } = this;
+    return rememberFields(this, { lastTime, mesh, previousEye, eyeVelocity });
   }
 }
 
@@ -744,5 +750,32 @@ export class Spray {
     this.scatter.needsUpdate = true;
     this.centre.needsUpdate = true;
     this.look.needsUpdate = true;
+  }
+
+  remember(): Restore {
+    const {
+      flash,
+      density,
+      cursor,
+      lastTime,
+      root,
+      puffs,
+      centre,
+      look,
+      scatter,
+      tracked,
+    } = this;
+    return rememberFields(this, {
+      flash,
+      density,
+      cursor,
+      lastTime,
+      root,
+      puffs,
+      centre,
+      look,
+      scatter,
+      tracked,
+    });
   }
 }

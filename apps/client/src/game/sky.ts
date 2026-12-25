@@ -1,4 +1,5 @@
 import type { SunPath } from "./circuits.ts";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 const deg = Math.PI / 180;
 const skyDomeDistance = 20000;
@@ -301,5 +302,32 @@ export class SdSky {
       fogColor,
       fogDensity: 0,
     };
+  }
+
+  remember(): Restore {
+    const {
+      sunDeclination,
+      sunAngle,
+      pathDistance,
+      visibility,
+      sunPosition,
+      ohaloColor,
+      initialized,
+      lastTimeLowSpeed,
+      sdSunDeclination,
+      state,
+    } = this;
+    return rememberFields(this, {
+      sunDeclination,
+      sunAngle,
+      pathDistance,
+      visibility,
+      sunPosition,
+      ohaloColor,
+      initialized,
+      lastTimeLowSpeed,
+      sdSunDeclination,
+      state,
+    });
   }
 }

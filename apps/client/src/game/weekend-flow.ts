@@ -1,3 +1,4 @@
+import { sessionInterval } from "./session-life.ts";
 import { type CarTiming, type Engine, sessionPhase } from "./engine.ts";
 import { podiumSettled } from "./field-timing.ts";
 import type { Hud } from "./hud.ts";
@@ -362,7 +363,7 @@ export class WeekendFlow {
       ],
     );
     if (this.refresh) return;
-    this.refresh = window.setInterval(() => {
+    this.refresh = sessionInterval(() => {
       this.timing = engine.timing();
       updateClassificationRows(field.entrants, this.timing, this.penalties());
     }, resultsRefresh);

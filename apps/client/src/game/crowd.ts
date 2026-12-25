@@ -40,6 +40,7 @@ import { alphaTestedOrder } from "./road.ts";
 import type { Scatter } from "./scatter-culler.ts";
 import type { Station } from "./training-layout.ts";
 import type { Aim, Blocked } from "./venue-crowd.ts";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 export { crowdLamps, crowdTint };
 export { placedCrowd } from "./crowd-rows.ts";
@@ -252,5 +253,10 @@ export class Crowd {
 
   focus(mirror: boolean): void {
     this.near.focus(mirror);
+  }
+
+  remember(): Restore {
+    const { near, mood } = this;
+    return rememberFields(this, { near, mood });
   }
 }

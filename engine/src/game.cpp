@@ -887,6 +887,30 @@ static void locate(double x, double y, int type, tTrkLocPos &pos)
     RtTrackGlobal2Local(sdNearestSegment(x, y), (tdble)x, (tdble)y, &pos, type);
 }
 
+static tTrack *preparedTrack = nullptr;
+static std::string preparedPath;
+
+static std::string trackPath(const std::string &category, const std::string &name)
+{
+    return "tracks/" + category + "/" + name + "/" + name + "." + TRKEXT;
+}
+
+static tTrack *takeTrack(const std::string &path)
+{
+    tTrack *prepared = preparedPath == path ? preparedTrack : nullptr;
+    preparedTrack = nullptr;
+    preparedPath.clear();
+    return prepared ? prepared : TrackBuildv1(path.c_str());
+}
+
+EMSCRIPTEN_KEEPALIVE void sdPrepareTrack(const char *trackCategory, const char *trackName)
+{
+    if (!initGf())
+        return;
+    preparedPath = trackPath(trackCategory, trackName);
+    preparedTrack = TrackBuildv1(preparedPath.c_str());
+}
+
 EMSCRIPTEN_KEEPALIVE int sdInit(const char *trackCategory, const char *trackName, const char *raceFile, const char *carOverride, double now)
 {
     clockNow = now;
@@ -904,9 +928,7 @@ EMSCRIPTEN_KEEPALIVE int sdInit(const char *trackCategory, const char *trackName
     ReInfo->_reRaceName = "Quick Race";
     ReInfo->_displayMode = RM_DISP_MODE_NORMAL;
 
-    char buf[256];
-    snprintf(buf, sizeof(buf), "tracks/%s/%s/%s.%s", trackCategory, trackName, trackName, TRKEXT);
-    ReInfo->track = TrackBuildv1(buf);
+    ReInfo->track = takeTrack(trackPath(trackCategory, trackName));
     if (!ReInfo->track)
         return -1;
     sdNearestSegmentInit(ReInfo->track);
@@ -942,6 +964,7 @@ EMSCRIPTEN_KEEPALIVE int sdInit(const char *trackCategory, const char *trackName
         return -2;
 
     void *robhdle = GfParmReadFileLocal("drivers/human/human.xml", GFPARM_RMODE_STD);
+    char buf[256];
     snprintf(buf, sizeof(buf), "%s/%s/%d", ROB_SECT_ROBOTS, ROB_LIST_INDEX, humanModInfo[0].index);
     if (carOverride[0])
     {

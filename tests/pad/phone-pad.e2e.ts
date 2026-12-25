@@ -266,7 +266,7 @@ for (const kind of phoneKinds) {
       }
     });
 
-    test("a phone that was driving reconnects by itself when the game restarts the session", async ({
+    test("a phone that was driving steers the next session after a restart, also when the page loads again", async ({
       browser,
     }, testInfo) => {
       testInfo.setTimeout(480_000);
@@ -277,6 +277,11 @@ for (const kind of phoneKinds) {
         await pair(phone, other);
         await expect(other.phoneLinked()).toBeAttached();
         await other.restartSession();
+        await phone.tilt(25);
+        await expect
+          .poll(async () => Math.sign(await other.settledSteer()))
+          .toBe(left);
+        await other.restartByReloading();
         await expect(phone.page.locator("[data-pad=link]")).toHaveText("Live", {
           timeout: 120_000,
         });

@@ -21,6 +21,7 @@ import {
   zoneCentre,
 } from "./car-damage.ts";
 import { keepMirrorMask } from "./mirror-mask.ts";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 export type Ground = (x: number, y: number) => number;
 export type Walls = (x: number, y: number) => ArrayLike<number> | null;
@@ -1013,6 +1014,18 @@ export class Debris {
           ? zoneCentre(spawn.change.zone)
           : new THREE.Vector3(0.3, 0, 0.1);
     return centre.applyMatrix4(spawn.matrix);
+  }
+
+  remember(): Restore {
+    const { shardCursor, shardsAt, shardsDirty, root, shards } = this;
+    const { plates, sparkMesh, sparkAttr, puffMesh, puffAttr } = this;
+    const drawn = { plates, sparkMesh, sparkAttr, puffMesh, puffAttr };
+    const counted = { shardCursor, shardsAt, shardsDirty, root, shards };
+    const restore = rememberFields(this, { ...drawn, ...counted });
+    return () => {
+      this.clear();
+      restore();
+    };
   }
 }
 

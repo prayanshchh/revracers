@@ -91,29 +91,31 @@ interface Files {
   };
 }
 
-function installTrack(m: Files, track: string, root: string): void {
+export function installTrack(
+  m: SpeedDreams,
+  track: string,
+  root = repoRoot,
+): void {
+  const { FS: fs } = m as unknown as Files;
   for (const [from, to] of trackFiles[track] ?? []) {
     const target = `/sd/data/${to}`;
-    m.FS.mkdirTree(target.slice(0, target.lastIndexOf("/")));
-    m.FS.writeFile(target, readFileSync(path.join(root, from)));
+    fs.mkdirTree(target.slice(0, target.lastIndexOf("/")));
+    fs.writeFile(target, readFileSync(path.join(root, from)));
   }
 }
 
-export async function startCircuit<M extends SpeedDreams = SpeedDreams>(
-  prepare?: (module: M) => void,
-  track = "hill-country",
-  root = repoRoot,
-): Promise<M> {
+export async function createEngine<M extends SpeedDreams>(): Promise<M> {
   const url = pathToFileURL(wasm).href;
   const loaded = (await import(url)) as {
     default: (options: object) => Promise<M>;
   };
-  const m = await loaded.default({
+  return loaded.default({
     print: () => undefined,
     printErr: () => undefined,
   });
-  prepare?.(m);
-  installTrack(m as unknown as Files, track, root);
+}
+
+export function startEngine(m: SpeedDreams, track: string): void {
   m.cwrap("sdInit", "number", [
     "string",
     "string",
@@ -121,5 +123,16 @@ export async function startCircuit<M extends SpeedDreams = SpeedDreams>(
     "string",
     "number",
   ])("circuit", track, "config/raceman/quickrace.xml", "revracer-26", 0);
+}
+
+export async function startCircuit<M extends SpeedDreams = SpeedDreams>(
+  prepare?: (module: M) => void,
+  track = "hill-country",
+  root = repoRoot,
+): Promise<M> {
+  const m = await createEngine<M>();
+  prepare?.(m);
+  installTrack(m, track, root);
+  startEngine(m, track);
   return m;
 }

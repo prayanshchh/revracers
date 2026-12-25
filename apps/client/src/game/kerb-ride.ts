@@ -6,6 +6,7 @@ import {
   type KerbTrace,
   ribbedKerb,
 } from "./kerb-shape.ts";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 const cellSize = 4;
 const cellMargin = 0.4;
@@ -233,6 +234,11 @@ export class KerbRide {
       sum += best;
     }
     return sum / acrossSamples.length;
+  }
+
+  remember(): Restore {
+    const { drawn, ribs, rises } = this;
+    return rememberFields(this, { drawn, ribs, rises });
   }
 }
 

@@ -1,4 +1,5 @@
 import * as THREE from "three/webgpu";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 const fullSpeed = 15;
 const strikeSpeed = 45;
@@ -122,6 +123,11 @@ class Spring {
       dt;
     this.value += this.velocity * dt;
   }
+
+  remember(): Restore {
+    const { value, velocity } = this;
+    return rememberFields(this, { value, velocity });
+  }
 }
 
 export class Rumble {
@@ -187,5 +193,10 @@ export class Rumble {
       buzzYaw: buzz * buzzYaw * noise(11, now * buzzHertz),
       buzzPitch: buzz * buzzPitch * noise(13, now * buzzHertz),
     };
+  }
+
+  remember(): Restore {
+    const { amount, heave, pitch, roll, on } = this;
+    return rememberFields(this, { amount, heave, pitch, roll, on });
   }
 }

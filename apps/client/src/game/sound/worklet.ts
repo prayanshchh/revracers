@@ -11,21 +11,22 @@ declare function registerProcessor(
 ): void;
 
 class CarProcessor extends AudioWorkletProcessor {
+  private playing = true;
   private readonly synth = new CarSynth(tables, sampleRate);
 
   constructor() {
     super();
-    this.port.onmessage = (event: MessageEvent<SynthState>) => {
-      this.synth.set(event.data);
+    this.port.onmessage = (event: MessageEvent<SynthState | null>) => {
+      if (event.data) this.synth.set(event.data);
+      else this.playing = false;
     };
   }
 
   process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
     const output = outputs[0];
     const left = output?.[0];
-    if (!left) return true;
-    this.synth.process({ left, right: output[1] ?? left });
-    return true;
+    if (left) this.synth.process({ left, right: output[1] ?? left });
+    return this.playing;
   }
 }
 

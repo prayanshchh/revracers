@@ -1,3 +1,5 @@
+import { rememberFields, type Restore } from "./session-state.ts";
+
 export type V3 = [number, number, number];
 
 export const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
@@ -75,6 +77,11 @@ export class Follow {
     this.v += (dt * (x + this.k3 * rate - this.y - this.k1 * this.v)) / stable;
     return this.y;
   }
+
+  remember(): Restore {
+    const { y, v, x, live } = this;
+    return rememberFields(this, { y, v, x, live });
+  }
 }
 
 export class Follow3 {
@@ -99,6 +106,11 @@ export class Follow3 {
   private each(x: V3, run: (axis: Follow, value: number) => number): V3 {
     const [a, b, c] = this.axes;
     return [run(a, x[0]), run(b, x[1]), run(c, x[2])];
+  }
+
+  remember(): Restore {
+    const { axes } = this;
+    return rememberFields(this, { axes });
   }
 }
 

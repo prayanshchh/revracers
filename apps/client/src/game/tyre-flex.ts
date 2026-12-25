@@ -1,5 +1,6 @@
 import { tyreLoad } from "./frame-layout.ts";
 import type { TyreLook } from "./tyre-paint.ts";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 const verticalRate = 400000;
 const stiffening = 9000;
@@ -69,5 +70,18 @@ export class TyreFlex {
     look.slope = this.slope;
     const lowered = Number.isFinite(this.reach) ? this.reach - radius : 0;
     look.sag = flatten + Math.max(0, lowered);
+  }
+
+  remember(): Restore {
+    const { deflection, lean, shear, slope, radius, reach, clock } = this;
+    return rememberFields(this, {
+      deflection,
+      lean,
+      shear,
+      slope,
+      radius,
+      reach,
+      clock,
+    });
   }
 }

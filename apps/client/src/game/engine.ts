@@ -177,6 +177,14 @@ export async function installTrack(
   }
 }
 
+export function prepareTrack(
+  module: SpeedDreamsModule,
+  category: string,
+  track: string,
+): void {
+  module.cwrap("sdPrepareTrack", null, ["string", "string"])(category, track);
+}
+
 export function setupSource(module: SpeedDreamsModule): SetupSource {
   const limits = module.cwrap("sdCarLimits", "number", [
     "string",

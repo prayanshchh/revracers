@@ -17,6 +17,7 @@ import { type CarEnvironment, useEnvironment } from "./carpaint.ts";
 import { detailLevels } from "./detail-level.ts";
 import { gltfToSdCar } from "./gltf.ts";
 import { instancedGeometry } from "./merge.ts";
+import type { Restore } from "./session-state.ts";
 import { simplified } from "./simplify.ts";
 import type { Simplify } from "./simplify-jobs.ts";
 import {
@@ -245,6 +246,14 @@ export class FieldWheels {
       looks,
       tyre.condition,
     );
+  }
+
+  remember(): Restore {
+    return () => {
+      for (const batch of this.batches) batch.clear();
+      for (const place of this.places) place.copy(nowhere);
+      this.commit();
+    };
   }
 
   begin(eye: THREE.Vector3): void {

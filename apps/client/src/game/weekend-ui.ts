@@ -1,3 +1,4 @@
+import { sessionSignal } from "./session-life.ts";
 import { type CarTiming, sessionPhase, type SessionInfo } from "./engine.ts";
 import { putText } from "./hud-dom.ts";
 import { lapText, surname } from "./tower.ts";
@@ -175,7 +176,7 @@ export class GarageScreen {
         event.stopPropagation();
         this.onKey(event);
       },
-      true,
+      { capture: true, signal: sessionSignal() },
     );
     this.buildTyres();
   }

@@ -163,52 +163,56 @@ function configureSession(m: Weekend, options: FieldOptions): void {
   if (options.weather) planWeather(m, options.weather);
 }
 
-export async function startField(options: FieldOptions): Promise<Weekend> {
+export function configureField(m: Weekend, options: FieldOptions): void {
   const plan = options.plan ?? planWeekend("corvus", 10, null);
-  return startCircuit<Weekend>((m) => {
-    configureRules(m, options.rules ?? {});
-    m._sdTyresConfigure(options.compound ?? 1, options.wear ?? 1);
-    m._sdEnergyConfigure(options.kind === sessionKind.race ? 1 : 0, 1, 1, 1);
-    const add = m.cwrap("sdFieldAdd", "null", [
-      "string",
-      "string",
-      "string",
-      "number",
-      "number",
-      "number",
-      "number",
-      "number",
-      "number",
-    ]);
-    m._sdFieldClear();
-    plan.entrants.forEach((entrant, index) => {
-      const slot = plan.slots[index] ?? index;
-      if (entrant.player) m._sdFieldPlayer(entrant.garage, entrant.seat, slot);
-      else
-        add(
-          entrant.name,
-          entrant.code,
-          entrant.team,
-          entrant.garage,
-          entrant.seat,
-          slot,
-          entrant.speed,
-          entrant.raceSpeed,
-          1,
-        );
-      m._sdFieldPlan(index, entrant.speed, entrant.raceSpeed, entrant.power);
-      for (const stint of entrant.stints)
-        m._sdFieldStint(index, stint.compound, stint.from);
-    });
-    configureSession(m, options);
-    if (options.rain)
-      m.FS.writeFile(
-        raceFile,
-        m.FS.readFile(raceFile, { encoding: "utf8" }).replace(
-          'name="rain" val="none"',
-          `name="rain" val="${options.rain}"`,
-        ),
+  configureRules(m, options.rules ?? {});
+  m._sdTyresConfigure(options.compound ?? 1, options.wear ?? 1);
+  m._sdEnergyConfigure(options.kind === sessionKind.race ? 1 : 0, 1, 1, 1);
+  const add = m.cwrap("sdFieldAdd", "null", [
+    "string",
+    "string",
+    "string",
+    "number",
+    "number",
+    "number",
+    "number",
+    "number",
+    "number",
+  ]);
+  m._sdFieldClear();
+  plan.entrants.forEach((entrant, index) => {
+    const slot = plan.slots[index] ?? index;
+    if (entrant.player) m._sdFieldPlayer(entrant.garage, entrant.seat, slot);
+    else
+      add(
+        entrant.name,
+        entrant.code,
+        entrant.team,
+        entrant.garage,
+        entrant.seat,
+        slot,
+        entrant.speed,
+        entrant.raceSpeed,
+        1,
       );
+    m._sdFieldPlan(index, entrant.speed, entrant.raceSpeed, entrant.power);
+    for (const stint of entrant.stints)
+      m._sdFieldStint(index, stint.compound, stint.from);
+  });
+  configureSession(m, options);
+  if (options.rain)
+    m.FS.writeFile(
+      raceFile,
+      m.FS.readFile(raceFile, { encoding: "utf8" }).replace(
+        'name="rain" val="none"',
+        `name="rain" val="${options.rain}"`,
+      ),
+    );
+}
+
+export async function startField(options: FieldOptions): Promise<Weekend> {
+  return startCircuit<Weekend>((m) => {
+    configureField(m, options);
   }, options.track);
 }
 

@@ -3,6 +3,7 @@ import {
   type BrowserContext,
   type BrowserType,
   type CDPSession,
+  type Locator,
   type Page,
   chromium,
   devices,
@@ -637,13 +638,28 @@ export class Game {
   }
 
   async restartSession(): Promise<void> {
+    const menu = await this.pause();
+    await menu.locator("[data-menu=start]").click();
+    await expect(menu).toBeHidden();
+    await this.running();
+  }
+
+  async restartByReloading(): Promise<void> {
     const reloaded = this.page.waitForEvent("load", { timeout: 60_000 });
+    const menu = await this.pause();
+    await this.page.getByTestId("hud").evaluate((hud) => {
+      hud.remove();
+    });
+    await menu.locator("[data-menu=start]").click();
+    await reloaded;
+    await this.running();
+  }
+
+  private async pause(): Promise<Locator> {
     const menu = this.page.locator("[data-menu=root]");
     if (await menu.isHidden()) await this.page.keyboard.press("Escape");
     await expect(menu).toBeVisible();
-    await this.page.locator("[data-menu=start]").click();
-    await reloaded;
-    await this.running();
+    return menu;
   }
 
   private async running(): Promise<void> {

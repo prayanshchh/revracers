@@ -11,6 +11,7 @@ import {
   type SphereTest,
 } from "./cell-set.ts";
 import { type Scatter, ScatterCuller, scatterOf } from "./scatter-culler.ts";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 const minTriangles = 5000;
 const compactTriangles = 15000;
@@ -313,6 +314,23 @@ export class CulledMesh {
     this.mesh.visible = geometry.groups.length > 0;
   }
 
+  remember(): Restore {
+    const { visible, geometry } = this.mesh;
+    const { start, count } = geometry.drawRange;
+    const groups = geometry.groups.map((group) => ({ ...group }));
+    return () => {
+      this.set.showAll();
+      if (this.grouped) for (const cell of this.set.cells) cell.shown = true;
+      else if (this.inPlace) this.collapse();
+      else this.compact();
+      if (this.index.updateRanges.length) this.index.needsUpdate = true;
+      geometry.setDrawRange(start, count);
+      geometry.groups = groups.map((group) => ({ ...group }));
+      this.mesh.visible = visible;
+      this.shown = true;
+    };
+  }
+
   update(frustum: SphereTest, forward = frustum): void {
     if (this.grouped) {
       if (this.set.look(forward)) this.regroup();
@@ -418,6 +436,11 @@ export class WorldCuller {
     const kept = new Set<unknown>();
     for (const item of [...this.seen, ...this.scattered]) item.keep(kept);
     return kept;
+  }
+
+  remember(): Restore {
+    const { seen, scattered, casters } = this;
+    return rememberFields(this, { seen, scattered, casters });
   }
 
   narrowViews(): void {

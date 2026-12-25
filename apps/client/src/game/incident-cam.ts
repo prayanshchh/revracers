@@ -40,6 +40,7 @@ function clipWindow(
 
 export class IncidentCam {
   private readonly target: THREE.CanvasTarget;
+  private readonly picture: ReturnType<typeof pass>;
   private readonly pipeline: THREE.RenderPipeline;
   private readonly camera = new THREE.PerspectiveCamera(
     30,
@@ -75,10 +76,8 @@ export class IncidentCam {
         ? canvas.getContext("2d", { alpha: false })
         : null;
     this.target = new THREE.CanvasTarget(canvas);
-    this.pipeline = new THREE.RenderPipeline(
-      renderer,
-      pass(scene.scene, this.camera, { samples: insetSamples }),
-    );
+    this.picture = pass(scene.scene, this.camera, { samples: insetSamples });
+    this.pipeline = new THREE.RenderPipeline(renderer, this.picture);
     this.view = new ReplayCamera(tape, coverage);
     this.view.use("heli");
     this.cars = new Float64Array(tape.carCount * carStride);
@@ -178,6 +177,13 @@ export class IncidentCam {
     this.ready = false;
     this.scene.showInset(null);
     putHidden(this.root, true);
+  }
+
+  close(): void {
+    this.stop();
+    this.pipeline.dispose();
+    this.picture.dispose();
+    this.target.dispose();
   }
 
   private part(name: string): HTMLElement {

@@ -372,6 +372,7 @@ for (const id of raceCircuits)
 
 const exported = [
   "_sdInit",
+  "_sdPrepareTrack",
   "_sdFieldClear",
   "_sdFieldAdd",
   "_sdFieldPlayer",

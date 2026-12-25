@@ -13,6 +13,7 @@ import { PodiumCard, type PodiumPlace } from "./podium-card.ts";
 import {
   type CastModels,
   loadCast,
+  releaseCast,
   Wardrobe,
   wornHelmet,
 } from "./podium-cast.ts";
@@ -224,6 +225,18 @@ export class PodiumCeremony {
       .setPosition(...act.centre)
       .premultiply(this.site.toWorld);
     return { matrix, label: "Podium" };
+  }
+
+  close(): boolean {
+    if (this.busy || this.playing) return false;
+    if (this.built) discard(this.built);
+    this.built = null;
+    const { supplies } = this;
+    this.supplies = null;
+    void supplies?.then(({ cast }) => {
+      releaseCast(cast);
+    }, reportError);
+    return true;
   }
 
   photoOpened(): void {

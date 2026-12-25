@@ -17,6 +17,7 @@ import {
   smokeIntensity,
   type TyreInfo,
 } from "./tyres.ts";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 const capacity = 480;
 const lifeBase = 0.45;
@@ -175,5 +176,30 @@ export class TyreSmoke {
     if (!alive) return;
     this.centre.needsUpdate = true;
     this.fade.needsUpdate = true;
+  }
+
+  remember(): Restore {
+    const {
+      cursor,
+      lastTime,
+      root,
+      puffs,
+      centre,
+      fade,
+      owed,
+      velocity,
+      previous,
+    } = this;
+    return rememberFields(this, {
+      cursor,
+      lastTime,
+      root,
+      puffs,
+      centre,
+      fade,
+      owed,
+      velocity,
+      previous,
+    });
   }
 }

@@ -6,6 +6,7 @@ import type { PitCrew } from "./pit-crew.ts";
 import type { ParkedBoxes } from "./pit-props.ts";
 import { planTimed, type StopPlan } from "./pit-service.ts";
 import type { PitPhase } from "./pitstop.ts";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 type Point = (distance: number, lateral: number) => [number, number, number];
 
@@ -278,5 +279,10 @@ export class FieldCrews {
 
   posts(out: number[]): void {
     for (const { crew, car } of this.duties) if (car >= 0) crew.posts(out);
+  }
+
+  remember(): Restore {
+    const { duties, home, parked } = this;
+    return rememberFields(this, { duties, home, parked });
   }
 }

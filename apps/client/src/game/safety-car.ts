@@ -1,4 +1,5 @@
 import * as THREE from "three/webgpu";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 const width = 1.96;
 const bevel = 0.1;
@@ -180,5 +181,10 @@ export class SafetyCar {
     this.beacons.forEach((beacon, i) => {
       beacon.emissiveIntensity = lightsOn && phase === (i === 0) ? 4 : 0;
     });
+  }
+
+  remember(): Restore {
+    const { root } = this;
+    return rememberFields(this, { root });
   }
 }

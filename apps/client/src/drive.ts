@@ -35,6 +35,7 @@ import {
   Engine,
   frameIndex,
   installTrack,
+  prepareTrack,
   loadSpeedDreams,
   setupSource,
 } from "./game/engine.ts";
@@ -86,9 +87,12 @@ import {
 import { idealCompound } from "./game/weather.ts";
 import { IncidentCam } from "./game/incident-cam.ts";
 import { InstantReplay } from "./game/instant-replay.ts";
-import { LapTrace } from "./game/laptrace.ts";
+import { LapTrace, type StoredReference } from "./game/laptrace.ts";
 import { Menu, type MenuAction } from "./game/menu.ts";
 import type { CarStatus } from "./game/mfd.ts";
+import { EngineImage } from "./game/engine-image.ts";
+import { rememberPage } from "./game/session-page.ts";
+import { endSession, sessionSignal } from "./game/session-life.ts";
 import { type PadCommands, type PadInput, PadLink } from "./game/pad.ts";
 import { PhotoMode } from "./game/photo-mode.ts";
 import { PitWall, type PitWallContext } from "./game/pit-wall.ts";
@@ -240,7 +244,6 @@ const statusText = document.querySelector<HTMLElement>("[data-status-text]");
 const statusBar = new LoadBar(
   document.querySelector<HTMLElement>("[data-status-bar]") ?? undefined,
 );
-const hudRoot = document.querySelector<HTMLElement>("[data-testid=hud]");
 const autostartKey = "revracers.autostart";
 const redeployKey = "revracers.redeploy";
 const speedDreams = schoolFirst() ? loadSpeedDreams() : null;
@@ -253,9 +256,10 @@ function element(selector: string): HTMLElement {
 }
 
 let livePad: PadLink | null = null;
+let playAgain: (() => void) | null = null;
 
 function padLink(): PadLink {
-  livePad = new PadLink(element("[data-pad=panel]"));
+  livePad ??= new PadLink(element("[data-pad=panel]"));
   return livePad;
 }
 
@@ -300,10 +304,12 @@ function toHub(): void {
 }
 
 function restart(autostart: boolean): void {
-  if (!autostart) {
-    toHub();
-    return;
-  }
+  if (!autostart) toHub();
+  else if (playAgain) playAgain();
+  else reloadSession();
+}
+
+function reloadSession(): void {
   sessionStorage.setItem(autostartKey, "1");
   leavePage(() => {
     location.reload();
@@ -314,8 +320,8 @@ function entryScript(html: string): string | undefined {
   return /<script type="module"[^>]*\ssrc="([^"]+)"/.exec(html)?.[1];
 }
 
-function liveEntry(): Promise<string | undefined> {
-  return fetch("/", { cache: "no-cache" })
+function liveEntry(signal?: AbortSignal): Promise<string | undefined> {
+  return fetch("/", { cache: "no-cache", signal: signal ?? null })
     .then((response) => (response.ok ? response.text() : ""))
     .catch(() => "")
     .then(entryScript);
@@ -331,7 +337,7 @@ async function redeployed(
   if (sessionStorage.getItem(redeployKey) === theirs) return false;
   sessionStorage.setItem(redeployKey, theirs);
   if (tutorial) armTutorial();
-  restart(true);
+  reloadSession();
   return true;
 }
 
@@ -432,7 +438,7 @@ function trackMap(engine: Engine, heading: number | undefined): TrackMap {
   return { points: headed(points, heading, true), length };
 }
 
-function drawer(renderer: THREE.WebGPURenderer, scene: Scene): () => void {
+function drawer(renderer: THREE.WebGPURenderer, scene: Scene): Drawer {
   const atmosphere = new Atmosphere(
     renderer,
     scene.scene,
@@ -440,13 +446,14 @@ function drawer(renderer: THREE.WebGPURenderer, scene: Scene): () => void {
     scene.puffs,
     scene.rearView,
   );
-  return () => {
+  const draw = () => {
     scene.commitMoves();
     scene.hideUnseenCrew();
     atmosphere.update(scene.atmosphere);
     atmosphere.render();
     scene.renderAuxiliary(renderer);
   };
+  return { draw, atmosphere };
 }
 
 function raceControls(
@@ -1512,8 +1519,208 @@ function strategyChoice(
   };
 }
 
+interface Drawer {
+  draw: () => void;
+  atmosphere: Atmosphere;
+}
+
+interface Visit {
+  canvas: HTMLCanvasElement;
+  renderer: THREE.WebGPURenderer;
+  refreshProbe: RefreshProbe;
+  params: URLSearchParams;
+  settings: Settings;
+  music: Music;
+  entry: Started;
+  joined: Joined;
+  module: SpeedDreams;
+  blankPage: () => void;
+}
+
+interface World {
+  scene: Scene;
+  drawer: Drawer;
+  turns: CourseTurn[];
+  tv: TvPlan;
+}
+
+interface Kept extends World {
+  look: string;
+  engine: EngineImage;
+  restore: () => void;
+  current?: Promise<unknown>;
+}
+
+interface Opening {
+  visit: Visit;
+  engine: Engine;
+  lights: StartLights;
+  layout: PitLayout;
+  circuit: Circuit;
+  image: EngineImage | null;
+  look: string | null;
+}
+
+async function openWorld(
+  kept: Kept | null,
+  world: World,
+  opening: Opening,
+): Promise<Kept | null> {
+  const { scene, drawer } = world;
+  const { engine, lights, layout, circuit, image, look } = opening;
+  const { renderer } = opening.visit;
+  scene.placePit(layout, (d, l) => engine.trackPoint(d, l));
+  if (kept) {
+    await scene.startAgain(engine, lights, renderer, drawer.draw);
+    return kept;
+  }
+  parkTeamBoxes(scene, engine, layout, circuit.ground === "glb");
+  await scene.populatePaddock(layout.boxDistance, renderer.getMaxAnisotropy());
+  const keeping = keepWorld(world, image, look);
+  scene.setWeather(engine.weather());
+  scene.update(engine.update(performance.now() / 1000));
+  setStatus("Preparing circuit…");
+  statusBar.followDownloads(0.85, 0.99);
+  await scene.warmUp(renderer, drawer.draw, circuit.venue);
+  dropEarly();
+  setStatus("");
+  return keeping;
+}
+
+function fitRenderer(
+  renderer: THREE.WebGPURenderer,
+  width: number,
+  height: number,
+  scale: number,
+): void {
+  const ratio = Math.min(window.devicePixelRatio, 2) * scale;
+  const size = renderer.getSize(new THREE.Vector2());
+  const fits = size.x === width && size.y === height;
+  if (fits && renderer.getPixelRatio() === ratio) return;
+  renderer.setPixelRatio(ratio);
+  renderer.setSize(width, height, false);
+}
+
+async function deviceLoss({ backend }: THREE.WebGPURenderer): Promise<void> {
+  const { device } = backend as unknown as { device: GPUDevice };
+  const { message } = await device.lost;
+  throw new Error(message);
+}
+
+function lookOf(settings: Settings, rivals: string[]): string | null {
+  const { track, car, clouds, rain, timeOfDay, racingLine } = settings;
+  if (timeOfDay === "now") return null;
+  const picked = [track, car, clouds, rain, timeOfDay, racingLine];
+  if (picked.includes("random")) return null;
+  const season = seasonOf(settings.season, circuitOf(track).season);
+  return JSON.stringify([...picked, season, ...rivals]);
+}
+
+function nextLook({ params, joined }: Visit): string | null {
+  const next = loadSettings(params);
+  const { field } = sessionSetupFor(joined.shared, joined.race, next);
+  return lookOf(next, rivalCars(field));
+}
+
+function keepsWorld({ renderer, params, settings, entry, joined }: Visit) {
+  return (
+    joined.shared === null &&
+    !entry.tutorial &&
+    circuitOf(settings.track).venue &&
+    "isWebGPUBackend" in renderer.backend &&
+    import.meta.env.BASE_URL === "/" &&
+    !params.has("physicsthread")
+  );
+}
+
+function keepWorld(
+  world: World,
+  engine: EngineImage | null,
+  look: string | null,
+): Kept | null {
+  if (!engine || look === null) return null;
+  const restoreScene = world.scene.remember();
+  const restoreLens = world.drawer.atmosphere.remember();
+  return {
+    ...world,
+    look,
+    engine,
+    restore: () => {
+      engine.restore();
+      restoreScene();
+      restoreLens();
+    },
+  };
+}
+
+async function readyEngine(
+  visit: Visit,
+  look: string | null,
+  rivals: string[],
+): Promise<EngineImage | null> {
+  const { module, settings, entry } = visit;
+  const { category, id, label } = trackOf(settings);
+  const circuit = circuitOf(id);
+  const car = carOf(settings).id;
+  demand(neededFiles(settings, circuit, car, rivals));
+  const installing = installTrack(module, circuit.engineFiles);
+  fetchAhead(earlyRaceFiles(circuit, car));
+  await installing;
+  showLoading(entry.tutorial, label);
+  if (look === null || !keepsWorld(visit)) return null;
+  prepareTrack(module, category, id);
+  return new EngineImage(module);
+}
+
+async function referenceFor(
+  { entry, settings }: Visit,
+  car: string,
+  kept: Kept | null,
+): Promise<StoredReference | null> {
+  const driver = await entry.driver;
+  if (entry.tutorial && freshPlayer()) return null;
+  const load = loadReference(driver, settings.track, car);
+  await kept?.current;
+  return load;
+}
+
+async function loadWorld(
+  renderer: THREE.WebGPURenderer,
+  circuit: Circuit,
+  scene: Promise<Scene>,
+): Promise<World> {
+  const [loaded, { turns }, tv] = await Promise.all([
+    scene,
+    fetchJson<{ turns: CourseTurn[] }>(circuit.map),
+    fetchJson<TvPlan>(circuit.cameras),
+  ]);
+  dropPrimes();
+  return { scene: loaded, drawer: drawer(renderer, loaded), turns, tv };
+}
+
+async function playKept(visit: Visit, kept: Kept): Promise<void> {
+  const { renderer, params, settings } = visit;
+  const entry = { ...visit.entry, autostart: true };
+  document.body.dataset["driveStatus"] = "loading";
+  const current = redeployed(false, liveEntry(AbortSignal.timeout(2500))).then(
+    (reloading) => (reloading ? never<undefined>() : undefined),
+  );
+  await renderer.setAnimationLoop(null);
+  endSession();
+  livePad?.close();
+  livePad?.forgetPresses();
+  visit.music.stop();
+  Object.assign(settings, loadSettings(params));
+  visit.blankPage();
+  kept.restore();
+  await Promise.race([
+    runSession({ ...visit, entry }, { ...kept, current }),
+    deviceLoss(renderer),
+  ]);
+}
+
 async function main(): Promise<void> {
-  if (!canvas || !hudRoot) throw new Error("drive page markup is missing");
+  if (!canvas) throw new Error("drive page markup is missing");
   const refreshProbe = new RefreshProbe((step) => requestAnimationFrame(step));
   fitStage();
   window.addEventListener("resize", fitStage);
@@ -1530,17 +1737,38 @@ async function main(): Promise<void> {
   virtualPad(params);
   const engineLoad = bootEngine();
   const settings = loadSettings(params);
-  const interventions = params.has("interventions");
   const music = new Music(() => settings.musicVolume / 100);
   scoreLoadShow(music);
 
   const entry = await enter(params, renderer, settings, music);
   const joined = await joinedRace(entry, params, settings);
+  showRaceLoading(entry.tutorial, settings);
+  await runSession(
+    {
+      canvas,
+      renderer,
+      refreshProbe,
+      params,
+      settings,
+      music,
+      entry,
+      joined,
+      module: await engineLoad,
+      blankPage: rememberPage(),
+    },
+    null,
+  );
+}
+
+async function runSession(visit: Visit, kept: Kept | null): Promise<void> {
+  const { canvas, renderer, refreshProbe, params, settings } = visit;
+  const { music, entry, joined, module } = visit;
   const { shared, bot } = joined;
   const { autostart } = entry;
+  const interventions = params.has("interventions");
   const event = structuredClone(settings);
-  showRaceLoading(entry.tutorial, settings);
-  const module = await engineLoad;
+  const signal = sessionSignal();
+  const hudRoot = element("[data-testid=hud]");
   const source = setupSource(module);
   const menu = new Menu(source, settings, interventions);
   startTutorial(entry.tutorial, settings, menu);
@@ -1549,24 +1777,16 @@ async function main(): Promise<void> {
   const circuit = circuitOf(track.id);
   useSeason(seasonOf(settings.season, circuit.season));
   const setup = sessionSetupFor(shared, joined.race, settings);
-  demand(
-    neededFiles(settings, circuit, carOf(settings).id, rivalCars(setup.field)),
-  );
+  const rivals = rivalCars(setup.field);
   const seek = params.get("buildup");
   if (wantsBuildUp(settings, setup, autostart, seek)) music.preload("buildup");
   const { stage, field, plan } = setup;
   const lights = lightsFor(joined, stage, params, entry.tutorial);
   const car = carOf(settings);
+  const referenceLoad = referenceFor(visit, car.car, kept);
+  const look = lookOf(settings, rivals);
+  const image = kept?.engine ?? (await readyEngine(visit, look, rivals));
   writeRaceFiles(module, source, { settings, stage, shared });
-  const referenceLoad = entry.driver.then((known) =>
-    entry.tutorial && freshPlayer()
-      ? null
-      : loadReference(known, settings.track, car.car),
-  );
-  const installing = installTrack(module, circuit.engineFiles);
-  fetchAhead(earlyRaceFiles(circuit, car.id));
-  await installing;
-  showLoading(entry.tutorial, track.label);
   const { engine, sharedSeat } = startEngine(
     module,
     joined,
@@ -1582,27 +1802,34 @@ async function main(): Promise<void> {
       session: plan,
     }),
   );
-  const sceneLoad = Scene.load(
-    engine,
-    car.id,
-    renderer,
-    settings.racingLine,
-    rivalCars(field),
-    lights,
-    { clouds: settings.clouds, rain: settings.rain },
-    circuit,
-  );
-  const [scene, { turns }, tv, sound] = await Promise.all([
-    sceneLoad,
-    fetchJson<{ turns: CourseTurn[] }>(circuit.map),
-    fetchJson<TvPlan>(circuit.cameras),
+  signal.addEventListener("abort", () => {
+    engine.timeScale(1);
+  });
+  const worldLoad =
+    kept ??
+    loadWorld(
+      renderer,
+      circuit,
+      Scene.load(
+        engine,
+        car.id,
+        renderer,
+        settings.racingLine,
+        rivals,
+        lights,
+        { clouds: settings.clouds, rain: settings.rain },
+        circuit,
+      ),
+    );
+  const [world, sound] = await Promise.all([
+    worldLoad,
     GameSound.start(gameAudio()),
   ]);
-  dropPrimes();
+  const { scene, turns, tv } = world;
+  const { draw } = world.drawer;
   const driver = await entry.driver;
   const log = raceLog(driver, settings, stage, shared, params);
   const seat = playerSeat(driver, car.id);
-  const draw = drawer(renderer, scene);
   debugHooks(params, engine, scene, renderer);
 
   const reference = await referenceLoad;
@@ -1663,12 +1890,11 @@ async function main(): Promise<void> {
     frameStale = true;
     const width = canvas.clientWidth;
     const height = canvas.clientHeight;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2) * renderScale);
-    renderer.setSize(width, height, false);
+    fitRenderer(renderer, width, height, renderScale);
     scene.resize(width, height, renderer.getPixelRatio());
     engine.viewResize(width, height);
   };
-  window.addEventListener("resize", resize);
+  window.addEventListener("resize", resize, { signal });
   resize();
 
   let pitPressed = false;
@@ -1678,7 +1904,7 @@ async function main(): Promise<void> {
   const releaseKeys = () => {
     for (const code of engineCodes(held.releaseAll())) engine.key(code, false);
   };
-  window.addEventListener("blur", releaseKeys);
+  window.addEventListener("blur", releaseKeys, { signal });
   let damageClock = 0;
   let hudFade = 1;
   let replay: InstantReplay | null = null;
@@ -1846,8 +2072,8 @@ async function main(): Promise<void> {
     pad.toggle();
     if (pad.panelOpen && !waiting && coach?.busy !== true) pause();
   };
-  window.addEventListener("keydown", phoneKey, true);
-  window.addEventListener("keyup", phoneKey, true);
+  window.addEventListener("keydown", phoneKey, { capture: true, signal });
+  window.addEventListener("keyup", phoneKey, { capture: true, signal });
 
   const controls = raceControls(engine, hud, settings, stage === "race", () =>
     pitWall.nextCompound(),
@@ -1928,21 +2154,20 @@ async function main(): Promise<void> {
     if (sceneKey(down, event) || pauseKey(down, event)) return;
     if (down && !paused && !finished()) drive(event);
   };
-  window.addEventListener("keydown", onKey(true));
-  window.addEventListener("keyup", onKey(false));
+  window.addEventListener("keydown", onKey(true), { signal });
+  window.addEventListener("keyup", onKey(false), { signal });
 
   const layout = pitLayout(engine, field, scene.pit, settings.car);
   const pit = new PitStop(layout, settings.pitExperience === "broadcast");
-  scene.placePit(layout, (d, l) => engine.trackPoint(d, l));
-  parkTeamBoxes(scene, engine, layout, circuit.ground === "glb");
-  await scene.populatePaddock(layout.boxDistance, renderer.getMaxAnisotropy());
-  scene.setWeather(engine.weather());
-  scene.update(engine.update(performance.now() / 1000));
-  setStatus("Preparing circuit…");
-  statusBar.followDownloads(0.85, 0.99);
-  await scene.warmUp(renderer, draw, circuit.venue);
-  dropEarly();
-  setStatus("");
+  const keeping = await openWorld(kept, world, {
+    visit,
+    engine,
+    lights,
+    layout,
+    circuit,
+    image,
+    look,
+  });
   replay = new InstantReplay({
     engine,
     scene,
@@ -1997,7 +2222,7 @@ async function main(): Promise<void> {
   };
   document.body.dataset["driveStatus"] = "running";
   settle();
-  warmInBackground(circuit.venue, event, renderer, scene, draw);
+  if (!kept) warmInBackground(circuit.venue, event, renderer, scene, draw);
 
   const startFuel = engine.hudInfo().fuel;
   let padBrakeWas = false;
@@ -2478,6 +2703,17 @@ async function main(): Promise<void> {
     }
     showWorld();
   });
+  playAgain = () => {
+    playAgain = null;
+    if (!keeping || !podium.close() || nextLook(visit) !== keeping.look) {
+      reloadSession();
+      return;
+    }
+    sound.mute(true);
+    radio.mute(true);
+    incident.close();
+    void playKept(visit, keeping).catch(reloadSession);
+  };
 }
 
 main().catch((error: unknown) => {

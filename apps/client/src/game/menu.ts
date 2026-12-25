@@ -1,3 +1,4 @@
+import { sessionSignal } from "./session-life.ts";
 import { ersModes, fuelMixes } from "./energy.ts";
 import { el } from "./dom.ts";
 import { ControllerPanel } from "./controller-panel.ts";
@@ -227,6 +228,10 @@ export class Menu {
     this.tabBar = this.find("tabs");
     this.info = this.find("info");
     this.initial = JSON.stringify({ ...settings, hud: null });
+    sessionSignal().addEventListener("abort", () => {
+      this.controls.dispose();
+      this.pad.dispose();
+    });
     this.find("reset").addEventListener("click", () => {
       this.resetTab();
     });
@@ -256,7 +261,7 @@ export class Menu {
         }
         this.onKey(event);
       },
-      true,
+      { capture: true, signal: sessionSignal() },
     );
   }
 

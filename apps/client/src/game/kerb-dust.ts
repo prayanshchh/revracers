@@ -11,6 +11,7 @@ import type { Fling, GravelSpray } from "./gravel-spray.ts";
 import type { Marbles } from "./marbles.ts";
 import { markStrength } from "./mark-strength.ts";
 import type { SkidMarks } from "./skidmarks.ts";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 type Rgb = readonly [number, number, number];
 
@@ -680,5 +681,56 @@ export class KerbDust {
         random(marbleSizeLow, marbleSizeHigh),
       );
     }
+  }
+
+  remember(): Restore {
+    const {
+      lastTime,
+      emitted,
+      jumped,
+      yawRate,
+      near,
+      thin,
+      pace,
+      speed,
+      dt,
+      film,
+      lastSurface,
+      lastHeight,
+      owed,
+      marbleOwed,
+      grainOwed,
+      cooldown,
+      scuff,
+      lastX,
+      lastY,
+      lastHeading,
+      seen,
+      cloud,
+    } = this;
+    return rememberFields(this, {
+      lastTime,
+      emitted,
+      jumped,
+      yawRate,
+      near,
+      thin,
+      pace,
+      speed,
+      dt,
+      film,
+      lastSurface,
+      lastHeight,
+      owed,
+      marbleOwed,
+      grainOwed,
+      cooldown,
+      scuff,
+      lastX,
+      lastY,
+      lastHeading,
+      seen,
+      cloud,
+    });
   }
 }

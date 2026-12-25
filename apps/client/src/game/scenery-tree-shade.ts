@@ -20,6 +20,7 @@ import {
   vec4,
 } from "three/tsl";
 import { skyIrradiance } from "./sky-ambient.ts";
+import type { Restore } from "./session-state.ts";
 
 export type ShadeGround = "flat" | ((x: number, z: number) => number);
 
@@ -284,6 +285,15 @@ export class ShadeLevels {
     const right = height(mx + dz * side, mz - dx * side);
     this.levels.setW(tree, (left - right) / (2 * side));
   }
+
+  remember(): Restore {
+    const settledFor = this.settledFor.clone();
+    return () => {
+      if (this.settledFor.equals(settledFor)) return;
+      this.next = 0;
+      this.batch = this.place.count;
+    };
+  }
 }
 
 type Metres = (height: number, sun: THREE.Vector3) => number;
@@ -358,6 +368,12 @@ export class NearRows {
       for (let at = 0; at < width; at++)
         to.array[this.count * width + at] = from.array[tree * width + at] ?? 0;
     this.count++;
+  }
+
+  remember(): Restore {
+    return () => {
+      this.middle.x = Infinity;
+    };
   }
 }
 

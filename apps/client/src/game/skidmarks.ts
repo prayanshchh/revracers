@@ -1,6 +1,7 @@
 import * as THREE from "three/webgpu";
 import { attribute, float, mx_noise_float, vec2, vec3 } from "three/tsl";
 import { keepMirrorMask } from "./mirror-mask.ts";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 const capacity = 40000;
 const segmentLength = 0.3;
@@ -181,5 +182,20 @@ export class SkidMarks {
     this.next = (this.next + 1) % capacity;
     this.used = Math.min(capacity, this.used + 1);
     this.mesh.geometry.setDrawRange(0, this.used * 6);
+  }
+
+  remember(): Restore {
+    const { trails, open } = this;
+    const restore = rememberFields(this, { trails, open });
+    return () => {
+      restore();
+      this.next = this.used = 0;
+      this.mesh.geometry.setDrawRange(0, 0);
+      for (const corners of [this.positions, this.strengths, this.grains]) {
+        corners.array.fill(0);
+        corners.clearUpdateRanges();
+        corners.needsUpdate = true;
+      }
+    };
   }
 }

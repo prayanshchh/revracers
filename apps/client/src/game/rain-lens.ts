@@ -1,4 +1,5 @@
 import * as THREE from "three/webgpu";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 const width = 512;
 const height = 288;
@@ -200,5 +201,20 @@ export class RainLens {
     this.advance(dt, wind, aspect);
     this.texture.needsUpdate = true;
     return this.beads.length > 0;
+  }
+
+  remember(): Restore {
+    const { lastTime, credit, seed, beads, pixels } = this;
+    const restore = rememberFields(this, {
+      lastTime,
+      credit,
+      seed,
+      beads,
+      pixels,
+    });
+    return () => {
+      restore();
+      this.texture.needsUpdate = true;
+    };
   }
 }

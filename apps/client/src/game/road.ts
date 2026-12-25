@@ -124,6 +124,7 @@ import {
   type EdgeBands,
   type EdgeLook,
 } from "./ground-edge.ts";
+import type { Restore } from "./session-state.ts";
 
 export const groundFiles = [
   apronAUrl,
@@ -306,6 +307,7 @@ export const shadowOnlyLayer = 1;
 export const alphaTestedOrder = 1;
 const shadowMask = (1 << 0) | (1 << shadowOnlyLayer);
 const firstCascadeLayer = 2;
+const casterFreeMask = 1 << 31;
 export const cascadeLayers = cascadeEnds.map(
   (_, cascade) => firstCascadeLayer + cascade,
 );
@@ -1927,6 +1929,20 @@ export class Sunlight {
       if (shadow) shadow.needsUpdate = true;
   }
 
+  drawUnshaded(draw: () => void): void {
+    const cameras = this.cascades.lights.flatMap(({ shadow }) =>
+      shadow ? [shadow.camera] : [],
+    );
+    const masks = cameras.map(({ layers }) => layers.mask);
+    for (const { layers } of cameras) layers.mask = casterFreeMask;
+    this.redraw();
+    draw();
+    cameras.forEach(({ layers }, i) => {
+      layers.mask = masks[i] ?? shadowMask;
+    });
+    this.freeze();
+  }
+
   private follows(cascade: number): boolean {
     if (this.followed === null) return false;
     const from = cascadeEnds[cascade - 1] ?? 0;
@@ -1968,5 +1984,12 @@ export class Sunlight {
     this.sun.intensity = this.intensity * this.scale;
     this.tint.value.copy(this.sun.color).multiplyScalar(this.sun.intensity);
     this.schedule(mirrorEvery);
+  }
+
+  remember(): Restore {
+    const { tick, followed, scale } = this;
+    return () => {
+      Object.assign(this, { tick, followed, scale });
+    };
   }
 }

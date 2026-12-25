@@ -1,3 +1,4 @@
+import { sessionSignal } from "../session-life.ts";
 import type { CarAudio } from "./sound-state.ts";
 import { soundState } from "./sound-state.ts";
 import startBeep from "./start-beep.json";
@@ -47,11 +48,22 @@ export class GameSound {
       if (!this.silent) void this.context.resume();
     };
     resume();
+    const signal = sessionSignal();
     for (const event of unlockEvents)
-      window.addEventListener(event, resume, { capture: true });
-    document.addEventListener("visibilitychange", () => {
+      window.addEventListener(event, resume, { capture: true, signal });
+    const follow = () => {
       this.send();
+    };
+    document.addEventListener("visibilitychange", follow, { signal });
+    signal.addEventListener("abort", () => {
+      this.end();
     });
+  }
+
+  private end(): void {
+    window.clearTimeout(this.suspendTimer);
+    this.node.port.postMessage(null);
+    this.node.disconnect();
   }
 
   private get silent(): boolean {
