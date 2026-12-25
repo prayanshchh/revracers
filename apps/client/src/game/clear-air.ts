@@ -1,7 +1,7 @@
 import type { ReplayTape, Spot } from "./replay.ts";
 import { speedAt } from "./camera-operator.ts";
 import { looksAcross } from "./camera-choice.ts";
-import { type Shot, shotPose } from "./reel-shots.ts";
+import { plannedPose, type Shot } from "./reel-shots.ts";
 
 export interface Air {
   sight: number;
@@ -61,7 +61,7 @@ function throughSpray(clouds: Cloud[], eye: Spot, car: Spot): number {
 export function clearAir(tape: ReplayTape, shot: Shot, air: Air): boolean {
   if (!air.wet) return true;
   return looksAcross(shot).every((time) => {
-    const { eye } = shotPose(tape, shot, time);
+    const { eye } = plannedPose(tape, shot, time);
     const cars = shot.cars.map((car) => tape.spot(time, car));
     const far = cars.map((at) =>
       Math.hypot(at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]),

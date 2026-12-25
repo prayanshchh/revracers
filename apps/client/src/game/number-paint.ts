@@ -31,10 +31,9 @@ export function mend(
   const cross = alongX ? h : w;
   const clamp = (at: number) =>
     Math.min(cross + pad - 1, Math.max(-pad, Math.round(at)));
-  const index = (along: number, across: number) => {
-    const [column, row] = alongX ? [along, across] : [across, along];
-    return ((row + pad) * wide + column + pad) * 4;
-  };
+  const [onward, sideways] = alongX ? [4, wide * 4] : [wide * 4, 4];
+  const index = (along: number, across: number) =>
+    (along + pad) * onward + (across + pad) * sideways;
   const before = (across: number) => index(2 - pad, clamp(across));
   const after = (across: number) => index(long + pad - 3, clamp(across));
   const read = (at: number) => source[at] ?? 0;

@@ -29,7 +29,7 @@ import {
   stageSize,
 } from "./podium-site.ts";
 import { type Point, themeOf } from "./podium-scenery.ts";
-import { gpuIdle, showOnly, showWhole } from "./preload.ts";
+import { gpuIdle, lightHolders, showOnly, showWhole } from "./preload.ts";
 import { releasePaint } from "./podium-stage.ts";
 import { fetchJson, type Scene } from "./scene.ts";
 
@@ -282,10 +282,11 @@ export class PodiumCeremony {
     world.updateMatrixWorld(true);
     const catcher = scene.shellOf(0);
     const shadowed = catcher ? [catcher] : [];
+    const lit = lightHolders(scene.scene);
     const scenes = [
       ...numbers.map((entry) => () => this.rehearseCar(built, entry)),
       ...byMaterial(world).map(
-        (group) => () => showOnly(scene.scene, [...group, ...shadowed]),
+        (group) => () => showOnly(scene.scene, [...group, ...shadowed], lit),
       ),
     ];
     await new Promise<void>((over) => {
@@ -401,15 +402,15 @@ export class PodiumCeremony {
     };
   }
 
-  private async numbered(places: PodiumPlace[]): Promise<Built["numbers"]> {
-    const made = await Promise.all(
-      places.map(async ({ car, teamId, number }) => {
-        const shell = this.ctx.scene.shellOf(car);
-        const mesh = shell && (await numberOn(shell, teamId, String(number)));
-        return mesh ? { car, shell, mesh } : null;
-      }),
-    );
-    return made.filter((entry) => entry !== null);
+  private async numbered(places: PodiumPlace[]): Promise<Numbered[]> {
+    const made: Numbered[] = [];
+    for (const { car, teamId, number } of places) {
+      await nextFrame();
+      const shell = this.ctx.scene.shellOf(car);
+      const mesh = shell && (await numberOn(shell, teamId, String(number)));
+      if (mesh) made.push({ car, shell, mesh });
+    }
+    return made;
   }
 
   private dress({ numbers, shine }: Built): void {

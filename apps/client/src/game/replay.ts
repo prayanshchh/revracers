@@ -204,6 +204,8 @@ function working(pit: PitWork | null): PitWork | null {
 export class ReplayTape {
   private readonly capacity: number;
   private samples: Sample[] = [];
+  private near = 0;
+  private found: { time: number; blend: Blend | null } | null = null;
 
   constructor(
     readonly carCount: number,
@@ -234,6 +236,7 @@ export class ReplayTape {
     this.cut(time);
     const last = this.samples.at(-1)?.time ?? -Infinity;
     if (time - last < 1 / tapeRate - 1e-6) return;
+    this.found = null;
     this.samples.push({
       time,
       frame: new Float32Array(frame.subarray(0, frameIndex.size)),
@@ -258,20 +261,26 @@ export class ReplayTape {
 
   cut(after: number): void {
     while (this.samples.length > 0 && this.end > after) this.samples.pop();
+    this.found = null;
   }
 
   private find(time: number): number {
-    let low = 0;
-    let high = this.samples.length - 1;
-    while (low < high) {
-      const mid = (low + high + 1) >> 1;
-      if ((this.samples[mid]?.time ?? 0) <= time) low = mid;
-      else high = mid - 1;
-    }
-    return low;
+    const last = this.samples.length - 1;
+    const timeOf = (at: number) => this.samples[at]?.time ?? 0;
+    let at = Math.max(0, Math.min(this.near, last));
+    while (at > 0 && timeOf(at) > time) at -= 1;
+    while (at < last && timeOf(at + 1) <= time) at += 1;
+    this.near = at;
+    return at;
   }
 
   private at(time: number): Blend | null {
+    if (this.found?.time !== time)
+      this.found = { time, blend: this.between(time) };
+    return this.found.blend;
+  }
+
+  private between(time: number): Blend | null {
     const i = this.find(time);
     const from = this.samples[i];
     const to = this.samples[i + 1] ?? from;

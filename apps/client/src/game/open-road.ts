@@ -1,6 +1,11 @@
 import type { PitWall, Terrain } from "./podium-site.ts";
 
-export type Room = (x: number, y: number) => { left: number; right: number };
+interface Space {
+  left: number;
+  right: number;
+}
+
+export type Room = (x: number, y: number) => Space;
 
 interface Post {
   at: [number, number];
@@ -41,12 +46,19 @@ export function openRoad(terrain: Ground, pit: PitWall): Room {
     const past = nearest - inside * inside > postEvery * postEvery;
     return past || inside < -laneDepth ? Infinity : inside;
   };
-  return (x, y) => {
+  const survey: Room = (x, y) => {
     const walls = terrain.barriers(x, y);
     const [left, right] = [walls[0] ?? 0, walls[4] ?? 0];
     const wall = inFront(x, y);
     return (pit.side ?? 1) > 0
       ? { left: Math.min(left, wall), right }
       : { left, right: Math.min(right, wall) };
+  };
+  const known = new Map<string, Space>();
+  return (x, y) => {
+    const spot = `${String(x)} ${String(y)}`;
+    const space = known.get(spot) ?? survey(x, y);
+    known.set(spot, space);
+    return space;
   };
 }

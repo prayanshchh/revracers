@@ -142,6 +142,23 @@ function worth(
   return sum / looks;
 }
 
+export function rankCameras(
+  tape: ReplayTape,
+  coverage: TvCoverage,
+  beat: Beat,
+  taste: Taste,
+  against: (camera: TvCamera) => number,
+): Choice[] {
+  return coverage.plan.cameras
+    .filter((camera) => watches(tape, coverage, camera, beat))
+    .map((camera) => ({
+      camera,
+      score: worth(tape, camera, beat, taste) - against(camera),
+    }))
+    .filter(({ score }) => score > -Infinity)
+    .sort((a, b) => b.score - a.score);
+}
+
 interface Rules {
   against: (camera: TvCamera) => number;
   accept: (camera: TvCamera) => boolean;
@@ -154,15 +171,11 @@ export function chooseCamera(
   taste: Taste,
   { against, accept }: Rules,
 ): Choice | null {
-  const choices = coverage.plan.cameras
-    .filter((camera) => watches(tape, coverage, camera, beat))
-    .map((camera) => ({
-      camera,
-      score: worth(tape, camera, beat, taste) - against(camera),
-    }))
-    .filter(({ score }) => score > -Infinity)
-    .sort((a, b) => b.score - a.score);
-  return choices.find(({ camera }) => accept(camera)) ?? null;
+  return (
+    rankCameras(tape, coverage, beat, taste, against).find(({ camera }) =>
+      accept(camera),
+    ) ?? null
+  );
 }
 
 interface Flight {

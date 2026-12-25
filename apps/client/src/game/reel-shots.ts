@@ -76,6 +76,20 @@ export function shotPose(
   return mountedPose(tape, time, cars[0] ?? 0, view.mount);
 }
 
+const planned = new WeakMap<Shot, Map<number, CameraPose>>();
+
+export function plannedPose(
+  tape: ReplayTape,
+  shot: Shot,
+  time: number,
+): CameraPose {
+  const poses = planned.get(shot) ?? new Map<number, CameraPose>();
+  planned.set(shot, poses);
+  const pose = poses.get(time) ?? shotPose(tape, shot, time);
+  poses.set(time, pose);
+  return pose;
+}
+
 function zoomAt({ from, to, rate }: Shot, time: number): number {
   const t = Math.max(0, Math.min(1, (time - from) / (to - from || 1)));
   const [wide, close] = rate < 1 ? slowZoom : liveZoom;
@@ -94,7 +108,7 @@ export function clearAround(
   return timesOf(shot).every((time) => {
     const at = tape.spot(time, car);
     const line: Spot = [at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]];
-    const { target, fov } = shotPose(tape, shot, time);
+    const { target, fov } = plannedPose(tape, shot, time);
     const half =
       Math.hypot(...line) * Math.tan((fov * Math.PI) / 360) * widthRatio;
     const [ax, ay] = [target[0] - eye[0], target[1] - eye[1]];
@@ -149,7 +163,7 @@ function bearingOf(
 
 export function sideSeen(tape: ReplayTape, shot: Shot): number {
   const middle = (shot.from + shot.to) / 2;
-  const pose = shotPose(tape, shot, middle);
+  const pose = plannedPose(tape, shot, middle);
   return bearingOf(tape, middle, Math.min(...shot.cars), pose);
 }
 
@@ -178,7 +192,7 @@ function lookAt(
 
 export function smallestLook(tape: ReplayTape, shot: Shot): number {
   const looks = timesOf(shot).flatMap((time) => {
-    const pose = shotPose(tape, shot, time);
+    const pose = plannedPose(tape, shot, time);
     return shot.cars.map((car) => lookAt(tape, time, car, pose));
   });
   return Math.min(...looks);
@@ -193,7 +207,7 @@ function strangers(tape: ReplayTape, cars: number[]): number[] {
 export function covered(tape: ReplayTape, shot: Shot): boolean {
   const others = strangers(tape, shot.cars);
   return timesOf(shot).some((time) => {
-    const { eye } = shotPose(tape, shot, time);
+    const { eye } = plannedPose(tape, shot, time);
     const hidden = (car: number, by: number[]) =>
       hiddenShare(tape, time, car, eye, by);
     return shot.cars.some(
@@ -210,7 +224,7 @@ function without(cars: number[], car: number): number[] {
 
 export function plain(tape: ReplayTape, shot: Shot): boolean {
   return timesOf(shot).every((time) => {
-    const pose = shotPose(tape, shot, time);
+    const pose = plannedPose(tape, shot, time);
     return shot.cars.every((car) => {
       const others = without(shot.cars, car);
       return (
@@ -224,7 +238,7 @@ export function plain(tape: ReplayTape, shot: Shot): boolean {
 export function outshone(tape: ReplayTape, shot: Shot, by = 1): boolean {
   const others = strangers(tape, shot.cars);
   return timesOf(shot).some((time) => {
-    const seen = shotPose(tape, shot, time);
+    const seen = plannedPose(tape, shot, time);
     const pose = { ...seen, fov: seen.fov * pastTheEdge };
     const own = Math.max(
       ...shot.cars.map((car) => lookAt(tape, time, car, pose)),
@@ -238,15 +252,15 @@ export function differs(tape: ReplayTape, shot: Shot, other: Shot): boolean {
   const now = live ? shot.from : (shot.from + shot.to) / 2;
   const then = Math.max(other.from, Math.min(other.to, now));
   return shot.cars.every((car) => {
-    const a = bearingOf(tape, now, car, shotPose(tape, shot, now));
-    const b = bearingOf(tape, then, car, shotPose(tape, other, then));
+    const a = bearingOf(tape, now, car, plannedPose(tape, shot, now));
+    const b = bearingOf(tape, then, car, plannedPose(tape, other, then));
     const turn = Math.abs(a - b);
     return Math.min(turn, 2 * Math.PI - turn) > otherAngle;
   });
 }
 
 export function showsCars(tape: ReplayTape, shot: Shot, time: number): boolean {
-  const pose = shotPose(tape, shot, time);
+  const pose = plannedPose(tape, shot, time);
   const own = shot.view.kind === "mounted" ? 1 : 0;
   return shot.cars.slice(own).every((car) => {
     const wide = acrossView(tape, time, car, pose);
