@@ -1,3 +1,6 @@
+const cleanLap =
+  "valid AND NOT flashback AND NOT old_road AND array_position(sector_ms, NULL) IS NULL";
+
 export const migrations = [
   `
   CREATE TABLE IF NOT EXISTS drivers (
@@ -96,5 +99,75 @@ export const migrations = [
   DROP INDEX IF EXISTS laps_leaderboard;
   CREATE INDEX laps_leaderboard ON laps (track, car, driver_id, time_ms)
     WHERE valid AND NOT flashback AND NOT old_road;
+  `,
+  `
+  LOCK TABLE drivers, laps IN SHARE ROW EXCLUSIVE MODE;
+  CREATE TABLE circuit_bests (
+    driver_id uuid NOT NULL REFERENCES drivers ON DELETE CASCADE,
+    track text NOT NULL,
+    car text NOT NULL,
+    time_ms integer NOT NULL,
+    set_at timestamptz NOT NULL,
+    compound text,
+    PRIMARY KEY (driver_id, track, car)
+  );
+  INSERT INTO circuit_bests
+    SELECT DISTINCT ON (driver_id, track, car)
+      driver_id, track, car, time_ms, set_at, compound
+    FROM laps WHERE ${cleanLap}
+    ORDER BY driver_id, track, car, time_ms, set_at;
+  CREATE INDEX circuit_bests_order
+    ON circuit_bests (track, car, time_ms, set_at, driver_id);
+
+  CREATE FUNCTION add_circuit_best() RETURNS trigger LANGUAGE plpgsql AS $$
+  BEGIN
+    INSERT INTO circuit_bests AS best
+    VALUES (NEW.driver_id, NEW.track, NEW.car, NEW.time_ms, NEW.set_at,
+      NEW.compound)
+    ON CONFLICT (driver_id, track, car) DO UPDATE SET
+      time_ms = EXCLUDED.time_ms,
+      set_at = EXCLUDED.set_at,
+      compound = EXCLUDED.compound
+    WHERE (EXCLUDED.time_ms, EXCLUDED.set_at) < (best.time_ms, best.set_at);
+    RETURN NULL;
+  END $$;
+
+  CREATE FUNCTION redo_circuit_bests() RETURNS trigger LANGUAGE plpgsql AS $$
+  BEGIN
+    PERFORM FROM drivers WHERE id IN (SELECT driver_id FROM edited)
+      ORDER BY id FOR UPDATE;
+    DELETE FROM circuit_bests best USING edited
+    WHERE (best.driver_id, best.track, best.car)
+        = (edited.driver_id, edited.track, edited.car)
+      AND (edited.time_ms, edited.set_at) <= (best.time_ms, best.set_at);
+    INSERT INTO circuit_bests
+      SELECT gap.driver_id, gap.track, gap.car, l.time_ms, l.set_at, l.compound
+      FROM (
+        SELECT DISTINCT driver_id, track, car FROM edited
+        WHERE NOT EXISTS (SELECT FROM circuit_bests best
+          WHERE (best.driver_id, best.track, best.car)
+            = (edited.driver_id, edited.track, edited.car))
+      ) gap, LATERAL (
+        SELECT time_ms, set_at, compound FROM laps
+        WHERE (driver_id, track, car) = (gap.driver_id, gap.track, gap.car)
+          AND ${cleanLap}
+        ORDER BY time_ms, set_at LIMIT 1
+      ) l;
+    RETURN NULL;
+  END $$;
+
+  CREATE TRIGGER laps_added AFTER INSERT ON laps FOR EACH ROW
+    WHEN (NEW.valid AND NOT NEW.flashback AND NOT NEW.old_road
+      AND array_position(NEW.sector_ms, NULL) IS NULL)
+    EXECUTE FUNCTION add_circuit_best();
+  CREATE TRIGGER laps_deleted AFTER DELETE ON laps
+    REFERENCING OLD TABLE AS edited EXECUTE FUNCTION redo_circuit_bests();
+  CREATE TRIGGER laps_edited_from AFTER UPDATE ON laps
+    REFERENCING OLD TABLE AS edited EXECUTE FUNCTION redo_circuit_bests();
+  CREATE TRIGGER laps_edited_to AFTER UPDATE ON laps
+    REFERENCING NEW TABLE AS edited EXECUTE FUNCTION redo_circuit_bests();
+  `,
+  `
+  DROP INDEX IF EXISTS laps_leaderboard;
   `,
 ];
