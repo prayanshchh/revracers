@@ -1,7 +1,7 @@
 import type { RaceTicket } from "../../../api/src/lobby.ts";
 import type { RaceCommand, RaceMessage } from "../../../api/src/race-room.ts";
 import engineBuild from "../../wasm/engine.json";
-import { backoff, beatingSocket } from "./lobby-line.ts";
+import { SteadyLine } from "./steady-line.ts";
 
 export interface RaceEvents {
   message(message: RaceMessage): void;
@@ -9,64 +9,59 @@ export interface RaceEvents {
   bytes?(data: ArrayBuffer): void;
 }
 
-const firstRetry = 1000;
-const appCodes = 4000;
-
-function address(ticket: RaceTicket): string {
-  const scheme = location.protocol === "https:" ? "wss" : "ws";
-  const base = ticket.socket ?? `${scheme}://${location.host}`;
-  const query = new URLSearchParams({
-    token: ticket.token,
-    engine: engineBuild.fingerprint,
-  });
-  return `${base}/api/race/${encodeURIComponent(ticket.id)}/socket?${query.toString()}`;
-}
+const pace = { beat: 1000, answer: 9000, streamAnswer: 2500 };
 
 export class RaceLine {
-  private socket: WebSocket | null = null;
-  private stopped = false;
-  private retry = firstRetry;
-  private retryTimer = 0;
+  private readonly page = crypto.randomUUID();
+  private turn = 0;
+  private readonly line: SteadyLine;
 
   constructor(
     private readonly ticket: RaceTicket,
-    private readonly events: RaceEvents,
-  ) {}
+    events: RaceEvents,
+  ) {
+    this.line = new SteadyLine(pace, {
+      text: (text) => {
+        const message = JSON.parse(text) as RaceMessage;
+        if (message.type === "refused") this.line.close();
+        else this.line.settled();
+        events.message(message);
+      },
+      bytes: (data) => {
+        events.bytes?.(data);
+      },
+      lost: () => {
+        events.lost();
+      },
+      reopen: () => {
+        this.open();
+      },
+    });
+  }
 
   open(): void {
-    const socket = beatingSocket(
-      address(this.ticket),
-      (text) => {
-        this.retry = firstRetry;
-        this.events.message(JSON.parse(text) as RaceMessage);
-      },
-      (event) => {
-        if (this.socket !== socket || this.stopped) return;
-        this.socket = null;
-        if (event.code >= appCodes) return;
-        this.events.lost();
-        window.clearTimeout(this.retryTimer);
-        this.retryTimer = window.setTimeout(() => {
-          this.open();
-        }, this.retry);
-        this.retry = backoff(this.retry);
-      },
-      (data) => {
-        this.events.bytes?.(data);
-      },
-    );
-    this.socket = socket;
+    this.line.connect(this.address());
   }
 
   send(command: RaceCommand): boolean {
-    if (this.socket?.readyState !== WebSocket.OPEN) return false;
-    this.socket.send(JSON.stringify(command));
-    return true;
+    return this.line.send(command);
   }
 
   close(): void {
-    this.stopped = true;
-    window.clearTimeout(this.retryTimer);
-    this.socket?.close();
+    this.line.close();
+  }
+
+  private address(): string {
+    const { ticket } = this;
+    const scheme = location.protocol === "https:" ? "wss" : "ws";
+    const base = ticket.socket ?? `${scheme}://${location.host}`;
+    this.turn += 1;
+    const query = new URLSearchParams({
+      token: ticket.token,
+      engine: engineBuild.fingerprint,
+      page: this.page,
+      turn: String(this.turn),
+    });
+    return `${base}/api/race/${encodeURIComponent(ticket.id)}/socket?${query.toString()}`;
   }
 }

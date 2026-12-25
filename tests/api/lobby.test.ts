@@ -130,6 +130,15 @@ describe("joining a lobby", () => {
     expect(lobby.admit("late")).toEqual({ refused: "ticket" });
   });
 
+  test("a new ticket cancels the driver's earlier one, so a slow first attempt cannot replace the line that came after it", () => {
+    const lobby = opened();
+    const guest = driver();
+    lobby.ticket(guest, "slow");
+    lobby.ticket(guest, "fresh");
+    expect("member" in lobby.admit("fresh")).toBe(true);
+    expect(lobby.admit("slow")).toEqual({ refused: "ticket" });
+  });
+
   test("a room holds 22 drivers, refuses the 23rd as full, and still lets a member back in", () => {
     const host = driver({ team: "t0", number: 1 });
     const lobby = opened(host);
@@ -387,9 +396,14 @@ describe("starting a race", () => {
 
 class FakePeer implements Peer {
   readonly key = {};
+  readonly line = null;
   driverId: string | null = null;
   readonly heard: LobbyMessage[] = [];
   closedWith: number | null = null;
+
+  get open(): boolean {
+    return this.closedWith === null;
+  }
 
   identify(id: string): void {
     this.driverId = id;

@@ -268,6 +268,53 @@ describe("race room qualifying", () => {
   });
 });
 
+describe("race room lines", () => {
+  test("the room stays awake while a run's inputs are only in its memory, and sleeps before the first run and after the session", async () => {
+    const script: Script = new Map();
+    const race = new TestRace(() => scripted(script));
+    const [first, second] = (await start(race, 2)) as [TestPeer, TestPeer];
+    expect(race.pumping).toBe(false);
+    await go(second);
+    await race.leave(first);
+    await race.leave(second);
+    expect(race.pumping).toBe(true);
+    await race.pass(plan.window + plan.overtime);
+    expect(race.saved?.phase).toBe("grid");
+    expect(race.pumping).toBe(false);
+  });
+
+  test("a driver whose line comes back keeps the lap they already had, and neither the old line nor a slower attempt from the same page can speak for them again", async () => {
+    const script: Script = new Map();
+    const race = new TestRace(() => scripted(script));
+    const tokens = await race.open("hill-country", 2);
+    const token = tokens[human(0)] ?? "";
+    const [old] = (await start(race, 2)) as [TestPeer, TestPeer];
+    const lap = { tick: doneTick, lap: 90, done: false };
+    script.set("0:0", [lap]);
+    const run = await go(old);
+    const entries = log(0, doneTick);
+    await old.say({ type: "inputs", run, seq: 0, entries });
+    race.clock += doneTick * 2;
+    await claim(old, run, entries, lap);
+    await race.pass(60_000);
+
+    const back = await race.connect(token, { page: "one", turn: 3 });
+    expect(old.closed).toBe(true);
+    await claim(back, run, entries, lap);
+    await race.pass(0);
+    expect(back.last("state")?.mine).toMatchObject({ outcome: "verified" });
+
+    await old.say({ type: "inputs", run, seq: 5, entries: [] });
+    expect(old.heard.filter(({ type }) => type === "ack")).toHaveLength(1);
+    const slower = await race.connect(token, { page: "one", turn: 2 });
+    expect(slower.closed).toBe(true);
+    expect(back.closed).toBe(false);
+    const other = await race.connect(token, { page: "two", turn: 1 });
+    expect(back.closed).toBe(true);
+    expect(other.view().connected).toEqual([0, 1]);
+  });
+});
+
 describe("race room restarts", () => {
   test("only the host can restart qualifying, which wipes every time, brings knocked-out drivers back and opens the first session again once everyone has reloaded", async () => {
     const script: Script = new Map();

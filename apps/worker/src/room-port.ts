@@ -1,30 +1,31 @@
-import type { Peer } from "../../api/src/lobby-room.ts";
+import type { PageLine, Peer } from "../../api/src/lobby-room.ts";
 import { ping, pong } from "../../api/src/pad.ts";
+import { OpenPeer } from "../../api/src/socket-peer.ts";
 
-export class SocketPeer implements Peer {
-  constructor(readonly key: WebSocket) {}
+interface Seat {
+  driverId: string;
+  line: PageLine | null;
+}
+
+export class SocketPeer extends OpenPeer<WebSocket> {
+  get open(): boolean {
+    return this.key.readyState === WebSocket.READY_STATE_OPEN;
+  }
 
   get driverId(): string | null {
-    const attached = this.key.deserializeAttachment() as {
-      driverId?: string;
-    } | null;
-    return attached?.driverId ?? null;
+    return this.seat?.driverId ?? null;
   }
 
-  identify(driverId: string): void {
-    this.key.serializeAttachment({ driverId });
+  get line(): PageLine | null {
+    return this.seat?.line ?? null;
   }
 
-  send(text: string): void {
-    if (this.key.readyState === WebSocket.READY_STATE_OPEN) this.key.send(text);
+  private get seat(): Seat | null {
+    return this.key.deserializeAttachment() as Seat | null;
   }
 
-  sendBytes(data: ArrayBuffer): void {
-    if (this.key.readyState === WebSocket.READY_STATE_OPEN) this.key.send(data);
-  }
-
-  close(code: number, reason: string): void {
-    this.key.close(code, reason);
+  identify(driverId: string, line: PageLine | null = null): void {
+    this.key.serializeAttachment({ driverId, line } satisfies Seat);
   }
 }
 
@@ -52,8 +53,8 @@ export function storedPort<State>(
     peers: () =>
       ctx
         .getWebSockets()
-        .filter((socket) => socket.readyState === WebSocket.READY_STATE_OPEN)
-        .map((socket) => new SocketPeer(socket)),
+        .map((socket) => new SocketPeer(socket))
+        .filter((peer) => peer.open),
     wake: async (at) => {
       if ((await storage.getAlarm()) === at) return;
       if (at === null) await storage.deleteAlarm();

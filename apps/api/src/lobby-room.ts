@@ -25,10 +25,17 @@ import {
   type VoiceMessage,
 } from "./voice-relay.ts";
 
+export interface PageLine {
+  page: string;
+  turn: number;
+}
+
 export interface Peer {
   readonly key: object;
+  readonly open: boolean;
   readonly driverId: string | null;
-  identify(driverId: string): void;
+  readonly line: PageLine | null;
+  identify(driverId: string, line?: PageLine | null): void;
   send(text: string): void;
   sendBytes?(data: ArrayBuffer): void;
   close(code: number, reason: string): void;
@@ -212,7 +219,7 @@ export class LobbyRoom {
   async message(peer: Peer, text: string): Promise<void> {
     const id = peer.driverId;
     const asked = command(text);
-    if (!id || !asked) return;
+    if (!id || !asked || !peer.open) return;
     if (asked.type === "voice") {
       relayVoice(this.port.peers(), id, asked);
       return;
@@ -222,7 +229,16 @@ export class LobbyRoom {
       refuse(peer, "gone");
       return;
     }
-    const { lobby } = loaded;
+    await this.obey(loaded.lobby, id, asked, peer);
+    await this.commit(loaded);
+  }
+
+  private async obey(
+    lobby: Lobby,
+    id: string,
+    asked: Exclude<Command, VoiceCommand>,
+    peer: Peer,
+  ): Promise<void> {
     if (asked.type === "ready") lobby.setReady(id, asked.ready);
     if (asked.type === "finish" && id === lobby.state.hostId) lobby.finish();
     if (asked.type === "leave") {
@@ -230,7 +246,6 @@ export class LobbyRoom {
       refuse(peer, "left");
     }
     if (asked.type === "start") await this.start(lobby, id);
-    await this.commit(loaded);
   }
 
   private async start(lobby: Lobby, id: string): Promise<void> {

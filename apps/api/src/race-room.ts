@@ -1,5 +1,5 @@
 import type { Entrant } from "./lobby.ts";
-import type { Peer } from "./lobby-room.ts";
+import type { PageLine, Peer } from "./lobby-room.ts";
 import type { RaceSettings } from "./lobby-settings.ts";
 import type { RaceDrive, Standing } from "./race-drive.ts";
 import type { LiveMessage } from "./race-live.ts";
@@ -249,6 +249,8 @@ const maxSectors = 4;
 const compounds = 5;
 const stepSeconds = 0.002;
 const refusedCode = 4003;
+const maxPage = 64;
+const awakeEvery = 5000;
 
 const socketPath = /^\/api\/race\/([A-Za-z0-9-]{1,64})\/socket$/;
 
@@ -256,6 +258,7 @@ export interface RaceSocket {
   id: string;
   token: string;
   engine: string;
+  line: PageLine | null;
 }
 
 export function raceSocketPath(url: string): boolean {
@@ -267,7 +270,20 @@ export function raceSocket(url: string): RaceSocket | null {
   const id = socketPath.exec(address.pathname)?.[1];
   const token = address.searchParams.get("token");
   const engine = address.searchParams.get("engine") ?? "";
-  return id && token ? { id, token, engine } : null;
+  const line = pageLine(address.searchParams);
+  return id && token ? { id, token, engine, line } : null;
+}
+
+function pageLine(query: URLSearchParams): PageLine | null {
+  const page = query.get("page");
+  const turn = Number(query.get("turn"));
+  return page && page.length <= maxPage && Number.isSafeInteger(turn)
+    ? { page, turn }
+    : null;
+}
+
+function overtaken(line: PageLine | null, other: PageLine | null): boolean {
+  return line?.page === other?.page && (line?.turn ?? 0) < (other?.turn ?? 0);
 }
 
 function finite(value: unknown): value is number {
@@ -414,6 +430,18 @@ function claimedEntries(
   return entries;
 }
 
+function sameLap(
+  claim: Claim,
+  asked: Pick<Claim, "tick" | "count" | "hash" | "done">,
+): boolean {
+  return (
+    claim.tick === asked.tick &&
+    claim.count === asked.count &&
+    claim.hash === asked.hash &&
+    claim.done === asked.done
+  );
+}
+
 function officialLap(record: RunRecord): number {
   return record.outcome === "deleted" ? 0 : (record.official?.lap ?? 0);
 }
@@ -490,6 +518,7 @@ export class RaceRoom {
   private race: LiveRace | null = null;
   private stopPump: (() => void) | null = null;
   private starting = false;
+  private letSleep: (() => void) | null = null;
 
   constructor(
     private readonly port: RacePort,
@@ -547,10 +576,15 @@ export class RaceRoom {
       turnAway(peer, "engine");
       return;
     }
-    for (const other of this.port.peers())
-      if (other.key !== peer.key && other.driverId === driver)
-        turnAway(other, "replaced");
-    peer.identify(driver);
+    const others = this.port
+      .peers()
+      .filter((other) => other.key !== peer.key && other.driverId === driver);
+    if (others.some((other) => overtaken(asked.line, other.line))) {
+      turnAway(peer, "replaced");
+      return;
+    }
+    for (const other of others) turnAway(other, "replaced");
+    peer.identify(driver, asked.line);
     const index = this.indexOf(state, driver);
     this.send(peer, { type: "welcome", you: driver, index, plan: state.plan });
     this.send(peer, this.stateFor(state, driver));
@@ -558,8 +592,9 @@ export class RaceRoom {
 
   async message(peer: Peer, text: string): Promise<void> {
     const driver = peer.driverId;
+    if (!driver || !peer.open) return;
     const asked = parse(text);
-    if (!driver || !asked) return;
+    if (!asked) return;
     if (asked.type === "voice") {
       relayVoice(this.port.peers(), driver, asked);
       return;
@@ -678,6 +713,7 @@ export class RaceRoom {
     asked: Extract<RaceCommand, { type: "sector" | "flying" | "lap" }>,
   ): boolean {
     if (asked.type === "lap") {
+      if (record.claim && sameLap(record.claim, asked)) return false;
       record.claim = {
         lap: asked.lap,
         sectors: asked.sectors,
@@ -875,6 +911,15 @@ export class RaceRoom {
       this.broadcast(state);
     }
     await this.port.wake(this.wakeAt(state));
+    this.stayAwake(state.phase === "session" && this.live.size > 0);
+  }
+
+  private stayAwake(needed: boolean): void {
+    if (needed) this.letSleep ??= this.port.every(awakeEvery, () => undefined);
+    else {
+      this.letSleep?.();
+      this.letSleep = null;
+    }
   }
 
   private async step(state: RaceState): Promise<boolean> {
