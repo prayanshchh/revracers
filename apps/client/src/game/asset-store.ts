@@ -11,6 +11,7 @@ import { takeEarly } from "./early.ts";
 interface Transfer {
   received: number;
   background: boolean;
+  answered: boolean;
   dropped: boolean;
   followers: Set<(bytes: number) => void>;
   stored: Promise<boolean>;
@@ -27,6 +28,8 @@ interface Meter {
 
 const laneCount = 3;
 const laneTries = 3;
+const firstPause = 1000;
+const longestPause = 30_000;
 const sizes = JSON.parse(
   document.querySelector("[data-asset-sizes]")?.textContent ?? "{}",
 ) as Record<string, number>;
@@ -45,6 +48,8 @@ let warming = new Set<string>();
 let lanes = 0;
 let held = false;
 const failures = new Map<string, number>();
+let nextPause = firstPause;
+let paused: ReturnType<typeof setTimeout> | null = null;
 
 function requestUrl(input: RequestInfo | URL): URL {
   if (input instanceof Request) return new URL(input.url);
@@ -182,6 +187,7 @@ function begin(
   const transfer: Transfer = {
     received: 0,
     background,
+    answered: false,
     dropped: false,
     followers: new Set(),
     stored: Promise.resolve(false),
@@ -199,6 +205,7 @@ function begin(
     const reusable = savedGroup(href, kept);
     const existing = reusable && (await reusable);
     const response = existing ?? (await request(abort.signal));
+    transfer.answered = true;
     if (response.status !== 200 || !response.body) {
       serve(response);
       return false;
@@ -353,19 +360,39 @@ async function saveQueued(href: string): Promise<void> {
     plainFetch(href, { priority: "low", signal }),
   );
   served.catch(() => undefined);
-  if ((await transfer.stored) || transfer.dropped) return;
-  retryQueued(href);
+  if (await transfer.stored) nextPause = firstPause;
+  else if (!transfer.dropped) retryQueued(href, transfer.answered);
 }
 
-function retryQueued(href: string): void {
-  const failed = (failures.get(href) ?? 0) + 1;
+function retryQueued(href: string, answered: boolean): void {
+  const failed = (failures.get(href) ?? 0) + (answered ? 1 : 0);
   failures.set(href, failed);
   if (failed < laneTries && warming.has(href) && !queue.includes(href))
     queue.push(href);
+  pause();
 }
 
+function pause(): void {
+  if (paused !== null) return;
+  paused = setTimeout(unpause, nextPause);
+  nextPause = Math.min(nextPause * 2, longestPause);
+}
+
+function unpause(): void {
+  if (paused !== null) clearTimeout(paused);
+  paused = null;
+  pump();
+}
+
+if (typeof addEventListener === "function")
+  addEventListener("online", () => {
+    nextPause = firstPause;
+    queue = [...warming];
+    unpause();
+  });
+
 function pump(): void {
-  while (!held && lanes < laneCount) {
+  while (!held && paused === null && lanes < laneCount) {
     const href = queue.shift();
     if (!href) return;
     lanes += 1;
@@ -420,12 +447,12 @@ export function savingData(): boolean {
 export function warm(urls: string[]): void {
   const wanted = new Set(storable(urls));
   if (
-    wanted.size === warming.size &&
-    [...wanted].every((href) => warming.has(href))
-  )
-    return;
-  stopUnused(wanted);
-  warming = wanted;
+    wanted.size !== warming.size ||
+    ![...wanted].every((href) => warming.has(href))
+  ) {
+    stopUnused(wanted);
+    warming = wanted;
+  }
   queue = [...wanted];
   pump();
 }
