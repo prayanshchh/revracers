@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { brotliCompressSync, constants } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { pieceName } from "../../apps/client/src/game/asset-pieces.ts";
 import { repoRoot } from "../support/repo.ts";
 
 const config = path.join(repoRoot, "wrangler.jsonc");
@@ -34,6 +35,8 @@ function noise(length: number, seed: number): Buffer {
 
 const small = bytes(200_000, 3);
 const plain = bytes(90_000, 5);
+const modelPiece = pieceName("/assets/small.glb", 2_097_152, true);
+const picturePiece = pieceName("/assets/sky.webp", 2_097_152, false);
 const big = noise(overStaticLimit, 7);
 const smallBrotli = brotliCompressSync(small);
 const bigBrotli = brotliCompressSync(big, {
@@ -68,6 +71,8 @@ beforeAll(async () => {
   writeFileSync(path.join(assets, "index.html"), gamePage);
   writeFileSync(path.join(assets, "assets/small.glb"), small);
   writeFileSync(path.join(assets, "assets/small.glb.br"), smallBrotli);
+  writeFileSync(path.join(assets, `${modelPiece}.br`), smallBrotli);
+  writeFileSync(path.join(assets, picturePiece), plain);
   writeFileSync(path.join(assets, "assets/plain.hdr"), plain);
   writeFileSync(path.join(assets, "assets/big.glb"), big);
   writeFileSync(path.join(assets, "assets/big.glb.br"), bigBrotli);
@@ -107,6 +112,17 @@ describe("serving the big game files", () => {
     expect(response.headers.get("content-type")).toBe("model/gltf-binary");
     expect(response.headers.get("cache-control")).toContain("immutable");
     expect((await body(response)).equals(small)).toBe(true);
+  });
+
+  test("the pieces a broken download goes on from are sent whole", async () => {
+    for (const [name, original] of [
+      [modelPiece, small],
+      [picturePiece, plain],
+    ] as const) {
+      const response = await worker.fetch(name);
+      expect(response.status).toBe(200);
+      expect((await body(response)).equals(original)).toBe(true);
+    }
   });
 
   test("a file without a brotli copy is sent as it is", async () => {

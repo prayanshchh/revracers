@@ -17,6 +17,7 @@ import { hillModel, hillSources } from "./hill-model.ts";
 import { packSky } from "./sky-codec.ts";
 import { groupAssets } from "./asset-groups.ts";
 import type { AssetGroup } from "./src/game/packed-files.ts";
+import { pieceName, pieceSize, splitFile } from "./src/game/asset-pieces.ts";
 
 const packVersion = "1";
 const modelVersion = "2";
@@ -194,18 +195,40 @@ export function assetPack(): Plugin {
         }));
         for (const archive of archives)
           this.emitFile({ type: "asset", ...archive });
+        const emit = (fileName: string, source: Uint8Array) =>
+          this.emitFile({ type: "asset", fileName, source });
+        const emitPiece = async (
+          name: string,
+          bytes: Uint8Array,
+          packed: boolean,
+        ) => {
+          const squeezed = packed ? await cache.brotli(bytes) : null;
+          if (squeezed) emit(`${name}.br`, squeezed);
+          else emit(name, bytes);
+        };
         await Promise.all(
-          [...assets, ...archives]
-            .filter((asset) => compressible.test(asset.fileName))
-            .map(async (asset) => {
-              const squeezed = await cache.brotli(assetBytes(asset));
-              if (squeezed)
-                this.emitFile({
-                  type: "asset",
-                  fileName: `${asset.fileName}.br`,
-                  source: squeezed,
-                });
-            }),
+          [...assets, ...archives].map(async (asset) => {
+            const { fileName } = asset;
+            const bytes = assetBytes(asset);
+            const squeezed = compressible.test(fileName)
+              ? await cache.brotli(bytes)
+              : null;
+            if (squeezed) emit(`${fileName}.br`, squeezed);
+            if (!splitFile(fileName, bytes.byteLength)) return;
+            const starts = Array.from(
+              { length: Math.ceil(bytes.byteLength / pieceSize) },
+              (_, index) => index * pieceSize,
+            );
+            await Promise.all(
+              starts.map((start) =>
+                emitPiece(
+                  pieceName(fileName, start, squeezed !== null),
+                  bytes.subarray(start, start + pieceSize),
+                  squeezed !== null,
+                ),
+              ),
+            );
+          }),
         );
         await cache.prune();
       },

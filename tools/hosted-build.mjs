@@ -12,7 +12,7 @@ const limits = {
   fileBytes: 200 * mebibyte,
   zipBytes: 500 * mebibyte,
 };
-const left = [/\.br$/, /^intro\//];
+const left = [/\.br$/, /\.\d+\.(?:bin|part)$/, /^intro\//];
 
 function files(dir, prefix = "") {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {

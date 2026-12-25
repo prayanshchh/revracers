@@ -6,6 +6,41 @@
     <link rel="icon" type="image/svg+xml" href="/src/icon.svg" />
     <title>RevRacers</title>
     <link rel="stylesheet" href="/src/loader.css" />
+    <script>
+      (() => {
+        const key = "revracers.lostScripts";
+        const mostReloads = 8;
+        let waiting = false;
+        const reloadOnceReachable = async (pause) => {
+          await new Promise((resolve) => setTimeout(resolve, pause));
+          const page = await fetch(location.href, { cache: "no-store" }).catch(
+            () => null,
+          );
+          if (!page?.ok) return reloadOnceReachable(Math.min(pause * 2, 4000));
+          const reloads = Number(sessionStorage.getItem(key));
+          if (reloads >= mostReloads) return;
+          sessionStorage.setItem(key, String(reloads + 1));
+          location.reload();
+        };
+        const lost = () => {
+          if (waiting) return;
+          waiting = true;
+          void reloadOnceReachable(250);
+        };
+        addEventListener("vite:preloadError", lost);
+        addEventListener(
+          "error",
+          ({ target }) => {
+            if (
+              target instanceof HTMLScriptElement ||
+              (target instanceof HTMLLinkElement && target.rel === "stylesheet")
+            )
+              lost();
+          },
+          true,
+        );
+      })();
+    </script>
   </head>
   <body data-drive-status="loading">
     <canvas data-testid="drive-canvas"></canvas>
