@@ -882,49 +882,9 @@ EMSCRIPTEN_KEEPALIVE void sdRaceCountdown(double seconds)
     raceCountdown = seconds;
 }
 
-static std::vector<std::pair<tTrackSeg *, t3Dd>> segmentMiddles;
-
-static double segmentExtent(const tTrackSeg *seg)
-{
-    return seg->type == TR_STR ? seg->length : seg->arc;
-}
-
-static void indexSegments()
-{
-    segmentMiddles.clear();
-    tTrackSeg *seg = ReInfo->track->seg;
-    for (int i = 0; i < ReInfo->track->nseg; i++, seg = seg->next)
-    {
-        tTrkLocPos middle = {};
-        middle.seg = seg;
-        middle.type = TR_LPOS_MAIN;
-        middle.toStart = (tdble)(segmentExtent(seg) / 2);
-        middle.toRight = middle.toLeft = seg->width / 2;
-        t3Dd at = {};
-        RtTrackLocal2Global(&middle, &at.x, &at.y, TR_TOMIDDLE);
-        segmentMiddles.push_back({seg, at});
-    }
-}
-
-static tTrackSeg *nearestSegment(double x, double y)
-{
-    tTrackSeg *best = ReInfo->track->seg;
-    double bestGap = INFINITY;
-    for (const auto &[seg, middle] : segmentMiddles)
-    {
-        double gap = hypot(middle.x - x, middle.y - y);
-        if (gap < bestGap)
-        {
-            bestGap = gap;
-            best = seg;
-        }
-    }
-    return best;
-}
-
 static void locate(double x, double y, int type, tTrkLocPos &pos)
 {
-    RtTrackGlobal2Local(nearestSegment(x, y), (tdble)x, (tdble)y, &pos, type);
+    RtTrackGlobal2Local(sdNearestSegment(x, y), (tdble)x, (tdble)y, &pos, type);
 }
 
 EMSCRIPTEN_KEEPALIVE int sdInit(const char *trackCategory, const char *trackName, const char *raceFile, const char *carOverride, double now)
@@ -949,7 +909,7 @@ EMSCRIPTEN_KEEPALIVE int sdInit(const char *trackCategory, const char *trackName
     ReInfo->track = TrackBuildv1(buf);
     if (!ReInfo->track)
         return -1;
-    indexSegments();
+    sdNearestSegmentInit(ReInfo->track);
     sdKerbInit(ReInfo->track);
     sdGravelInit(ReInfo->track);
     sdOpenCornerInit(ReInfo->track);
