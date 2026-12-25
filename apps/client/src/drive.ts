@@ -2441,6 +2441,19 @@ async function main(): Promise<void> {
     if (frame.pause) pause();
     else for (const press of frame.pressed) padPress(press);
   };
+  const gridPage = element("[data-grid=root]");
+  const showWorld = () => {
+    if (!gridPage.hidden) {
+      governor.pause();
+      return;
+    }
+    frameStale = false;
+    canvas.style.transform = scene.mirrored ? "scaleX(-1)" : "";
+    podium.rehearse();
+    incident.beforeMain();
+    draw();
+    incident.afterMain();
+  };
   void renderer.setAnimationLoop(() => {
     padTick();
     if (waiting) {
@@ -2463,12 +2476,7 @@ async function main(): Promise<void> {
       governor.pause();
       return;
     }
-    frameStale = false;
-    canvas.style.transform = scene.mirrored ? "scaleX(-1)" : "";
-    podium.rehearse();
-    incident.beforeMain();
-    draw();
-    incident.afterMain();
+    showWorld();
   });
 }
 

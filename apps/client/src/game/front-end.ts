@@ -68,6 +68,7 @@ const insights: { id: keyof TeamRatings; label: string }[] = [
   { id: "power", label: "Power Unit" },
   { id: "reliability", label: "Reliability" },
 ];
+const coverClass = "event-mode";
 const numberColumns = 3;
 const driverNumbers = 99;
 const numberStep = 3;
@@ -131,7 +132,7 @@ export class FrontEnd {
 
   open(): void {
     this.root.hidden = false;
-    this.studio.start();
+    this.studio.start(() => this.root.classList.contains(coverClass));
     window.addEventListener("keydown", this.keyHandler);
   }
 
@@ -197,17 +198,17 @@ export class FrontEnd {
   async raceEvent(mode: EventMode = "solo"): Promise<EventPick> {
     this.studio.frame(framings.empty);
     this.hideCar();
-    this.root.classList.add("event-mode");
+    this.root.classList.add(coverClass);
     this.event ??= new RaceEvent(this.screen(), this.settings);
     const pick = await this.event.run(mode);
-    this.root.classList.remove("event-mode");
+    this.root.classList.remove(coverClass);
     return pick;
   }
 
   lobbyStage(): { screen: FrontScreen; card: () => HTMLElement } {
     this.studio.frame(framings.empty);
     this.hideCar();
-    this.root.classList.add("event-mode");
+    this.root.classList.add(coverClass);
     const screen = this.screen();
     return {
       screen,
@@ -225,7 +226,7 @@ export class FrontEnd {
   }
 
   async welcome(): Promise<Driver> {
-    this.root.classList.remove("event-mode");
+    this.root.classList.remove(coverClass);
     this.studio.frame(framings.empty);
     this.hideCar();
     return new Promise((resolve) => {
@@ -275,7 +276,7 @@ export class FrontEnd {
   }
 
   async onboard(driver: Driver, room?: RoomEntry): Promise<Driver> {
-    this.root.classList.remove("event-mode");
+    this.root.classList.remove(coverClass);
     this.room = room ?? null;
     const draft = draftOf(driver);
     this.freeSeat(draft);

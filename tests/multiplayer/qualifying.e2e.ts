@@ -4,6 +4,7 @@ import {
   type Locator,
   type Page,
 } from "@playwright/test";
+import { countSubmits, drawnFrames } from "../support/drawn-frames.ts";
 import { seedPlayer } from "../support/player.ts";
 import { startEvent } from "../support/race-event.ts";
 import { startWithGuest, test } from "../support/rival-browser.ts";
@@ -35,6 +36,7 @@ async function expectOneSession(page: Page): Promise<void> {
 
 async function hostRace(page: Page, context: BrowserContext): Promise<string> {
   await seedPlayer(context);
+  await page.addInitScript(countSubmits);
   await page.goto(`/?intro=off&${fast}`);
   await page.mouse.move(1, 1);
   await expect(page.locator(".front-hub")).toBeVisible({ timeout: 60_000 });
@@ -95,6 +97,7 @@ if (lfsCheckedOut) {
           timeout: sessionTime,
         });
       await expect(body(page)).toHaveAttribute("data-shared-run", "claimed");
+      await expect.poll(() => drawnFrames(page)).not.toContain(true);
       const hostGrid = await page.locator(".grid-slot b").allTextContents();
       const mateGrid = await mate.locator(".grid-slot b").allTextContents();
       expect(hostGrid).toEqual(["RAO", "SATO"]);

@@ -327,14 +327,15 @@ export class Studio {
     this.hero = null;
   }
 
-  start(): void {
+  start(covered: () => boolean): void {
     if (this.running) return;
     this.running = true;
     this.resize();
     window.addEventListener("resize", this.resize);
     this.lastFrame = performance.now();
     void this.renderer.setAnimationLoop(() => {
-      this.draw();
+      this.move();
+      if (!covered()) this.draw();
     });
   }
 
@@ -364,7 +365,7 @@ export class Studio {
     this.slide *= Math.exp(-slideEase * dt);
   }
 
-  private draw(): void {
+  private move(): void {
     const now = performance.now();
     const dt = Math.min(0.1, (now - this.lastFrame) / 1000);
     this.lastFrame = now;
@@ -387,6 +388,9 @@ export class Studio {
       height,
     );
     this.mirrorTick += 1;
+  }
+
+  private draw(): void {
     if (this.mirrorTick % mirrorEvery === 0)
       this.hero?.car.renderAuxiliary(
         this.renderer,

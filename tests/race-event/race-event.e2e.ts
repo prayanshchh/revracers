@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import { countSubmits, drawnFrames } from "../support/drawn-frames.ts";
 import { pastSchool, seedPlayer } from "../support/player.ts";
 
 interface DebugEngine {
@@ -204,6 +205,21 @@ test.describe("race event screens", () => {
       "Set up a session at Las Vegas Circuit",
       { timeout: 60_000 },
     );
+  });
+
+  test("the 3D hub is not drawn while the event screens cover it and is live from the first frame it shows again", async ({
+    page,
+    context,
+  }) => {
+    await seedPlayer(context);
+    await pastSchool(context);
+    await page.addInitScript(countSubmits);
+    await openEvent(page);
+    await expect
+      .poll(() => drawnFrames(page), { timeout: 30_000 })
+      .not.toContain(true);
+    expect(await drawnFrames(page, "Escape")).not.toContain(false);
+    await expect(page.locator(".front-hub")).toBeVisible();
   });
 
   test("resting the mouse on a circuit shows its card, passing over one does not, and a click picks it", async ({
