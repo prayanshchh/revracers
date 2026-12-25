@@ -439,8 +439,8 @@ export class WorldCuller {
   }
 
   remember(): Restore {
-    const { seen, scattered } = this;
-    return rememberFields(this, { seen, scattered });
+    const { seen, scattered, casters } = this;
+    return rememberFields(this, { seen, scattered, casters });
   }
 
   narrowViews(): void {

@@ -114,6 +114,7 @@ import {
   releaseUploadedImages,
   settleView,
   showLater,
+  showWhole,
   uploadEverything,
   uploadShown,
   warmLater,
@@ -2414,13 +2415,25 @@ export class Scene {
     this.setWeather(engine.weather());
     this.update(engine.update(performance.now() / 1000));
     this.warming = true;
+    this.sunlight.drawUnshaded(draw);
+    this.drawOpeningMirrors(renderer);
     this.crew?.warm();
     this.fieldCrews?.warm();
-    this.sunlight.drawUnshaded(draw);
-    this.warmMirrors(renderer);
     this.warming = false;
     this.fieldCrews?.rest();
     await settleView(renderer, draw);
+  }
+
+  private drawOpeningMirrors(renderer: THREE.WebGPURenderer): void {
+    const hide = showWhole(this.scene);
+    if (this.crew) this.crew.root.visible = false;
+    for (const root of this.fieldCrews?.roots ?? []) root.visible = false;
+    this.commitPoses();
+    try {
+      this.warmMirrors(renderer);
+    } finally {
+      hide();
+    }
   }
 
   private useEngine(engine: Engine): void {

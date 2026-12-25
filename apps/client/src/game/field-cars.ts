@@ -766,6 +766,7 @@ export class FieldCars {
       pace,
       bounce,
       tyreDust,
+      wheels: this.wheels,
     });
     const cars = this.cars.map((car) => {
       const { root, model, body, levels, detail, wheels, casters } = car;

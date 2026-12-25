@@ -7,6 +7,7 @@ import {
   type SphereTest,
 } from "./cell-set.ts";
 import { ListedMesh } from "./listed-mesh.ts";
+import type { Restore } from "./session-state.ts";
 
 const casterCell = 60;
 
@@ -193,6 +194,15 @@ export class CasterField {
 
   bake(): void {
     for (const { set } of this.groups) set.bake(this.root.matrixWorld);
+  }
+
+  remember(): Restore {
+    return () => {
+      for (const mesh of this.meshes) {
+        mesh.drawList.clear();
+        mesh.visible = true;
+      }
+    };
   }
 
   update(cascade: number, view: SphereTest): void {
