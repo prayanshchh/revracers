@@ -275,7 +275,11 @@ export async function currentDriver(): Promise<Driver | null> {
   }
 }
 
+const outboxes = new Map<string, Outbox>();
+
 export function driverOutbox(driverId: string): Outbox {
+  const opened = outboxes.get(driverId);
+  if (opened) return opened;
   const outbox = new Outbox(
     `revracers.outbox.${driverId}`,
     localStorage,
@@ -289,5 +293,6 @@ export function driverOutbox(driverId: string): Outbox {
     void outbox.flush();
   }, retrySeconds * 1000);
   void outbox.flush();
+  outboxes.set(driverId, outbox);
   return outbox;
 }

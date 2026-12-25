@@ -288,7 +288,7 @@ export class ControlsPanel implements SettingsPanel, PanelMoves {
   }
 }
 
-function paintKeyHints(root: ParentNode): void {
+export function paintKeyHints(root: ParentNode): void {
   root.querySelectorAll<HTMLElement>("[data-key]").forEach((node) => {
     const actions = (node.dataset["key"] ?? "")
       .split(" ")

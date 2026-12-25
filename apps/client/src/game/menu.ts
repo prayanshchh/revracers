@@ -1,3 +1,4 @@
+import { sessionSignal } from "./session-life.ts";
 import { ersModes, fuelMixes } from "./energy.ts";
 import { el } from "./dom.ts";
 import { ControllerPanel } from "./controller-panel.ts";
@@ -256,7 +257,7 @@ export class Menu {
         }
         this.onKey(event);
       },
-      true,
+      { capture: true, signal: sessionSignal() },
     );
   }
 

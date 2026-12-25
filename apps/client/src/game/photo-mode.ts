@@ -1,3 +1,4 @@
+import { sessionSignal } from "./session-life.ts";
 import * as THREE from "three/webgpu";
 import type { CameraPose } from "./buildup-shots.ts";
 import { carField, carStride, frameIndex } from "./frame-layout.ts";
@@ -190,19 +191,28 @@ export class PhotoMode {
       if (event.target !== root && !this.isBackdrop(event.target)) return;
       this.drag = { x: event.clientX, y: event.clientY };
     });
-    window.addEventListener("pointermove", (event) => {
-      if (!this.drag || !this.open) return;
-      this.orbit.yaw -= (event.clientX - this.drag.x) * 0.006;
-      this.orbit.pitch = THREE.MathUtils.clamp(
-        this.orbit.pitch + (event.clientY - this.drag.y) * 0.005,
-        minPitch,
-        maxPitch,
-      );
-      this.drag = { x: event.clientX, y: event.clientY };
-    });
-    window.addEventListener("pointerup", () => {
-      this.drag = null;
-    });
+    const signal = sessionSignal();
+    window.addEventListener(
+      "pointermove",
+      (event) => {
+        if (!this.drag || !this.open) return;
+        this.orbit.yaw -= (event.clientX - this.drag.x) * 0.006;
+        this.orbit.pitch = THREE.MathUtils.clamp(
+          this.orbit.pitch + (event.clientY - this.drag.y) * 0.005,
+          minPitch,
+          maxPitch,
+        );
+        this.drag = { x: event.clientX, y: event.clientY };
+      },
+      { signal },
+    );
+    window.addEventListener(
+      "pointerup",
+      () => {
+        this.drag = null;
+      },
+      { signal },
+    );
     root.addEventListener(
       "wheel",
       (event) => {

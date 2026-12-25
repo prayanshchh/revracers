@@ -225,6 +225,13 @@ export class PodiumCeremony {
     return { matrix, label: "Podium" };
   }
 
+  close(): boolean {
+    if (this.busy || this.playing) return false;
+    if (this.built) discard(this.built);
+    this.built = null;
+    return true;
+  }
+
   photoOpened(): void {
     this.card.hide(true);
   }
