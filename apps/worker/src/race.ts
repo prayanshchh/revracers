@@ -5,12 +5,8 @@ import {
   startDrive,
 } from "../../api/src/race-drive.ts";
 import type { Launch, RacePlan } from "../../api/src/race-plan.ts";
-import {
-  type RaceFiles,
-  raceFilesFor,
-  type ReplayModule,
-} from "../../api/src/race-replay.ts";
-import { RaceReplay } from "../../api/src/race-verifier.ts";
+import type { ReplayModule } from "../../api/src/race-replay.ts";
+import { RaceReplay, unpackRaceFiles } from "../../api/src/race-verifier.ts";
 import {
   raceLobby,
   type RaceOpen,
@@ -19,9 +15,10 @@ import {
   type RaceState,
   type Verifier,
 } from "../../api/src/race-room.ts";
+import raceBuild from "../../api/wasm/race-build.json";
+import raceCircuits from "../../api/wasm/race-circuits.js";
 import createRaceEngine from "../../api/wasm/race-engine.js";
 import raceCode from "../../api/wasm/race-engine.wasm";
-import raceFiles from "../../api/wasm/race-files.json";
 import { lobbyOf } from "./lobby.ts";
 import {
   acceptSocket,
@@ -33,7 +30,6 @@ import {
 const stateKey = "race";
 const logKey = "log";
 const logLines = 200;
-const files: RaceFiles = raceFiles;
 
 async function raceEngine(): Promise<ReplayModule> {
   return createRaceEngine({
@@ -49,6 +45,12 @@ async function raceEngine(): Promise<ReplayModule> {
   });
 }
 
+function raceFiles(track: string): [string, string][] {
+  const packed = raceCircuits[track];
+  if (!packed) throw new Error(`no race files for ${track}`);
+  return unpackRaceFiles(new Uint8Array(packed));
+}
+
 async function keepLine(
   storage: DurableObjectStorage,
   line: string,
@@ -62,16 +64,12 @@ async function bootDrive(plan: RacePlan, launch: Launch): Promise<RaceDrive> {
     (await raceEngine()) as DriveModule,
     plan,
     launch,
-    raceFilesFor(files, plan.track),
+    raceFiles(plan.track),
   );
 }
 
 async function bootVerifier(plan: RacePlan): Promise<Verifier> {
-  return RaceReplay.boot(
-    await raceEngine(),
-    plan,
-    raceFilesFor(files, plan.track),
-  );
+  return RaceReplay.boot(await raceEngine(), plan, raceFiles(plan.track));
 }
 
 export class RaceRoom extends DurableObject {
@@ -82,7 +80,7 @@ export class RaceRoom extends DurableObject {
     super(ctx, env);
     this.room = new Room({
       ...storedPort<RaceState>(ctx, stateKey),
-      fingerprint: files.fingerprint,
+      fingerprint: raceBuild.fingerprint,
       verifier: (plan) => (this.booted ??= bootVerifier(plan)),
       racer: (plan, launch) => {
         this.booted = null;

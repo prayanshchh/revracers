@@ -12,14 +12,15 @@ import { planRace, type RacePlan } from "../../apps/api/src/race-plan.ts";
 import {
   LapReader,
   type LapResult,
-  type RaceFiles,
-  raceFilesFor,
   type ReplayModule,
   type RunSetup,
   runState,
   startRun,
 } from "../../apps/api/src/race-replay.ts";
-import { nodeRaceModule } from "../../apps/api/src/race-rooms.ts";
+import {
+  nodeRaceFiles,
+  nodeRaceModule,
+} from "../../apps/api/src/race-rooms.ts";
 import { LinePilot } from "../../apps/client/src/game/line-pilot.ts";
 import { PitStop, steerCommand } from "../../apps/client/src/game/pitstop.ts";
 import { teams } from "../../apps/client/src/game/weekend.ts";
@@ -110,11 +111,7 @@ export async function clientEngine(): Promise<BotModule> {
 const serverBuild = path.join(repoRoot, "apps/api/wasm");
 
 export function serverFiles(track: string): [string, string][] {
-  const listing = path.join(serverBuild, "race-files.json");
-  return raceFilesFor(
-    JSON.parse(readFileSync(listing, "utf8")) as RaceFiles,
-    track,
-  );
+  return nodeRaceFiles(serverBuild, track);
 }
 
 export async function serverEngine(): Promise<BotModule> {

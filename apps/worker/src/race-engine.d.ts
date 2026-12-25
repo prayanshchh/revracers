@@ -5,7 +5,12 @@ declare module "*/wasm/race-engine.js" {
   export default createRaceEngine;
 }
 
-declare module "*/wasm/race-files.json" {
-  const raceFiles: import("../../api/src/race-replay.ts").RaceFiles;
-  export default raceFiles;
+declare module "*/wasm/race-circuits.js" {
+  const raceCircuits: Record<string, ArrayBuffer>;
+  export default raceCircuits;
+}
+
+declare module "*/wasm/race-build.json" {
+  const raceBuild: { fingerprint: string };
+  export default raceBuild;
 }
