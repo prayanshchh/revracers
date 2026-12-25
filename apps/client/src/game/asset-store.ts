@@ -384,11 +384,12 @@ function unpause(): void {
   pump();
 }
 
-addEventListener("online", () => {
-  nextPause = firstPause;
-  queue = [...warming];
-  unpause();
-});
+if (typeof addEventListener === "function")
+  addEventListener("online", () => {
+    nextPause = firstPause;
+    queue = [...warming];
+    unpause();
+  });
 
 function pump(): void {
   while (!held && paused === null && lanes < laneCount) {
