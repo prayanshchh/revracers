@@ -14,7 +14,7 @@ import { Invalid, readBody } from "./validate.ts";
 
 export type PlayerEnv = {
   Bindings: { db: Db };
-  Variables: { driver: Driver };
+  Variables: { driver: Driver; keyHash: string };
 };
 
 export interface LobbyPlayers {

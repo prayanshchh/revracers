@@ -37,6 +37,27 @@ const backends: [string, () => Db][] = [
     : []),
 ];
 
+function countTrips(db: Db) {
+  let open = 0;
+  const seen = { trips: 0 };
+  const watch = async <T>(work: () => Promise<T>): Promise<T> => {
+    if (open === 0) seen.trips++;
+    open++;
+    try {
+      return await work();
+    } finally {
+      open--;
+    }
+  };
+  const counted: Db = {
+    query: <Row>(text: string, params?: unknown[]) =>
+      watch(() => db.query<Row>(text, params)),
+    exec: (text) => watch(() => db.exec(text)),
+    close: () => db.close(),
+  };
+  return { db: counted, seen };
+}
+
 const newKey = () => randomBytes(32).toString("base64url");
 const uuid = () => crypto.randomUUID();
 
@@ -440,6 +461,125 @@ describe.each(backends)("api on %s", (_name, open) => {
       }>("GET", `/api/profile/sessions/${id}`);
       expect(stored.finished).toBe(true);
     });
+  });
+
+  describe("combined laps", () => {
+    const trace = Buffer.from(new Float32Array([0, 1]).buffer).toString(
+      "base64",
+    );
+    const record = (
+      track: string,
+      timeMs: number,
+      road = roadVersion(track),
+    ) => {
+      const timing = lap(timeMs, [30_000, 30_000, timeMs - 60_000]);
+      return {
+        session: session({ track }),
+        lap: timing,
+        reference: {
+          track,
+          car: "revracer-26",
+          timing: { ...timing, trace, road },
+        },
+      };
+    };
+    const urlOf = (id: string) => `/api/sessions/${id}/laps/1/record`;
+    const best = (driver: Client, track: string) =>
+      driver.json("GET", `/api/references/${track}/revracer-26`);
+
+    test("an unknown key is refused before its lap is checked, and saves nothing", async () => {
+      const id = uuid();
+      const unknown = client(newKey());
+      const good = record("monza", 90_000);
+      for (const [method, url, body] of [
+        ["PUT", urlOf(id), good],
+        ["PUT", urlOf(id), {}],
+        ["PUT", `/api/sessions/${id}`, good.session],
+        ["PUT", `/api/sessions/${id}`, {}],
+        ["PUT", `/api/sessions/${id}/laps/1`, good.lap],
+        ["PUT", `/api/sessions/${id}/laps/0`, {}],
+        ["POST", `/api/sessions/${id}/finish`, {}],
+      ] as const) {
+        const answer = await unknown.call(method, url, body);
+        expect(answer.status, `${method} ${url}`).toBe(401);
+        expect(await answer.json()).toEqual({ error: "Unknown player." });
+      }
+      const saved = await db.query("SELECT 1 FROM sessions WHERE id = $1", [
+        id,
+      ]);
+      expect(saved).toEqual([]);
+    });
+
+    test("a lap for another driver's session leaves no lap and no best lap behind", async () => {
+      const owner = await signedUp();
+      const other = await signedUp();
+      const id = await startSession(owner);
+      const theirs = record("hill-country", 90_000);
+      for (const body of [theirs, { ...theirs, session: undefined }])
+        expect((await other.call("PUT", urlOf(id), body)).status).toBe(404);
+      expect(await best(other, "hill-country")).toEqual({ reference: null });
+      const laps = await db.query("SELECT 1 FROM laps WHERE session_id = $1", [
+        id,
+      ]);
+      expect(laps).toEqual([]);
+    });
+
+    test("only a faster lap on today's road becomes the best lap", async () => {
+      const driver = await signedUp();
+      const track = "neon-boulevard";
+      const send = (timeMs: number, road?: number) =>
+        driver.json("PUT", urlOf(uuid()), record(track, timeMs, road));
+      await send(80_000, roadVersion(track) - 1);
+      expect(await best(driver, track)).toEqual({ reference: null });
+      for (const [timeMs, kept] of [
+        [90_000, 90_000],
+        [91_000, 90_000],
+        [89_000, 89_000],
+      ] as const) {
+        await send(timeMs);
+        expect(await best(driver, track)).toMatchObject({
+          reference: { timeMs: kept },
+        });
+      }
+    });
+  });
+
+  test("saving a lap and opening the profile wait for the database once, on a new server twice", async () => {
+    const key = newKey();
+    await join(key);
+    const id = uuid();
+    const timing = lap(90_000, [30_000, 30_000, 30_000]);
+    const trace = Buffer.from(new Float32Array([0, 1]).buffer).toString(
+      "base64",
+    );
+    const reference = {
+      track: "hill-country",
+      car: "revracer-26",
+      timing: { ...timing, trace },
+    };
+    for (const [method, url, body] of [
+      ["POST", "/api/players", { key }],
+      [
+        "PUT",
+        `/api/sessions/${id}/laps/1/record`,
+        { session: session(), lap: timing, reference },
+      ],
+      ["PUT", `/api/sessions/${id}/laps/2`, timing],
+      ["GET", "/api/profile", undefined],
+    ] as const) {
+      const counted = countTrips(db);
+      await migrate(counted.db);
+      const answer = await createApi(counted.db).request(url, {
+        method,
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${key}`,
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      expect(answer.status, url).toBe(200);
+      expect(counted.seen.trips, url).toBe(2);
+    }
   });
 
   describe("delta reference", () => {
