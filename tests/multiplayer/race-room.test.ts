@@ -269,6 +269,20 @@ describe("race room qualifying", () => {
 });
 
 describe("race room lines", () => {
+  test("the room stays awake while a run's inputs are only in its memory, and sleeps before the first run and after the session", async () => {
+    const script: Script = new Map();
+    const race = new TestRace(() => scripted(script));
+    const [first, second] = (await start(race, 2)) as [TestPeer, TestPeer];
+    expect(race.pumping).toBe(false);
+    await go(second);
+    await race.leave(first);
+    await race.leave(second);
+    expect(race.pumping).toBe(true);
+    await race.pass(plan.window + plan.overtime);
+    expect(race.saved?.phase).toBe("grid");
+    expect(race.pumping).toBe(false);
+  });
+
   test("a driver whose line comes back keeps the lap they already had, and neither the old line nor a slower attempt from the same page can speak for them again", async () => {
     const script: Script = new Map();
     const race = new TestRace(() => scripted(script));

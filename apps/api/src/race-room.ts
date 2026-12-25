@@ -250,6 +250,7 @@ const compounds = 5;
 const stepSeconds = 0.002;
 const refusedCode = 4003;
 const maxPage = 64;
+const awakeEvery = 5000;
 
 const socketPath = /^\/api\/race\/([A-Za-z0-9-]{1,64})\/socket$/;
 
@@ -517,6 +518,7 @@ export class RaceRoom {
   private race: LiveRace | null = null;
   private stopPump: (() => void) | null = null;
   private starting = false;
+  private letSleep: (() => void) | null = null;
 
   constructor(
     private readonly port: RacePort,
@@ -909,6 +911,15 @@ export class RaceRoom {
       this.broadcast(state);
     }
     await this.port.wake(this.wakeAt(state));
+    this.stayAwake(state.phase === "session" && this.live.size > 0);
+  }
+
+  private stayAwake(needed: boolean): void {
+    if (needed) this.letSleep ??= this.port.every(awakeEvery, () => undefined);
+    else {
+      this.letSleep?.();
+      this.letSleep = null;
+    }
   }
 
   private async step(state: RaceState): Promise<boolean> {
