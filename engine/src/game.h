@@ -114,6 +114,8 @@ void sdObstaclesStep(tSituation *s);
 void sdObstacleFixed(double x, double y, double radius);
 int sdSurfaceClass(const tTrackSeg *seg);
 void sdGravelInit(tTrack *track);
+void sdNearestSegmentInit(tTrack *track);
+tTrackSeg *sdNearestSegment(double x, double y);
 void sdKerbInit(tTrack *track);
 tTrackSeg *sdKerbSeg(tTrackSeg *seg, tdble toRight);
 tdble sdKerbRise(const tTrackSurface *surface, tdble along, tdble across, tdble width, tdble height);
