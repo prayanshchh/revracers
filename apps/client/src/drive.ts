@@ -1534,6 +1534,7 @@ interface Visit {
   entry: Started;
   joined: Joined;
   module: SpeedDreams;
+  blankPage: () => void;
 }
 
 interface World {
@@ -1637,7 +1638,6 @@ function keepWorld(
   look: string | null,
 ): Kept | null {
   if (!engine || look === null) return null;
-  const restorePage = rememberPage();
   const restoreScene = world.scene.remember();
   const restoreLens = world.drawer.atmosphere.remember();
   return {
@@ -1645,7 +1645,6 @@ function keepWorld(
     look,
     engine,
     restore: () => {
-      restorePage();
       engine.restore();
       restoreScene();
       restoreLens();
@@ -1711,6 +1710,7 @@ async function playKept(visit: Visit, kept: Kept): Promise<void> {
   livePad?.forgetPresses();
   visit.music.stop();
   Object.assign(settings, loadSettings(params));
+  visit.blankPage();
   kept.restore();
   await Promise.race([
     runSession({ ...visit, entry }, { ...kept, current }),
@@ -1753,6 +1753,7 @@ async function main(): Promise<void> {
       entry,
       joined,
       module: await engineLoad,
+      blankPage: rememberPage(),
     },
     null,
   );

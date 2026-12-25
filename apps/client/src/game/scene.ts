@@ -969,9 +969,16 @@ function offTrack(gravel: Float64Array, car: number): boolean {
   return false;
 }
 
+const openingLens = { fov: 67.5, near: 1, far: 41000 };
+
 export class Scene {
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(67.5, 1, 1, 41000);
+  readonly camera = new THREE.PerspectiveCamera(
+    openingLens.fov,
+    1,
+    openingLens.near,
+    openingLens.far,
+  );
   private readonly view = new THREE.Matrix4();
   private readonly rumble = new Rumble();
   private readonly shakeMatrix = new THREE.Matrix4();
@@ -2380,6 +2387,9 @@ export class Scene {
       restore();
       parts();
       this.irisClock = performance.now();
+      this.camera.matrixWorld.identity();
+      this.camera.matrixWorldInverse.identity();
+      this.setLens(openingLens.fov, openingLens.near, openingLens.far);
     };
   }
 

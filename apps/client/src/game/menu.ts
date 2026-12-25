@@ -228,6 +228,10 @@ export class Menu {
     this.tabBar = this.find("tabs");
     this.info = this.find("info");
     this.initial = JSON.stringify({ ...settings, hud: null });
+    sessionSignal().addEventListener("abort", () => {
+      this.controls.dispose();
+      this.pad.dispose();
+    });
     this.find("reset").addEventListener("click", () => {
       this.resetTab();
     });

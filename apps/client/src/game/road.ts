@@ -1975,6 +1975,7 @@ export class Sunlight {
     const { tick, followed } = this;
     return () => {
       this.tick = tick - 1;
+      this.scale = 1;
       this.followed = followed;
     };
   }
