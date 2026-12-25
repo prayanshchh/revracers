@@ -1,4 +1,5 @@
 import * as THREE from "three/webgpu";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 const openAngle = -0.38;
 const hinge = new THREE.Vector3(0, 0.795, -2.168);
@@ -29,5 +30,10 @@ export class RearFlap {
       .multiply(turn.makeRotationX(openAngle * eased))
       .multiply(toHinge.makeTranslation(-hinge.x, -hinge.y, -hinge.z));
     this.node.matrixWorldNeedsUpdate = true;
+  }
+
+  remember(): Restore {
+    const { shown, node } = this;
+    return rememberFields(this, { shown, node });
   }
 }

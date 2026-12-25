@@ -2,6 +2,7 @@ import * as THREE from "three/webgpu";
 import { lapBins, moodMap, sightReach } from "./crowd-pose.ts";
 import { locate } from "./trackside-props.ts";
 import { type Station, wrap } from "./training-layout.ts";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 const channels = 4;
 const seenFrom = 170;
@@ -206,5 +207,16 @@ export class CrowdMood {
       now[3] = eased(wasSeen, seen ? 1 : 0, steps * 2.2, steps * 0.9);
     }
     this.map.needsUpdate = true;
+  }
+
+  remember(): Restore {
+    const { before, runners, map } = this;
+    const restore = rememberFields(this, { before, runners });
+    const feeling = rememberFields(map.image, { data: map.image.data });
+    return () => {
+      restore();
+      feeling();
+      map.needsUpdate = true;
+    };
   }
 }

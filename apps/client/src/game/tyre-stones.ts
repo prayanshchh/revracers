@@ -5,6 +5,7 @@ import {
   pebble,
   rockMaterial,
 } from "./gravel-spray.ts";
+import type { Restore } from "./session-state.ts";
 
 const slotsPerTyre = 48;
 const stoneLow = 0.004;
@@ -179,5 +180,11 @@ export class TyreStones {
       size: slot.size,
       tone: slot.tone,
     });
+  }
+
+  remember(): Restore {
+    return () => {
+      this.clear();
+    };
   }
 }

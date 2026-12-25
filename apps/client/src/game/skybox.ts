@@ -50,6 +50,7 @@ import {
   type SkyPicture,
   type SkyTexels,
 } from "./sky-pack.ts";
+import type { Restore } from "./session-state.ts";
 
 const skyFiles = import.meta.glob<string>(
   "../../../../content/tracks/hill-country/sky/*.hdr",
@@ -919,5 +920,14 @@ export class SkyBox {
     this.rotation.set(c, 0, s, 0, -s, 0, c, 0, 0, -1, 0, 0, 0, 0, 0, 1);
     this.environmentRotation.setFromRotationMatrix(this.rotation);
     scene.environmentRotation.copy(this.environmentRotation);
+  }
+
+  remember(): Restore {
+    const { envShown, envLightShown } = this;
+    return () => {
+      const same =
+        envShown === this.envShown && envLightShown === this.envLightShown;
+      if (!same) this.envLightShown = -1;
+    };
   }
 }

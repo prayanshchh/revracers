@@ -23,6 +23,7 @@ import {
 } from "three/tsl";
 import { keepMirrorMask } from "./mirror-mask.ts";
 import { skyIrradiance } from "./sky-ambient.ts";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 const textureSize = 128;
 const wrapShare = 0.6;
@@ -469,5 +470,36 @@ export class DustCloud {
     tint[k + 1] = read(this.tints, i * 3 + 1) * shade;
     tint[k + 2] = read(this.tints, i * 3 + 2) * shade;
     tint[k + 3] = 1;
+  }
+
+  remember(): Restore {
+    const {
+      live,
+      cursor,
+      eyeKnown,
+      state,
+      tints,
+      centre,
+      motion,
+      look,
+      tint,
+      eyeVelocity,
+      lastEye,
+      mesh,
+    } = this;
+    return rememberFields(this, {
+      live,
+      cursor,
+      eyeKnown,
+      state,
+      tints,
+      centre,
+      motion,
+      look,
+      tint,
+      eyeVelocity,
+      lastEye,
+      mesh,
+    });
   }
 }

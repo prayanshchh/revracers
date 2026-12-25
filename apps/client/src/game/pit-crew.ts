@@ -67,6 +67,7 @@ import type { PitPhase } from "./pitstop.ts";
 import { type TyreLook, treadOf, tyreLook } from "./tyre-paint.ts";
 import type { TyreMount } from "./tyre-stones.ts";
 import { compounds } from "./tyres.ts";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 const gaitClips = ["ready", "walk", "run"];
 const memberCentre = new THREE.Vector3(0, 0, 1);
@@ -2682,5 +2683,80 @@ export class PitCrew {
       out.push(x, y, bodyRadius);
     }
     this.props.posts(out, this.anchor);
+  }
+
+  remember(): Restore {
+    const {
+      speed,
+      state,
+      stopAt,
+      clock,
+      lastTime,
+      now,
+      garage,
+      handover,
+      poseWait,
+      poseEvery,
+      posedAt,
+      poseDelta,
+      car,
+      live,
+      before,
+      traffic,
+      trafficBefore,
+      trafficSpeed,
+      hulls,
+      fresh,
+      root,
+      props,
+    } = this;
+    const restore = rememberFields(this, {
+      speed,
+      state,
+      stopAt,
+      clock,
+      lastTime,
+      now,
+      garage,
+      handover,
+      poseWait,
+      poseEvery,
+      posedAt,
+      poseDelta,
+      car,
+      live,
+      before,
+      traffic,
+      trafficBefore,
+      trafficSpeed,
+      hulls,
+      fresh,
+      root,
+      props,
+    });
+    const members = this.members.map((member) => {
+      const { spot, goal, ik, vx, vy, gait, blend, resting, leaveAt } = member;
+      const { startAt, feet, feetReady, motion, settled, dwell, lift } = member;
+      const { grab, crab, pressed, hurry, carry, carryGoal, led, root } =
+        member;
+      const moving = { spot, goal, ik, vx, vy, gait, blend, motion, led, root };
+      const poised = { resting, leaveAt, startAt, feet, feetReady, settled };
+      const busy = {
+        dwell,
+        lift,
+        grab,
+        crab,
+        pressed,
+        hurry,
+        carry,
+        carryGoal,
+      };
+      return rememberFields(member, { ...moving, ...poised, ...busy });
+    });
+    return () => {
+      restore();
+      for (const back of members) back();
+      this.pending = true;
+    };
   }
 }

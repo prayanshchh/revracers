@@ -57,6 +57,7 @@ import {
   tyreLook,
   tyreMaterial,
 } from "./tyre-paint.ts";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 export const gltfToSdWorld = new THREE.Matrix4().set(
   1,
@@ -986,5 +987,47 @@ export class GltfCar {
       lapTime: Math.max(frame[frameIndex.curLapTime] ?? 0, 0),
       ...this.dash,
     });
+  }
+
+  remember(): Restore {
+    const {
+      damage,
+      lamps,
+      pastLamps,
+      flap,
+      wheels,
+      driver,
+      pitLift,
+      body,
+      rearTime,
+      seatEmpty,
+      wheelsOff,
+      wingHidden,
+      compoundShown,
+      compoundColour,
+      dash,
+    } = this;
+    const restore = rememberFields(this, {
+      damage,
+      lamps,
+      pastLamps,
+      flap,
+      wheels,
+      driver,
+      pitLift,
+      body,
+      rearTime,
+      seatEmpty,
+      wheelsOff,
+      wingHidden,
+      compoundShown,
+      compoundColour,
+      dash,
+    });
+    return () => {
+      restore();
+      for (const wheel of this.wheels) wheel.restZ = null;
+      this.offsetReady = false;
+    };
   }
 }

@@ -7,6 +7,7 @@ import { teamOf } from "./teams.ts";
 import { type TyreLook, tyreLook } from "./tyre-paint.ts";
 import type { TyreMount } from "./tyre-stones.ts";
 import { type V3, clamp01, drive, mix, span } from "./crew-motion.ts";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 export type { V3 };
 
@@ -1356,6 +1357,24 @@ export class PitProps {
     this.lamps[0].emissive.copy(red);
     this.lamps[1].emissive.copy(green);
   }
+
+  remember(): Restore {
+    const { car, state, now, lastPose, view, jacks, guns, hoses } = this;
+    const restore = rememberFields(this, {
+      car,
+      state,
+      now,
+      lastPose,
+      view,
+      jacks,
+      guns,
+      hoses,
+    });
+    return () => {
+      restore();
+      this.reset();
+    };
+  }
 }
 
 export interface ParkedBox {
@@ -1496,5 +1515,10 @@ export class ParkedBoxes {
       mesh.setMatrixAt(i, shown ? box.matrix : hidden);
       mesh.instanceMatrix.needsUpdate = true;
     }
+  }
+
+  remember(): Restore {
+    const { meshes } = this;
+    return rememberFields(this, { meshes });
   }
 }

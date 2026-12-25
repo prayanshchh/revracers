@@ -1,4 +1,5 @@
 import type * as THREE from "three/webgpu";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 export const lampMaterial = "led-red";
 export const lampMaterials: ReadonlySet<string> = new Set([
@@ -78,5 +79,10 @@ export class PastLamps {
 
   restore(lamps: CarLamps): void {
     lamps.lit = this.live;
+  }
+
+  remember(): Restore {
+    const { past, time, live } = this;
+    return rememberFields(this, { past, time, live });
   }
 }

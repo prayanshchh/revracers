@@ -1,5 +1,6 @@
 import * as THREE from "three/webgpu";
 import { pebble } from "./gravel-spray.ts";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 const gravity = 9.81;
 const bounce = 0.25;
@@ -177,5 +178,18 @@ export class Marbles {
     );
     this.mesh.setMatrixAt(i, this.matrix);
     this.mesh.instanceMatrix.addUpdateRange(i * 16, 16);
+  }
+
+  remember(): Restore {
+    const { airborne, cursor, placed, mesh, state, flying, sizes } = this;
+    return rememberFields(this, {
+      airborne,
+      cursor,
+      placed,
+      mesh,
+      state,
+      flying,
+      sizes,
+    });
   }
 }

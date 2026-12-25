@@ -34,6 +34,7 @@ import {
   vec3,
   vec4,
 } from "three/tsl";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 const clearHaze = 16000;
 const dropRefraction = 0.029;
@@ -715,5 +716,10 @@ export class Atmosphere {
 
   render(): void {
     this.pipeline.render();
+  }
+
+  remember(): Restore {
+    const { lens } = this;
+    return rememberFields(this, { lens });
   }
 }

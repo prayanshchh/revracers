@@ -124,6 +124,7 @@ import {
   type EdgeBands,
   type EdgeLook,
 } from "./ground-edge.ts";
+import type { Restore } from "./session-state.ts";
 
 export const groundFiles = [
   apronAUrl,
@@ -1968,5 +1969,13 @@ export class Sunlight {
     this.sun.intensity = this.intensity * this.scale;
     this.tint.value.copy(this.sun.color).multiplyScalar(this.sun.intensity);
     this.schedule(mirrorEvery);
+  }
+
+  remember(): Restore {
+    const { tick, followed } = this;
+    return () => {
+      this.tick = tick - 1;
+      this.followed = followed;
+    };
   }
 }

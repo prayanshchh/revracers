@@ -1,4 +1,5 @@
 import * as THREE from "three/webgpu";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 const width = 7;
 const height = 4.2;
@@ -60,5 +61,10 @@ export class PitGate {
     this.mesh.visible = countdown !== null && countdown < shownFrom;
     if (countdown !== null)
       this.material.opacity = 1 - Math.max(0, countdown / shownFrom) * 0.6;
+  }
+
+  remember(): Restore {
+    const { mesh } = this;
+    return rememberFields(this, { mesh });
   }
 }

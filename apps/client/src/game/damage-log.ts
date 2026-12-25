@@ -1,6 +1,7 @@
 import type { WheelTyre } from "./tyres.ts";
 import { partCount } from "./car-damage.ts";
 import { tyreField } from "./frame-layout.ts";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 const partChange = 1e-4;
 const tyreChange = 0.004;
@@ -149,6 +150,11 @@ export class DamageLog {
   cut(time: number): void {
     for (const track of this.cars) cutTrack(track, time);
     cutTrack(this.tyres, time);
+  }
+
+  remember(): Restore {
+    const { cars, tyres } = this;
+    return rememberFields(this, { cars, tyres });
   }
 }
 

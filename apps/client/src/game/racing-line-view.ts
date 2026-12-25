@@ -21,6 +21,7 @@ import {
   type SpeedProfile,
   type Tile,
 } from "./racing-line.ts";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 const tileWidth = 1.15;
 const tileLength = 1.6;
@@ -202,5 +203,10 @@ export class RacingLineView {
     });
     this.shape.needsUpdate = true;
     this.tint.needsUpdate = true;
+  }
+
+  remember(): Restore {
+    const { plan } = this;
+    return rememberFields(this, { plan });
   }
 }

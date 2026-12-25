@@ -64,6 +64,7 @@ import {
   type TyreLook,
   tyreLook,
 } from "./tyre-paint.ts";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 const drawDistance = 900;
 const wheelDistance = 220;
@@ -754,5 +755,42 @@ export class FieldCars {
 
   private updateFlaps(car: FieldCar, opening: number): void {
     for (const flap of car.flaps) flap.update(opening);
+  }
+
+  remember(): Restore {
+    const { updatedAt, clock, lampTime, pace, bounce, tyreDust } = this;
+    const restore = rememberFields(this, {
+      updatedAt,
+      clock,
+      lampTime,
+      pace,
+      bounce,
+      tyreDust,
+    });
+    const cars = this.cars.map((car) => {
+      const { root, model, body, levels, detail, wheels, casters } = car;
+      const { look, looks, flexes, slumps, lift, off, lost, spinning } = car;
+      const { shadowOn, compound, placed, axleMid, wheelHeight } = car;
+      const { damage, lamps, pastLamps, flaps } = car;
+      const shapes = { root, model, body, levels, detail, wheels, casters };
+      const rolling = {
+        look,
+        looks,
+        flexes,
+        slumps,
+        lift,
+        off,
+        lost,
+        spinning,
+      };
+      const set = { shadowOn, compound, placed, axleMid, wheelHeight };
+      const worn = { damage, lamps, pastLamps, flaps };
+      return rememberFields(car, { ...shapes, ...rolling, ...set, ...worn });
+    });
+    return () => {
+      this.seats.restore();
+      restore();
+      for (const back of cars) back();
+    };
   }
 }

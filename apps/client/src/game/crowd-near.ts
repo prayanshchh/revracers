@@ -26,6 +26,7 @@ import { aroundUp, type CrowdSignals, skinned } from "./crowd-pose.ts";
 import { CrowdRigs } from "./crowd-rigs.ts";
 import { tripleAt } from "./crowd-rows.ts";
 import { skyIrradiance, SkyLitMaterial } from "./sky-ambient.ts";
+import { rememberFields, type Restore } from "./session-state.ts";
 
 const nearCell = 14;
 const nearLimit = 1536;
@@ -330,5 +331,10 @@ export class NearCrowd {
         (rows[row + 12] as number) - cast + (models.rigs[cast] as number);
     }
     rigs.pose(Math.min(from, nearLimit));
+  }
+
+  remember(): Restore {
+    const { reach, zoom, used } = this;
+    return rememberFields(this, { reach, zoom, used });
   }
 }
