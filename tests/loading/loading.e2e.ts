@@ -62,9 +62,11 @@ function sampleLoadBars(): void {
   };
 }
 
-function storedAssets(page: Page): Promise<number> {
-  return page.evaluate(
-    async () => (await (await caches.open("revracers-assets")).keys()).length,
+function storedAssets(page: Page): Promise<string[]> {
+  return page.evaluate(async () =>
+    (await (await caches.open("revracers-assets")).keys()).map(
+      (request) => new URL(request.url).pathname,
+    ),
   );
 }
 
@@ -165,12 +167,18 @@ test.describe("loading progress", () => {
     await page.goto("/?intro=off");
     await hubReady(page);
     let files = 0;
+    let parts = 0;
     await expect
       .poll(
         async () => {
           const seen = new Set(fetched).size;
-          const steady = seen === files && (await storedAssets(page)) === seen;
+          const stored = await storedAssets(page);
+          const steady =
+            seen === files &&
+            stored.length === parts &&
+            new Set(stored).size === seen;
           files = seen;
+          parts = stored.length;
           return steady;
         },
         { intervals: [1500], timeout: 90_000 },

@@ -38,6 +38,7 @@ import type { DayLook, NightLook, SkyLook } from "./circuits.ts";
 import { askedSky, sessionLight } from "./daylight.ts";
 import { cloudShadowMap } from "./scenery-look.ts";
 import { prime, primed } from "./prime.ts";
+import { persist } from "./resuming-fetch.ts";
 import {
   cloudFilesFor,
   SkyClouds,
@@ -195,6 +196,10 @@ function radianceMap(
 }
 
 function texelsFrom<T>(message: SkyPicture): Promise<T> {
+  return persist(() => workerTexels<T>(message));
+}
+
+function workerTexels<T>(message: SkyPicture): Promise<T> {
   const worker = new Worker(new URL("./sky-worker.ts", import.meta.url), {
     type: "module",
   });
@@ -203,8 +208,9 @@ function texelsFrom<T>(message: SkyPicture): Promise<T> {
       if (event.data) resolve(event.data);
       else reject(new Error("the sky picture could not be decoded"));
     };
-    worker.onerror = () => {
-      reject(new Error("the sky decoder could not start"));
+    worker.onerror = (event) => {
+      const Failure = event instanceof ErrorEvent ? Error : TypeError;
+      reject(new Failure("the sky decoder could not start"));
     };
     worker.postMessage(message);
   }).finally(() => {

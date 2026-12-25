@@ -1,4 +1,5 @@
 import type { HtmlTagDescriptor, Plugin } from "vite";
+import { isPiece } from "./src/game/asset-pieces.ts";
 
 const brotliSuffix = ".br";
 
@@ -25,7 +26,7 @@ export function assetSizes(): Plugin {
         const sizes: Record<string, number> = {};
         const wire: Record<string, number> = {};
         for (const file of Object.values(context.bundle ?? {})) {
-          if (file.type !== "asset") continue;
+          if (file.type !== "asset" || isPiece(file.fileName)) continue;
           const size =
             typeof file.source === "string"
               ? Buffer.byteLength(file.source)

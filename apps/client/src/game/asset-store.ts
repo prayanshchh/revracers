@@ -7,6 +7,8 @@ import {
   savedGroup,
 } from "./packed-files.ts";
 import { takeEarly } from "./early.ts";
+import { KeptFiles } from "./kept-files.ts";
+import { racePatience, resumingFetch } from "./resuming-fetch.ts";
 
 interface Transfer {
   received: number;
@@ -41,7 +43,7 @@ const expectedPaths = new WeakMap<Phase, Set<string>>();
 const readPaths = new WeakMap<Phase, Set<string>>();
 const plainFetch = globalThis.fetch.bind(globalThis);
 const storeName = "revracers-assets";
-let store: Promise<Cache | null> | null = null;
+let store: Promise<KeptFiles | null> | null = null;
 const transfers = new Map<string, Transfer>();
 let queue: string[] = [];
 let warming = new Set<string>();
@@ -87,10 +89,13 @@ function buildAsset(
   );
 }
 
-function assetStore(): Promise<Cache | null> {
+function assetStore(): Promise<KeptFiles | null> {
   store ??=
     "caches" in globalThis
-      ? caches.open(storeName).catch(() => null)
+      ? caches
+          .open(storeName)
+          .then((cache) => new KeptFiles(cache, sizes))
+          .catch(() => null)
       : Promise.resolve(null);
   return store;
 }
@@ -103,9 +108,8 @@ export async function assetSaved(url: string): Promise<boolean> {
 async function forgetOldAssets(): Promise<void> {
   const kept = await assetStore();
   if (!kept) return;
-  const entries = await kept.keys();
-  const saved = new Set(entries.map((request) => request.url));
-  for (const request of entries) {
+  const saved = await kept.complete();
+  for (const request of await kept.keys()) {
     const { url } = request;
     const replacement = packedFile(url);
     const grouped = replacement !== url && saved.has(hrefOf(replacement));
@@ -179,7 +183,7 @@ function copyOf(
 
 function begin(
   href: string,
-  kept: Cache,
+  kept: KeptFiles,
   background: boolean,
   request: (signal: AbortSignal) => Promise<Response>,
 ): { transfer: Transfer; served: Promise<Response> } {
@@ -289,6 +293,21 @@ function counted(response: Response, url: URL, phase: Phase): Response {
   return copyOf(response, response.body.pipeThrough(meter));
 }
 
+async function download(
+  kept: KeptFiles | null,
+  input: RequestInfo | URL,
+  init: RequestInit | undefined,
+  patience: number,
+): Promise<Response> {
+  const url = requestUrl(input);
+  const size = sizes[url.pathname] ?? 0;
+  const packed = wire[url.pathname] !== undefined;
+  const from = (await kept?.begun(url.href)) ?? 0;
+  const asked = { input, init: init ?? {}, url, size, packed, from, patience };
+  const rest = await resumingFetch(asked);
+  return kept && from > 0 ? kept.joined(url.href, from, rest) : rest;
+}
+
 async function keptFetch(
   url: URL,
   phase: Phase,
@@ -296,7 +315,8 @@ async function keptFetch(
   init?: RequestInit,
 ): Promise<Response> {
   const kept = await assetStore();
-  if (!kept) return counted(await plainFetch(input, init), url, phase);
+  const request = () => download(kept, input, init, racePatience);
+  if (!kept) return counted(await request(), url, phase);
   const arriving = await sharedTransfer(url, phase);
   if (arriving) return arriving;
   const hit = await kept.match(url.href).catch(() => undefined);
@@ -309,9 +329,7 @@ async function keptFetch(
     const started = await joined(url, active, phase);
     if (started) return started;
   }
-  const { served } = begin(url.href, kept, false, () =>
-    plainFetch(input, init),
-  );
+  const { served } = begin(url.href, kept, false, request);
   return counted(await served, url, phase);
 }
 
@@ -324,9 +342,9 @@ function takeHeld(
   url: URL,
   input: RequestInfo | URL,
   init?: RequestInit,
-): Promise<Response> | null {
+): Promise<Response | null> | null {
   if (methodOf(input, init) !== "GET") return null;
-  return takeEarly(url.href)?.catch(() => plainFetch(input, init)) ?? null;
+  return takeEarly(url.href)?.catch(() => null) ?? null;
 }
 
 if (Object.keys(sizes).length > 0)
@@ -337,8 +355,9 @@ if (Object.keys(sizes).length > 0)
 globalThis.fetch = async (input, init) => {
   const phase = currentPhase();
   const url = requestUrl(input);
-  const held = takeHeld(url, input, init);
-  if (held) return counted(await held, url, phase);
+  const early = takeHeld(url, input, init);
+  const held = early && (await early);
+  if (held) return counted(held, url, phase);
   if (buildAsset(url, input, init))
     return packedMember(url) ?? keptFetch(url, phase, input, init);
   return counted(await plainFetch(input, init), url, phase);
@@ -357,7 +376,7 @@ async function saveQueued(href: string): Promise<void> {
   if (await kept.match(href).catch(() => undefined)) return;
   if (!warming.has(href) || transfers.has(href) || held) return;
   const { transfer, served } = begin(href, kept, true, (signal) =>
-    plainFetch(href, { priority: "low", signal }),
+    download(kept, href, { priority: "low", signal }, 0),
   );
   served.catch(() => undefined);
   if (await transfer.stored) nextPause = firstPause;
@@ -418,9 +437,9 @@ export function fetchAhead(urls: string[]): void {
       if (transfers.has(href) || primeGroup(href)) continue;
       if (await kept.match(href).catch(() => undefined)) continue;
       if (transfers.has(href)) continue;
-      begin(href, kept, true, () => plainFetch(href)).served.catch(
-        () => undefined,
-      );
+      begin(href, kept, true, () =>
+        download(kept, href, {}, racePatience),
+      ).served.catch(() => undefined);
     }
   });
 }
@@ -479,9 +498,7 @@ export function claimDownloads(urls: string[]): void {
   const phase = currentPhase();
   expectDownloads(urls);
   void assetStore().then(async (kept) => {
-    const saved = new Set(
-      ((await kept?.keys().catch(() => [])) ?? []).map((each) => each.url),
-    );
+    const saved = (await kept?.complete().catch(() => null)) ?? new Set();
     for (const href of storable(urls)) {
       const url = new URL(href);
       const running = transfers.get(href);
