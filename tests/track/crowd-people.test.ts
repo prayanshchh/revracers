@@ -11,6 +11,7 @@ import {
 import { poseBook, readFans } from "../../apps/client/src/game/crowd-asset.ts";
 import { castOf, type Climate } from "../../apps/client/src/game/crowd-cast.ts";
 import {
+  actRow,
   castModels,
   fanStride,
   propStride,
@@ -21,6 +22,7 @@ import { lapBins } from "../../apps/client/src/game/crowd-pose.ts";
 import { placedCrowd } from "../../apps/client/src/game/crowd-rows.ts";
 import { schemeOf } from "../../apps/client/src/game/crowd-schemes.ts";
 import {
+  bakeSheets,
   cellFloor,
   cellMetres,
   snaps,
@@ -175,6 +177,57 @@ describe.skipIf(lfsPointer)("the crowd's figures", () => {
         if (!facing[i] && !facing[i + 1] && !facing[i + 2]) blind += 1;
       expect(blind).toBe(0);
     }
+  });
+
+  test("the far figures are drawn once each and leave no drawing surface behind", () => {
+    const asset = read();
+    const book = poseBook(asset);
+    const cast = castOf("desert");
+    const alive = new Set<THREE.RenderTarget>();
+    const drawn: number[] = [];
+    let bound: THREE.RenderTarget | null = null;
+    let most = 0;
+    const renderer = {
+      autoClear: true,
+      getRenderTarget: () => null,
+      getClearColor: () => undefined,
+      getClearAlpha: () => 1,
+      setClearColor: () => undefined,
+      initRenderTarget: () => undefined,
+      copyTextureToTexture: () => undefined,
+      setRenderTarget: (next: THREE.RenderTarget | null) => {
+        bound = next;
+        if (!next) return;
+        alive.add(next);
+        next.addEventListener("dispose", () => alive.delete(next));
+      },
+      render: (scene: THREE.Scene) => {
+        if (renderer.autoClear) drawn.push(0);
+        drawn[drawn.length - 1] = (drawn.at(-1) ?? 0) + scene.children.length;
+        most = Math.max(most, scene.children.length);
+      },
+    };
+    const blank = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+    const signals = { poses: blank, table: blank, mood: blank };
+    bakeSheets(
+      renderer as unknown as THREE.WebGPURenderer,
+      asset,
+      book,
+      cast,
+      castModels(asset, book, cast),
+      {
+        signals: { ...signals, rows: book.rows, width: 256 },
+        rise: actRow(book, asset, "rise"),
+        reach: asset.reach,
+        cloths: { body: blank, mask: blank },
+        prints: blank,
+      },
+    );
+    expect(drawn).toEqual([cast.length, cast.length]);
+    expect(most).toBeLessThan(cast.length);
+    expect(bound).toBeNull();
+    expect(renderer.autoClear).toBe(true);
+    expect(alive.size).toBe(0);
   });
 
   test("a far figure's cut-out never trims away part of the figure drawn in it", () => {
