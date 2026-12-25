@@ -104,9 +104,12 @@ const sources = [
   path.join(root, "engine/third_party/OpenSceneGraph/src/osg/Matrixd.cpp"),
   path.join(root, "engine/third_party/OpenSceneGraph/src/osg/Quat.cpp"),
 ];
-const serverOwnSources = ["release.cpp", "stubs.cpp"].map((file) =>
-  path.join(root, "engine/server", file),
-);
+const serverOwnSources = [
+  "release.cpp",
+  "stubs.cpp",
+  "contacts.cpp",
+  "parked.cpp",
+].map((file) => path.join(root, "engine/server", file));
 
 function lines(file) {
   return readFileSync(path.join(sd, file), "utf8").split("\n");
@@ -322,6 +325,7 @@ function compile(list) {
 }
 
 const clientOnly = new Set([
+  path.join(sd, "freesolid/libsolid/C-api.cpp"),
   path.join(glue, "view.cpp"),
   path.join(generated, "camera-extract.cpp"),
   path.join(generated, "view-extract.cpp"),
@@ -536,7 +540,13 @@ function link(objectList, target, name, extra) {
   });
 }
 
-const releaseWraps = ["moduleWelcome", "_Z12sdGravelInitP5Track"];
+const serverWraps = [
+  "moduleWelcome",
+  "_Z12sdGravelInitP5Track",
+  "_Z11sdTyresStepP6CarEltd",
+  "_Z12sdEnergyStepP6CarEltd",
+  "_Z15sdCarStatusStepP6CarEltd",
+];
 await Promise.all([
   link(objectFiles, path.join(out, "speed-dreams.js"), "createSpeedDreams", {
     memory: [],
@@ -555,7 +565,7 @@ await Promise.all([
     {
       memory: ["-sMEMORY_GROWTH_GEOMETRIC_STEP=0"],
       environment: "web,worker",
-      flags: releaseWraps.map((symbol) => `-Wl,--wrap=${symbol}`),
+      flags: serverWraps.map((symbol) => `-Wl,--wrap=${symbol}`),
     },
   ),
 ]);
@@ -577,7 +587,7 @@ writeRaceFiles(root, {
       flags,
       defines,
       wraps,
-      releaseWraps,
+      serverWraps,
       exported,
     ],
   ),
