@@ -54,6 +54,7 @@ const sheetWidth = 4096;
 const columns = Math.floor(sheetWidth / cellPixels[0]);
 const padding = 1.5;
 const bakeSamples = 4;
+const bakeGroup = 2;
 const alphaCutoff = 0.5;
 const farCutoff = 0.3;
 const cutoffNear = 45;
@@ -139,26 +140,32 @@ function bakeMaterial(
   return material;
 }
 
-function target(height: number, dyes: boolean): THREE.RenderTarget {
-  const made = new THREE.RenderTarget(sheetWidth, height, {
-    samples: bakeSamples,
-    depthBuffer: true,
-    generateMipmaps: true,
-    minFilter: THREE.LinearMipmapLinearFilter,
-    magFilter: THREE.LinearFilter,
-    type: THREE.UnsignedByteType,
-    format: THREE.RGBAFormat,
-  });
+function target(
+  height: number,
+  dyes: boolean,
+  options: THREE.RenderTargetOptions,
+): THREE.RenderTarget {
+  const made = new THREE.RenderTarget(sheetWidth, height, options);
   made.texture.colorSpace = dyes ? THREE.NoColorSpace : THREE.SRGBColorSpace;
   return made;
 }
 
-function shrink(renderer: THREE.WebGPURenderer, sheet: THREE.Texture): void {
-  if (!("isWebGLBackend" in renderer.backend)) return;
-  const backend = renderer.backend as unknown as {
-    generateMipmaps(texture: THREE.Texture): void;
-  };
-  backend.generateMipmaps(sheet);
+function draw(
+  renderer: THREE.WebGPURenderer,
+  bench: THREE.RenderTarget,
+  meshes: THREE.Mesh[],
+): void {
+  const scene = new THREE.Scene();
+  const { autoClear } = renderer;
+  const camera = new THREE.OrthographicCamera();
+  renderer.setRenderTarget(bench);
+  for (let from = 0; from < meshes.length; from += bakeGroup) {
+    scene.clear();
+    scene.add(...meshes.slice(from, from + bakeGroup));
+    renderer.render(scene, camera);
+    renderer.autoClear = false;
+  }
+  renderer.autoClear = autoClear;
 }
 
 interface Outline {
@@ -281,8 +288,6 @@ export function bakeSheets(
   const cells = cast.length * shots.length * spriteViews.length;
   const rows = Math.ceil(cells / columns);
   const height = rows * cellPixels[1];
-  const scene = new THREE.Scene();
-  const camera = new THREE.OrthographicCamera();
   const meshes = cast.map((member, who) => {
     const geometry = new THREE.InstancedBufferGeometry();
     for (const [name, value] of Object.entries(models.attributes))
@@ -315,7 +320,6 @@ export function bakeSheets(
     geometry.instanceCount = count;
     const mesh = new THREE.Mesh(geometry);
     mesh.frustumCulled = false;
-    scene.add(mesh);
     return mesh;
   });
   const before = renderer.getRenderTarget();
@@ -324,12 +328,18 @@ export function bakeSheets(
   const alpha = renderer.getClearAlpha();
   renderer.setClearColor(0x000000, 0);
   const [colour, dyes] = [false, true].map((dyed) => {
-    const sheet = target(height, dyed);
+    const sheet = target(height, dyed, {
+      depthBuffer: false,
+      generateMipmaps: true,
+      minFilter: THREE.LinearMipmapLinearFilter,
+    });
+    const bench = target(height, dyed, { samples: bakeSamples });
     const material = bakeMaterial(inputs, rows, dyed);
     for (const mesh of meshes) mesh.material = material;
-    renderer.setRenderTarget(sheet);
-    renderer.render(scene, camera);
-    shrink(renderer, sheet.texture);
+    draw(renderer, bench, meshes);
+    renderer.initRenderTarget(sheet);
+    renderer.copyTextureToTexture(bench.texture, sheet.texture);
+    bench.dispose();
     material.dispose();
     return sheet;
   }) as [THREE.RenderTarget, THREE.RenderTarget];
