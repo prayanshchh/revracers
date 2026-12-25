@@ -524,6 +524,7 @@ export class GltfCar {
     this.root.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
       (object.geometry as THREE.BufferGeometry).dispose();
+      object.dispatchEvent({ type: "dispose" });
       if (object.material !== this.sharedTyres)
         (object.material as THREE.Material).dispose();
     });
