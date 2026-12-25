@@ -1576,6 +1576,7 @@ async function openWorld(
   }
   parkTeamBoxes(scene, engine, layout, circuit.ground === "glb");
   await scene.populatePaddock(layout.boxDistance, renderer.getMaxAnisotropy());
+  const keeping = keepWorld(world, image, look);
   scene.setWeather(engine.weather());
   scene.update(engine.update(performance.now() / 1000));
   setStatus("Preparing circuit…");
@@ -1583,7 +1584,7 @@ async function openWorld(
   await scene.warmUp(renderer, drawer.draw, circuit.venue);
   dropEarly();
   setStatus("");
-  return keepWorld(world, image, look);
+  return keeping;
 }
 
 function fitRenderer(

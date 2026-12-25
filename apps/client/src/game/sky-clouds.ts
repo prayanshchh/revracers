@@ -19,6 +19,7 @@ import {
   vec3,
   vec4,
 } from "three/tsl";
+import { rememberFields, type Restore } from "./session-state.ts";
 import { CloudLife, type CloudPace, type Living } from "./cloud-life.ts";
 import { cloudShadowPlace, placeCloudShadows } from "./scenery-look.ts";
 
@@ -355,6 +356,11 @@ export class SkyClouds {
     this.sunFlat.value.set(Math.cos(azimuth), Math.sin(azimuth));
     this.low.value =
       1 - THREE.MathUtils.smoothstep(sun.z, lowSunTo, lowSunFrom);
+  }
+
+  remember(): Restore {
+    const { faced, cast } = this;
+    return rememberFields(this, { faced, cast });
   }
 
   show(time: number, broken: number): boolean {

@@ -1006,6 +1006,7 @@ export class GltfCar {
       compoundShown,
       compoundColour,
       dash,
+      onboard,
     } = this;
     const restore = rememberFields(this, {
       damage,
@@ -1023,6 +1024,7 @@ export class GltfCar {
       compoundShown,
       compoundColour,
       dash,
+      onboard,
     });
     return () => {
       restore();

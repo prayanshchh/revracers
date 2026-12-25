@@ -1,5 +1,6 @@
 import * as THREE from "three/webgpu";
 import type { SphereTest } from "./cell-set.ts";
+import type { Restore } from "./session-state.ts";
 import { welded } from "./weld.ts";
 
 const nearMargin = 60;
@@ -145,6 +146,14 @@ export class ScatterCuller {
     }
     this.lay();
     this.show(this.main);
+  }
+
+  remember(): Restore {
+    return () => {
+      for (const patch of this.patches) patch.needed = both;
+      this.lay();
+      this.show(this.main);
+    };
   }
 
   private outgrown(forward: SphereTest, backward: SphereTest): boolean {

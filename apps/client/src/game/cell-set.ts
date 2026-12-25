@@ -175,6 +175,11 @@ export class CellSet {
     this.nodes = [];
   }
 
+  showAll(): void {
+    for (const cell of this.cells) cell.visible = true;
+    for (const node of this.nodes) node.quiet = false;
+  }
+
   get cellCount(): number {
     return this.cells.length;
   }

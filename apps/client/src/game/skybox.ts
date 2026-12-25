@@ -924,7 +924,9 @@ export class SkyBox {
 
   remember(): Restore {
     const { envShown, envLightShown } = this;
+    const restoreClouds = this.clouds?.remember();
     return () => {
+      restoreClouds?.();
       const same =
         envShown === this.envShown && envLightShown === this.envLightShown;
       if (!same) this.envLightShown = -1;

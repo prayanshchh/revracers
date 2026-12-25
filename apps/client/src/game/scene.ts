@@ -2360,11 +2360,21 @@ export class Scene {
     const { car, crew, field, fieldCrews, sky, skyBox, people, trees } = this;
     const { racingLine, ride, parked, gate, safetyCar, gravel, spray } = this;
     const { smoke, rain, farRain, debris, damageLog, rumble, pitFeed } = this;
-    const { marks, marbles, kerbDust, tyreStones, sunlight } = this;
+    const { marks, marbles, kerbDust, tyreStones, sunlight, culler } = this;
     const cars = { car, field, ride, smoke, debris, damageLog, rumble };
     const crews = { crew, fieldCrews, parked, gate, safetyCar, pitFeed };
     const ground = { marks, marbles, kerbDust, tyreStones, gravel, racingLine };
-    const air = { sky, skyBox, rain, farRain, spray, people, trees, sunlight };
+    const air = {
+      sky,
+      skyBox,
+      rain,
+      farRain,
+      spray,
+      people,
+      trees,
+      sunlight,
+      culler,
+    };
     return rememberFields(this, { ...cars, ...crews, ...ground, ...air });
   }
 
@@ -2386,7 +2396,7 @@ export class Scene {
       this.switchCrew(-1);
       restore();
       parts();
-      this.irisClock = performance.now();
+      this.irisClock = 0;
       this.camera.matrixWorld.identity();
       this.camera.matrixWorldInverse.identity();
       this.setLens(openingLens.fov, openingLens.near, openingLens.far);
@@ -2403,8 +2413,13 @@ export class Scene {
     this.lights = lights;
     this.setWeather(engine.weather());
     this.update(engine.update(performance.now() / 1000));
+    this.warming = true;
+    this.crew?.warm();
+    this.fieldCrews?.warm();
     this.sunlight.drawUnshaded(draw);
     this.warmMirrors(renderer);
+    this.warming = false;
+    this.fieldCrews?.rest();
     await settleView(renderer, draw);
   }
 

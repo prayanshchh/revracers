@@ -1987,11 +1987,9 @@ export class Sunlight {
   }
 
   remember(): Restore {
-    const { tick, followed } = this;
+    const { tick, followed, scale } = this;
     return () => {
-      this.tick = tick - 1;
-      this.scale = 1;
-      this.followed = followed;
+      Object.assign(this, { tick, followed, scale });
     };
   }
 }
