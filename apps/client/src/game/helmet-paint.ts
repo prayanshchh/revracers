@@ -2,6 +2,7 @@ import * as THREE from "three/webgpu";
 import { texture, uv, vec2 } from "three/tsl";
 import { gridFile } from "./car-files.ts";
 import { drawBadge, mend } from "./number-paint.ts";
+import { painting } from "./podium-stage.ts";
 import { loadPicture } from "./preload.ts";
 
 const crop = { u: 0.655, v: 0.872 };
@@ -71,10 +72,8 @@ export async function helmetPaint(
     repaint(ctx, wearer);
   }
   livery.close();
-  const map = new THREE.CanvasTexture(canvas);
+  const map = painting(canvas);
   map.flipY = false;
-  map.colorSpace = THREE.SRGBColorSpace;
-  map.anisotropy = 16;
   const material = new THREE.MeshPhysicalNodeMaterial({
     name: "podium helmet",
     roughness: 0.3,

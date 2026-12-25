@@ -78,6 +78,17 @@ export async function loadCast(
   return { crew, heads, officials: guests };
 }
 
+export function releaseCast({ crew, heads, officials }: CastModels): void {
+  for (const model of [crew, heads, officials])
+    model.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      const { geometry, material } = object as THREE.Mesh;
+      geometry.dispose();
+      for (const map of [material].flat().flatMap(Object.values))
+        if (map instanceof THREE.Texture) map.dispose();
+    });
+}
+
 function rigOf(body: THREE.Object3D): THREE.SkinnedMesh {
   const skins: THREE.SkinnedMesh[] = [];
   body.traverse((object) => {
