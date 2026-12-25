@@ -16,6 +16,11 @@ declare module "*/wasm/speed-dreams.js" {
       now: number,
     ) => number;
     cwrap(
+      name: "sdPrepareTrack",
+      returns: null,
+      args: ["string", "string"],
+    ): (category: string, track: string) => void;
+    cwrap(
       name: "sdFieldAdd",
       returns: null,
       args: [
@@ -201,6 +206,11 @@ declare module "*/wasm/speed-dreams.js" {
     _free(pointer: number): void;
     FS: {
       readFile(path: string, options: { encoding: "utf8" }): string;
+      readFile(path: string): Uint8Array;
+      readdir(path: string): string[];
+      stat(path: string): { mode: number };
+      isDir(mode: number): boolean;
+      unlink(path: string): void;
       writeFile(path: string, data: string | Uint8Array): void;
       analyzePath(path: string): { exists: boolean };
       mkdirTree(path: string): void;
