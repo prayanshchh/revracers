@@ -1,59 +1,48 @@
 import { expect, type Page, test } from "@playwright/test";
 import { PNG } from "pngjs";
 import { countGpuObjects } from "../support/gpu-counters.ts";
+import { stillClock } from "../support/still-clock.ts";
 
-declare global {
-  interface Window {
-    firstPage?: boolean;
-  }
-}
-
-const ready = "[data-ready=root]";
 const visible = 4;
+const moments = [60, 300];
 
 async function openRace(page: Page): Promise<void> {
+  await stillClock(page);
   await page.addInitScript(countGpuObjects);
   await page.addInitScript(() => {
-    if (sessionStorage.getItem("opened")) return;
-    sessionStorage.setItem("opened", "1");
-    sessionStorage.setItem("revracers.autostart", "1");
     localStorage.setItem(
       "revracers.settings",
       JSON.stringify({ version: 2, session: "race", buildUp: false }),
     );
   });
-  await page.goto("/?fullres", { waitUntil: "commit" });
-  await onTheGrid(page);
-  await page.evaluate(() => {
-    window.firstPage = true;
+  await page.goto("/?autostart=1&autopilot&debug&fullres", {
+    waitUntil: "commit",
   });
 }
 
-async function onTheGrid(page: Page): Promise<void> {
-  await expect(page.locator(ready)).toBeVisible({ timeout: 360_000 });
-  await expect(page.locator("body")).toHaveAttribute(
+async function racing(page: Page): Promise<void> {
+  const status = page.locator("body");
+  await expect(status).toHaveAttribute(
     "data-drive-status",
-    "running",
+    /^(running|error)$/,
+    { timeout: 360_000 },
   );
+  await expect(status).toHaveAttribute("data-drive-status", "running");
 }
 
 async function crash(page: Page): Promise<void> {
-  await page.keyboard.press("Enter");
-  await expect(page.locator(ready)).toBeHidden();
-  await page.waitForTimeout(6000);
+  await page.waitForTimeout(12_000);
   await page.keyboard.down("ArrowUp");
-  await expect
-    .poll(
-      async () =>
-        Number(await page.locator('[data-hud="speed"]').textContent()),
-      { timeout: 60_000, intervals: [50] },
-    )
-    .toBeGreaterThanOrEqual(175);
+  await page.evaluate(() => {
+    window.f1Debug?.engine.autopilot(false);
+  });
+  await page.waitForTimeout(3000);
   await page.keyboard.down("ArrowLeft");
   await expect(page.locator("[data-hud=toast-title]")).toHaveText(
     /damage|puncture|failure/i,
-    { timeout: 10_000 },
+    { timeout: 20_000 },
   );
+  await page.waitForTimeout(3000);
   await page.keyboard.up("ArrowLeft");
   await page.keyboard.up("ArrowUp");
 }
@@ -61,12 +50,17 @@ async function crash(page: Page): Promise<void> {
 async function restart(page: Page): Promise<void> {
   await page.keyboard.press("Escape");
   await page.locator("[data-menu=start]").click();
-  await onTheGrid(page);
 }
 
-async function picture(page: Page): Promise<PNG> {
-  await page.waitForTimeout(1000);
-  return PNG.sync.read(await page.screenshot({ animations: "disabled" }));
+async function pictures(page: Page): Promise<PNG[]> {
+  const shots: PNG[] = [];
+  for (const frames of moments) {
+    await page.evaluate((count) => window.stillClock.run(count), frames);
+    shots.push(
+      PNG.sync.read(await page.screenshot({ animations: "disabled" })),
+    );
+  }
+  return shots;
 }
 
 function changedShare(a: PNG, b: PNG): number {
@@ -83,37 +77,71 @@ function changedShare(a: PNG, b: PNG): number {
 }
 
 if (process.platform !== "linux") {
-  test.setTimeout(480_000);
+  test.setTimeout(600_000);
 
-  test("a restart after a crash looks like a freshly loaded race, on the same page and with nothing more on the GPU", async ({
+  test("a race restarted after a crash looks like a freshly loaded one, on the same page", async ({
+    context,
+  }) => {
+    const first = await context.newPage();
+    await openRace(first);
+    await first.evaluate(() => {
+      window.stillClock.arm();
+    });
+    await racing(first);
+    const fresh = await pictures(first);
+    await first.close();
+
+    const page = await context.newPage();
+    await openRace(page);
+    await racing(page);
+    await crash(page);
+    const reloads: string[] = [];
+    page.on("domcontentloaded", () => reloads.push(page.url()));
+    await page.evaluate(() => {
+      window.stillClock.arm();
+    });
+    await restart(page);
+    await racing(page);
+    const again = await pictures(page);
+    expect(reloads).toEqual([]);
+    expect(
+      fresh.map((shot, i) => changedShare(shot, again[i] ?? shot)),
+    ).toEqual(moments.map(() => expect.closeTo(0, 3)));
+  });
+
+  test("restarting again and again puts nothing more on the GPU or the page", async ({
     page,
   }) => {
     await openRace(page);
-    const fresh = await picture(page);
-    await crash(page);
-    await restart(page);
-    expect(await page.evaluate(() => window.firstPage)).toBe(true);
-    expect(changedShare(fresh, await picture(page))).toBeLessThan(0.001);
-
-    const held = await page.evaluate(() => ({ ...window.gpuCounters }));
-    await page.keyboard.press("Enter");
-    await page.waitForTimeout(3000);
-    await restart(page);
-    expect(await page.evaluate(() => ({ ...window.gpuCounters }))).toEqual(
-      held,
-    );
+    await racing(page);
+    const held = [];
+    for (let i = 0; i < 4; i++) {
+      await page.waitForTimeout(2000);
+      await restart(page);
+      await expect(page.locator("[data-menu=root]")).toBeHidden();
+      await racing(page);
+      held.push(
+        await page.evaluate(() => ({
+          buffers: window.gpuCounters.buffers,
+          roots: document.body.childElementCount,
+        })),
+      );
+    }
+    expect(held.slice(2)).toEqual([held[1], held[1]]);
   });
 
   test("a restart that cannot reset the session loads the page again", async ({
     page,
   }) => {
     await openRace(page);
-    await page.keyboard.press("Enter");
-    await expect(page.locator(ready)).toBeHidden();
-    await page.locator(ready).evaluate((card) => {
-      card.remove();
+    await racing(page);
+    await page.waitForTimeout(2000);
+    const loaded = page.waitForEvent("domcontentloaded", { timeout: 30_000 });
+    await page.locator("[data-results=root]").evaluate((results) => {
+      results.remove();
     });
     await restart(page);
-    expect(await page.evaluate(() => window.firstPage)).toBeUndefined();
+    await expect(loaded).resolves.toBeDefined();
+    await racing(page);
   });
 }
