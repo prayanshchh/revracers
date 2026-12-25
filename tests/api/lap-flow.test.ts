@@ -8,7 +8,6 @@ import {
   migrate,
 } from "../../apps/api/src/index.ts";
 import { LapTrace } from "../../apps/client/src/game/laptrace.ts";
-import { driverOutbox } from "../../apps/client/src/game/api.ts";
 import {
   decodeTrace,
   type Deliver,
@@ -33,6 +32,11 @@ function memoryStore() {
       data.set(key, value);
     },
   };
+}
+
+async function freshlyLoadedApi() {
+  vi.resetModules();
+  return import("../../apps/client/src/game/api.ts");
 }
 
 function driveLap(trace: LapTrace, lap: number, pace: number) {
@@ -107,7 +111,8 @@ describe("a lap from the game reaches the database and comes back as a delta", (
         return response;
       });
       try {
-        const outbox = driverOutbox("player");
+        const opened = await freshlyLoadedApi();
+        const outbox = opened.driverOutbox("player");
         const log = new RaceLog(outbox, {
           id,
           track,
@@ -129,8 +134,10 @@ describe("a lap from the game reaches the database and comes back as a delta", (
         expect(calls).toEqual([path]);
         expect(outbox.pending).toBe(3);
         expect(store.getItem(key)).toContain(best.trace);
-        const restored = driverOutbox("player");
+        const reopened = await freshlyLoadedApi();
+        const restored = reopened.driverOutbox("player");
         await restored.flush();
+        expect(restored).not.toBe(outbox);
         expect(restored.pending).toBe(0);
         expect(calls).toEqual([path, path]);
         const stored = await read<{ session: { lapTimes: unknown[] } }>(
