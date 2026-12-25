@@ -133,9 +133,10 @@ async function outlineOf(url: string): Promise<Point[]> {
 function discard({ world, numbers, shine }: Built): void {
   shine.dispose();
   const drop = (node: THREE.Object3D) => {
-    if (!(node instanceof THREE.Mesh) || node.parent?.name === wornHelmet)
-      return;
+    if (!(node instanceof THREE.Mesh)) return;
     const mesh = node as THREE.Mesh;
+    mesh.dispatchEvent({ type: "dispose" });
+    if (mesh.parent?.name === wornHelmet) return;
     mesh.geometry.dispose();
     for (const material of [mesh.material].flat()) material.dispose();
   };

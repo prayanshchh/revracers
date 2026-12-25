@@ -520,16 +520,19 @@ export class GltfCar {
     this.axes.add(shadowCaster(lod.scene, this.damage));
   }
 
-  dispose(): void {
+  dispose(): THREE.Object3D[] {
+    const tyres: THREE.Object3D[] = [];
     this.root.traverse((object) => {
       if (!(object instanceof THREE.Mesh)) return;
       (object.geometry as THREE.BufferGeometry).dispose();
-      if (object.material !== this.sharedTyres)
-        (object.material as THREE.Material).dispose();
+      if (object.material === this.sharedTyres) tyres.push(object);
+      else (object.material as THREE.Material).dispose();
     });
+    for (const tyre of tyres) tyre.removeFromParent();
     if (this.textures) disposeMaps(this.textures);
     this.driver?.dispose();
     this.rear.target.dispose();
+    return tyres;
   }
 
   private fitWheels(model: THREE.Object3D, tyres: THREE.Material): void {
