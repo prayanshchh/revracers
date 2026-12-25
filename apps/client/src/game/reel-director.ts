@@ -165,7 +165,7 @@ export class ReelDirector {
       () => this.twoAngles(tape, beat),
       () => held(beat, still),
       () => held(beat, (ask) => views.onCar(tape, ask)),
-    ];
+    ].map((cut) => views.remembered(cut));
     const replayed = (cut: () => Shot[]) => {
       const live = cut();
       if (live.length === 0) return [];
@@ -177,10 +177,8 @@ export class ReelDirector {
       const seen = again && !this.fromAnotherSide(tape, again);
       return seen || styleOf(story) === this.style ? [] : story;
     };
-    const stories = [
-      ...cuts.map((cut) => () => fresh(replayed(cut))),
-      ...cuts.map((cut) => () => replayed(cut)),
-    ];
+    const told = cuts.map((cut) => views.remembered(() => replayed(cut)));
+    const stories = [...told.map((tell) => () => fresh(tell())), ...told];
     for (const tell of stories) {
       const story = views.attempt(tell);
       if (story.length === 0) continue;

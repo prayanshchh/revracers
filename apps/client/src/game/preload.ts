@@ -264,13 +264,20 @@ export function showWhole(root: THREE.Object3D): () => void {
   return reveal(root, "all");
 }
 
-function holdsLight(object: THREE.Object3D): boolean {
-  return object instanceof THREE.Light || object.children.some(holdsLight);
+export function lightHolders(scene: THREE.Object3D): Set<THREE.Object3D> {
+  const holders = new Set<THREE.Object3D>();
+  scene.traverse((object) => {
+    if (!(object instanceof THREE.Light)) return;
+    holders.add(object);
+    object.traverseAncestors((above) => holders.add(above));
+  });
+  return holders;
 }
 
 export function showOnly(
   scene: THREE.Object3D,
   shown: readonly THREE.Object3D[],
+  lit: ReadonlySet<THREE.Object3D>,
 ): () => void {
   const undo: (() => void)[] = [];
   const see = (object: THREE.Object3D, visible: boolean) => {
@@ -295,7 +302,7 @@ export function showOnly(
     else if (path.has(object)) {
       see(object, true);
       object.children.forEach(visit);
-    } else if (!holdsLight(object)) see(object, false);
+    } else if (!lit.has(object)) see(object, false);
   };
   visit(scene);
   return () => {

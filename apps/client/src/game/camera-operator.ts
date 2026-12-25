@@ -246,7 +246,7 @@ function alongside(
   { side, reach, rise, from, to, begin, end }: Beside,
 ): Spot {
   const a = smoothSpot(tape, time, lead, panReach);
-  const b = smoothSpot(tape, time, other, panReach);
+  const b = other === lead ? a : smoothSpot(tape, time, other, panReach);
   const gap = Math.hypot(...minus(a, b));
   const along = heading(tape, time, lead);
   const apartBy = (b[0] - a[0]) * along[0] + (b[1] - a[1]) * along[1];

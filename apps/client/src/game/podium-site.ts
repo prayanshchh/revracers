@@ -37,6 +37,11 @@ export const crowdDepth = 4.6;
 const reach = { back: parcAhead - 9.5, ahead: stageSize.half + 5 };
 const sliceEvery = 2.5;
 const searchEvery = 5;
+const sliceCount = Math.ceil((reach.ahead - reach.back) / sliceEvery);
+const sliceAt = Array.from(
+  { length: sliceCount + 1 },
+  (_, i) => reach.back + ((reach.ahead - reach.back) * i) / sliceCount,
+);
 const wallThickness = 0.35;
 const wallEase = 40;
 const wallNose = 6;
@@ -103,18 +108,10 @@ class Straight {
   }
 
   slices(distance: number): Slice[] {
-    const count = Math.ceil((reach.ahead - reach.back) / sliceEvery);
-    return Array.from({ length: count + 1 }, (_, i) =>
-      this.slice(
-        distance + reach.back + ((reach.ahead - reach.back) * i) / count,
-      ),
-    );
+    return sliceAt.map((along) => this.slice(distance + along));
   }
 
-  unfit(distance: number): number {
-    const slices = this.slices(distance);
-    const wall = Math.min(...slices.map((slice) => slice.wall));
-    const far = Math.min(...slices.map((slice) => slice.far));
+  unfit(distance: number, limit: number): number {
     const ends = [reach.back, 0, reach.ahead].map((along) => {
       const d = distance + along;
       return this.point(d, this.middle(d));
@@ -125,12 +122,23 @@ class Straight {
     const run = Math.hypot(chord.x, chord.y);
     const off = Math.abs((b.x - a.x) * chord.y - (b.y - a.y) * chord.x) / run;
     const grade = Math.abs(chord.z) / run;
-    return (
-      Math.max(0, roomNeeded - wall - far) +
-      Math.max(0, roadNeeded / 2 - Math.min(wall, far)) +
-      Math.max(0, off - straightest) * 4 +
-      Math.max(0, grade - steepest) * 200
-    );
+    const bend = Math.max(0, off - straightest) * 4;
+    const slope = Math.max(0, grade - steepest) * 200;
+    let wall = Infinity;
+    let far = Infinity;
+    let unfit = bend + slope;
+    for (const along of sliceAt) {
+      if (unfit >= limit) return Infinity;
+      const slice = this.slice(distance + along);
+      wall = Math.min(wall, slice.wall);
+      far = Math.min(far, slice.far);
+      unfit =
+        Math.max(0, roomNeeded - wall - far) +
+        Math.max(0, roadNeeded / 2 - Math.min(wall, far)) +
+        bend +
+        slope;
+    }
+    return unfit;
   }
 }
 
@@ -141,7 +149,7 @@ function bestPlace(straight: Straight, near: number): number {
   for (let i = 0; i <= tries * 2; i++) {
     const away = Math.ceil(i / 2) * searchEvery;
     const distance = near + (i % 2 === 0 ? away : -away);
-    const unfit = straight.unfit(distance);
+    const unfit = straight.unfit(distance, least);
     if (unfit <= 0) return wrap(distance, straight.length);
     if (unfit < least) {
       least = unfit;

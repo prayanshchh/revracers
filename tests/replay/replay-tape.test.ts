@@ -104,6 +104,18 @@ describe("replay tape", () => {
     expect(frame[frameIndex.time]).toBeCloseTo(1.6, 6);
   });
 
+  test("a moment already looked at is shown anew once it is driven again", () => {
+    const tape = new ReplayTape(2);
+    const placeAt = (time: number) => tape.spot(time, 1)[0];
+    for (let i = 0; i <= 60; i++)
+      tape.record(frameAt(i / tapeRate, i, 0, 0), carsAt(i));
+    expect(placeAt(1.5)).toBeCloseTo(45, 6);
+    tape.cut(1);
+    expect(placeAt(1.5)).toBeCloseTo(30, 6);
+    tape.record(frameAt(1.5, 500, 0, 0), carsAt(500));
+    expect(placeAt(1.5)).toBeCloseTo(500, 6);
+  });
+
   test("energy signals play back as recorded, never as a blend of two signals", () => {
     const tape = new ReplayTape(2);
     const step = 1 / tapeRate;

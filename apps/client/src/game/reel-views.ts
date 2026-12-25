@@ -1,9 +1,9 @@
 import {
   type Beat,
   type Choice,
-  chooseCamera,
   clearBearing,
   looksAcross,
+  rankCameras,
   type Taste,
 } from "./camera-choice.ts";
 import { type Beside, heading } from "./camera-operator.ts";
@@ -19,9 +19,9 @@ import {
   holds,
   outshone,
   plain,
+  plannedPose,
   type Shot,
   shoot,
-  shotPose,
   smallestLook,
   trackside,
 } from "./reel-shots.ts";
@@ -100,6 +100,16 @@ const hoverRooms = [1.1, 1.5, 2];
 const sameSpot = 25;
 const worthCalm = 0.8;
 
+interface Memory {
+  used: TvCamera[];
+  lastEye: Spot | null;
+  rode: Set<Mount>;
+}
+
+function copied({ used, lastEye, rode }: Memory): Memory {
+  return { used: [...used], lastEye, rode: new Set(rode) };
+}
+
 export class ReelViews {
   private used: TvCamera[] = [];
   private lastEye: Spot | null = null;
@@ -138,6 +148,23 @@ export class ReelViews {
     return shots;
   }
 
+  remembered(film: () => Shot[]): () => Shot[] {
+    let told: { shots: Shot[]; after: Memory } | null = null;
+    return () => {
+      const { shots, after } = (told ??= {
+        shots: film(),
+        after: this.memory(),
+      });
+      Object.assign(this, copied(after));
+      return shots;
+    };
+  }
+
+  private memory(): Memory {
+    const { used, lastEye, rode } = this;
+    return copied({ used, lastEye, rode });
+  }
+
   private repeated(camera: TvCamera): number {
     if (this.used.at(-1) === camera) return Infinity;
     if (this.used.includes(camera)) return 3;
@@ -149,18 +176,19 @@ export class ReelViews {
 
   pick(tape: ReplayTape, ask: Ask, taste: Taste): Choice | null {
     const { coverage } = this.ground;
-    const good = (shot: Shot) =>
-      clearAround(tape, coverage, shot) && this.shows(tape, ask, shot);
-    const choose = (accept: (shot: Shot) => boolean) =>
-      chooseCamera(tape, coverage, ask, taste, {
-        against: (camera) => this.repeated(camera),
-        accept: (camera) => accept(trackside(ask, camera)),
-      });
-    const first = choose(good);
-    const busy = (shot: Shot) => outshone(tape, shot) || covered(tape, shot);
-    if (!first || !busy(trackside(ask, first.camera))) return first;
-    const calm = choose((shot) => good(shot) && !busy(shot));
-    return calm && calm.score > first.score - worthCalm ? calm : first;
+    const ranked = rankCameras(tape, coverage, ask, taste, (camera) =>
+      this.repeated(camera),
+    );
+    let first: Choice | null = null;
+    for (const choice of ranked) {
+      if (first && choice.score <= first.score - worthCalm) break;
+      const shot = trackside(ask, choice.camera);
+      if (!clearAround(tape, coverage, shot) || !this.shows(tape, ask, shot))
+        continue;
+      if (!outshone(tape, shot) && !covered(tape, shot)) return choice;
+      first ??= choice;
+    }
+    return first;
   }
 
   filmed(beat: Beat, camera: TvCamera): Shot {
@@ -240,7 +268,10 @@ export class ReelViews {
 
   private shows(tape: ReplayTape, ask: Ask, shot: Shot): boolean {
     const { landmark, unlike = [] } = ask;
-    if (landmark && !framed(shotPose(tape, shot, landmark.time), landmark.at))
+    if (
+      landmark &&
+      !framed(plannedPose(tape, shot, landmark.time), landmark.at)
+    )
       return false;
     return (
       holds(tape, shot) &&
@@ -264,7 +295,7 @@ export class ReelViews {
   private walled(tape: ReplayTape, shot: Shot): boolean {
     if (shot.view.kind === "trackside") return false;
     return looksAcross(shot).some((time) => {
-      const [x, y] = shotPose(tape, shot, time).eye;
+      const [x, y] = plannedPose(tape, shot, time).eye;
       return this.margin(x, y) < wallTouch;
     });
   }
@@ -276,7 +307,7 @@ export class ReelViews {
 
   private crowded(tape: ReplayTape, shot: Shot): boolean {
     return looksAcross(shot).some((time) => {
-      const [x, y] = shotPose(tape, shot, time).eye;
+      const [x, y] = plannedPose(tape, shot, time).eye;
       return Array.from({ length: tape.carCount }, (_, car) =>
         tape.spot(time, car),
       ).some((at) => Math.hypot(at[0] - x, at[1] - y) < lensClear);
