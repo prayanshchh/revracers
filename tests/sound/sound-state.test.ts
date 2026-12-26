@@ -23,6 +23,7 @@ const car = (patch: Partial<CarAudio> = {}): CarAudio => ({
   damage: 0,
   rain: 0,
   water: 0,
+  wake: 0,
   wheels: [wheel(60), wheel(60), wheel(60), wheel(60)],
   ...patch,
 });
@@ -58,6 +59,16 @@ describe("sound state", () => {
     const stones = wheel(60, surfaces.gravel);
     const gravel = car({ wheels: [stones, stones, stones, stones] });
     expect(soundState(gravel, null, 1).rough).toBeCloseTo(1);
+  });
+
+  test("tyre roar needs loaded wheels on the road", () => {
+    expect(soundState(car(), null, 1).road).toBeCloseTo(1);
+    const flying = { ...wheel(60), load: 0 };
+    const grass = wheel(60, surfaces.grass);
+    for (const lost of [flying, grass]) {
+      const off = car({ wheels: [lost, lost, lost, lost] });
+      expect(soundState(off, null, 1).road).toBe(0);
+    }
   });
 
   test("lock-up needs braking, speed and a stopped wheel", () => {

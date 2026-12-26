@@ -18,6 +18,7 @@ export interface CarAudio {
   damage: number;
   rain: number;
   water: number;
+  wake: number;
   wheels: WheelAudio[];
 }
 
@@ -94,6 +95,8 @@ export function soundState(
     brake: car.brake * Math.min(1, car.speed / brakeFullSpeed),
     impact: hit > 0 ? Math.min(1, hit / damageForFullImpact) : 0,
     rain: car.rain,
+    road: Math.sqrt(share(car, surfaces.road)),
+    wake: car.wake,
     spray: Math.min(1, car.water * 2) * Math.min(1, car.speed / sprayFullSpeed),
     master,
   };

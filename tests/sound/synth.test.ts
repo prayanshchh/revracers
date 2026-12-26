@@ -268,7 +268,49 @@ describe("tyres, brakes and impacts", () => {
   });
 });
 
+describe("sense of speed", () => {
+  const coasting = { ...driving, rpm: 11000, load: 0, road: 1 };
+  const air = [900, 5000];
+  const at = (kmh: number, patch: Partial<SynthState> = {}) =>
+    render(3.4, () => ({ ...coasting, speed: kmh / 3.6, ...patch }));
+
+  test("rushing air keeps growing all the way to top speed", () => {
+    const [slow, middle, fast, top] = [100, 200, 300, 330].map(
+      (kmh) => bandLevels(at(kmh), air)[0] ?? 0,
+    ) as [number, number, number, number];
+    expect(middle).toBeGreaterThan(slow + 0.3);
+    expect(fast).toBeGreaterThan(middle + 2);
+    expect(top).toBeGreaterThan(fast + 0.7);
+  });
+
+  test("the engine still leads at top speed on throttle", () => {
+    const on = { rpm: 12000, load: 1 };
+    const still = rms(at(330, { ...on, road: 0, speed: 26 }));
+    expect(rms(at(330, on))).toBeLessThan(still * 1.3);
+  });
+
+  test("a standing car makes no wind or tyre roar", () => {
+    const parked = { speed: 0, gear: 0, rpm: 4160 };
+    const signal = at(0, { ...parked, wake: 1 });
+    expect(signal).toEqual(at(0, { ...parked, road: 0 }));
+  });
+});
+
 describe("output safety", () => {
+  test("flat out on the road leaves headroom below full scale", () => {
+    const signal = render(6, () => ({
+      ...driving,
+      rpm: 12600,
+      speed: 95,
+      gear: 8,
+      road: 1,
+      rain: 1,
+      spray: 1,
+      wake: 1,
+    }));
+    expect(peak(signal)).toBeLessThan(0.93);
+  });
+
   test("stays finite and in range through a chaotic state sequence", () => {
     let seed = 7;
     const next = () => {
@@ -288,6 +330,8 @@ describe("output safety", () => {
       impact: next(),
       rain: next(),
       spray: next(),
+      road: next(),
+      wake: next(),
       master: 1,
     }));
     expect(signal.every(Number.isFinite)).toBe(true);

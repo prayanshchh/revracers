@@ -49,6 +49,8 @@ const barrierValues = 8;
 const weatherFields = 13;
 const telemetryWheels = 8;
 const kerbStride = 4;
+const wakeFields = 8;
+const fullWakeDrag = 0.25;
 export interface WheelGrip {
   slip: number;
   load: number;
@@ -754,6 +756,7 @@ export class Engine {
       damage: frame[frameIndex.dammage] ?? 0,
       rain: 0,
       water: 0,
+      wake: this.wake(),
       speed: at(20),
       wheels: [0, 1, 2, 3].map((i) => ({
         skid: at(i * 5),
@@ -763,6 +766,13 @@ export class Engine {
         load: at(i * 5 + 4),
       })),
     };
+  }
+
+  private wake(): number {
+    const [drag = 1] = this.doubles(wakeFields, (p) => {
+      this.module._sdWakeInfo(this.local(0), p);
+    });
+    return Math.max(0, Math.min(1, (1 - drag) / fullWakeDrag));
   }
 
   hudInfo(): HudInfo {
