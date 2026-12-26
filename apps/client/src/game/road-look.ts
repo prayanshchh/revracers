@@ -16,6 +16,7 @@ import {
 import { type RoadHistory, historyAt, roadPlace } from "./road-history-map.ts";
 import { pavementSamples } from "./pavement.ts";
 import { cityGlow } from "./street-city.ts";
+import { laidStreaks } from "./road-grain.ts";
 
 type Value = THREE.Node<"float">;
 type Colour = THREE.Node<"vec3">;
@@ -28,6 +29,10 @@ const roadTile = 2;
 const stoneScale = 0.32;
 const dragAcross = 0.83;
 const dragAlong = 0.021;
+const streakTone = 0.22;
+const streakRubber = 0.9;
+const streakDust = 0.22;
+const streakSheen = 0.07;
 const tarTone = vec3(0.024, 0.024, 0.025);
 
 export function grazing(): Value {
@@ -76,18 +81,23 @@ export function wornRoad(
   )
     .r.sub(0.5)
     .toVar();
+  const streak = laidStreaks(spot.lateral, spot.s).toVar();
   const rubber = read.g
-    .mul(chip.mul(0.7).add(drag.mul(1.5)).add(1))
+    .mul(chip.mul(0.7).add(drag.mul(1.5)).sub(streak.mul(streakRubber)).add(1))
     .clamp(0, 1)
     .toVar();
-  const loose = smoothstep(0.08, 0.92, read.b.sub(chip.mul(0.42))).toVar();
+  const loose = smoothstep(
+    0.08,
+    0.92,
+    read.b.sub(chip.mul(0.42)).add(read.b.mul(streak).mul(streakDust)),
+  ).toVar();
   const crumb = smoothstep(0.24, 0.72, stone.b).mul(read.b).mul(crumbs).toVar();
   const tar = smoothstep(0.1, 0.36, seam.abs().add(chip.mul(0.1))).toVar();
   const warm = mix(vec3(1.05, 1.005, 0.94), vec3(0.955, 0.995, 1.055), stone.g);
   const plain = binderTone(history.plan.look)
     .mul(read.r.add(0.5))
     .mul(mix(grain, float(1), rubber.mul(0.42)))
-    .mul(chip.mul(0.34).add(drag.mul(0.07)).add(1))
+    .mul(chip.mul(0.34).add(drag.mul(0.07)).add(streak.mul(streakTone)).add(1))
     .mul(warm)
     .mul(mix(float(1), grazing(), 0.42));
   const rubbed = plain.mul(rubber.mul(0.62).oneMinus());
@@ -103,6 +113,7 @@ export function wornRoad(
       .add(chip.mul(0.15))
       .sub(rubber.mul(polish))
       .add(loose.mul(0.1))
+      .add(streak.mul(streakSheen))
       .sub(tar.mul(0.17))
       .clamp(0.3, 1),
     relief: chip

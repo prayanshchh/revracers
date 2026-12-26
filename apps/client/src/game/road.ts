@@ -103,6 +103,7 @@ import {
   wornLine,
   wornRoad,
 } from "./road-look.ts";
+import { laidStreaks } from "./road-grain.ts";
 import type { RoadHistory } from "./road-history-map.ts";
 import { releaseOnceUploaded } from "./preload.ts";
 import { prime, primed } from "./prime.ts";
@@ -146,6 +147,7 @@ const asphaltDark = 0.165;
 const asphaltLight = 0.22;
 const asphaltTint = vec3(1.0, 0.967, 0.875);
 const streakStrength = 0.11;
+const laidTone = 0.13;
 const streakAcross = 1 / 7;
 const streakAlong = 1 / 24;
 const apronShade = 0.5;
@@ -924,12 +926,14 @@ function shadeRoad(
   const band = rubber();
   const detail = asphaltDetail(true);
   const wear = roadWear(baked.pavement);
+  const laid = laidStreaks(uv().x.mul(2), uv().y.mul(2));
   material.normalNode = bumped(wear.relief);
   pondMottles.set(material, detail.mottle);
   material.colorNode = grain
     .mul(tone)
     .mul(detail.tone)
     .mul(wear.tone)
+    .mul(laid.mul(laidTone).add(1))
     .mul(asphaltTint)
     .mul(float(1).add(streak.sub(0.5).mul(streakStrength)))
     .mul(float(1).sub(band.mul(rubberDarkening)));
