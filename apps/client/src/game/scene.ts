@@ -98,6 +98,7 @@ import {
   type SkyRadiance,
   Sunlight,
 } from "./road.ts";
+import { CameraFeel, onCarCamera } from "./camera-feel.ts";
 import { Rumble, type RumbleWheel, type Shake } from "./rumble.ts";
 import type { EntryTrack } from "./entry-road-site.ts";
 import type { BankedTrack } from "./kerb-relief.ts";
@@ -183,8 +184,7 @@ import type { TyreInfo } from "./tyres.ts";
 const gateLead = 30;
 const onboardReach = 3;
 const chaseFollow = 0.5;
-const cameraListSlot = 21;
-const carCameraList = -1;
+const shadowLensStep = 1;
 const crewReach = 12;
 const playerBayClear = 7;
 const idleWheels = [false, false, false, false];
@@ -989,6 +989,8 @@ export class Scene {
   );
   private readonly view = new THREE.Matrix4();
   private readonly rumble = new Rumble();
+  private readonly cameraFeel = new CameraFeel();
+  private shadowFov = openingLens.fov;
   private readonly shakeMatrix = new THREE.Matrix4();
   private readonly carPose = new THREE.Matrix4();
   private readonly shakeTurn = new THREE.Matrix4();
@@ -2123,18 +2125,34 @@ export class Scene {
     this.setLens(pose.fov, cinematicNear, cinematicFar);
   }
 
-  private setLens(fov: number, near: number, far: number): void {
-    if (
-      this.camera.fov === fov &&
-      this.camera.near === near &&
-      this.camera.far === far
-    )
-      return;
-    this.camera.fov = fov;
-    this.camera.near = near;
-    this.camera.far = far;
-    this.camera.updateProjectionMatrix();
+  set cameraMovement(strength: number) {
+    this.cameraFeel.strength = strength;
+  }
+
+  private setLens(
+    fov: number,
+    near: number,
+    far: number,
+    shadowFov = fov,
+  ): void {
+    const { camera } = this;
+    const sameDepth = camera.near === near && camera.far === far;
+    if (sameDepth && this.shadowFov === shadowFov && camera.fov === fov) return;
+    const refit = !sameDepth || this.shadowFov !== shadowFov;
+    camera.fov = fov;
+    camera.near = near;
+    camera.far = far;
+    this.shadowFov = shadowFov;
+    if (refit) this.fitShadows();
+    camera.updateProjectionMatrix();
+  }
+
+  private fitShadows(): void {
+    const { fov } = this.camera;
+    this.camera.fov = this.shadowFov;
     this.sunlight.refit();
+    this.camera.fov = fov;
+    this.camera.updateProjectionMatrix();
   }
 
   private applyDriverView(frame: Float64Array): void {
@@ -2142,6 +2160,7 @@ export class Scene {
     const at = (k: number) => frame[c + k] ?? 0;
     this.view.fromArray(frame, c);
     this.applyShake(frame);
+    const fov = this.cameraFeel.move(frame, this.view);
     const det = this.view.determinant();
     if (Math.abs(det) > 1e-6) {
       this.viewMirrored = det < 0;
@@ -2149,7 +2168,14 @@ export class Scene {
       this.camera.matrixWorld.copy(this.view).invert();
       this.camera.matrixWorldInverse.copy(this.view);
     }
-    this.setLens(at(16), at(17), at(18));
+    this.setLens(fov, at(17), at(18), this.shadowLens(fov, at(16)));
+  }
+
+  private shadowLens(fov: number, base: number): number {
+    const spare = this.shadowFov - fov;
+    if (fov !== base && spare >= 0 && spare < 2 * shadowLensStep)
+      return this.shadowFov;
+    return base + Math.ceil((fov - base) / shadowLensStep) * shadowLensStep;
   }
 
   private applyShake(frame: Float64Array): void {
@@ -2163,9 +2189,7 @@ export class Scene {
         this.carPosition.setFromMatrixPosition(this.carPose),
       ) <
       onboardReach * onboardReach;
-    const carCamera =
-      frame[frameIndex.camera + cameraListSlot] === carCameraList;
-    if (!onboard && !carCamera) return;
+    if (!onboard && !onCarCamera(frame)) return;
     this.car.bodyBounce(onboard ? 1 : chaseFollow, this.shakeMatrix).invert();
     this.view
       .multiply(this.carPose)
@@ -2392,6 +2416,7 @@ export class Scene {
   private rememberParts(): Restore {
     const { car, crew, field, fieldCrews, sky, skyBox, people, trees } = this;
     const { racingLine, ride, parked, gate, safetyCar, gravel, spray } = this;
+    const { cameraFeel } = this;
     const { smoke, rain, farRain, debris, damageLog, rumble, pitFeed } = this;
     const { marks, marbles, kerbDust, tyreStones, sunlight, culler } = this;
     const cars = { car, field, ride, smoke, debris, damageLog, rumble };
@@ -2408,7 +2433,8 @@ export class Scene {
       sunlight,
       culler,
     };
-    return rememberFields(this, { ...cars, ...crews, ...ground, ...air });
+    const parts = { ...cars, ...crews, ...ground, ...air, cameraFeel };
+    return rememberFields(this, parts);
   }
 
   remember(): Restore {
@@ -2480,7 +2506,6 @@ export class Scene {
   resize(width: number, height: number, pixelRatio = 1): void {
     this.field?.resize(height * pixelRatio);
     this.camera.aspect = width / height;
-    this.camera.updateProjectionMatrix();
-    this.sunlight.refit();
+    this.fitShadows();
   }
 }
