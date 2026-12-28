@@ -17,6 +17,7 @@ import {
   sin,
   smoothstep,
   step,
+  time,
   uv,
   vec3,
 } from "three/tsl";
@@ -65,12 +66,19 @@ const arenaCrownSink = 0.05;
 const arenaDeck = 1.09;
 const arenaFascia = 1.3;
 const arenaFlood: [number, number, number] = [1, 0.75, 0.5];
+const arenaPink: [number, number, number] = [1, 0.05, 0.42];
+const arenaViolet: [number, number, number] = [0.42, 0.06, 1];
+const arenaLed: [number, number, number] = [1, 0.62, 0.95];
+const arenaLedWidth = 0.013;
+const arenaLedGlow = 2.1;
+const arenaWash = 0.62;
+const arenaWallGlow = 0.6;
 const arenaDark = 0.22;
 const arenaGraze = 0.085;
 const arenaRooms = 0.72;
 const arenaRoomGlow = 0.34;
-const arenaDeckGlow = 0.05;
-const arenaLipGlow = 0.3;
+const arenaDeckGlow = 0.3;
+const arenaLipGlow = 1.1;
 const arenaColumnStep = 7;
 const plazaStone: [number, number, number] = [0.42, 0.34, 0.3];
 const plazaJoint: [number, number, number] = [0.3, 0.25, 0.22];
@@ -335,7 +343,40 @@ function arenaPanels() {
   };
 }
 
+function arenaHue(around: Node): Node3 {
+  const drift = sin(around.mul(Math.PI * 4).add(time.mul(0.09)))
+    .mul(0.35)
+    .add(sin(around.mul(Math.PI * 10).sub(time.mul(0.06))).mul(0.15))
+    .add(0.36);
+  return mix(vec3(...arenaPink), vec3(...arenaViolet), drift.clamp(0, 1));
+}
+
+function arenaLattice(a: Node, b: Node): Node {
+  const v = uv().y;
+  const crest = sin(uv().x.mul(Math.PI * 6))
+    .mul(0.07)
+    .add(0.33);
+  return lines(a, arenaLedWidth)
+    .max(lines(b, arenaLedWidth))
+    .mul(smoothstep(crest.add(0.015), crest.sub(0.015), v))
+    .mul(smoothstep(0.005, 0.02, v));
+}
+
+function arenaFloods(): Node {
+  const v = uv().y;
+  const pools = sin(uv().x.mul(Math.PI * 28))
+    .mul(0.22)
+    .add(0.78);
+  return smoothstep(0.02, 0.42, v)
+    .mul(0.8)
+    .add(0.2)
+    .mul(smoothstep(0.82, 0.36, v))
+    .mul(pools);
+}
+
 function shellLight({
+  a,
+  b,
   cell,
   tone,
   glass,
@@ -358,11 +399,18 @@ function shellLight({
     .mul(panes.sub(arenaRooms).mul(3.4).add(0.12))
     .mul(alive)
     .mul(smoothstep(0.62, 0.1, v));
+  const washed = arenaHue(u)
+    .mul(arenaFloods().mul(arenaWash))
+    .mul(tone.mul(0.4).add(0.7))
+    .mul(mix(blue.mul(0.45).oneMinus(), float(0.3), glass));
   return mix(
     vec3(...arenaFlood).mul(grazing.mul(arenaGraze)),
     vec3(1, 0.62, 0.31).mul(rooms.mul(arenaRoomGlow)),
     glass,
-  ).mul(frames.mul(0.8).oneMinus());
+  )
+    .add(washed)
+    .mul(frames.mul(0.55).oneMinus())
+    .add(vec3(...arenaLed).mul(arenaLattice(a, b).mul(arenaLedGlow)));
 }
 
 function shellMaterial(): THREE.MeshStandardNodeMaterial {
@@ -425,12 +473,18 @@ function podiumMaterial(perimeter: number): THREE.MeshStandardNodeMaterial {
     vec3(0.14, 0.23, 0.28),
     cellHash(floor(u)),
   );
-  material.colorNode = mix(pane, vec3(0.68, 0.65, 0.56), frame);
-  material.roughnessNode = float(0.2);
-  material.metalnessNode = float(0.5);
-  material.emissiveNode = vec3(1, 0.74, 0.5)
-    .mul(lobby.mul(float(1).sub(frame)).mul(lobbyRooms))
-    .mul(cityGlow);
+  const wall = step(0.5, fract(uv().x.mul(9).add(0.2)));
+  const stone = vec3(0.68, 0.65, 0.56);
+  material.colorNode = mix(mix(pane, stone, frame), stone, wall);
+  material.roughnessNode = mix(float(0.2), float(0.7), wall);
+  material.metalnessNode = mix(float(0.5), float(0), wall);
+  const lobbies = vec3(1, 0.74, 0.5).mul(
+    lobby.mul(float(1).sub(frame)).mul(lobbyRooms).mul(1.6),
+  );
+  const floods = arenaHue(uv().x.add(0.21)).mul(
+    v.mul(0.6).add(0.4).mul(arenaWallGlow),
+  );
+  material.emissiveNode = mix(lobbies, floods, wall).mul(cityGlow);
   return material;
 }
 
@@ -462,12 +516,12 @@ function deckMaterial(): THREE.MeshStandardNodeMaterial {
   material.colorNode = vec3(0.63, 0.59, 0.52);
   material.roughnessNode = float(0.35);
   const uneven = weatherAt(vec2(uv().x.mul(7), 0.31)).r;
-  material.emissiveNode = vec3(...arenaFlood)
+  material.emissiveNode = arenaHue(uv().x.add(0.21))
     .mul(
       wash
         .mul(arenaDeckGlow)
         .add(lip.add(strip.mul(0.6)).mul(arenaLipGlow))
-        .mul(uneven.mul(1.5).add(0.1)),
+        .mul(uneven.mul(0.5).add(0.7)),
     )
     .mul(cityGlow);
   return material;
@@ -635,7 +689,7 @@ function plazaMaterial(): THREE.MeshStandardNodeMaterial {
   material.colorNode = ground;
   material.roughnessNode = mix(float(0.8), float(0.95), bed);
   material.emissiveNode = ground
-    .mul(vec3(...arenaFlood))
+    .mul(mix(vec3(...arenaFlood), vec3(...arenaPink), 0.45))
     .mul(exp(w.max(-6).div(-gardenSpill)).mul(plazaSpill).mul(slabs.oneMinus()))
     .add(vec3(1, 0.88, 0.7).mul(lights.mul(gardenLampGlow)))
     .add(vec3(0.3, 0.55, 0.9).mul(water.mul(0.25)))
