@@ -19,6 +19,7 @@ import {
   max,
   min,
   mix,
+  mx_noise_float,
   normalize,
   pass,
   pow,
@@ -54,19 +55,28 @@ const mirrorStart = 0.6;
 const mirrorSteps = 12;
 const mirrorGrowth = 1.6;
 const mirrorRefine = 4;
-const mirrorThickness = 0.3;
 const mirrorThicknessMin = 0.5;
+const mirrorTrust = 0.7;
+const mirrorTrustGrowth = 0.14;
 const mirrorEdge = 0.06;
 const mirrorBlur = 0.009;
 const mirrorBlurGrowth = 0.012;
-const mirrorAside = 0.47;
+const mirrorAside = 0.42;
+const mirrorStreak = 1.75;
+const mirrorBright = 0.82;
 const mirrorTaps: [number, number][] = [
   [0, 0],
-  [0.92, 0.52],
-  [-0.49, -0.93],
-  [-0.8, 1.64],
-  [0.65, -1.93],
+  [0.9, 0.42],
+  [-0.6, -0.55],
+  [-0.85, 1.12],
+  [0.7, -1.3],
+  [0.35, 2.05],
+  [-0.4, -2.3],
 ];
+const rainColumn = 42;
+const mistColumn = 0.2;
+const curtainDepth = 0.6;
+const curtainFrom = 0.3;
 const mirrorReach = 220;
 const mirrorSky = 1000;
 const glowStreak = 0.015;
@@ -117,6 +127,7 @@ function dithered(shown: THREE.Node<"vec3">): THREE.Node<"vec3"> {
 export interface AtmosphereState {
   sunDirection: THREE.Vector3;
   haze: THREE.Color;
+  spray: THREE.Color;
   sun: THREE.Color;
   exposure: number;
   visibility: number;
@@ -161,6 +172,7 @@ export class Atmosphere {
   private readonly reflections = uniform(0);
   private readonly glowMirror = uniform(0);
   private readonly sprayShown = uniform(0);
+  private readonly sprayTint = uniform(new THREE.Color(1, 1, 1));
   private readonly sprayLight: SprayLight;
   private readonly sheen = uniform(0);
   private readonly depthNear = uniform(0);
@@ -278,6 +290,44 @@ export class Atmosphere {
       float(1).sub(exp(beyond.negate())).mul(hazeMax).mul(ground.oneMinus()),
       float(0),
     );
+    const curtain = Fn(() => {
+      const sheets = float(1).toVar();
+      If(this.rainfall.greaterThan(curtainFrom), () => {
+        const gaze = world.mul(vec4(normalize(view), 0)).xyz.toVar();
+        const around = gaze.xy.div(gaze.xy.length().max(0.05));
+        const bearing = around.dot(vec2(4.6, 3.9));
+        const gust = mx_noise_float(
+          vec2(bearing.add(gaze.z.mul(0.55)), this.rainTime.mul(0.21)),
+        );
+        const veil = mx_noise_float(
+          vec2(
+            bearing.mul(3.7).add(gaze.z.mul(2.2)),
+            this.rainTime.mul(0.47).add(gaze.z.mul(1.6)),
+          ),
+        );
+        sheets.addAssign(
+          gust
+            .add(veil.mul(0.45))
+            .mul(this.rainfall.sub(curtainFrom))
+            .mul(curtainDepth),
+        );
+      });
+      return sheets.max(0.25);
+    })().toVar();
+    const rainSky = float(1)
+      .sub(
+        exp(
+          float(rainColumn)
+            .div(climb)
+            .div(this.hazeDistance)
+            .mul(curtain)
+            .negate(),
+        ),
+      )
+      .mul(this.rainfall.mul(2).min(1))
+      .max(this.mist.mul(float(mistColumn).div(climb).min(1)))
+      .mul(hazeMax)
+      .mul(ground.oneMinus());
     const forward = pow(toSun, scatterPower);
     const scattering = forward.mul(this.scatter).add(1);
     const haze = float(1)
@@ -287,6 +337,7 @@ export class Atmosphere {
             .length()
             .mul(density)
             .mul(scattering)
+            .mul(curtain)
             .div(this.hazeDistance)
             .negate(),
         ),
@@ -294,7 +345,7 @@ export class Atmosphere {
       .max(mist)
       .mul(hazeMax)
       .mul(ground)
-      .add(skyHaze);
+      .add(skyHaze.max(rainSky));
     const tint = mix(
       this.hazeColor,
       this.sunColor,
@@ -411,7 +462,8 @@ export class Atmosphere {
               });
               const gap = sceneDepthAt(at).sub(depth);
               const thickness = far
-                .mul(mirrorThickness)
+                .sub(near)
+                .mul(ray.z.abs())
                 .add(mirrorThicknessMin);
               If(gap.greaterThan(0).and(gap.lessThan(thickness)), () => {
                 hit.assign(1);
@@ -431,11 +483,16 @@ export class Atmosphere {
               });
             });
             const at = screenAt(far);
+            const loose = far.mul(mirrorTrustGrowth).add(mirrorTrust);
+            const trusted = smoothstep(loose, loose.mul(0.35), behind(far));
             const border = min(at, vec2(1).sub(at));
-            const edge = smoothstep(0, mirrorEdge, border.x).mul(
-              smoothstep(0, mirrorEdge, border.y),
-            );
-            const spread = vec2(float(mirrorAside).div(this.aspect), 1).mul(
+            const edge = smoothstep(0, mirrorEdge, border.x)
+              .mul(smoothstep(0, mirrorEdge, border.y))
+              .mul(trusted);
+            const spread = vec2(
+              float(mirrorAside).div(this.aspect),
+              mix(float(mirrorStreak), float(1), cover),
+            ).mul(
               float(mirrorBlur)
                 .mul(float(1).add(far.mul(mirrorBlurGrowth)))
                 .mul(
@@ -446,7 +503,7 @@ export class Atmosphere {
               .map(([x, y]) =>
                 resolved
                   .sample(at.add(spread.mul(vec2(x, y))))
-                  .rgb.min(vec3(1.02)),
+                  .rgb.min(vec3(mirrorBright)),
               )
               .reduce((a, b) => a.add(b))
               .div(mirrorTaps.length);
@@ -474,7 +531,7 @@ export class Atmosphere {
                 .mul(streak)
                 .mul(strength)
                 .mul(surface)
-                .mul(0.39),
+                .mul(0.62),
             );
             const at = screenAt(mirrorSky);
             const border = min(at, vec2(1).sub(at));
@@ -502,7 +559,16 @@ export class Atmosphere {
       });
       return colour;
     })();
-    const hazed = mix(wetRoad, tint, haze);
+    const beyondSpray = Fn(() => {
+      const behind = tint.toVar();
+      If(this.sprayShown.greaterThan(0), () => {
+        const spray = sprayLight.sample(uv()).rgb.toVar();
+        const cover = spray.g.div(this.sprayTint.g.max(0.001)).min(1);
+        behind.assign(tint.mul(cover.oneMinus()).add(spray));
+      });
+      return behind;
+    })();
+    const hazed = mix(wetRoad, beyondSpray, haze);
     const broad = pow(toSun, veilPower).mul(this.veil);
     const core = pow(toSun, veilCorePower).mul(this.veil);
     const graded = mix(
@@ -657,6 +723,7 @@ export class Atmosphere {
       .copy(state.sunDirection)
       .transformDirection(this.camera.matrixWorldInverse);
     this.hazeColor.value.copy(state.haze);
+    this.sprayTint.value.copy(state.spray);
     this.sunColor.value.copy(state.sun);
     this.renderer.toneMappingExposure = state.exposure;
     this.hazeDistance.value = state.visibility;

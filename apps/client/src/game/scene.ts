@@ -62,6 +62,8 @@ import { FieldCars } from "./field-cars.ts";
 import { frameIndex, type Engine, type HudInfo } from "./engine.ts";
 import type { WeatherInfo } from "./weather.ts";
 import { farRain, nearRain, RainStreaks, Spray } from "./rain.ts";
+import { RainSplashes } from "./rain-splashes.ts";
+import { stormFlash } from "./storm-flash.ts";
 import { type CarEnvironment, carWetness, rainLight } from "./carpaint.ts";
 import {
   carState,
@@ -206,8 +208,13 @@ const rainDarkening = 0.42;
 const overcastHaze = 0.96;
 const chaseLens = 0.28;
 const rainMist = 0.072;
+const wakeMist = 0.24;
+const flashSky = 0.9;
+const flashAir = 1.1;
+const splashReach = 45;
 const lensSpeed = 65;
-const sprayLight = 0.88;
+const sprayLight = 0.95;
+const nightSpray = 0.52;
 const streakLight = 0.69;
 const forecastShare = 0.7;
 const cloudsFromWater = 1.6;
@@ -225,8 +232,8 @@ const floodAmbientUp = new THREE.Color(0.05, 0.05, 0.05);
 const floodAmbientDown = new THREE.Color(0.1, 0.1, 0.095);
 const nightGlare = 2.8;
 const nightAir = 0.285;
-const nightGlowMirror = 1.9;
-const roadSheen = 1.17;
+const nightGlowMirror = 2.6;
+const roadSheen = 1.8;
 const fullCrowd: [number, number, number] = [1, 1, 1];
 const cloudCover: Record<string, number> = {
   "no cloud": 0,
@@ -997,6 +1004,7 @@ export class Scene {
   private cinematic: CameraPose | null = null;
   private readonly sunlight: Sunlight;
   private readonly smoke = new TyreSmoke();
+  private readonly splashes = new RainSplashes();
   private readonly rain = new RainStreaks(nearRain);
   private readonly farRain = new RainStreaks(farRain);
   private readonly spray = new Spray();
@@ -1087,6 +1095,7 @@ export class Scene {
   readonly atmosphere: AtmosphereState = {
     sunDirection: new THREE.Vector3(),
     haze: new THREE.Color(),
+    spray: new THREE.Color(1, 1, 1),
     sun: new THREE.Color(),
     exposure: 1,
     visibility: clearVisibility,
@@ -1156,6 +1165,7 @@ export class Scene {
       warmLater(this.smoke.root),
       warmLater(this.rain.mesh),
       warmLater(this.farRain.mesh),
+      warmLater(this.splashes.mesh),
       warmLater(this.spray.root),
       warmLater(this.debris.root),
       warmLater(this.gravel.root),
@@ -1732,7 +1742,9 @@ export class Scene {
     );
     const overcast = this.overcast;
     this.skyBox.overcast.value = overcast;
-    this.skyBox.overcastLight.value = 1 - rainDarkening * rain * rain;
+    const flash = stormFlash(time, rain);
+    this.skyBox.overcastLight.value =
+      (1 - rainDarkening * rain * rain) * (1 + flash * flashSky);
     this.skyBox.cloudTime.value = time;
     const broken = this.cover < overcastFrom ? this.cover : 0;
     this.skyBox.broken.value = broken;
@@ -1745,7 +1757,8 @@ export class Scene {
         throughClosedSky(shaded, this.skyBox.sunStrength),
     );
     setCloudShadows(broken > 0 ? this.cloudLight * (1 - overcast) : 0);
-    this.scene.environmentIntensity = 1 - overcastAmbient * shaded;
+    this.scene.environmentIntensity =
+      (1 - overcastAmbient * shaded) * (1 + flash * flashAir);
     this.atmosphere.exposure =
       this.baseExposure *
       (1 + overcastExposure * shaded) *
@@ -1753,7 +1766,8 @@ export class Scene {
     this.atmosphere.haze
       .copy(this.baseHaze)
       .lerp(this.greyHaze, overcast)
-      .multiplyScalar(this.skyBox.overcastLight.value);
+      .multiplyScalar(1 - rainDarkening * rain * rain)
+      .multiplyScalar(1 + flash * flashAir);
     this.atmosphere.visibility =
       1 /
       (1 / this.clearSight +
@@ -1780,18 +1794,36 @@ export class Scene {
     rainLight.value = rainLightLevel(w, time);
     const air = this.airLight ?? this.atmosphere.haze;
     this.streakColour.copy(air).multiplyScalar(streakLight);
-    this.sprayColour.copy(air).multiplyScalar(sprayLight);
     this.rain.update(rain, this.eye, time, this.streakColour);
     this.farRain.update(rain, this.eye, time, this.streakColour);
+    this.raiseSplashes(rain, time);
     this.raiseSpray(frame);
     const wake = this.spray.immersion;
     this.atmosphere.lensWater =
       Math.min(1.26, rain + wake * 0.72) * (onboard ? 1 : chaseLens);
-    this.atmosphere.mist = rainMist * rain * rain + wake * 0.38;
+    this.atmosphere.mist = rainMist * rain * rain + wake * wakeMist;
+  }
+
+  private raiseSplashes(rain: number, time: number): void {
+    const ground = this.car.root.matrix;
+    const beside =
+      this.eye.distanceTo(this.carPosition.setFromMatrixPosition(ground)) <
+      splashReach;
+    this.splashes.update(
+      beside ? rain : 0,
+      this.eye,
+      ground,
+      time,
+      this.streakColour,
+    );
   }
 
   private raiseSpray(frame: Float64Array): void {
     const { lineWater, offWater } = this.weather;
+    this.sprayColour
+      .copy(this.airLight ?? this.atmosphere.haze)
+      .multiplyScalar(this.airLight ? nightSpray : sprayLight);
+    this.atmosphere.spray.copy(this.sprayColour);
     this.spray.update(
       frame[frameIndex.time] ?? 0,
       {

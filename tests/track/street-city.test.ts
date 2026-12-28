@@ -1,3 +1,4 @@
+import { nozzles } from "../../apps/client/src/game/street-nozzles.ts";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { float } from "three/tsl";
@@ -66,6 +67,7 @@ const city = read("city.json") as {
   bridges: { distance: number }[];
   venue: Venue;
   entrances: Entrance[];
+  landmarks: { fountains: { x: number; z: number } };
 };
 const plan = read("dressing.json") as {
   terraces: Terrace[];
@@ -411,7 +413,11 @@ describe("street city around the circuit", () => {
 
   test("streets and ponds lie on the ground instead of sinking into it", () => {
     const streets = streetMesh(city.roads, city.ground, float(1));
-    const ponds = waterMesh(city.water, city.ground, float(1));
+    const ponds = waterMesh(
+      city.water,
+      city.ground,
+      new THREE.MeshBasicMaterial(),
+    );
     const expected = city.roads.reduce((sum, street) => {
       let length = 0;
       for (let i = 2; i + 1 < street.line.length; i += 2)
@@ -429,6 +435,23 @@ describe("street city around the circuit", () => {
     expect(
       sunk(ponds.geometry.attributes["position"]?.array ?? [], waterLift),
     ).toEqual([]);
+  });
+
+  test("every fountain nozzle stands in the lake", () => {
+    const [ring = []] = city.water;
+    const crossings = (x: number, z: number) =>
+      ring.filter((_, i) => {
+        if (i % 2) return false;
+        const [ax = 0, az = 0] = ring.slice(i, i + 2);
+        const [bx = 0, bz = 0] = ring.slice(i + 2).concat(ring.slice(0, 2));
+        return az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax;
+      }).length;
+    const spot = city.landmarks.fountains;
+    const ashore = nozzles
+      .map(({ x, z }) => [x + spot.x, z + spot.z] as const)
+      .filter(([x, z]) => crossings(x, z) % 2 === 0);
+    expect(nozzles.length).toBeGreaterThan(200);
+    expect(ashore).toEqual([]);
   });
 
   test("the city ground never rises through the road or the run-off between the walls", () => {
