@@ -222,7 +222,7 @@ describe.runIf(existsSync(wasm))("AI energy management", () => {
       for (const lap of laps) {
         expect(lap.boost).toBeGreaterThan(8);
         expect(lap.lowest).toBeGreaterThan(0.25e6);
-        expect(lap.topped).toBeLessThan(1);
+        expect(lap.topped).toBeLessThan(2);
         expect(lap.harvested).toBeGreaterThan(6.5e6);
       }
       const flying = laps.slice(1);

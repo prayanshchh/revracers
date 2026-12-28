@@ -91,7 +91,7 @@ describe.skipIf(!existsSync(wasm))("people in the pit lane are solid", () => {
   test("even far above the pit limit the car never drives through someone in its way", async () => {
     const { m, stand, travelled, drive } = await onTheGrid();
     const status = statusReader(m);
-    const gap = 60;
+    const gap = 55;
     stand(gap, 0);
     let furthest = 0;
     drive(6, () => {

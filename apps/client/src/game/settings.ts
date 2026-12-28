@@ -351,16 +351,32 @@ export const defaults: Settings = {
 };
 
 const storageKey = "revracers.settings";
-const settingsVersion = 2;
+const settingsVersion = 3;
 
 type Stored = Partial<Settings> & { version?: number };
+
+function withoutTransmission(setup: Settings["setup"]): Settings["setup"] {
+  const dropped = new Set(
+    setupSpecs.filter((s) => s.group === "Transmission").map((s) => s.id),
+  );
+  return Object.fromEntries(
+    Object.entries(setup).map(([car, values]) => [
+      car,
+      Object.fromEntries(
+        Object.entries(values).filter(([id]) => !dropped.has(id)),
+      ),
+    ]),
+  );
+}
 
 function storedSettings(): Partial<Settings> {
   try {
     const { version = 1, ...stored } = JSON.parse(
       localStorage.getItem(storageKey) ?? "{}",
     ) as Stored;
-    if (version < settingsVersion) delete stored.qualifying;
+    if (version < 2) delete stored.qualifying;
+    if (version < 3 && stored.setup)
+      stored.setup = withoutTransmission(stored.setup);
     return stored;
   } catch {
     return {};
@@ -645,7 +661,7 @@ const setupSpecs: SetupSpec[] = [
     sections: [`Gearbox/gears/${String(gear)}`],
     name: "ratio",
     step: 0.01,
-    range: [0.5, 4.5] as [number, number],
+    range: [0.5, 5] as [number, number],
   })),
   ...axleSpecs,
   {

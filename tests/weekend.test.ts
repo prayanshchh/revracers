@@ -163,6 +163,20 @@ describe("starting a session", () => {
     saveSettings({ ...moved, qualifying: "run" });
     expect(stageOf(load(), null)).toBe("qualifying");
   });
+
+  test("ratios tuned for the old gearbox are dropped once and the rest of the setup stays", () => {
+    const old = { "gear-3": 2.4, "final-drive": 4.2, "brake-pressure": 30000 };
+    storage.set(
+      "revracers.settings",
+      JSON.stringify({ version: 2, setup: { "revracer-26": old } }),
+    );
+    const moved = load();
+    expect(moved.setup).toEqual({
+      "revracer-26": { "brake-pressure": 30000 },
+    });
+    saveSettings({ ...moved, setup: { "revracer-26": { "gear-3": 3 } } });
+    expect(load().setup).toEqual({ "revracer-26": { "gear-3": 3 } });
+  });
 });
 
 describe("starting a qualifying lap", () => {

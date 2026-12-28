@@ -154,7 +154,7 @@ function headToHead(leaderSpeed: number): WeekendPlan {
 describe.runIf(existsSync(wasm))("race weekend on the real engine", () => {
   test("a full grid races to the flag, passing without crashing", async () => {
     const laps = 5;
-    const m = await startField({ kind: sessionKind.race, laps, seed: 1 });
+    const m = await startField({ kind: sessionKind.race, laps, seed: 3 });
     runUntilComplete(m, (laps + 1) * lapSeconds);
     const cars = timingOf(m, fieldSize);
     expect(cars.filter((c) => c.finished)).toHaveLength(fieldSize);

@@ -139,6 +139,7 @@ const double offTrackSpeed = 26.0;
 const double offTrackDamaged = 0.45;
 const double limpLeak = 0.6;
 const double limpGrip = 0.5;
+const double limpLaneGrip = 0.8;
 const double limpTopSpeed = 55.0;
 const double firstLapCaution = 0.94;
 const double firstLapDistance = 1100.0;
@@ -2241,6 +2242,8 @@ template <class Path>
 double laneCap(const Driver &driver, double limit, double pos, Path pathAt)
 {
     double grip = pitGrip(driver);
+    if (limping(driver) && !driver.rain)
+        return pathSpeedCap(limit, pos, pathAt, grip, boxChord, limpLaneGrip);
     if (grip >= 1.0)
         return limit;
     double cap = pathSpeedCap(limit, pos, pathAt, grip, boxChord);
@@ -2290,12 +2293,12 @@ int chooseGear(tCarElt *car)
         return 1;
     double red = car->_enginerpmRedLine;
     double now = v / radius * car->_gearRatio[gear + car->_gearOffset];
-    if (now > red * 0.975 && gear + car->_gearOffset < car->_gearNb - 1)
+    if (now > red * sdUpshiftShare && gear < car->_gearNb - 1)
         return gear + 1;
     if (gear > 1)
     {
         double below = v / radius * car->_gearRatio[gear - 1 + car->_gearOffset];
-        if (below < red * 0.86)
+        if (below < red * sdDownshiftShare)
             return gear - 1;
     }
     return gear;

@@ -75,6 +75,9 @@ SdPhysicsEngine &RePhysicsEngine();
 
 extern tRmInfo *ReInfo;
 
+const double sdUpshiftShare = 0.93;
+const double sdDownshiftShare = 0.68;
+
 void sdInitWeather();
 void sdInitStartingGrid();
 void sdCameraReset();

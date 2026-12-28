@@ -899,7 +899,7 @@ static void driveAuto(Driver &d, tCarElt *car)
     {
         if (car->_speed_x > d.shiftThld[gear])
             car->_gearCmd++;
-        else if ((car->_gearCmd > 1) && (car->_speed_x < (d.shiftThld[gear - 1] - 4.0)))
+        else if ((car->_gearCmd > 1) && (car->_speed_x < d.shiftThld[gear - 1] * sdDownshiftShare / sdUpshiftShare))
             car->_gearCmd--;
         if (car->_gearCmd <= 0)
             car->_gearCmd++;
@@ -1123,7 +1123,7 @@ static void shiftPoints(Driver &d, tCarElt *car)
             if (nextTorque > curTorque)
                 break;
         }
-        rpm = MIN(rpm, car->_enginerpmRedLine * 0.93);
+        rpm = MIN(rpm, car->_enginerpmRedLine * sdUpshiftShare);
         d.shiftThld[i] = rpm * car->_wheelRadius(2) / car->_gearRatio[i];
     }
 }
