@@ -1,3 +1,4 @@
+import { NearbyBlur } from "./nearby-blur.ts";
 import { fitStartGrid } from "./start-grid.ts";
 import { clubGuests } from "./desert-architecture.ts";
 import * as THREE from "three/webgpu";
@@ -998,6 +999,7 @@ export class Scene {
   private readonly cinematicLook = new THREE.Matrix4();
   private readonly rollMatrix = new THREE.Matrix4();
   private shake: Shake | null = null;
+  readonly nearbyBlur = new NearbyBlur();
   private lastFeel = 0;
   private readonly eye = new THREE.Vector3();
   private readonly sunShine = new THREE.Color();
@@ -2276,6 +2278,7 @@ export class Scene {
         ) <
       onboardReach * onboardReach;
     this.drawCar(shown(19), shown(20), onboard);
+    this.streakGround(frame, time, onboard);
     this.atmosphere.shock = this.shockLevel(time);
     const lit = this.lights.lit(time - this.signalAt);
     setStartLights(this.cinematic ? 0 : lit);
@@ -2297,6 +2300,20 @@ export class Scene {
     );
     this.applyWeather(frame, onboard);
     this.debris.update(time);
+  }
+
+  private streakGround(
+    frame: Float64Array,
+    time: number,
+    onboard: boolean,
+  ): void {
+    const { posMat } = frameIndex;
+    this.nearbyBlur.update(
+      this.camera.matrixWorld,
+      Math.atan2(frame[posMat + 1] ?? 0, frame[posMat] ?? 1),
+      time,
+      this.cinematic === null && (onboard || onCarCamera(frame)),
+    );
   }
 
   private updateSky(

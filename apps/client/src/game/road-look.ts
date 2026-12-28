@@ -8,7 +8,6 @@ import {
   positionViewDirection,
   positionWorld,
   smoothstep,
-  texture,
   uv,
   vec2,
   vec3,
@@ -16,6 +15,7 @@ import {
 import { type RoadHistory, historyAt, roadPlace } from "./road-history-map.ts";
 import { pavementSamples } from "./pavement.ts";
 import { cityGlow } from "./street-city.ts";
+import { smearedTexture } from "./nearby-blur.ts";
 import { laidStreaks } from "./road-grain.ts";
 
 type Value = THREE.Node<"float">;
@@ -75,7 +75,7 @@ export function wornRoad(
   ).toVar();
   const chip = stone.r.sub(0.5);
   const seam = read.a.sub(0.5);
-  const drag = texture(
+  const drag = smearedTexture(
     pavement,
     vec2(spot.lateral.mul(dragAcross), spot.s.mul(dragAlong)),
   )
@@ -132,7 +132,7 @@ export function wornLine(
 ): { colour: Colour; roughness: Value } {
   const { sand } = history.plan.look;
   const read = historyAt(history, roadPlace(history, 1)).toVar();
-  const stone = texture(pavement, positionWorld.xy.mul(0.41)).toVar();
+  const stone = smearedTexture(pavement, positionWorld.xy.mul(0.41)).toVar();
   const chip = stone.r.sub(0.5);
   const driven = read.g.toVar();
   const smear = driven.mul(chip.mul(0.7).add(1)).mul(0.6);

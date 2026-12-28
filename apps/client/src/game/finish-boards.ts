@@ -29,6 +29,7 @@ import {
 } from "./finish-coat.ts";
 import layout from "../../../../content/tracks/pearl-oasis/textures/boards/boards.json";
 import { jointShift, printLong, sheetWaves, tieGap } from "./hung-print.ts";
+import { smearedWidth } from "./nearby-blur.ts";
 import { tyreSmear } from "./finish-smear.ts";
 import { cityGlow } from "./street-city.ts";
 import { signAspect, signV } from "./stand-signs.ts";
@@ -172,7 +173,7 @@ function sheets({ along, row, single }: Print, { framed, bolted }: Sheet) {
   const offset = across.sub(near).sub(shift);
   const order = near.sub(step(offset, 0));
   const id = order.add(row.mul(31));
-  const pixel = fwidth(along);
+  const pixel = smearedWidth(along);
   const distance = offset.abs().mul(long);
   const seen = single
     .oneMinus()

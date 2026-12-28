@@ -1,7 +1,5 @@
 import type * as THREE from "three/webgpu";
 import {
-  dFdx,
-  dFdy,
   float,
   floor,
   fract,
@@ -17,7 +15,11 @@ import {
   vec3,
 } from "three/tsl";
 
+import { smearedSlopes, smearedTexture } from "./nearby-blur.ts";
+
 type Plane = THREE.Node<"vec2">;
+
+const slenderestGrain = 4;
 
 function offset(cell: Plane) {
   const seed = hash(cell.x.add(65536)).mul(1048576).add(cell.y).add(65536);
@@ -37,8 +39,9 @@ export function pavementSamples(at: Plane) {
   const a = offset(cell.add(upper));
   const b = offset(cell.add(vec2(lower, upper)));
   const c = offset(cell.add(vec2(upper, lower)));
-  const dx = dFdx(at).toVar();
-  const dy = dFdy(at).toVar();
+  const slopes = smearedSlopes(at, slenderestGrain);
+  const dx = slopes[0].toVar();
+  const dy = slopes[1].toVar();
   return (map: THREE.Texture) => {
     const read = (shift: Plane) => texture(map, at.add(shift)).grad(dx, dy).rgb;
     return read(a)
@@ -83,8 +86,8 @@ export function roadWear(map: THREE.Texture) {
 
 export function paintedFinish(map: THREE.Texture) {
   const plane = positionWorld.xy;
-  const stone = texture(map, plane.div(4));
-  const rubbed = texture(
+  const stone = smearedTexture(map, plane.div(4));
+  const rubbed = smearedTexture(
     map,
     vec2(plane.x.add(plane.y.mul(0.56)).mul(0.14), plane.y.mul(0.057)),
   );

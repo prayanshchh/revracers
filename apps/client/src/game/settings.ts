@@ -264,6 +264,7 @@ export interface Settings {
   steerSpeedSensitivity: number;
   steerDeadZone: number;
   setup: Record<string, Record<string, number>>;
+  nearbyBlur: boolean;
   hud: Record<HudPart, boolean>;
 }
 
@@ -337,6 +338,7 @@ export const defaults: Settings = {
   steerSpeedSensitivity: 0.7,
   steerDeadZone: 0,
   setup: {},
+  nearbyBlur: true,
   hud: {
     delta: true,
     sectors: true,

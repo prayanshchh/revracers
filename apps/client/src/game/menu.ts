@@ -227,7 +227,7 @@ export class Menu {
     this.body = this.find("body");
     this.tabBar = this.find("tabs");
     this.info = this.find("info");
-    this.initial = JSON.stringify({ ...settings, hud: null });
+    this.initial = this.restartKey();
     sessionSignal().addEventListener("abort", () => {
       this.controls.dispose();
       this.pad.dispose();
@@ -511,6 +511,7 @@ export class Menu {
         reset: () => {
           this.settings.hud = { ...defaults.hud };
           this.settings.cameraMovement = defaults.cameraMovement;
+          this.settings.nearbyBlur = defaults.nearbyBlur;
         },
       },
       {
@@ -797,9 +798,13 @@ export class Menu {
     this.refreshFooter();
   }
 
+  private restartKey(): string {
+    return JSON.stringify({ ...this.settings, hud: null, nearbyBlur: null });
+  }
+
   private refreshFooter(): void {
     const s = this.settings;
-    const dirty = JSON.stringify({ ...s, hud: null }) !== this.initial;
+    const dirty = this.restartKey() !== this.initial;
     const tab = this.current();
     this.find("start-label").textContent = this.inSession
       ? "Restart Session"
@@ -1378,6 +1383,14 @@ export class Menu {
         format: (v) => (v === 0 ? "Off" : `${String(v)}%`),
         range: "Off - 100%",
       },
+      this.toggle(
+        "Nearby Motion Blur",
+        "Streaks the road, kerbs, walls and fences right beside your car at speed. Everything further away, every car and the display stay sharp.",
+        () => s.nearbyBlur,
+        (v) => {
+          s.nearbyBlur = v;
+        },
+      ),
     ];
   }
 

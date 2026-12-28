@@ -6,10 +6,9 @@ import {
   fwidth,
   hash,
   mix,
-  mx_noise_float,
+  select,
   smoothstep,
   step,
-  texture,
   uv,
   vec2,
   vec3,
@@ -34,6 +33,14 @@ import {
 import { paintedFinish } from "./pavement.ts";
 import { screenBump } from "./track-surface.ts";
 import { groundNoise } from "./ground-noise.ts";
+import {
+  held,
+  smearedNoise,
+  smearedTexture,
+  smearedWidth,
+  swept,
+  weave,
+} from "./nearby-blur.ts";
 import { type GroundUse, useDistances } from "./ground-use.ts";
 import { acrossUsualKerb, awayFromEnds, wheelTracks } from "./kerb-tracks.ts";
 
@@ -86,12 +93,41 @@ const faintCover = 0.62;
 const flatGrooveWidth = 0.012;
 
 function aa(edge: number, value: FloatNode): FloatNode {
-  const width = fwidth(value).max(1e-4);
+  const width = smearedWidth(value).max(1e-4);
   return smoothstep(float(edge).sub(width), float(edge).add(width), value);
 }
 
+function smearedGround(at: THREE.Node<"vec2">) {
+  return groundNoise(at, smearedTexture);
+}
+
+function blockShare(from: number, phase: FloatNode, sweep: FloatNode) {
+  const sharp = aa(from, phase).mul(float(1).sub(aa(0.997, phase)));
+  return weave(
+    () => passingShare(from, phase, sweep, sharp),
+    () => sharp,
+  );
+}
+
+function passingShare(
+  from: number,
+  phase: FloatNode,
+  sweep: FloatNode,
+  sharp: FloatNode,
+): FloatNode {
+  const inside = phase.sub(from).min(phase.oneMinus());
+  const outside = float(from).sub(phase).min(phase);
+  const reach = sweep.mul(0.5).max(1e-3);
+  const passing = smoothstep(
+    reach.negate(),
+    reach,
+    select(phase.lessThan(from), outside.negate(), inside),
+  );
+  return select(sweep.greaterThan(0.004), passing, sharp);
+}
+
 function noise(x: FloatNode, y: FloatNode, salt: number): FloatNode {
-  return mx_noise_float(vec2(x, y).add(salt)).mul(0.5).add(0.5);
+  return smearedNoise(vec2(x, y).add(salt)).mul(0.5).add(0.5);
 }
 
 function teeth(
@@ -221,8 +257,10 @@ function blocks(
   { cap, block, phase }: KerbEndPaint,
 ): ColourNode {
   const white = vec3(...(colours?.white ?? defaultWhite));
-  const straight = aa(colours?.tinted ?? 0.5, phase).mul(
-    float(1).sub(aa(0.997, phase)),
+  const straight = blockShare(
+    colours?.tinted ?? 0.5,
+    phase,
+    swept(block).mul(0.5),
   );
   const whiteBlock = patterned(colours, straight, across, phase, cap);
   const painted = mix(tinted(colours, block), white, whiteBlock);
@@ -243,9 +281,16 @@ function ribs(ribbed: FloatNode, metres: FloatNode, across: FloatNode) {
     .sub(smoothstep(flatGrooveWidth * 0.4, flatGrooveWidth, toFlat))
     .mul(float(1).sub(ribbed));
   const near = float(1).sub(
-    smoothstep(0.05, 0.3, fwidth(metres.div(ribPitch))),
+    smoothstep(
+      0.05,
+      0.3,
+      fwidth(metres.div(ribPitch)).add(swept(metres.div(ribPitch))),
+    ),
   );
-  return { groove, line: line.mul(near) };
+  return {
+    groove: groove.mul(held(metres, ribPitch)),
+    line: line.mul(near),
+  };
 }
 
 function rideShare(distance: FloatNode): FloatNode {
@@ -273,8 +318,8 @@ function creeping(
   ride: FloatNode,
   sanded: number,
 ) {
-  const run = groundNoise(vec2(metres.div(31), 0.37));
-  const ragged = groundNoise(vec2(across.div(5), metres.div(3.4)));
+  const run = smearedGround(vec2(metres.div(31), 0.37));
+  const ragged = smearedGround(vec2(across.div(5), metres.div(3.4)));
   const reach = run.r
     .mul(run.r)
     .mul(0.22)
@@ -344,23 +389,27 @@ export function shadeKerb(
     : float(usualRide);
   const run = awayFromEnds(metres);
   const driven = ride.mul(0.3).add(0.88).mul(run);
-  const flaw = groundNoise(vec2(reached.mul(0.41), metres.div(3.7)));
-  const speckle = groundNoise(vec2(reached.mul(2.3), metres.div(0.71)));
+  const flaw = smearedGround(vec2(reached.mul(0.41), metres.div(3.7)));
+  const speckle = smearedGround(vec2(reached.mul(2.3), metres.div(0.71)));
   const ends = kerbEndPaint(
-    groundNoise(vec2(across.div(3.1), metres.div(37)))
+    smearedGround(vec2(across.div(3.1), metres.div(37)))
       .g.sub(0.5)
       .mul(brushWander),
   );
   const { cap, block, phase } = ends;
   const { aged, opened } = blockAge(block);
-  const concrete = texture(grain, vec2(reached.mul(1.35), along.mul(4.5)))
+  const concrete = smearedTexture(
+    grain,
+    vec2(reached.mul(1.35), along.mul(4.5)),
+  )
     .rgb.dot(vec3(1 / 3))
     .div(0.0152);
   const speck = mix(float(1), concrete, 0.3);
   const toJoint = phase.sub(0.5).abs().min(phase.min(phase.oneMinus()));
   const joint = float(1)
     .sub(smoothstep(0, blockJoint, toJoint))
-    .mul(opened.mul(0.8).add(0.35));
+    .mul(opened.mul(0.8).add(0.35))
+    .mul(held(block, 0.03));
   const besideJoint = smoothstep(0.05, 0.004, toJoint).mul(opened);
   const { groove, line } = ribs(ribbed, metres, across);
   const inGroove = groove.mul(look.grooves);
@@ -397,7 +446,7 @@ export function shadeKerb(
     .oneMinus();
   const lane = reached
     .mul(7)
-    .add(mx_noise_float(vec2(metres.mul(0.06), 1.7)).mul(1.2));
+    .add(smearedNoise(vec2(metres.mul(0.06), 1.7)).mul(1.2));
   const skid = float(1)
     .sub(smoothstep(0.05, 0.16, fract(lane).sub(0.5).abs()))
     .mul(
@@ -405,12 +454,13 @@ export function shadeKerb(
     )
     .mul(ridden.add(0.2).min(1))
     .mul(driven.min(1));
-  const crackField = mx_noise_float(
+  const crackField = smearedNoise(
     vec2(reached.mul(0.7), metres.mul(1.9)).add(5.3),
   );
   const crack = float(1)
     .sub(smoothstep(0.003, 0.014, crackField.abs()))
     .mul(smoothstep(0.6, 0.72, flaw.r.add(besideJoint.mul(0.3))))
+    .mul(held(metres, 0.05))
     .mul(fresh);
   const dust = smoothstep(0.5, 1, across)
     .mul(noise(across.mul(4), metres.mul(1.2), 3.7).mul(0.6).add(0.4))

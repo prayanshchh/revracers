@@ -19,6 +19,7 @@ import {
 } from "./finish-coat.ts";
 import { coverMirrorMask } from "./mirror-mask.ts";
 import { screenBump } from "./track-surface.ts";
+import { swept, weave } from "./nearby-blur.ts";
 import { cageCell } from "./cage-fence.ts";
 
 const wire = 0.0056;
@@ -30,11 +31,15 @@ export const rustTone = vec3(0.24, 0.105, 0.045);
 
 function strand(cells: Value) {
   const away = fract(cells).sub(0.5);
-  const step = fwidth(cells).mul(0.75).clamp(0.0001, 1);
+  const still = fwidth(cells).mul(0.75).clamp(0.0001, 1);
+  const step = weave(
+    () => fwidth(cells).add(swept(cells)).mul(0.75).clamp(0.0001, 1),
+    () => still,
+  );
   const half = mix(
     float(halfWire),
     float(halfWire * farWire),
-    smoothstep(0.12, 0.8, step),
+    smoothstep(0.12, 0.8, still),
   );
   const reach = step.mul(0.5);
   const near = away.abs();

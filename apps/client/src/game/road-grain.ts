@@ -1,5 +1,6 @@
 import type * as THREE from "three/webgpu";
 import { float, fwidth, smoothstep, vec2 } from "three/tsl";
+import { smearedTexture } from "./nearby-blur.ts";
 import { groundNoise } from "./ground-noise.ts";
 
 type Value = THREE.Node<"float">;
@@ -13,12 +14,14 @@ const farFootprint = 1.7;
 export function laidStreaks(lateral: Value, along: Value): Value {
   const fine = groundNoise(
     vec2(lateral.div(narrow.across), along.div(narrow.along)),
+    smearedTexture,
   ).toVar();
   const wide = groundNoise(
     vec2(
       lateral.div(broad.across).add(along.mul(broad.lean)),
       along.div(broad.along),
     ),
+    smearedTexture,
   ).toVar();
   const seen = smoothstep(
     float(farFootprint),
