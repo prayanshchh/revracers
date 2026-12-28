@@ -11,6 +11,7 @@ const steerIndex = 55;
 const lateralIndex = 4;
 const gravity = 9.81;
 const keyLeft = (1 << 30) | 80;
+const keyRight = (1 << 30) | 79;
 const stepMs = 2;
 const settlings = [1000, 1040, 1080, 1120, 1160];
 
@@ -118,4 +119,23 @@ describe.runIf(existsSync(wasm))("controller stick steering", () => {
     },
     60_000,
   );
+});
+
+describe.runIf(existsSync(wasm))("keyboard steering at 200 km/h", () => {
+  const speed = 200 / 3.6;
+
+  test("a quick tap is a small correction, a held key turns in within 0.4 s and stops at the grip limit", async () => {
+    const { samples } = await turn(speed, "key", 1, 600);
+    expect(at(samples, 80).steer).toBeLessThan(0.06);
+    expect(at(samples, 400).steer).toBeGreaterThan(0.2);
+    expect(Math.max(...samples.map((s) => s.steer))).toBeLessThan(0.35);
+  }, 60_000);
+
+  test("swapping keys in a corner turns the wheels fully the other way within half a second", async () => {
+    const { m, frame } = await turn(speed, "key", 1, 300);
+    m._sdKey(keyLeft, 0);
+    m._sdKey(keyRight, 1);
+    m._sdStep(250);
+    expect(frame()[steerIndex] ?? 0).toBeLessThan(-0.2);
+  }, 60_000);
 });

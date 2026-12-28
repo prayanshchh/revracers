@@ -19,6 +19,8 @@ static const double frontSlipLimit = 8.0 * PI / 180.0;
 static const double steerInTime = 0.3;
 static const double steerOutTime = 0.15;
 static const double steerMinStep = 0.05;
+static const double steerTapTime = 0.12;
+static const double steerHeldRate = 2.6;
 static const double throttleRiseTime = 0.35;
 static const double throttleFallTime = 0.06;
 static const double brakeRiseTime = 0.1;
@@ -169,6 +171,7 @@ struct Driver
     bool fresh = false;
     bool launching = true;
     double steer = 0, throttle = 0, brake = 0, traction = 1.0, braking = 1.0;
+    double steerHeld = 0;
     double clock = 0;
     int axisX = 640, axisY = 360;
     float axes[4] = {};
@@ -212,6 +215,7 @@ static void visitFields(Driver &d, Visit visit)
     visit(d.fresh);
     visit(d.launching);
     visit(d.steer);
+    visit(d.steerHeld);
     visit(d.throttle);
     visit(d.brake);
     visit(d.traction);
@@ -336,19 +340,30 @@ static double steerLimit(tCarElt *car, int dir)
     return dir > 0 ? std::min(limit, share) : std::max(limit, -share);
 }
 
-static double keyTarget(const Driver &d, tCarElt *car)
+static int keyDirection(const Driver &d)
 {
-    int dir = (d.in.keys[BUTTON_LEFT] ? 1 : 0) - (d.in.keys[BUTTON_RIGHT] ? 1 : 0);
-    return dir == 0 ? 0.0 : steerLimit(car, dir);
+    return (d.in.keys[BUTTON_LEFT] ? 1 : 0) - (d.in.keys[BUTTON_RIGHT] ? 1 : 0);
+}
+
+static double keyRate(Driver &d, int dir, double dt)
+{
+    if (dir == 0)
+    {
+        d.steerHeld = 0;
+        return steerHeldRate;
+    }
+    d.steerHeld = dir * (std::max(0.0, dir * d.steerHeld) + dt);
+    return 1.0 + (steerHeldRate - 1.0) * std::min(1.0, fabs(d.steerHeld) / steerTapTime);
 }
 
 static void followKeys(Driver &d, tCarElt *car, double dt)
 {
     bool up = d.in.keys[BUTTON_UP], down = d.in.keys[BUTTON_DOWN];
-    double target = keyTarget(d, car);
+    int dir = keyDirection(d);
+    double target = dir == 0 ? 0.0 : steerLimit(car, dir);
     bool turningIn = fabs(target) > fabs(d.steer) && target * d.steer >= 0;
-    double span = std::max(steerMinStep, turningIn ? fabs(target) : fabs(d.steer));
-    d.steer = approach(d.steer, target, span / ((turningIn ? steerInTime : steerOutTime) * steerSlowdown(car)), dt);
+    double span = std::max({steerMinStep, fabs(target), turningIn ? 0.0 : fabs(d.steer)});
+    d.steer = approach(d.steer, target, keyRate(d, dir, dt) * span / ((turningIn ? steerInTime : steerOutTime) * steerSlowdown(car)), dt);
     d.throttle = approach(d.throttle, up && !down ? 1.0 : 0.0, 1.0 / (up && !down ? throttleRiseTime : throttleFallTime), dt);
     d.brake = approach(d.brake, down ? 1.0 : 0.0, 1.0 / (down ? brakeRiseTime : brakeFallTime), dt);
 }
@@ -1227,7 +1242,7 @@ void sdInputNewRace(tCarElt *car, int robotIndex)
     {
         for (int b = BUTTON_LEFT; b <= BUTTON_DOWN; b++)
             d.in.keys[b] = false;
-        d.steer = d.throttle = d.brake = 0;
+        d.steer = d.steerHeld = d.throttle = d.brake = 0;
         d.traction = 1.0;
         d.braking = 1.0;
         d.launching = true;
