@@ -8,6 +8,7 @@ import {
   type CourseTurn,
   freezeDistance,
 } from "../../apps/client/src/game/tutorial.ts";
+import { playerLine } from "../support/player-line.ts";
 import { readRepoFile } from "../support/repo.ts";
 import {
   type SpeedDreams,
@@ -31,9 +32,7 @@ interface Course {
 }
 
 function courseOf(track: string): Course {
-  const line = JSON.parse(
-    readRepoFile(`content/tracks/${track}/racing-line.json`),
-  ) as RacingLineData;
+  const line = playerLine(track);
   const { turns } = JSON.parse(
     readRepoFile(`content/tracks/${track}/circuit-map.json`),
   ) as { turns: CourseTurn[] };

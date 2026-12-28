@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
 import {
@@ -8,10 +8,13 @@ import {
   layTiles,
   planCues,
   type Cue,
-  type RacingLineData,
   type SpeedProfile,
 } from "../../apps/client/src/game/racing-line.ts";
+import { Pilot } from "../support/pilot.ts";
+import { playerLine } from "../support/player-line.ts";
+import { startRace } from "../support/race-systems.ts";
 import { repoRoot } from "../support/repo.ts";
+import { wasm } from "../support/speed-dreams.ts";
 
 interface Point {
   x: number;
@@ -23,15 +26,28 @@ const directory = path.join(repoRoot, "content/tracks/hill-country");
 const track = JSON.parse(
   readFileSync(path.join(directory, "track.json"), "utf8"),
 ) as { length: number; centerline: Point[] };
-const line = JSON.parse(
-  readFileSync(path.join(directory, "racing-line.json"), "utf8"),
-) as RacingLineData;
+const line = playerLine("hill-country");
 const n = line.x.length;
 const step = line.length / n;
 const kerbWidth = 1.2;
 
 const rookie: SpeedProfile = line.profile;
 const value = (values: number[], i: number) => values[((i % n) + n) % n] ?? 0;
+
+function bends(points: { x: number; z: number }[]): number[] {
+  const reach = 3;
+  const at = (i: number) =>
+    points[(i + points.length) % points.length] ?? { x: 0, z: 0 };
+  return points.map((b, i) => {
+    const [a, c] = [at(i - reach), at(i + reach)];
+    const cross = (b.x - a.x) * (c.z - b.z) - (b.z - a.z) * (c.x - b.x);
+    const sides =
+      Math.hypot(b.x - a.x, b.z - a.z) *
+      Math.hypot(c.x - b.x, c.z - b.z) *
+      Math.hypot(c.x - a.x, c.z - a.z);
+    return (2 * Math.abs(cross)) / sides;
+  });
+}
 
 function firstBrake(plan: Cue[], from: number): number {
   for (let k = 0; k < n; k++)
@@ -77,6 +93,25 @@ describe("Hill Country racing line data", () => {
     }
   });
 
+  test("never turns more sharply than the middle of the road does nearby", () => {
+    const road = track.centerline;
+    const nearby = Math.round(30 / step);
+    const slowCorner = 1 / 40;
+    const own = bends(line.x.map((x, i) => ({ x, z: value(line.z, i) })));
+    const middle = bends(road);
+    own.forEach((bend, i) => {
+      if (bend < slowCorner) return;
+      const sharpest = Math.max(
+        ...Array.from({ length: 2 * nearby + 1 }, (_, k) =>
+          value(middle, i + k - nearby),
+        ),
+      );
+      expect(bend, `at ${String(Math.round(i * step))} m`).toBeLessThan(
+        sharpest,
+      );
+    });
+  });
+
   test("has a physically plausible speed profile", () => {
     const p = line.profile;
     expect(p.speed).toHaveLength(n);
@@ -90,9 +125,37 @@ describe("Hill Country racing line data", () => {
         (value(p.braking, i) ** 2 - value(p.braking, i + 1) ** 2) / (2 * step);
       expect(decel).toBeLessThan(60);
     }
-    const lap = p.speed.reduce((sum, v) => sum + step / v, 0);
+    const lap = p.speed.reduce(
+      (sum, v, i) =>
+        sum +
+        Math.hypot(
+          value(line.x, i + 1) - value(line.x, i),
+          value(line.z, i + 1) - value(line.z, i),
+        ) /
+          v,
+      0,
+    );
     expect(Math.abs(lap - p.lapTime)).toBeLessThan(0.05);
   });
+});
+
+describe.runIf(existsSync(wasm))("driving the Hill Country line", () => {
+  test.each([1, 1.05])(
+    "the car holds the line all lap at %s times the target speeds",
+    async (scale) => {
+      const m = await startRace({ fuel: 20 });
+      m._sdStep(1000);
+      const pilot = new Pilot(m, scale, line);
+      const wide: number[] = [];
+      pilot.driveUntil(() => {
+        if (pilot.lapsDone() === 1 && pilot.offLine() > 3)
+          wide.push(Math.round(pilot.distance()));
+        return pilot.lapsDone() >= 2;
+      });
+      expect(pilot.lapsDone()).toBe(2);
+      expect(wide).toEqual([]);
+    },
+  );
 });
 
 describe("dynamic racing line cues", () => {

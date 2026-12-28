@@ -7,6 +7,7 @@ engine/data/
 content/tracks/hill-country/track.json
 content/tracks/hill-country/racing-line.json
 content/tracks/hill-country/ai-line.json
+content/tracks/hill-country/player-line.json
 content/tracks/hill-country/sd-frame.json
 content/tracks/hill-country/source/
 apps/client/src/game/sound/tables.json

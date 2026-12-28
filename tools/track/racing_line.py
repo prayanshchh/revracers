@@ -125,6 +125,7 @@ def corner_speed(k, car):
 
 def profile(k, slope, step, car):
     count = len(k)
+    gaps = np.broadcast_to(step, count)
     limit = corner_speed(k, car)
     start = int(np.argmin(limit))
     order = (start + np.arange(count)) % count
@@ -133,20 +134,34 @@ def profile(k, slope, step, car):
         for j in order[::-1]:
             nxt = (j + 1) % count
             v = braking[nxt]
-            reach = np.sqrt(v * v + 2 * step * brake_limit(v, k[nxt], -slope[j], car))
+            reach = np.sqrt(v * v + 2 * gaps[j] * brake_limit(v, k[nxt], -slope[j], car))
             braking[j] = min(limit[j], reach)
     speed = braking.copy()
     for _ in range(SPEED_ITERATIONS):
         for j in order:
             prev = (j - 1) % count
             v = speed[prev]
-            reach = np.sqrt(max(0.0, v * v + 2 * step * accel_limit(v, k[prev], slope[prev], car)))
+            reach = np.sqrt(max(0.0, v * v + 2 * gaps[prev] * accel_limit(v, k[prev], slope[prev], car)))
             speed[j] = min(braking[j], reach)
     return speed, braking
 
 
 def rounded(values, digits):
     return [round(float(v), digits) for v in values]
+
+
+def packed(track, line, height, gaps, speed, braking):
+    return {
+        "length": track["length"],
+        "x": rounded(line[:, 0], 3),
+        "y": rounded(height, 3),
+        "z": rounded(line[:, 1], 3),
+        "profile": {
+            "lapTime": round(float(np.sum(gaps / speed)), 2),
+            "speed": rounded(speed, 2),
+            "braking": rounded(braking, 2),
+        },
+    }
 
 
 def build(track):
@@ -162,17 +177,7 @@ def build(track):
     k = curvature(line, step)
     slope = (np.roll(height, -1) - height) / step
     speed, braking = profile(k, slope, step, (DOWNFORCE_PER_AERO * DOWNFORCE_FACTOR, GRIP_FACTOR))
-    return {
-        "length": track["length"],
-        "x": rounded(line[:, 0], 3),
-        "y": rounded(height, 3),
-        "z": rounded(line[:, 1], 3),
-        "profile": {
-            "lapTime": round(float(np.sum(step / speed)), 2),
-            "speed": rounded(speed, 2),
-            "braking": rounded(braking, 2),
-        },
-    }
+    return packed(track, line, height, step, speed, braking)
 
 
 def main():

@@ -135,6 +135,10 @@ content/tracks/hill-country/textures/boards`): one row per board style seen
    takes the AI's room at the sharp points down to `laneClosing` and leaves its
    line alone. Without `--trim` it draws a new line, which `ai-calibration.json`
    does not fit.
+   `uv run --project tools/track python tools/track/player_line.py` then writes
+   `player-line.json`, the line and target speeds shown to the player, from
+   `ai-line.json` and `racing-line.json`. Its cornering limits come from laps
+   driven in the engine, so check them again when the car's grip changes.
 4. `uv run --project tools/track python tools/track/textures.py` builds derived
    textures.
 5. `blender -b --factory-startup -P tools/track/road.py -- content/tracks/hill-country build/hill-country`

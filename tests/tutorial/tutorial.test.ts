@@ -14,11 +14,10 @@ import {
   type TutorialEvent,
   type TutorialView,
 } from "../../apps/client/src/game/tutorial.ts";
+import { playerLine } from "../support/player-line.ts";
 import { readRepoFile } from "../support/repo.ts";
 
-const line = JSON.parse(
-  readRepoFile("content/tracks/hill-country/racing-line.json"),
-) as RacingLineData;
+const line = playerLine("hill-country");
 const { turns } = JSON.parse(
   readRepoFile("content/tracks/hill-country/circuit-map.json"),
 ) as { turns: CourseTurn[] };
@@ -48,9 +47,7 @@ const venue: Course = {
 };
 
 function courseOf(track: string, gridStart: number): Course {
-  const data = JSON.parse(
-    readRepoFile(`content/tracks/${track}/racing-line.json`),
-  ) as RacingLineData;
+  const data = playerLine(track);
   const map = JSON.parse(
     readRepoFile(`content/tracks/${track}/circuit-map.json`),
   ) as { turns: CourseTurn[] };

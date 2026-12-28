@@ -26,9 +26,9 @@ const trackFile = (file: string) =>
     "utf8",
   );
 
-const line = JSON.parse(trackFile("racing-line.json")) as Line;
+const opening = JSON.parse(trackFile("racing-line.json")) as Line;
 const track = JSON.parse(trackFile("sd-frame.json")) as Frame;
-const count = line.x.length;
+const count = opening.x.length;
 const wheelbase = 3.5;
 const steerLock = (30 * Math.PI) / 180;
 const distanceIndex = 53;
@@ -77,6 +77,7 @@ export class Pilot {
   constructor(
     private readonly m: RaceSystems,
     public scale: number,
+    private readonly line: Line = opening,
   ) {
     this.length = m._sdTrackLength();
     const out = m._malloc(12);
@@ -90,11 +91,11 @@ export class Pilot {
   private world(index: number): [number, number] {
     const [ox = 0, , oz = 0] = track.origin;
     const next = (index + 1) % count;
-    const dx = (line.x[next] ?? 0) - (line.x[index] ?? 0);
-    const dz = (line.z[next] ?? 0) - (line.z[index] ?? 0);
+    const dx = (this.line.x[next] ?? 0) - (this.line.x[index] ?? 0);
+    const dz = (this.line.z[next] ?? 0) - (this.line.z[index] ?? 0);
     const size = Math.hypot(dx, dz) || 1;
-    const x = (line.x[index] ?? 0) - ox + (dz / size) * this.offset;
-    const y = -((line.z[index] ?? 0) - (dx / size) * this.offset) + oz;
+    const x = (this.line.x[index] ?? 0) - ox + (dz / size) * this.offset;
+    const y = -((this.line.z[index] ?? 0) - (dx / size) * this.offset) + oz;
     const c = Math.cos(-track.heading);
     const s = Math.sin(-track.heading);
     return [this.startX + c * x - s * y, this.startY + s * x + c * y];
@@ -102,7 +103,7 @@ export class Pilot {
 
   private targetSpeed(distance: number, speed: number): number {
     const at = (d: number) =>
-      (line.profile.speed[lineIndex(d, this.length)] ?? 0) * this.scale;
+      (this.line.profile.speed[lineIndex(d, this.length)] ?? 0) * this.scale;
     return Math.min(at(distance + speed * 0.25), at(distance) + 3, this.cap);
   }
 
@@ -133,6 +134,17 @@ export class Pilot {
 
   lastLapTime(): number {
     return frameOf(this.m)[lastLapIndex] ?? 0;
+  }
+
+  offLine(): number {
+    const f = frameOf(this.m);
+    const index = lineIndex(this.distance(), this.length);
+    const [x, y] = this.world(index);
+    const [nextX, nextY] = this.world((index + 1) % count);
+    const [dx, dy] = [nextX - x, nextY - y];
+    return Math.abs(
+      (((f[13] ?? 0) - x) * dy - ((f[14] ?? 0) - y) * dx) / Math.hypot(dx, dy),
+    );
   }
 
   offTrack(): number {

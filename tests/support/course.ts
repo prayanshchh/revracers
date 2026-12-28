@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Course } from "../../apps/client/src/game/buildup-shots.ts";
 import { centrelineFrame } from "./centreline.ts";
+import { playerLine } from "./player-line.ts";
 import { repoRoot } from "./repo.ts";
 import { type SpeedDreams, startCircuit } from "./speed-dreams.ts";
 
@@ -79,7 +80,6 @@ export async function surroundings(id: string): Promise<Surroundings> {
     centerline: { x: number; y: number; z: number }[];
   };
   const frame = read(id, "sd-frame.json") as { origin: Point; heading: number };
-  const line = read(id, "racing-line.json") as { profile: { speed: number[] } };
   const out = m._malloc(lineFields * 8);
   const point = (distance: number, lateral: number): Point => {
     m._sdTrackLocal2Global(
@@ -109,7 +109,7 @@ export async function surroundings(id: string): Promise<Surroundings> {
       length,
       point,
       lateral,
-      speed: line.profile.speed,
+      speed: playerLine(id).profile.speed,
       turns: map.turns,
     },
     walls: (x, y) => {
