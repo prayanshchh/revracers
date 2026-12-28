@@ -1,4 +1,5 @@
 import { RainLens } from "../../apps/client/src/game/rain-lens.ts";
+import { stormFlash } from "../../apps/client/src/game/storm-flash.ts";
 import * as THREE from "three/webgpu";
 import { expect, test } from "vitest";
 import {
@@ -128,4 +129,42 @@ test("seeking past a shower clears lens deposits and keeps dry frames idle", () 
   expect(lens.texture.version).toBe(version);
   expect(lens.update(0.2, 1, 0, aspect)).toBe(true);
   expect(lens.update(25, 0, 0, aspect)).toBe(false);
+});
+
+test("lightning only strikes in a storm, stays rare and never strobes", () => {
+  const step = 1 / 60;
+  const levels = Array.from({ length: 36000 }, (_, i) =>
+    stormFlash(i * step, 1),
+  );
+  expect(Math.max(...levels)).toBeGreaterThan(0.3);
+  expect(Math.max(...levels)).toBeLessThanOrEqual(1.5);
+  expect(levels.every((_, i) => stormFlash(i * step, 2 / 3) === 0)).toBe(true);
+  const rises = levels.flatMap((level, i) =>
+    level > 0.1 && (levels[i - 1] ?? 0) <= 0.1 ? [i * step] : [],
+  );
+  expect(rises.length).toBeGreaterThan(10);
+  for (const from of rises)
+    expect(
+      rises.filter((at) => at >= from && at < from + 1).length,
+    ).toBeLessThanOrEqual(2);
+});
+
+test("the wake of a car at speed climbs above its rear wing and hangs behind it", () => {
+  const spray = new Spray();
+  const wet = { lamp: 0, water: 0.8 };
+  const player = car(70);
+  for (let frame = 0; frame < 120; frame++) {
+    player[frameIndex.posMat + 12] = (frame * 70) / 60;
+    spray.update(frame / 60, wet, player, null, eye, light);
+  }
+  const heights: number[] = [];
+  const behind: number[] = [];
+  const { centre } = spray;
+  for (let i = 0; i < spray.root.count; i++) {
+    heights.push(centre.getZ(i));
+    behind.push((119 * 70) / 60 - centre.getX(i));
+  }
+  expect(Math.max(...heights)).toBeGreaterThan(3);
+  expect(Math.max(...heights)).toBeLessThan(12);
+  expect(Math.max(...behind)).toBeGreaterThan(40);
 });

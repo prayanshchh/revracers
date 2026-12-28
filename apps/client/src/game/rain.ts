@@ -1,8 +1,11 @@
 import * as THREE from "three/webgpu";
 import {
+  atan,
   attribute,
   cameraPosition,
   cameraProjectionMatrix,
+  cameraViewMatrix,
+  cos,
   cross,
   float,
   fract,
@@ -14,7 +17,9 @@ import {
   positionGeometry,
   screenSize,
   select,
+  sin,
   smoothstep,
+  step,
   texture,
   uniform,
   varying,
@@ -38,42 +43,44 @@ export interface StreakLayer {
 }
 
 export const nearRain: StreakLayer = {
-  count: 9000,
-  box: new THREE.Vector3(36, 36, 18),
-  minimum: 0.084,
-  maximum: 0.89,
-  pixelWidth: 0.00068,
+  count: 11000,
+  box: new THREE.Vector3(34, 34, 18),
+  minimum: 0.12,
+  maximum: 0.95,
+  pixelWidth: 0.00092,
   nearFrom: 0.88,
-  nearTo: 4.2,
-  brightness: 0.67,
+  nearTo: 3.4,
+  brightness: 1.25,
 };
 
 export const farRain: StreakLayer = {
-  count: 7000,
-  box: new THREE.Vector3(170, 170, 70),
-  minimum: 0.24,
-  maximum: 1.9,
-  pixelWidth: 0.00056,
-  nearFrom: 14,
-  nearTo: 30,
-  brightness: 0.43,
+  count: 13000,
+  box: new THREE.Vector3(130, 130, 60),
+  minimum: 0.42,
+  maximum: 2.3,
+  pixelWidth: 0.00066,
+  nearFrom: 11,
+  nearTo: 24,
+  brightness: 0.62,
 };
 
 const fallSpeed = 9.5;
+const gravity = 9.81;
 const windDrift = new THREE.Vector3(0.6, 0.3, 0);
 const streakShutter = 1 / 82;
 const eyeShare = 0.46;
 const lightRainShare = 0.015;
-const sprayCapacity = 5200;
+const sprayCapacity = 6400;
 const sprayStartSpeed = 5.5;
 const sprayFullSpeed = 55;
-const sprayRate = 56;
-const sprayLife = 1.89;
-const sprayStartSize = 0.97;
-const sprayPeakSize = 10.6;
-const sprayOpacity = 0.56;
+const sprayRate = 37;
+const sprayLife = 2.05;
+const sprayStartSize = 0.8;
+const sprayPeakSize = 9.4;
+const sprayOpacity = 0.5;
 const sprayCarry = 0.49;
-const sprayRise = 1.57;
+const sprayRise = 1.3;
+const sprayUpwash = 4.6;
 const spraySpread = 1.66;
 const sprayDrag = 1.6;
 const sprayLift = 0.14;
@@ -81,15 +88,22 @@ const sprayNearFrom = 0.95;
 const sprayNearTo = 3.6;
 const sprayWaterFloor = 0.04;
 const sprayTexture = 128;
-const puffNarrowest = 0.69;
+const streamNarrow = 0.58;
+const streamLong = 1.55;
+const erosionFrom = 0.03;
+const erosionGrowth = 0.34;
+const erosionSoft = 0.5;
+const farRate = 0.35;
+const farFrom = 60;
+const farTo = 140;
 const sprayEmitters = [
   [-2.05, -0.74, 0.34],
   [-2.05, 0.74, 0.34],
   [-2.75, 0, 0.5],
 ] as const;
 const drawReach = 260;
-const jetRate = 78;
-const mistRate = 44;
+const jetRate = 58;
+const mistRate = 36;
 const mistLife = 0.32;
 const mistStartSize = 0.21;
 const mistPeakSize = 0.8;
@@ -108,17 +122,22 @@ const ownMistOpacity = 0.26;
 const ownMistNear = 0.3;
 const spritePull = 0.5;
 const spritePullReach = 0.35;
-const jetLife = 0.75;
-const jetStartSize = 0.26;
-const jetPeakSize = 2.45;
-const jetOpacity = 0.7;
-const jetCarry = 0.86;
-const jetRise = 2.39;
+const jetLife = 0.62;
+const jetStartSize = 0.3;
+const jetPeakSize = 2.7;
+const jetOpacity = 0.76;
+const jetCarry = 0.8;
+const jetRise = 4.4;
 const jetBehind = -2.01;
 const jetTrack = 0.74;
 const jetHeight = 0.19;
 const jetNear = 0.6;
 const ownNear = 2.5;
+const nearSteps = 64;
+const lampMost = 0.98;
+
+const still = [0, 0, 1] as const;
+
 export interface RainState {
   water: number;
   lamp: number;
@@ -142,6 +161,7 @@ interface Puff {
   vx: number;
   vy: number;
   vz: number;
+  flow: readonly [number, number, number];
 }
 
 interface Tracked {
@@ -314,36 +334,58 @@ function noise(size: number, seed: number): (x: number, y: number) => number {
   };
 }
 
+function fractal(octaves: ((x: number, y: number) => number)[], cells: number) {
+  return (u: number, v: number) => {
+    let sum = 0;
+    let weight = 0.5;
+    octaves.forEach((octave, k) => {
+      sum += octave(u * (cells << k), v * (cells << k)) * weight;
+      weight *= 0.5;
+    });
+    return sum;
+  };
+}
+
 function puffTexture(): THREE.DataTexture {
   const size = sprayTexture;
   const data = new Uint8Array(size * size * 4);
-  const octaves = [noise(4, 1), noise(8, 2), noise(16, 3), noise(32, 4)];
+  const billow = fractal(
+    [noise(4, 1), noise(8, 2), noise(16, 3), noise(32, 4)],
+    4,
+  );
+  const strands = noise(24, 5);
+  const beads = noise(64, 6);
+  const byte = (value: number) =>
+    Math.round(Math.max(0, Math.min(1, value)) * 255);
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const u = (x + 0.5) / size;
       const v = (y + 0.5) / size;
-      let cloud = 0;
-      let weight = 0.5;
-      octaves.forEach((octave, k) => {
-        const cells = 4 << k;
-        cloud += octave(u * cells, v * cells) * weight;
-        weight *= 0.5;
-      });
-      const radial = Math.hypot(u - 0.5, v - 0.5) * 2;
+      const cloud = billow(u, v);
+      const warp = (billow(v, u) - 0.47) * 0.36;
+      const radial = Math.hypot(u - 0.5 + warp, v - 0.5 - warp * 0.7) * 2;
+      const rim = Math.max(0, 1 - Math.hypot(u - 0.5, v - 0.5) * 2);
       const falloff = Math.max(0, 1 - radial);
-      const soft = falloff * falloff * (3 - 2 * falloff);
-      const value = Math.max(0, Math.min(1, soft * (0.35 + cloud * 1.25)));
+      const soft = falloff * falloff * (3 - 2 * falloff) * Math.min(1, rim * 5);
+      const across = Math.abs(u - 0.5) * 2;
+      const fan = Math.max(0, 1 - across / (0.35 + v * 0.62));
+      const ends = Math.min(1, v * 7) * Math.min(1, (1 - v) * 2.6);
+      const lean = (u - 0.5) / (0.35 + v * 0.62);
+      const strand = strands(lean * 11 + 12, v * 3);
+      const bead = beads(lean * 26 + 32, v * 32);
       const at = (y * size + x) * 4;
-      data[at] = Math.round(value * 255);
-      const speck = Math.sin(97 * x + 71 * y) * 4113;
-      const fine = speck - Math.floor(speck);
-      data[at + 1] = Math.round(255 * soft * fine ** 11);
-      data[at + 2] = data[at];
+      data[at] = byte(soft * (0.3 + cloud * 1.35));
+      data[at + 1] = byte(
+        fan ** 1.3 * ends * (0.3 + strand ** 2 * 0.72 + bead ** 7 * 0.7),
+      );
+      data[at + 2] = byte(cloud * 1.06);
       data[at + 3] = 255;
     }
   }
   const map = new THREE.DataTexture(data, size, size);
   map.colorSpace = THREE.NoColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
   map.magFilter = THREE.LinearFilter;
   map.minFilter = THREE.LinearMipmapLinearFilter;
   map.generateMipmaps = true;
@@ -378,11 +420,11 @@ function puffGeometry(): THREE.BufferGeometry {
 export class Spray {
   readonly root: THREE.InstancedMesh;
   private readonly puffs: (Puff | undefined)[] = [];
-  private readonly centre: THREE.InstancedBufferAttribute;
+  readonly centre: THREE.InstancedBufferAttribute;
   private readonly look: THREE.InstancedBufferAttribute;
-  private readonly scatter = new THREE.InstancedBufferAttribute(
-    new Float32Array(sprayCapacity),
-    1,
+  private readonly flow = new THREE.InstancedBufferAttribute(
+    new Float32Array(sprayCapacity * 4),
+    4,
   );
   private flash = 0;
   private density = 0;
@@ -410,48 +452,75 @@ export class Spray {
       depthWrite: false,
     });
     keepMirrorMask(material);
+    const sheet = puffTexture();
     const centre = instancedBufferAttribute(this.centre, "vec4" as const);
     const look = instancedBufferAttribute(this.look, "vec4" as const);
-    const scatter = instancedBufferAttribute(this.scatter, "float" as const);
+    const flow = instancedBufferAttribute(this.flow, "vec4" as const);
     const toPuff = centre.xyz.sub(cameraPosition);
     const reach = length(toPuff);
-    const near = smoothstep(
-      look.z,
-      look.z.mul(sprayNearTo / sprayNearFrom),
-      reach,
-    );
+    const fade = look.z.floor().div(nearSteps).toVar();
+    const near = smoothstep(fade, fade.mul(sprayNearTo / sprayNearFrom), reach);
     const pull = centre.w.mul(spritePull).min(reach.mul(spritePullReach));
     const shrink = reach.sub(pull).div(reach.max(0.001));
     const pixels = centre.w
       .div(reach.max(0.001))
       .mul(cameraProjectionMatrix.mul(vec4(0, 1, 0, 0)).y)
       .mul(screenSize.y)
-      .mul(puffNarrowest / 2);
+      .mul(streamNarrow / 2);
     const corner = select(
       pixels.lessThan(sprayTexture),
       vec2(0.5).div(positionGeometry.xy.abs()),
       vec2(1),
     );
-    const at = varying(positionGeometry.xy.mul(corner).add(0.5));
-    const cloud = texture(puffTexture(), at);
-    const stream = varying(look.w.mul(1.7));
-    const puff = cloud.r.add(cloud.g.mul(stream)).min(1);
+    const stream = step(0.001, look.w);
+    const seenAt = cameraViewMatrix.mul(vec4(centre.xyz, 1)).xyz;
+    const heading = cameraViewMatrix.mul(vec4(flow.xyz, 0)).xyz;
+    const swept = heading.xy
+      .mul(seenAt.z.negate())
+      .add(seenAt.xy.mul(heading.z));
+    const turn = mix(
+      look.y,
+      atan(swept.y, swept.x).sub(Math.PI / 2),
+      stream,
+    ).toVar();
+    const plane = positionGeometry.xy.mul(corner).toVar();
+    const at = varying(plane.add(0.5));
+    const cloud = texture(sheet, at);
+    const drift = texture(
+      sheet,
+      varying(plane.mul(0.83).add(vec2(look.y.mul(1.37), look.y.mul(2.11)))),
+    ).b;
+    const streaming = varying(look.w);
+    const eroded = varying(flow.w);
+    const body = smoothstep(
+      eroded,
+      eroded.add(erosionSoft),
+      cloud.r.add(drift.sub(0.5).mul(cloud.r).mul(1.1)),
+    );
+    const puff = mix(body, cloud.g.mul(drift.mul(0.7).add(0.65)), streaming);
     material.positionNode = cameraPosition.add(toPuff.mul(shrink));
     material.scaleNode = vec2(
-      float(1).sub(look.w.mul(1 - puffNarrowest)),
-      look.w.mul(0.56).add(1),
+      mix(float(1), float(streamNarrow), stream),
+      mix(float(1), float(streamLong), stream),
     )
       .mul(centre.w)
       .mul(shrink)
       .mul(corner)
       .mul(select(near.greaterThan(0), float(1), float(0)));
-    material.rotationNode = look.y;
-    const lit = varying(
-      this.tint
-        .mul(mix(float(0.68), float(1.18), at.y))
-        .add(vec3(0.74, 0.043, 0.021).mul(scatter)),
+    material.rotationNode = turn;
+    const skyward = varying(
+      plane.x
+        .mul(sin(turn))
+        .add(plane.y.mul(cos(turn)))
+        .add(0.5),
     );
-    material.colorNode = vec4(lit.mul(cloud.g.mul(0.85).add(1)), 1);
+    const lamp = varying(vec3(0.5, 0.027, 0.012).mul(fract(look.z)));
+    const lit = this.tint.mul(
+      mix(float(0.7), float(1.22), skyward.clamp(0, 1)).mul(
+        drift.mul(0.42).add(0.8),
+      ),
+    );
+    material.colorNode = vec4(lit.add(lamp), 1);
     material.opacityNode = varying(look.x.mul(near)).mul(puff);
     const mesh = new THREE.InstancedMesh(
       puffGeometry(),
@@ -546,15 +615,25 @@ export class Spray {
         (speed - sprayStartSpeed) / (sprayFullSpeed - sprayStartSpeed),
       ),
     );
-    const far = Math.hypot(x - eye.x, y - eye.y) > drawReach;
-    if (wet <= 0 || pace <= 0 || far || Math.hypot(vx, vy) > 150) {
+    const range = Math.hypot(x - eye.x, y - eye.y);
+    if (
+      wet <= 0 ||
+      pace <= 0 ||
+      range > drawReach ||
+      Math.hypot(vx, vy) > 150
+    ) {
       previous.owed = 0;
       previous.jets = 0;
       previous.mist = 0;
       return;
     }
     const strength = Math.min(1, wet * 1.19) * Math.sqrt(pace);
-    this.release(previous, id === 0, vx, vy, pace, strength, dt);
+    const thin = Math.max(
+      0,
+      Math.min(1, (range - farFrom) / (farTo - farFrom)),
+    );
+    const share = id === 0 ? 1 : 1 - (1 - farRate) * thin;
+    this.release(previous, id === 0, vx, vy, pace, strength, dt * share);
   }
 
   private release(
@@ -603,7 +682,7 @@ export class Spray {
     const spread = () => (Math.random() - 0.5) * spraySpread * 2;
     this.puffs[this.cursor] = {
       age: 0,
-      lamp: (ey === 0 ? 1 : 0.24) * strength,
+      lamp: (ey === 0 ? 0.7 : 0.16) * strength,
       life:
         sprayLife * (0.71 + Math.random() * 0.58) * (0.63 + strength * 0.54),
       start: sprayStartSize,
@@ -622,7 +701,12 @@ export class Spray {
       z: this.point.z,
       vx: vx * sprayCarry + spread(),
       vy: vy * sprayCarry + spread(),
-      vz: sprayRise * (0.5 + Math.random()),
+      vz:
+        sprayRise * (0.5 + Math.random()) +
+        (ey === 0 ? sprayUpwash : sprayUpwash * 0.45) *
+          pace *
+          (0.35 + Math.random() * 0.75),
+      flow: still,
     };
     this.cursor = (this.cursor + 1) % sprayCapacity;
   }
@@ -659,12 +743,19 @@ export class Spray {
       vx: vx * mistCarry + (Math.random() - 0.5) * 0.8,
       vy: vy * mistCarry + (Math.random() - 0.5) * 0.8,
       vz: mistRise * (0.6 + Math.random() * 0.8),
+      flow: [vx * (mistCarry - 1), vy * (mistCarry - 1), mistRise],
     };
     this.cursor = (this.cursor + 1) % sprayCapacity;
   }
 
   private jet(vx: number, vy: number, strength: number, near: number): void {
     const side = Math.random() < 0.5 ? -1 : 1;
+    const outward = side * (0.5 + Math.random() * 1.7);
+    const carry = jetCarry - Math.random() * 0.16;
+    const lx = this.matrix.elements[4] * outward;
+    const ly = this.matrix.elements[5] * outward;
+    const rise =
+      jetRise * (0.35 + 0.65 * strength) * (0.55 + Math.random() * 0.75);
     this.point
       .set(
         jetBehind - Math.random() * 0.3,
@@ -674,28 +765,23 @@ export class Spray {
       .applyMatrix4(this.matrix);
     this.puffs[this.cursor] = {
       age: 0,
-      lamp: strength * 0.22,
+      lamp: strength * 0.1,
       life: jetLife * (0.7 + Math.random() * 0.6),
       start: jetStartSize,
       size: jetPeakSize * (0.75 + Math.random() * 0.5),
-      alpha: jetOpacity * (0.5 + 0.5 * strength),
-      spin: (Math.random() - 0.5) * 0.74,
-      turn: (Math.random() - 0.5) * 2,
+      alpha: jetOpacity * (0.2 + 0.8 * strength),
+      spin: Math.random() * Math.PI * 2,
+      turn: 0,
       near,
       drag: sprayDrag,
       stream: 1,
       x: this.point.x,
       y: this.point.y,
       z: this.point.z,
-      vx:
-        vx * jetCarry +
-        (Math.random() - 0.5) * 0.8 +
-        side * this.matrix.elements[4] * 1.35,
-      vy:
-        vy * jetCarry +
-        (Math.random() - 0.5) * 0.8 +
-        side * this.matrix.elements[5] * 1.35,
-      vz: jetRise * (0.7 + Math.random() * 0.6),
+      vx: vx * carry + lx,
+      vy: vy * carry + ly,
+      vz: rise,
+      flow: [vx * (carry - 1) + lx, vy * (carry - 1) + ly, rise],
     };
     this.cursor = (this.cursor + 1) % sprayCapacity;
   }
@@ -713,6 +799,7 @@ export class Spray {
     this.density = 0;
     const centre = this.centre.array as Float32Array;
     const look = this.look.array as Float32Array;
+    const flow = this.flow.array as Float32Array;
     let alive = 0;
     for (let i = 0; i < sprayCapacity; i++) {
       const puff = this.puffs[i];
@@ -720,9 +807,9 @@ export class Spray {
       const slot = alive++ * 4;
       puff.age += dt;
       const drag = Math.exp(-puff.drag * dt);
-      puff.vx *= drag;
-      puff.vy *= drag;
-      puff.vz *= Math.exp(-0.8 * dt);
+      puff.vx = windDrift.x + (puff.vx - windDrift.x) * drag;
+      puff.vy = windDrift.y + (puff.vy - windDrift.y) * drag;
+      puff.vz *= Math.exp(-1.15 * dt);
       puff.x += puff.vx * dt;
       puff.y += puff.vy * dt;
       puff.z += puff.vz * dt;
@@ -733,21 +820,26 @@ export class Spray {
       centre[slot + 1] = puff.y;
       centre[slot + 2] = puff.z + size * sprayLift;
       centre[slot + 3] = size;
-      const opacity = puff.alpha * (1 - t) ** 1.48 * Math.min(1, t * 12);
+      const opacity = puff.alpha * (1 - t) ** 1.25 * Math.min(1, t * 14);
       this.measure(puff, eye, size, opacity);
-      this.scatter.setX(
-        alive - 1,
-        this.flash * puff.lamp * Math.max(0, 1 - puff.age * 3.9) ** 2,
-      );
       look[slot] = opacity;
       look[slot + 1] = puff.spin;
-      look[slot + 2] = puff.near;
-      look[slot + 3] = puff.stream * (1 - t);
+      look[slot + 2] =
+        Math.round(puff.near * nearSteps) +
+        Math.min(
+          lampMost,
+          this.flash * puff.lamp * Math.max(0, 1 - puff.age * 3.9) ** 2,
+        );
+      look[slot + 3] = puff.stream * (1 - t * 0.55);
+      flow[slot] = puff.flow[0];
+      flow[slot + 1] = puff.flow[1];
+      flow[slot + 2] = puff.flow[2] - gravity * puff.age * puff.stream;
+      flow[slot + 3] = erosionFrom + erosionGrowth * t;
     }
     this.root.visible = alive > 0;
     this.root.count = alive;
     if (!alive) return;
-    this.scatter.needsUpdate = true;
+    this.flow.needsUpdate = true;
     this.centre.needsUpdate = true;
     this.look.needsUpdate = true;
   }
@@ -762,7 +854,7 @@ export class Spray {
       puffs,
       centre,
       look,
-      scatter,
+      flow,
       tracked,
     } = this;
     return rememberFields(this, {
@@ -774,7 +866,7 @@ export class Spray {
       puffs,
       centre,
       look,
-      scatter,
+      flow,
       tracked,
     });
   }

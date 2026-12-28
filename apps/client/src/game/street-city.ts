@@ -18,6 +18,7 @@ import {
   waterMesh,
 } from "./street-roads.ts";
 import { type Sign, signMesh } from "./street-screens.ts";
+import { lakeMaterial, lakeRail } from "./street-lake.ts";
 import { servicesMesh } from "./street-services.ts";
 import { speciesIndex } from "./scenery-trees.ts";
 import { hash } from "./street-shell.ts";
@@ -329,7 +330,8 @@ export function buildCity(
     groundMesh(city.ground, city.landmarks?.globe, show),
     cityLights(cityGlow),
     streetMesh(city.roads, city.ground, cityGlow),
-    waterMesh(city.water, city.ground, cityGlow),
+    waterMesh(city.water, city.ground, lakeMaterial(cityGlow)),
+    lakeRail(city.water, city.ground, cityGlow),
     buildingMesh(city.buildings, cityGlow, city.ground),
     servicesMesh(city.buildings, city.ground, [
       ...city.signs,

@@ -252,9 +252,10 @@ const trackWidth = 0.18;
 const trackReach = 2.6;
 const trackFloor = 0.3;
 const trackDrying = 0.084;
+const laneDrying = 0.5;
 const wetFrom = 0.015;
 const wetFull = 0.56;
-const wetDarkening = 0.47;
+const wetDarkening = 0.56;
 const wetRoughness = 0.61;
 const puddleScale = 0.112;
 const puddleFrom = 0.6;
@@ -270,12 +271,12 @@ const filmRoughness = 0.4;
 const filmFlattening = 0.46;
 const pondBias = 0.047;
 const pondReach = 0.82;
-const pondMottle = 0.19;
+const pondMottle = 0.34;
 const pondScale = 0.6;
-const dampShare = 0.16;
+const dampShare = 0.42;
 const fresnelBase = 0.04;
-const mirrorWet = 0.275;
-const mirrorPuddle = 0.575;
+const mirrorWet = 0.56;
+const mirrorPuddle = 0.92;
 const horizonFrom = 0.04;
 const horizonTo = 0.24;
 const surroundShade = 0.35;
@@ -547,11 +548,15 @@ function tyreTracks() {
   const reach = exp(lateral.div(trackReach).pow(2).negate());
   const strip = lateral.abs().sub(0.82).add(field.mul(0.32)).abs();
   const lanes = smoothstep(0.54, 0.065, strip);
-  return line.mul(mix(float(trackFloor), float(1), reach)).max(lanes);
+  return line
+    .mul(mix(float(trackFloor), float(1), reach))
+    .mul(trackDrying)
+    .max(lanes.mul(field.mul(0.5).add(0.85)).mul(laneDrying))
+    .min(1);
 }
 
 function trackedWater() {
-  return lineWater().mul(float(1).sub(tyreTracks().mul(trackDrying)));
+  return lineWater().mul(float(1).sub(tyreTracks()));
 }
 
 function puddles(water: THREE.Node<"float">, road: boolean) {

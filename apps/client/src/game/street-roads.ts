@@ -1,7 +1,6 @@
 import * as THREE from "three/webgpu";
 import {
   abs,
-  clamp,
   exp,
   float,
   floor,
@@ -12,9 +11,7 @@ import {
   mix,
   mx_noise_float,
   smoothstep,
-  sin,
   step,
-  time,
   uv,
   vec3,
 } from "three/tsl";
@@ -89,9 +86,6 @@ const fillGain = 0.25;
 const paintPool = 0.35;
 const paintFill = 0.06;
 const lampTint = vec3(1, 0.86, 0.66);
-const waterColour = vec3(0.004, 0.007, 0.011);
-const waterGlint = 0.16;
-const waterFill = vec3(0.008, 0.016, 0.026);
 
 function cross(ax: number, az: number, bx: number, bz: number): number {
   return ax * bz - az * bx;
@@ -380,41 +374,10 @@ export function streetMesh(
   return mesh;
 }
 
-function waterMaterial(glow: THREE.Node<"float">): THREE.MeshBasicNodeMaterial {
-  const material = new THREE.MeshBasicNodeMaterial({
-    polygonOffset: true,
-    polygonOffsetFactor: depthPull,
-    polygonOffsetUnits: depthPull * 4,
-  });
-  const ripple = mx_noise_float(
-    vec3(uv().x.mul(0.35), uv().y.mul(0.35), time.mul(0.15)),
-  );
-  const glint = smoothstep(0.45, 0.85, ripple);
-  const along = uv().y.add(ripple.mul(4.3));
-  const bay = sin(along.mul(0.73)).mul(0.5).add(0.5).pow(6);
-  const shimmer = smoothstep(-0.28, 0.67, ripple);
-  const broken = bay.mul(shimmer).mul(0.53).add(glint.mul(0.54));
-  const shore = smoothstep(-968, -1160, uv().x);
-  const windows = mix(
-    vec3(0.05, 0.18, 0.82),
-    vec3(1.15, 0.52, 0.16),
-    smoothstep(-352, -490, along),
-  );
-  const reflected = windows.mul(broken).mul(shore);
-  material.colorNode = waterColour.add(
-    lampTint
-      .mul(glint.mul(waterGlint))
-      .add(waterFill)
-      .add(reflected)
-      .mul(clamp(glow, 0, 1)),
-  );
-  return material;
-}
-
 export function waterMesh(
   ponds: number[][],
   ground: Ground,
-  glow: THREE.Node<"float">,
+  material: THREE.Material,
 ): THREE.Mesh {
   const drape = new Drape(ground, waterLift);
   for (const ring of ponds) {
@@ -437,7 +400,7 @@ export function waterMesh(
       );
     }
   }
-  const mesh = new THREE.Mesh(drape.geometry(), waterMaterial(glow));
+  const mesh = new THREE.Mesh(drape.geometry(), material);
   mesh.name = "city_water";
   mesh.receiveShadow = true;
   mesh.castShadow = false;
