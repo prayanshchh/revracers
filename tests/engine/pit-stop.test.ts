@@ -315,7 +315,7 @@ async function driveAtStands(from: keyof typeof approaches, rest = false) {
   };
   drive(1200, laneSpeed);
   if (rest) {
-    drive(1000, 0);
+    drive(2000, 0);
     drive(3000, laneSpeed);
   }
   return seen;

@@ -1,7 +1,7 @@
 import { packedFile } from "./packed-files.ts";
 import hillFrame from "../../../../content/tracks/hill-country/sd-frame.json?url";
 import hillMap from "../../../../content/tracks/hill-country/circuit-map.json?url";
-import hillLine from "../../../../content/tracks/hill-country/racing-line.json?url";
+import hillLine from "../../../../content/tracks/hill-country/player-line.json?url";
 import hillCameras from "../../../../content/tracks/hill-country/cameras.json?url";
 import hillTrack from "../../../../content/tracks/hill-country/track.json?url";
 import hillTrees from "../../../../content/tracks/hill-country/trees.bin?url";
