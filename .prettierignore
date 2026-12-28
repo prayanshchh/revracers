@@ -19,11 +19,13 @@ content/tracks/hill-country/skyline.json
 content/tracks/hill-country/landmarks.json
 content/tracks/training-ground/track.json
 content/tracks/training-ground/racing-line.json
+content/tracks/training-ground/player-line.json
 content/tracks/training-ground/sd-frame.json
 content/tracks/training-ground/circuit-map.json
 content/tracks/training-ground/sky/noon.json
 content/tracks/neon-boulevard/track.json
 content/tracks/neon-boulevard/racing-line.json
+content/tracks/neon-boulevard/player-line.json
 content/tracks/neon-boulevard/ai-line.json
 content/tracks/neon-boulevard/sd-frame.json
 content/tracks/neon-boulevard/circuit-map.json
@@ -31,6 +33,7 @@ content/tracks/neon-boulevard/city.json
 content/tracks/neon-boulevard/source/
 content/tracks/dune-bay/track.json
 content/tracks/dune-bay/racing-line.json
+content/tracks/dune-bay/player-line.json
 content/tracks/dune-bay/ai-line.json
 content/tracks/dune-bay/sd-frame.json
 content/tracks/dune-bay/circuit-map.json
@@ -38,6 +41,7 @@ content/tracks/dune-bay/venue.json
 content/tracks/dune-bay/source/
 content/tracks/pearl-oasis/track.json
 content/tracks/pearl-oasis/racing-line.json
+content/tracks/pearl-oasis/player-line.json
 content/tracks/pearl-oasis/ai-line.json
 content/tracks/pearl-oasis/sd-frame.json
 content/tracks/pearl-oasis/circuit-map.json
@@ -46,6 +50,7 @@ content/tracks/pearl-oasis/terrain.json
 content/tracks/pearl-oasis/source/
 content/tracks/monza/track.json
 content/tracks/monza/racing-line.json
+content/tracks/monza/player-line.json
 content/tracks/monza/ai-line.json
 content/tracks/monza/sd-frame.json
 content/tracks/monza/circuit-map.json

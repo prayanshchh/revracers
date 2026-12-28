@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
 import {
@@ -12,8 +12,9 @@ import {
 } from "../../apps/client/src/game/racing-line.ts";
 import { Pilot } from "../support/pilot.ts";
 import { playerLine } from "../support/player-line.ts";
-import { startRace } from "../support/race-systems.ts";
-import { repoRoot } from "../support/repo.ts";
+import { type RaceSystems, startRace } from "../support/race-systems.ts";
+import { type Stewarded, stewardCar } from "../support/stewards.ts";
+import { readRepoFile, repoRoot } from "../support/repo.ts";
 import { wasm } from "../support/speed-dreams.ts";
 
 interface Point {
@@ -93,25 +94,6 @@ describe("Hill Country racing line data", () => {
     }
   });
 
-  test("never turns more sharply than the middle of the road does nearby", () => {
-    const road = track.centerline;
-    const nearby = Math.round(30 / step);
-    const slowCorner = 1 / 40;
-    const own = bends(line.x.map((x, i) => ({ x, z: value(line.z, i) })));
-    const middle = bends(road);
-    own.forEach((bend, i) => {
-      if (bend < slowCorner) return;
-      const sharpest = Math.max(
-        ...Array.from({ length: 2 * nearby + 1 }, (_, k) =>
-          value(middle, i + k - nearby),
-        ),
-      );
-      expect(bend, `at ${String(Math.round(i * step))} m`).toBeLessThan(
-        sharpest,
-      );
-    });
-  });
-
   test("has a physically plausible speed profile", () => {
     const p = line.profile;
     expect(p.speed).toHaveLength(n);
@@ -139,13 +121,47 @@ describe("Hill Country racing line data", () => {
   });
 });
 
-describe.runIf(existsSync(wasm))("driving the Hill Country line", () => {
-  test.each([1, 1.05])(
-    "the car holds the line all lap at %s times the target speeds",
+const everyTrack = readdirSync(path.join(repoRoot, "content/tracks")).filter(
+  (id) =>
+    existsSync(path.join(repoRoot, "content/tracks", id, "racing-line.json")),
+);
+
+describe.each(everyTrack)("the line drawn on %s", (id) => {
+  const drawn = playerLine(id);
+
+  test("never turns more sharply than the middle of the road does nearby", () => {
+    const road = (
+      JSON.parse(readRepoFile(`content/tracks/${id}/track.json`)) as {
+        centerline: Point[];
+      }
+    ).centerline;
+    const spacing = drawn.length / drawn.x.length;
+    const nearby = Math.round(30 / spacing);
+    const slowCorner = 1 / 40;
+    const own = bends(drawn.x.map((x, i) => ({ x, z: drawn.z[i] ?? 0 })));
+    const middle = bends(road);
+    own.forEach((bend, i) => {
+      if (bend < slowCorner) return;
+      const sharpest = Math.max(
+        ...Array.from(
+          { length: 2 * nearby + 1 },
+          (_, k) =>
+            middle[(i + k - nearby + middle.length) % middle.length] ?? 0,
+        ),
+      );
+      expect(bend, `at ${String(Math.round(i * spacing))} m`).toBeLessThan(
+        sharpest,
+      );
+    });
+  });
+
+  test.runIf(existsSync(wasm)).each([1, 1.05])(
+    "is held inside the track limits all lap at %s times the target speeds",
     async (scale) => {
-      const m = await startRace({ fuel: 20 });
+      const m = (await startRace({ fuel: 20, track: id })) as RaceSystems &
+        Stewarded;
       m._sdStep(1000);
-      const pilot = new Pilot(m, scale, line);
+      const pilot = new Pilot(m, scale, drawn, id);
       const wide: number[] = [];
       pilot.driveUntil(() => {
         if (pilot.lapsDone() === 1 && pilot.offLine() > 3)
@@ -154,6 +170,7 @@ describe.runIf(existsSync(wasm))("driving the Hill Country line", () => {
       });
       expect(pilot.lapsDone()).toBe(2);
       expect(wide).toEqual([]);
+      expect(stewardCar(m, 0).offTracks).toBe(0);
     },
   );
 });
