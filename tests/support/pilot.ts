@@ -20,15 +20,12 @@ interface Frame {
   heading: number;
 }
 
-const trackFile = (file: string) =>
-  readFileSync(
-    path.join(repoRoot, "content/tracks/hill-country", file),
-    "utf8",
-  );
+const trackFile = (track: string, file: string) =>
+  readFileSync(path.join(repoRoot, "content/tracks", track, file), "utf8");
 
-const opening = JSON.parse(trackFile("racing-line.json")) as Line;
-const track = JSON.parse(trackFile("sd-frame.json")) as Frame;
-const count = opening.x.length;
+const opening = JSON.parse(
+  trackFile("hill-country", "racing-line.json"),
+) as Line;
 const wheelbase = 3.5;
 const steerLock = (30 * Math.PI) / 180;
 const distanceIndex = 53;
@@ -40,7 +37,7 @@ function frameOf(m: RaceSystems): Float64Array {
   return new Float64Array(m.HEAPF64.buffer, m._sdFrame(), 88);
 }
 
-function lineIndex(distance: number, length: number): number {
+function lineIndex(distance: number, length: number, count: number): number {
   const wrapped = ((distance % length) + length) % length;
   return Math.min(count - 1, Math.floor((wrapped / length) * count));
 }
@@ -71,6 +68,8 @@ export class Pilot {
   private readonly length: number;
   private readonly startX: number;
   private readonly startY: number;
+  private readonly frame: Frame;
+  private readonly count: number;
   offset = 0;
   cap = Infinity;
 
@@ -78,7 +77,10 @@ export class Pilot {
     private readonly m: RaceSystems,
     public scale: number,
     private readonly line: Line = opening,
+    track = "hill-country",
   ) {
+    this.frame = JSON.parse(trackFile(track, "sd-frame.json")) as Frame;
+    this.count = line.x.length;
     this.length = m._sdTrackLength();
     const out = m._malloc(12);
     m._sdTrackLocal2Global(0, 0, out);
@@ -89,21 +91,22 @@ export class Pilot {
   }
 
   private world(index: number): [number, number] {
-    const [ox = 0, , oz = 0] = track.origin;
-    const next = (index + 1) % count;
+    const [ox = 0, , oz = 0] = this.frame.origin;
+    const next = (index + 1) % this.count;
     const dx = (this.line.x[next] ?? 0) - (this.line.x[index] ?? 0);
     const dz = (this.line.z[next] ?? 0) - (this.line.z[index] ?? 0);
     const size = Math.hypot(dx, dz) || 1;
     const x = (this.line.x[index] ?? 0) - ox + (dz / size) * this.offset;
     const y = -((this.line.z[index] ?? 0) - (dx / size) * this.offset) + oz;
-    const c = Math.cos(-track.heading);
-    const s = Math.sin(-track.heading);
+    const c = Math.cos(-this.frame.heading);
+    const s = Math.sin(-this.frame.heading);
     return [this.startX + c * x - s * y, this.startY + s * x + c * y];
   }
 
   private targetSpeed(distance: number, speed: number): number {
     const at = (d: number) =>
-      (this.line.profile.speed[lineIndex(d, this.length)] ?? 0) * this.scale;
+      (this.line.profile.speed[lineIndex(d, this.length, this.count)] ?? 0) *
+      this.scale;
     return Math.min(at(distance + speed * 0.25), at(distance) + 3, this.cap);
   }
 
@@ -115,7 +118,7 @@ export class Pilot {
     driveTowards(
       this.m,
       f,
-      this.world(lineIndex(distance + look, this.length)),
+      this.world(lineIndex(distance + look, this.length, this.count)),
       this.targetSpeed(distance, speed) - speed,
     );
   }
@@ -138,9 +141,9 @@ export class Pilot {
 
   offLine(): number {
     const f = frameOf(this.m);
-    const index = lineIndex(this.distance(), this.length);
+    const index = lineIndex(this.distance(), this.length, this.count);
     const [x, y] = this.world(index);
-    const [nextX, nextY] = this.world((index + 1) % count);
+    const [nextX, nextY] = this.world((index + 1) % this.count);
     const [dx, dy] = [nextX - x, nextY - y];
     return Math.abs(
       (((f[13] ?? 0) - x) * dy - ((f[14] ?? 0) - y) * dx) / Math.hypot(dx, dy),

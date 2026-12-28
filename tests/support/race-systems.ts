@@ -12,6 +12,7 @@ export interface Options {
   mix?: number;
   fuel?: number;
   rain?: string;
+  track?: string;
 }
 
 export interface RaceSystems extends SpeedDreams {
@@ -77,7 +78,7 @@ export async function startRace(options: Options = {}): Promise<RaceSystems> {
           `name="rain" val="${options.rain}"`,
         ),
       );
-  });
+  }, options.track);
 }
 
 export function tyreReader(m: RaceSystems) {

@@ -116,6 +116,7 @@ uv run --project tools/track python tools/track/boulevard.py "$track"
 uv run --project tools/track python tools/track/boulevard_city.py "$track"
 uv run --project tools/track python tools/track/racing_line.py "$track"
 uv run --project tools/track python tools/track/ai_line.py "$track"
+uv run --project tools/track python tools/track/player_line.py "$track"
 node tools/sd-track.mjs "$track"
 pnpm run build:engine
 pnpm exec vitest run tests/track tests/engine/street-circuit.test.ts tests/engine/track-alignment.test.ts

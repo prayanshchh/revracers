@@ -82,6 +82,7 @@ uv run --project tools/track python tools/track/monza_trees.py
 node tools/sd-track.mjs content/tracks/monza
 uv run --project tools/track python tools/track/racing_line.py content/tracks/monza
 uv run --project tools/track python tools/track/ai_line.py content/tracks/monza
+uv run --project tools/track python tools/track/player_line.py content/tracks/monza
 pnpm run build:engine
 ```
 

@@ -70,6 +70,7 @@ uv run --project tools/track python tools/track/oasis_aprons.py
 node tools/sd-track.mjs content/tracks/pearl-oasis
 uv run --project tools/track python tools/track/racing_line.py content/tracks/pearl-oasis
 uv run --project tools/track python tools/track/ai_line.py content/tracks/pearl-oasis
+uv run --project tools/track python tools/track/player_line.py content/tracks/pearl-oasis
 pnpm run build:engine
 ```
 
