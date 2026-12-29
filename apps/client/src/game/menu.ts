@@ -1390,7 +1390,7 @@ export class Menu {
       {
         kind: "number",
         label: "Camera Movement",
-        info: "How much the driving cameras move with the car: your head under braking and in corners, the kick of a gear change and the wider view as you go faster. Off keeps the camera fixed to the car.",
+        info: "How much the driving cameras lean and shift in corners. Off keeps the camera fixed to the car.",
         min: 0,
         max: 100,
         step: 5,

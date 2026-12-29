@@ -20,7 +20,6 @@ interface Moment {
 }
 
 interface Seen {
-  fov: number;
   pixels: number;
   eye: THREE.Vector3;
 }
@@ -29,12 +28,11 @@ const steady = (kmh: number) => (): Moment => ({ kmh });
 
 function look(feel: CameraFeel, frame: Float64Array): Seen {
   const view = new THREE.Matrix4();
-  const fov = feel.move(frame, view);
+  feel.move(frame, view);
   const camera = view.clone().invert();
   const ahead = new THREE.Vector3(0, 0, -1).transformDirection(view);
-  const focal = 540 / Math.tan((fov * Math.PI) / 360);
+  const focal = 540 / Math.tan(((frame[lens] ?? 0) * Math.PI) / 360);
   return {
-    fov,
     pixels: (Math.hypot(ahead.x, ahead.y) / -ahead.z) * focal,
     eye: new THREE.Vector3().setFromMatrixPosition(camera),
   };
@@ -45,10 +43,11 @@ function drive(
   moment: (time: number) => Moment,
   seconds: number,
   base = airbox,
+  list = -1,
 ): Seen[] {
   const frame = new Float64Array(frameIndex.size);
   frame[lens] = base;
-  frame[cameraList] = -1;
+  frame[cameraList] = list;
   const seen: Seen[] = [];
   let heading = 0;
   let x = 0;
@@ -79,30 +78,15 @@ const farthest = (seen: Seen[]) =>
   Math.max(...seen.map(({ eye }) => eye.length()));
 
 describe("camera feel", () => {
-  test.each([150, 220, 310])(
-    "holds perfectly still at a steady %i km/h",
-    (kmh) => {
-      for (const base of [airbox, eyes]) {
-        const seen = drive(awake(), steady(kmh), 4, base).slice(60);
-        const eye = seen.at(-1)?.eye ?? new THREE.Vector3();
-        for (const now of seen) {
-          expect(now.pixels).toBe(0);
-          expect(now.eye.distanceTo(eye)).toBe(0);
-        }
-      }
-    },
-  );
-
-  test("moves the head forward under braking and settles without swinging back", () => {
-    const stop = (time: number) => ({
-      kmh: 300 - 120 * Math.min(1, Math.max(0, time - 1)),
+  test("holds still while the car accelerates, changes gear, brakes and cruises", () => {
+    const lap = (time: number) => ({
+      kmh: time < 3 ? 80 + 80 * time : Math.max(80, 320 - 150 * (time - 3)),
+      gear: 2 + Math.floor(time * 2),
     });
-    const seen = drive(awake(), stop, 3, eyes);
-    const ahead = (time: number) => -(seen[Math.round(time * 60)]?.eye.z ?? 0);
-    expect(ahead(1.3)).toBeGreaterThan(0.02);
-    expect(ahead(1.9)).toBeLessThan(0.06);
-    expect(ahead(2.4)).toBeLessThan(0.002);
-    expect(ahead(2.4)).toBeGreaterThan(-0.002);
+    for (const base of [52, airbox, 42.9, eyes, 60])
+      for (const moment of [lap, steady(150), steady(310)])
+        for (const { pixels, eye } of drive(awake(), moment, 6, base))
+          expect([pixels, eye.length()]).toEqual([0, 0]);
   });
 
   test("keeps the head by the headrest through a crash, a spin and a reset", () => {
@@ -114,39 +98,29 @@ describe("camera feel", () => {
     expect(farthest(drive(awake(), chaos, 2, eyes))).toBeLessThan(0.1);
 
     const feel = awake();
-    const before = drive(feel, (time) => ({ kmh: 300 - 100 * time }), 1, eyes);
+    const before = drive(feel, () => ({ kmh: 200, turn: 0.6 }), 1, eyes);
     expect(farthest(before)).toBeGreaterThan(0.01);
     const placed = drive(feel, steady(0), 0.1, eyes);
     expect(farthest(placed)).toBe(0);
-    expect(placed[0]?.fov).toBe(placed.at(-1)?.fov);
-  });
-
-  test("widens the view with speed without jumping on a gear change", () => {
-    const shifts = (time: number) => ({
-      kmh: 80 + 60 * time - (time % 0.5 < 0.05 ? 1 : 0),
-      gear: 2 + Math.floor(time * 2),
-    });
-    const seen = drive(awake(), shifts, 3.9);
-    const steps = seen.slice(1).map(({ fov }, i) => fov - (seen[i]?.fov ?? 0));
-    expect(Math.min(...steps)).toBeGreaterThan(-0.001);
-    expect(Math.max(...steps)).toBeLessThan(0.1);
   });
 
   test("leaves the view exactly alone when it is switched off", () => {
     const rough = (time: number) => ({ kmh: 320 - 90 * time, turn: 0.5 });
-    for (const { fov, pixels, eye } of drive(awake(0), rough, 2))
-      expect([fov, pixels, eye.length()]).toEqual([airbox, 0, 0]);
+    for (const { pixels, eye } of drive(awake(0), rough, 2))
+      expect([pixels, eye.length()]).toEqual([0, 0]);
   });
 
-  test("moves every driving camera of the engine and no trackside camera", async () => {
+  test("leans every driving camera of the engine in a corner and no trackside camera", async () => {
     const m = await startCircuit();
     const press = m.cwrap("sdViewKey", "number", ["number", "number"]);
     const race = () => {
       m._sdStep(1);
       const from = m._sdFrame() / 8;
       const frame = m.HEAPF64.slice(from, from + frameIndex.size);
-      frame[frameIndex.speed] = 85;
-      return look(awake(), frame).fov - (frame[lens] ?? 0);
+      const corner = () => ({ kmh: 200, turn: 0.6 });
+      return farthest(
+        drive(awake(), corner, 1, frame[lens], frame[cameraList]),
+      );
     };
     for (let camera = 0; camera < cameras; camera++) {
       expect(race()).toBeGreaterThan(0);

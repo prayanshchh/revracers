@@ -6,76 +6,23 @@ const lensSlot = frameIndex.camera + 16;
 const cameraListSlot = frameIndex.camera + 21;
 const carCameraList = -1;
 const gravity = 9.81;
-const hardestStop = 5;
 const hardestCorner = 4.5;
 const pullSmoothing = 0.025;
 const headRate = 24;
-const kickRate = 45;
-const downshiftShare = 0.6;
-const kickFrom = 5;
-const lensFrom = 60 / 3.6;
-const lensFull = 320 / 3.6;
-const lensTime = 0.4;
-const lensSettled = 0.001;
 const longestStep = 0.25;
 const jumpSlack = 2;
 
 interface CameraMount {
-  lens: { rest: number; fast: number };
-  creep: number;
-  surge: number;
-  dip: number;
   shift: number;
   lean: number;
-  kick: number;
 }
 
 const mounts: Record<string, CameraMount> = {
-  chase: {
-    lens: { rest: 0, fast: 6 },
-    creep: 0,
-    surge: 0.03,
-    dip: 0.0005,
-    shift: 0.012,
-    lean: 0.001,
-    kick: 0.0006,
-  },
-  airbox: {
-    lens: { rest: 4, fast: 12 },
-    creep: 0.018,
-    surge: 0.01,
-    dip: 0.002,
-    shift: 0.007,
-    lean: 0.0035,
-    kick: 0.0035,
-  },
-  rollHoop: {
-    lens: { rest: 1, fast: 6 },
-    creep: 0,
-    surge: 0.001,
-    dip: 0.0004,
-    shift: 0.001,
-    lean: 0.0005,
-    kick: 0.001,
-  },
-  eyes: {
-    lens: { rest: 2, fast: 8 },
-    creep: 0,
-    surge: 0.01,
-    dip: 0.0022,
-    shift: 0.007,
-    lean: 0.004,
-    kick: 0.0035,
-  },
-  nose: {
-    lens: { rest: 0, fast: 6 },
-    creep: 0,
-    surge: 0.002,
-    dip: 0.0005,
-    shift: 0.0015,
-    lean: 0.0008,
-    kick: 0.0012,
-  },
+  chase: { shift: 0.012, lean: 0.001 },
+  airbox: { shift: 0.007, lean: 0.0035 },
+  rollHoop: { shift: 0.001, lean: 0.0005 },
+  eyes: { shift: 0.007, lean: 0.004 },
+  nose: { shift: 0.0015, lean: 0.0008 },
 };
 
 const mountOfLens = new Map([
@@ -106,10 +53,6 @@ class Settling {
 
   constructor(private readonly rate: number) {}
 
-  kick(peak: number): void {
-    this.velocity += peak * this.rate * Math.E;
-  }
-
   step(target: number, dt: number): void {
     const away = this.value - target;
     const push = this.velocity + this.rate * away;
@@ -131,36 +74,20 @@ class Settling {
 
 export class CameraFeel {
   strength = 0;
-  private readonly pull = new Settling(headRate);
   private readonly swing = new Settling(headRate);
-  private readonly knock = new Settling(kickRate);
-  private pulling = 0;
   private swinging = 0;
   private time = -Infinity;
   private speed = 0;
   private heading = 0;
-  private gear = 0;
   private readonly at = new THREE.Vector3();
-  private mount: CameraMount | null = null;
-  private widening = 0;
-  private elapsed = 0;
   private readonly place = new THREE.Vector3();
   private readonly offset = new THREE.Matrix4();
   private readonly turn = new THREE.Matrix4();
 
-  move(frame: Float64Array, view: THREE.Matrix4): number {
-    const base = frame[lensSlot] ?? 0;
+  move(frame: Float64Array, view: THREE.Matrix4): void {
     const mount = mountOf(frame);
-    const fresh = mount !== this.mount;
-    this.mount = mount;
     this.follow(frame);
-    if (!mount || this.strength === 0) {
-      this.mount = null;
-      return base;
-    }
-    this.widen(mount, fresh);
-    this.lean(mount, view);
-    return base + this.widening * this.strength;
+    if (mount && this.strength !== 0) this.lean(mount, view);
   }
 
   private follow(frame: Float64Array): void {
@@ -168,17 +95,14 @@ export class CameraFeel {
     const pose = frameIndex.posMat;
     const time = read(frameIndex.time);
     const speed = read(frameIndex.speed);
-    const gear = read(frameIndex.gear);
     const heading = Math.atan2(read(pose + 1), read(pose));
     this.place.fromArray(frame, pose + 12);
     const dt = time - this.time;
-    const broken = this.jumped(speed, dt);
-    this.elapsed = broken ? Infinity : dt;
-    if (broken) this.settle();
-    else if (dt > 0) this.feel(speed, heading, gear, dt);
+    if (this.jumped(speed, dt)) this.settle();
+    else if (dt > 0) this.feel(speed, heading, dt);
     else return;
     this.at.copy(this.place);
-    Object.assign(this, { time, speed, heading, gear });
+    Object.assign(this, { time, speed, heading });
   }
 
   private jumped(speed: number, dt: number): boolean {
@@ -188,65 +112,31 @@ export class CameraFeel {
   }
 
   private settle(): void {
-    for (const spring of [this.pull, this.swing, this.knock]) spring.rest();
-    this.pulling = 0;
+    this.swing.rest();
     this.swinging = 0;
   }
 
-  private feel(speed: number, heading: number, gear: number, dt: number) {
+  private feel(speed: number, heading: number, dt: number): void {
     const turned = Math.atan2(
       Math.sin(heading - this.heading),
       Math.cos(heading - this.heading),
     );
-    const along = (speed - this.speed) / dt / gravity;
     const across = (speed * turned) / dt / gravity;
     const share = 1 - Math.exp(-dt / pullSmoothing);
-    this.pulling += (capped(along, hardestStop) - this.pulling) * share;
     this.swinging += (capped(across, hardestCorner) - this.swinging) * share;
-    if (gear !== this.gear && Math.min(gear, this.gear) > 0 && speed > kickFrom)
-      this.knock.kick(gear > this.gear ? 1 : downshiftShare);
-    this.pull.step(this.pulling, dt);
     this.swing.step(this.swinging, dt);
-    this.knock.step(0, dt);
-  }
-
-  private widen({ lens }: CameraMount, fresh: boolean): void {
-    const pace = THREE.MathUtils.smoothstep(
-      Math.abs(this.speed),
-      lensFrom,
-      lensFull,
-    );
-    const target = lens.rest + (lens.fast - lens.rest) * pace;
-    if (fresh) this.widening = target;
-    this.widening += (target - this.widening) * this.lensShare();
-    if (Math.abs(target - this.widening) < lensSettled) this.widening = target;
-  }
-
-  private lensShare(): number {
-    return 1 - Math.exp(-this.elapsed / lensTime);
   }
 
   private lean(mount: CameraMount, view: THREE.Matrix4): void {
-    const { strength } = this;
-    const pull = this.pull.value * strength;
-    const swing = this.swing.value * strength;
-    const pitch = pull * mount.dip - this.knock.value * strength * mount.kick;
+    const swing = this.swing.value * this.strength;
     this.offset
-      .makeTranslation(
-        swing * mount.shift,
-        0,
-        pull * mount.surge - this.widening * strength * mount.creep,
-      )
-      .multiply(this.turn.makeRotationX(pitch))
+      .makeTranslation(swing * mount.shift, 0, 0)
       .multiply(this.turn.makeRotationZ(swing * mount.lean));
     view.premultiply(this.offset.invert());
   }
 
   remember(): Restore {
-    const { pull, swing, knock, pulling, swinging, time, speed } = this;
-    const { heading, gear, at, mount, widening, elapsed } = this;
-    const springs = { pull, swing, knock, pulling, swinging };
-    const last = { time, speed, heading, gear, at, elapsed };
-    return rememberFields(this, { ...springs, ...last, mount, widening });
+    const { swing, swinging, time, speed, heading, at } = this;
+    return rememberFields(this, { swing, swinging, time, speed, heading, at });
   }
 }
