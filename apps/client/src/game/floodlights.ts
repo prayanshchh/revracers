@@ -91,6 +91,14 @@ const balanceRounds = 8;
 const weakest = 0.45;
 const strongest = 2.6;
 const mastCell = 80;
+const aboveLamps = /^stand_(?:roof|steelwork)$/;
+
+export function clearLampPath(road: THREE.Object3D, night: boolean): void {
+  if (!night) return;
+  road.traverse((object) => {
+    if (aboveLamps.test(object.name)) object.castShadow = false;
+  });
+}
 
 function lengths(points: TrackPoint[]): number[] {
   const along = [0];

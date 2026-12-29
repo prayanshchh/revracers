@@ -10,6 +10,7 @@ import {
   streetMesh,
   waterMesh,
 } from "../../apps/client/src/game/street-roads.ts";
+import { clearLampPath } from "../../apps/client/src/game/floodlights.ts";
 import { Ornaments } from "../../apps/client/src/game/street-ornaments.ts";
 import { lightingRig } from "../../apps/client/src/game/street-fixtures.ts";
 import { rigMeshes } from "../../apps/client/src/game/street-rig.ts";
@@ -84,6 +85,7 @@ const liftSlack = 0.005;
 const groundProbe = 0.5;
 const groundClear = 0.1;
 const roadCell = 20;
+const lampHeight = (66 * Math.PI) / 180;
 
 function groundAt(x: number, z: number): number {
   const g = city.ground;
@@ -496,5 +498,57 @@ describe("street city around the circuit", () => {
           low.push([x, z, y - beamDepth - road]);
       }
     expect(low).toEqual([]);
+  });
+});
+
+describe("start straight at night", () => {
+  test("no grandstand shades one half of the road", () => {
+    const road = new THREE.Group();
+    const list = stations(track as unknown as TrainingTrack, null);
+    const { parts } = streetParts(
+      track as unknown as StreetTrack,
+      null,
+      [],
+      city.venue,
+    );
+    const paint = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+    for (const part of parts)
+      if (/^stand (?:roof|steelwork|columns|concrete)$/.test(part.name)) {
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute(
+          "position",
+          new THREE.BufferAttribute(part.position, 3),
+        );
+        geometry.setIndex(new THREE.BufferAttribute(part.index, 1));
+        const mesh = new THREE.Mesh(geometry, paint);
+        mesh.name = part.name.replaceAll(" ", "_");
+        mesh.castShadow = true;
+        road.add(mesh);
+      }
+    const shaded = () => {
+      const casters = road.children.filter(({ castShadow }) => castShadow);
+      const ray = new THREE.Raycaster();
+      return list.slice(0, 60).filter((at, i) => {
+        const next = list[i + 1] ?? at;
+        const along = new THREE.Vector3(next.x - at.x, 0, next.z - at.z);
+        const across = new THREE.Vector3(along.z, 0, -along.x).normalize();
+        return [-1, 1].some((side) => {
+          const lamp = across
+            .clone()
+            .multiplyScalar(side * Math.cos(lampHeight))
+            .setY(Math.sin(lampHeight));
+          const spot = across
+            .clone()
+            .multiplyScalar(side * at.half * 0.6)
+            .add(new THREE.Vector3(at.x, at.y + 0.2, at.z));
+          ray.set(spot, lamp);
+          return ray.intersectObjects(casters).length > 0;
+        });
+      }).length;
+    };
+    clearLampPath(road, false);
+    expect(shaded()).toBeGreaterThan(0);
+    clearLampPath(road, true);
+    expect(shaded()).toBe(0);
   });
 });
