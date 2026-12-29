@@ -26,6 +26,7 @@ let opening: Promise<GPUDevice | null> | null = null;
 async function open(): Promise<GPUDevice | null> {
   const adapter = await navigator.gpu.requestAdapter({
     featureLevel: "compatibility",
+    powerPreference: "high-performance",
   });
   if (!adapter) return null;
   return adapter.requestDevice({
