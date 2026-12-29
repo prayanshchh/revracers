@@ -308,6 +308,7 @@ export class GltfCar {
   private readonly pitLift = { heave: 0, pitch: 0 };
   private readonly pitTurn = new THREE.Matrix4();
   private readonly body = { heave: 0, pitch: 0, roll: 0 };
+  private hops: number[] = [];
   private wheelsOff: boolean[] = [false, false, false, false];
   private wingHidden = false;
   private readonly bounce = new THREE.Matrix4();
@@ -655,10 +656,12 @@ export class GltfCar {
     this.driver?.watchButtons(mode, overtake);
   }
 
-  setRumble(heave: number, pitch: number, roll: number): void {
-    this.body.heave = heave;
-    this.body.pitch = pitch;
-    this.body.roll = roll;
+  setRumble(
+    { heave, pitch, roll }: Record<"heave" | "pitch" | "roll", number>,
+    hops: number[],
+  ): void {
+    Object.assign(this.body, { heave, pitch, roll });
+    this.hops = hops;
     this.driver?.shake(Math.abs(heave) + Math.abs(pitch) + Math.abs(roll));
   }
 
@@ -966,7 +969,7 @@ export class GltfCar {
         time,
         this.widths[i] ?? 0,
       );
-      wheel.flex.apply(wheel.look, this.radii[i] ?? 0);
+      wheel.flex.apply(wheel.look, this.radii[i] ?? 0, this.hops[i]);
     });
   }
 
@@ -1002,6 +1005,7 @@ export class GltfCar {
       driver,
       pitLift,
       body,
+      hops,
       rearTime,
       seatEmpty,
       wheelsOff,
@@ -1020,6 +1024,7 @@ export class GltfCar {
       driver,
       pitLift,
       body,
+      hops,
       rearTime,
       seatEmpty,
       wheelsOff,

@@ -27,11 +27,16 @@ export class FieldBounce {
     this.wheels.forEach((wheel, i) => {
       wheel.surface = ride.onKerb(index, i) ? kerb : 0;
       wheel.ribbed = ride.ribbed(index, i);
+      wheel.lift = ride.lifted(index, i);
     });
     const shake = rumble.update(this.wheels, speed, seconds, now);
     bounceMatrix(shake, 1, this.shaken);
     back.copy(this.shaken).invert();
     return this.shaken;
+  }
+
+  hop(index: number, wheel: number): number {
+    return this.rumbles[index]?.hop(wheel) ?? 0;
   }
 
   planted(index: number, x: number, y: number, z: number): number {

@@ -171,6 +171,7 @@ export interface WheelSpot {
 export class KerbRide {
   private readonly drawn: Float64Array;
   private readonly ribs: Uint8Array;
+  private readonly lifts: Float64Array;
   private rises: ArrayLike<number> | null = null;
 
   constructor(
@@ -179,6 +180,7 @@ export class KerbRide {
   ) {
     this.drawn = new Float64Array(cars * wheelCount);
     this.ribs = new Uint8Array(cars * wheelCount);
+    this.lifts = new Float64Array(cars * wheelCount);
   }
 
   useRises(rises: ArrayLike<number> | null): void {
@@ -191,6 +193,10 @@ export class KerbRide {
 
   onKerb(car: number, wheel: number): boolean {
     return this.ribs[car * wheelCount + wheel] !== 0;
+  }
+
+  lifted(car: number, wheel: number): number {
+    return this.lifts[car * wheelCount + wheel] ?? 0;
   }
 
   lift(car: number, wheel: number, spot: WheelSpot, seconds: number): number {
@@ -206,6 +212,7 @@ export class KerbRide {
         ? target
         : Math.max(target, before - fallRate * Math.max(0, seconds));
     this.drawn[k] = next;
+    this.lifts[k] = next - physics;
     return next - physics;
   }
 
@@ -237,8 +244,8 @@ export class KerbRide {
   }
 
   remember(): Restore {
-    const { drawn, ribs, rises } = this;
-    return rememberFields(this, { drawn, ribs, rises });
+    const { drawn, ribs, lifts, rises } = this;
+    return rememberFields(this, { drawn, ribs, lifts, rises });
   }
 }
 

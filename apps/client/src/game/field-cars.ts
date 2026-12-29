@@ -488,7 +488,7 @@ export class FieldCars {
         this.clock,
         piece.width,
       );
-      flex.apply(look, piece.radius);
+      flex.apply(look, piece.radius, this.bounce.hop(at / carStride, i));
     });
   }
 

@@ -8,26 +8,43 @@ const attack = 0.04;
 const release = 0.12;
 const kerb = 1;
 const grass = 2;
-const bounceHertz = 6.5;
-const bounceDamping = 0.28;
 const substep = 1 / 240;
 const longestStep = 0.1;
-const knotHertz = 22;
+const quiet = 1e-4;
 const buzzHertz = 26;
-const climb = { heave: 0.1, pitch: 0.065, roll: 0.07 };
-const drop = 0.6;
-const ride = { heave: 2.8, pitch: 2, roll: 1.6 };
-const grassRide = 0.5;
-const flatRide = 0.4;
-const flatKnotHertz = 12;
-const flatBuzz = 0.45;
-const flatClimb = 2.6;
 const buzzYaw = 0.0004;
 const buzzPitch = 0.0006;
-const front = [0, 1];
-const left = [1, 3];
+const flatBuzz = 0.45;
+const grassRide = 0.5;
+const flatRide = 0.4;
+const waves = [
+  { length: 1.3, height: 0.004 },
+  { length: 2.5, height: 0.0075 },
+  { length: 5.3, height: 0.006 },
+];
+const lipHit = 0.012;
+const flatLipHit = 0.018;
+const lipDrop = 0.6;
+const hitTime = 0.03;
+const settleTime = 0.015;
+
+const body = { mass: 730, pitch: 1590, roll: 270 };
+const tyreSpring = 400000;
+const frontAxle = { along: 1.49, ...onTyre(265000, 4500) };
+const rearAxle = { along: -2.011, ...onTyre(175000, 5625) };
+const corners = [
+  { across: -0.8, ...frontAxle },
+  { across: 0.8, ...frontAxle },
+  { across: -0.8, ...rearAxle },
+  { across: 0.8, ...rearAxle },
+];
 
 const turn = new THREE.Matrix4();
+
+function onTyre(spring: number, damper: number) {
+  const share = tyreSpring / (tyreSpring + spring);
+  return { spring: spring * share, damper: damper * share * share };
+}
 
 export function bounceMatrix(
   shake: Pick<Shake, "heave" | "pitch" | "roll">,
@@ -43,6 +60,7 @@ export function bounceMatrix(
 export interface RumbleWheel {
   surface: number;
   ribbed?: boolean | undefined;
+  lift?: number | undefined;
 }
 
 export interface Shake {
@@ -106,21 +124,63 @@ function noise(seed: number, t: number): number {
   return a + (b - a) * w;
 }
 
-class Spring {
-  value = 0;
-  private velocity = 0;
+function unevenness(side: number, travel: number): number {
+  return waves.reduce(
+    (sum, { length, height }, i) =>
+      sum + height * noise(side + i * 2, travel / length),
+    0,
+  );
+}
 
-  kick(speed: number): void {
-    this.velocity += speed;
+class Corner {
+  height = 0;
+  hop = 0;
+  private lift = 0;
+  private level = 0;
+  private hit = 0;
+  private on = 0;
+  private hitting = 0;
+
+  touch(wheel: RumbleWheel, pace: number): void {
+    const on = climbOf(wheel);
+    const change = on - this.on;
+    this.on = on;
+    if (change === 0) return;
+    if (change > 0) this.hitting = smoothKerb(wheel) ? flatLipHit : lipHit;
+    this.hit += change * pace * this.hitting * (change > 0 ? 1 : lipDrop);
   }
 
-  step(force: number, dt: number): void {
-    const omega = 2 * Math.PI * bounceHertz;
-    this.velocity +=
-      (force * omega * omega -
-        omega * omega * this.value -
-        2 * bounceDamping * omega * this.velocity) *
-      dt;
+  step(
+    wheel: RumbleWheel,
+    side: number,
+    travel: number,
+    left: number,
+    dt: number,
+  ): number {
+    const before = this.height;
+    this.level +=
+      (roughness(wheel) - this.level) * (1 - Math.exp(-dt / settleTime));
+    this.hit *= Math.exp(-dt / hitTime);
+    this.lift += (((wheel.lift ?? 0) - this.lift) * dt) / Math.max(left, dt);
+    this.hop =
+      (this.level > quiet ? this.level * unevenness(side, travel) : 0) +
+      this.hit;
+    this.height = this.lift + this.hop;
+    return (this.height - before) / dt;
+  }
+
+  remember(): Restore {
+    const { height, hop, lift, level, hit, on, hitting } = this;
+    return rememberFields(this, { height, hop, lift, level, hit, on, hitting });
+  }
+}
+
+class Sway {
+  value = 0;
+  velocity = 0;
+
+  push(acceleration: number, dt: number): void {
+    this.velocity += acceleration * dt;
     this.value += this.velocity * dt;
   }
 
@@ -132,10 +192,15 @@ class Spring {
 
 export class Rumble {
   private amount = 0;
-  private readonly heave = new Spring();
-  private readonly pitch = new Spring();
-  private readonly roll = new Spring();
-  private readonly on = [0, 0, 0, 0];
+  private travel = 0;
+  private readonly heave = new Sway();
+  private readonly pitch = new Sway();
+  private readonly roll = new Sway();
+  private readonly wheels = corners.map(() => new Corner());
+
+  hop(wheel: number): number {
+    return this.wheels[wheel]?.hop ?? 0;
+  }
 
   update(
     wheels: RumbleWheel[],
@@ -149,41 +214,13 @@ export class Rumble {
     this.amount +=
       (target - this.amount) * (1 - Math.exp(-Math.max(0, dt) / time));
     const pace = Math.min(1, Math.abs(speed) / strikeSpeed);
-    const rough = wheels.map(roughness);
-    const knots = wheels.map((w) =>
-      smoothKerb(w) ? flatKnotHertz : knotHertz,
-    );
     wheels.forEach((wheel, i) => {
-      const r = climbOf(wheel);
-      const change = r - (this.on[i] ?? 0);
-      this.on[i] = r;
-      if (change === 0) return;
-      const sharp = smoothKerb(wheel) ? flatClimb : 1;
-      const size = change * pace * (change > 0 ? sharp : drop);
-      const sideSign = left.includes(i) ? 1 : -1;
-      const endSign = front.includes(i) ? 1 : -1;
-      this.heave.kick(size * climb.heave);
-      this.pitch.kick(size * climb.pitch * endSign);
-      this.roll.kick(size * climb.roll * sideSign);
+      this.wheels[i]?.touch(wheel, pace);
     });
     const span = Math.min(Math.max(0, dt), longestStep);
-    for (let done = 0; done < span; done += substep) {
-      const h = Math.min(substep, span - done);
-      const at = now - span + done + h;
-      let heave = 0;
-      let pitch = 0;
-      let roll = 0;
-      rough.forEach((r, i) => {
-        if (r === 0) return;
-        const bump = noise(i + 1, at * (knots[i] ?? knotHertz)) * r * pace;
-        heave += bump;
-        pitch += bump * (front.includes(i) ? 1 : -1);
-        roll += bump * (left.includes(i) ? 1 : -1);
-      });
-      this.heave.step((heave * ride.heave) / 1000, h);
-      this.pitch.step((pitch * ride.pitch) / 1000, h);
-      this.roll.step((roll * ride.roll) / 1000, h);
-    }
+    const steps = Math.ceil(span / substep);
+    for (let k = 0; k < steps; k++)
+      this.carry(wheels, speed, span / steps, steps - k);
     const buzz = this.amount * Math.min(1, pace * 2) * buzzShare(wheels);
     return {
       amount: this.amount,
@@ -195,8 +232,50 @@ export class Rumble {
     };
   }
 
+  private carry(
+    wheels: RumbleWheel[],
+    speed: number,
+    dt: number,
+    stepsLeft: number,
+  ): void {
+    const { heave, pitch, roll } = this;
+    this.travel += speed * dt;
+    let lift = 0;
+    let nose = 0;
+    let lean = 0;
+    corners.forEach(({ along, across, spring, damper }, i) => {
+      const wheel = wheels[i];
+      const corner = this.wheels[i];
+      if (!wheel || !corner) return;
+      const rise = corner.step(
+        wheel,
+        across > 0 ? 1 : 2,
+        this.travel + along,
+        stepsLeft * dt,
+        dt,
+      );
+      const above = heave.value + along * pitch.value + across * roll.value;
+      const rising =
+        heave.velocity + along * pitch.velocity + across * roll.velocity;
+      const force = spring * (corner.height - above) + damper * (rise - rising);
+      lift += force;
+      nose += force * along;
+      lean += force * across;
+    });
+    heave.push(lift / body.mass, dt);
+    pitch.push(nose / body.pitch, dt);
+    roll.push(lean / body.roll, dt);
+  }
+
   remember(): Restore {
-    const { amount, heave, pitch, roll, on } = this;
-    return rememberFields(this, { amount, heave, pitch, roll, on });
+    const { amount, travel, heave, pitch, roll, wheels } = this;
+    return rememberFields(this, {
+      amount,
+      travel,
+      heave,
+      pitch,
+      roll,
+      wheels,
+    });
   }
 }
