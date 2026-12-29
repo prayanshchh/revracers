@@ -19,6 +19,7 @@ import {
   vec2,
   vec3,
 } from "three/tsl";
+import { smearedTexture } from "./nearby-blur.ts";
 import { floodSheen } from "./pavement.ts";
 import { streetUpgrades } from "./training-files.ts";
 import wrapsUrl from "../../../../content/tracks/neon-boulevard/textures/wraps.webp?url";
@@ -225,7 +226,7 @@ const printGlow =
 
 function plainBefore(map: THREE.Texture) {
   const u = uv().x;
-  return texture(map, vec2(u.max(u.negate().min(plainAt)), uv().y)).rgb;
+  return smearedTexture(map, vec2(u.max(u.negate().min(plainAt)), uv().y)).rgb;
 }
 
 export const wordPrint =

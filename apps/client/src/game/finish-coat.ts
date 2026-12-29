@@ -17,6 +17,8 @@ import {
   uniform,
 } from "three/tsl";
 
+import { smearedTexture } from "./nearby-blur.ts";
+
 export type Surface = THREE.MeshStandardNodeMaterial;
 export type Value = THREE.Node<"float">;
 export const dampness = uniform(0).setGroup(renderGroup);
@@ -47,10 +49,11 @@ export function joint(cell: Value, width: number) {
   );
 }
 
-export function finishCoat(map: THREE.Texture) {
+export function finishCoat(map: THREE.Texture, beside = false) {
+  const read = beside ? smearedTexture : texture;
   const plane = metres();
-  const flake = texture(map, plane.div(3.6));
-  const stains = texture(map, plane.mul(vec2(0.34, 0.085)));
+  const flake = read(map, plane.div(3.6));
+  const stains = read(map, plane.mul(vec2(0.34, 0.085)));
   const grit = flake.r.sub(0.5);
   const run = stains.g.sub(0.5);
   const facing = normalViewGeometry

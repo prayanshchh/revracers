@@ -2,16 +2,21 @@ import * as THREE from "three/webgpu";
 import {
   float,
   fract,
+  materialColor,
+  materialReference,
   materialRoughness,
   mix,
   normalLocal,
   smoothstep,
   vec3,
+  vec4,
   renderGroup,
   uniform,
+  uv,
 } from "three/tsl";
 import {
   type Coat,
+  type Colour,
   type Surface,
   type Value,
   emission,
@@ -21,6 +26,7 @@ import {
   dampness,
 } from "./finish-coat.ts";
 import { footSoil, guardRail, wallConcrete } from "./finish-barrier.ts";
+import { smearedTexture, weave } from "./nearby-blur.ts";
 import { hoarding } from "./finish-boards.ts";
 import { bodywork } from "./finish-vehicle.ts";
 import { plaster, sheetSteel, tentCloth } from "./finish-cabin.ts";
@@ -138,6 +144,23 @@ const finishes: [RegExp, (material: Surface, coat: Coat) => void][] = [
   ],
 ];
 
+const besideTrack =
+  /(?:(?:real|wall|aged|oasis) boards|(?:wall|aged) wraps|barrier print|wall concrete|guard rail|armco steel)$/;
+
+const printed =
+  /(?:(?:real|wall|aged|oasis) boards|(?:wall|aged) wraps|barrier print)$/;
+const printTaps = 4;
+
+function smearPrint(m: Surface): void {
+  if (!m.map || m.colorNode || !printed.test(m.name)) return;
+  const { map } = m;
+  const ink = materialReference("color", "color") as unknown as Colour;
+  m.colorNode = weave(
+    () => smearedTexture(map, uv(), printTaps).mul(vec4(ink, 1)),
+    () => materialColor as unknown as THREE.Node<"vec4">,
+  );
+}
+
 const seeThrough = /(?:debris|mesh) fence$/;
 
 export function finishCircuit(root: THREE.Object3D, map: THREE.Texture): void {
@@ -154,7 +177,9 @@ export function finishCircuit(root: THREE.Object3D, map: THREE.Texture): void {
       if (m.userData["worn"]) continue;
       const entry = finishes.find(([pattern]) => pattern.test(m.name));
       if (!entry) continue;
-      const coat = finishCoat(map);
+      const beside = besideTrack.test(m.name);
+      if (beside) smearPrint(m);
+      const coat = finishCoat(map, beside);
       const finish = entry[1];
       finish(m, coat);
       if (!dryCoated.has(finish)) wetCoat(m, coat, porous.has(finish));

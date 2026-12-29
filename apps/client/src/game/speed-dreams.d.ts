@@ -162,6 +162,7 @@ declare module "*/wasm/speed-dreams.js" {
     _sdTelemetry(out: number): void;
     _sdHudInfo(out: number): void;
     _sdAudio(out: number): void;
+    _sdWakeInfo(index: number, out: number): void;
     _sdTrackSectors(out: number, max: number): number;
     _sdInputSpeedLimit(metresPerSecond: number): void;
     _sdInputSteerDirect(on: number): void;

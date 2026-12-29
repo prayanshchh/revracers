@@ -73,7 +73,12 @@ export function noiseTexels(): Uint8Array {
   return data;
 }
 
-export function groundNoise(at: THREE.Node<"vec2">): THREE.Node<"vec4"> {
+type Read = (map: THREE.Texture, at: THREE.Node<"vec2">) => THREE.Node<"vec4">;
+
+export function groundNoise(
+  at: THREE.Node<"vec2">,
+  read: Read = texture,
+): THREE.Node<"vec4"> {
   if (!shared) {
     shared = new THREE.DataTexture(noiseTexels(), size, size, THREE.RGBAFormat);
     shared.wrapS = shared.wrapT = THREE.RepeatWrapping;
@@ -83,5 +88,5 @@ export function groundNoise(at: THREE.Node<"vec2">): THREE.Node<"vec4"> {
     shared.anisotropy = 8;
     shared.needsUpdate = true;
   }
-  return texture(shared, at);
+  return read(shared, at);
 }

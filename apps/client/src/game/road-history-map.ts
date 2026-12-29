@@ -1,5 +1,5 @@
 import * as THREE from "three/webgpu";
-import { dFdx, dFdy, texture, uv, vec2 } from "three/tsl";
+import { texture, uv, vec2 } from "three/tsl";
 import {
   guardRows,
   layerRows,
@@ -10,6 +10,7 @@ import {
 } from "./road-history.ts";
 import type { RoadOrder } from "./road-history-worker.ts";
 import { type RoadPlan, roadPlans } from "./road-plans.ts";
+import { smearedSlopes } from "./nearby-blur.ts";
 import type { LinePath, Station, TrainingTrack } from "./training-layout.ts";
 
 type Value = THREE.Node<"float">;
@@ -134,5 +135,6 @@ export function historyAt(
     across,
     row.sub(layer.mul(usableRows)).add(guardRows).div(layerRows),
   );
-  return texture(map, at).depth(layer.toInt()).grad(dFdx(spread), dFdy(spread));
+  const slopes = smearedSlopes(spread);
+  return texture(map, at).depth(layer.toInt()).grad(slopes[0], slopes[1]);
 }

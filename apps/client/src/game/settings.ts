@@ -231,6 +231,7 @@ export interface Settings {
   engineer: ChoiceId<"engineer">;
   engineerVoice: boolean;
   engineerVolume: number;
+  cameraMovement: number;
   laps: number;
   difficulty: number;
   startSlot: number;
@@ -263,6 +264,7 @@ export interface Settings {
   steerSpeedSensitivity: number;
   steerDeadZone: number;
   setup: Record<string, Record<string, number>>;
+  nearbyBlur: boolean;
   hud: Record<HudPart, boolean>;
 }
 
@@ -303,6 +305,7 @@ export const defaults: Settings = {
   engineer: "full",
   engineerVoice: true,
   engineerVolume: 80,
+  cameraMovement: 100,
   laps: 10,
   difficulty: 40,
   startSlot: 10,
@@ -335,6 +338,7 @@ export const defaults: Settings = {
   steerSpeedSensitivity: 0.7,
   steerDeadZone: 0,
   setup: {},
+  nearbyBlur: true,
   hud: {
     delta: true,
     sectors: true,

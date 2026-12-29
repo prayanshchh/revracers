@@ -1,6 +1,7 @@
 import * as THREE from "three/webgpu";
 import { floor, fract, smoothstep, uniform, vec2 } from "three/tsl";
 import { groundNoise } from "./ground-noise.ts";
+import { smearedTexture } from "./nearby-blur.ts";
 import type { KerbTrace } from "./kerb-shape.ts";
 
 type Share = THREE.Node<"float">;
@@ -68,6 +69,8 @@ export function awayFromEnds(metres: Share): Share {
     .add(leftAtEnds);
 }
 
+const smearedGround: Sample = (at) => groundNoise(at, smearedTexture);
+
 function brushed(across: Share, metres: Share, sample: Sample): Share {
   const strands = sample(vec2(across.mul(1.9), metres.div(11)));
   const long = sample(vec2(across.mul(6.3), metres.div(7.7)));
@@ -80,10 +83,13 @@ function brushed(across: Share, metres: Share, sample: Sample): Share {
 }
 
 export function wheelTracks(across: Share, metres: Share): Share {
-  const streaks = brushed(across, metres, groundNoise);
+  const streaks = brushed(across, metres, smearedGround);
   return wheels
     .map(({ centre, half, dark, least }, i) => {
-      const drift = groundNoise(vec2(metres.div(58), i * 0.217 + 0.09));
+      const drift = groundNoise(
+        vec2(metres.div(58), i * 0.217 + 0.09),
+        smearedTexture,
+      );
       const off = across.sub(drift.r.sub(0.5).mul(0.24).add(centre)).abs();
       return smoothstep(half, half * 0.62, off)
         .mul(smoothstep(0.27, 0.47, drift.g).max(least))

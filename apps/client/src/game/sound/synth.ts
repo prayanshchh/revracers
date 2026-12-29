@@ -1,3 +1,4 @@
+import { RoadVoice, WindVoice } from "./airflow.ts";
 import { OnePole, Random, type StereoBuffer } from "./dsp.ts";
 import {
   BrakeVoice,
@@ -24,6 +25,8 @@ export interface SynthState {
   impact: number;
   rain: number;
   spray: number;
+  road: number;
+  wake: number;
   master: number;
 }
 
@@ -40,6 +43,8 @@ export const idleState: SynthState = {
   impact: 0,
   rain: 0,
   spray: 0,
+  road: 0,
+  wake: 0,
   master: 0,
 };
 
@@ -47,6 +52,7 @@ const clipStart = 0.7;
 const stationarySpeed = 3;
 const stationaryGain = 0.56;
 const engineGain = 1.9;
+const strikeCover = 0.65;
 
 function softClip(value: number): number {
   const magnitude = Math.abs(value);
@@ -66,12 +72,16 @@ export class CarSynth {
   private readonly impact: ImpactVoice;
   private readonly turbo: TurboVoice;
   private readonly wet: WetVoice;
+  private readonly road: RoadVoice;
+  private readonly wind: WindVoice;
+  private readonly cover: OnePole;
   private readonly rpm: OnePole;
   private readonly load: OnePole;
   private readonly speed: OnePole;
   private readonly master: OnePole;
   private readonly engineBus: Float32Array;
   private readonly sideBus: Float32Array;
+  private readonly windBus: StereoBuffer;
   private target: SynthState = idleState;
   private gear = 0;
   private lastImpact = 0;
@@ -89,12 +99,19 @@ export class CarSynth {
     this.impact = new ImpactVoice(sampleRate, random);
     this.turbo = new TurboVoice(sampleRate);
     this.wet = new WetVoice(sampleRate);
+    this.road = new RoadVoice(sampleRate);
+    this.wind = new WindVoice(sampleRate);
+    this.cover = new OnePole(0, 0.03, rate);
     this.rpm = new OnePole(idleState.rpm, 0.018, rate);
     this.load = new OnePole(0, 0.05, rate);
     this.speed = new OnePole(0, 0.05, rate);
     this.master = new OnePole(0, 0.04, rate);
     this.engineBus = new Float32Array(blockSize);
     this.sideBus = new Float32Array(blockSize);
+    this.windBus = {
+      left: new Float32Array(blockSize),
+      right: new Float32Array(blockSize),
+    };
   }
 
   set(state: SynthState): void {
@@ -131,6 +148,10 @@ export class CarSynth {
     this.brake.render(this.sideBus, state.brake);
     this.impact.render(this.sideBus);
     this.wet.render(this.sideBus, state.rain, state.spray);
+    const strike = Math.max(state.kerb, state.rough);
+    const open = 1 - strikeCover * this.cover.step(strike);
+    this.road.render(this.sideBus, state.road * open, speed);
+    this.wind.render(this.windBus, speed, state.wake, open);
     this.shift.render(this.engineBus);
   }
 
@@ -140,11 +161,9 @@ export class CarSynth {
     const step = (this.masterGain - start) / out.left.length;
     for (let i = 0; i < out.left.length; i++) {
       const gain = start + step * i;
-      const value = softClip(
-        gain * ((this.engineBus[i] ?? 0) + (this.sideBus[i] ?? 0)),
-      );
-      out.left[i] = value;
-      out.right[i] = value;
+      const centre = (this.engineBus[i] ?? 0) + (this.sideBus[i] ?? 0);
+      out.left[i] = softClip(gain * (centre + (this.windBus.left[i] ?? 0)));
+      out.right[i] = softClip(gain * (centre + (this.windBus.right[i] ?? 0)));
     }
   }
 

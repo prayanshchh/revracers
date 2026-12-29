@@ -29,6 +29,7 @@ import {
 import { rustTone } from "./finish-fence.ts";
 import { tyreSmear } from "./finish-smear.ts";
 import { keepMirrorMask } from "./mirror-mask.ts";
+import { held, smearedNoise, swept } from "./nearby-blur.ts";
 import { screenBump } from "./track-surface.ts";
 
 type Node2 = THREE.Node<"vec2">;
@@ -70,17 +71,17 @@ export function wallConcrete(m: Surface) {
   const within = fract(block).mul(blockLength);
   const end = within.min(within.oneMinus().add(blockLength - 1));
   const at = vec2(s, rise.add(corner));
-  const broad = mx_noise_float(at.mul(vec2(0.55, 0.9)));
-  const cloud = mx_noise_float(at.mul(2.3).add(own.mul(40)));
-  const grit = mx_noise_float(at.mul(23));
-  const close = smoothstep(0.06, 0.012, fwidth(rise.add(corner)));
+  const broad = smearedNoise(at.mul(vec2(0.55, 0.9)));
+  const cloud = smearedNoise(at.mul(2.3).add(own.mul(40)));
+  const grit = smearedNoise(at.mul(23));
+  const close = smoothstep(0.06, 0.012, fwidth(rise.add(corner)).add(swept(s)));
   const topped = step(0.6, normalLocal.y);
   const side = topped.oneMinus();
   const edge = corner.min(end).add(grit.mul(0.02)).add(cloud.mul(0.012));
   const chipped = smoothstep(0.026, 0.012, edge)
     .mul(step(0.12, cloud.add(broad.mul(0.5))))
     .mul(close);
-  const seam = smoothstep(0.06, 0.006, end).mul(0.5);
+  const seam = smoothstep(0.06, 0.006, end).mul(0.5).mul(held(s, 0.12));
   const pocket = smoothstep(
     0.052,
     0.044,
@@ -157,13 +158,13 @@ export function guardRail(m: Surface, { graze }: Coat) {
   const rust = uv(1).y.max(0);
   const fresh = step(uv(1).y, -0.5);
   const worn = fresh.oneMinus();
-  const close = smoothstep(0.03, 0.006, fwidth(h));
+  const close = smoothstep(0.03, 0.006, fwidth(h).add(swept(s)));
   const seed = tone.mul(131);
-  const patch = mx_noise_float(vec2(s.mul(1.7).add(seed), h.mul(6)))
+  const patch = smearedNoise(vec2(s.mul(1.7).add(seed), h.mul(6)))
     .mul(0.3)
-    .add(mx_noise_float(vec2(s.mul(21).add(seed), h.mul(24))).mul(0.13));
-  const scratch = mx_noise_float(vec2(s.mul(9).sub(seed), h.mul(34)));
-  const rubbed = mx_noise_float(vec2(s.mul(0.55).add(seed), h.mul(4).add(9)));
+    .add(smearedNoise(vec2(s.mul(21).add(seed), h.mul(24))).mul(0.13));
+  const scratch = smearedNoise(vec2(s.mul(9).sub(seed), h.mul(34)));
+  const rubbed = smearedNoise(vec2(s.mul(0.55).add(seed), h.mul(4).add(9)));
   const scuff = smoothstep(0.3, 0.75, scratch)
     .mul(smoothstep(0.08, 0.03, h.abs().sub(0.07).abs()))
     .mul(smoothstep(0.08, 0.4, rubbed))

@@ -1570,6 +1570,7 @@ async function openWorld(
   const { engine, lights, layout, circuit, image, look } = opening;
   const { renderer } = opening.visit;
   scene.placePit(layout, (d, l) => engine.trackPoint(d, l));
+  scene.cameraMovement = opening.visit.settings.cameraMovement / 100;
   if (kept) {
     await scene.startAgain(engine, lights, renderer, drawer.draw);
     return kept;
@@ -1831,6 +1832,7 @@ async function runSession(visit: Visit, kept: Kept | null): Promise<void> {
   const log = raceLog(driver, settings, stage, shared, params);
   const seat = playerSeat(driver, car.id);
   debugHooks(params, engine, scene, renderer);
+  scene.nearbyBlur.enabled = settings.nearbyBlur;
 
   const reference = await referenceLoad;
   const trace = new LapTrace(
@@ -1957,6 +1959,8 @@ async function runSession(visit: Visit, kept: Kept | null): Promise<void> {
     }
     if (paused || finished()) return;
     paused = true;
+    scene.nearbyBlur.still();
+    frameStale = true;
     releaseKeys();
     sound.mute(true);
     radio.mute(true);
@@ -1964,6 +1968,8 @@ async function runSession(visit: Visit, kept: Kept | null): Promise<void> {
       if (action === "resume" || action === "replay" || action === "photo") {
         pad.close();
         hud.setParts(settings.hud);
+        scene.cameraMovement = settings.cameraMovement / 100;
+        scene.nearbyBlur.enabled = settings.nearbyBlur;
         paused = false;
         sound.mute(coach?.quiet ?? false);
         radio.mute(false);

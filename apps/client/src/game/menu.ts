@@ -135,7 +135,7 @@ const tabIntro: Record<string, string> = {
     "Contains driver assist settings that allow you to make controlling the car easier or more authentic.",
   rules:
     "Choose how the International Motor Racing Federation starts the race. A spin, crash or stop you are part of waves local yellow flags.",
-  osd: "Contains settings that allow you to customise the way the on-screen display is shown.",
+  osd: "Contains settings that allow you to customise the way the on-screen display is shown and how much the camera moves.",
   audio:
     "Music plays in the menus, the pre-race build-up and after a win. There is no music while you drive. Your race engineer talks to you over the team radio.",
   Aerodynamics:
@@ -227,7 +227,7 @@ export class Menu {
     this.body = this.find("body");
     this.tabBar = this.find("tabs");
     this.info = this.find("info");
-    this.initial = JSON.stringify({ ...settings, hud: null });
+    this.initial = this.restartKey();
     sessionSignal().addEventListener("abort", () => {
       this.controls.dispose();
       this.pad.dispose();
@@ -510,6 +510,8 @@ export class Menu {
         rows: () => this.osdRows(),
         reset: () => {
           this.settings.hud = { ...defaults.hud };
+          this.settings.cameraMovement = defaults.cameraMovement;
+          this.settings.nearbyBlur = defaults.nearbyBlur;
         },
       },
       {
@@ -796,9 +798,13 @@ export class Menu {
     this.refreshFooter();
   }
 
+  private restartKey(): string {
+    return JSON.stringify({ ...this.settings, hud: null, nearbyBlur: null });
+  }
+
   private refreshFooter(): void {
     const s = this.settings;
-    const dirty = JSON.stringify({ ...s, hud: null }) !== this.initial;
+    const dirty = this.restartKey() !== this.initial;
     const tab = this.current();
     this.find("start-label").textContent = this.inSession
       ? "Restart Session"
@@ -1350,7 +1356,7 @@ export class Menu {
         "Shows what your race engineer says as subtitles above the dashboard.",
       help: "Shows the button prompts in the corner of the screen.",
     };
-    return (Object.keys(hudParts) as HudPart[]).map((id) =>
+    const parts = (Object.keys(hudParts) as HudPart[]).map((id) =>
       this.toggle(
         hudParts[id],
         info[id],
@@ -1360,6 +1366,32 @@ export class Menu {
         },
       ),
     );
+    return [
+      ...parts,
+      {
+        kind: "number",
+        label: "Camera Movement",
+        info: "How much the driving cameras move with the car: the buzz of the road at speed, your head under braking and in corners, the kick of a gear change and the wider view as you go faster. Off keeps the camera fixed to the car.",
+        min: 0,
+        max: 100,
+        step: 5,
+        base: defaults.cameraMovement,
+        get: () => s.cameraMovement,
+        set: (v) => {
+          s.cameraMovement = v;
+        },
+        format: (v) => (v === 0 ? "Off" : `${String(v)}%`),
+        range: "Off - 100%",
+      },
+      this.toggle(
+        "Nearby Motion Blur",
+        "Streaks the road, kerbs, walls and fences right beside your car at speed. Everything further away, every car and the display stay sharp.",
+        () => s.nearbyBlur,
+        (v) => {
+          s.nearbyBlur = v;
+        },
+      ),
+    ];
   }
 
   private setupRow(item: SetupItem): NumberRow {
