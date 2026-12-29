@@ -209,7 +209,7 @@ import {
   schoolFirst,
 } from "./game/school-early.ts";
 import { gpuDevice } from "./game/gpu-device.ts";
-import { canDraw } from "./game/graphics-support.ts";
+import { canDraw, openCanvas } from "./game/graphics-support.ts";
 import { showNoGraphics } from "./no-graphics.ts";
 import { handOverStill, stillSeen, stillSkipped } from "./game/school-still.ts";
 import { fitStage } from "./game/stage.ts";
@@ -1021,12 +1021,14 @@ async function createRenderer(
   target: HTMLCanvasElement,
 ): Promise<THREE.WebGPURenderer> {
   const device = await gpuDevice();
+  const context = device ? null : openCanvas(target);
   const renderer = new THREE.WebGPURenderer({
     canvas: target,
     reversedDepthBuffer: true,
     depth: false,
     alpha: false,
     ...(device ? { device } : {}),
+    ...(context ? { context } : {}),
   });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
