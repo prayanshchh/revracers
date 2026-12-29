@@ -132,7 +132,9 @@ export class FrontEnd {
 
   open(): void {
     this.root.hidden = false;
-    this.studio.start(() => this.root.classList.contains(coverClass));
+    this.studio.start(this.root, () =>
+      this.root.classList.contains(coverClass),
+    );
     window.addEventListener("keydown", this.keyHandler);
   }
 
@@ -147,6 +149,7 @@ export class FrontEnd {
     this.carRequest += 1;
     const request = this.carRequest;
     this.root.append(this.carLoader);
+    this.root.classList.add("car-shown");
     this.carBar.follow(() => this.studio.teamsLoaded());
     const done = () => {
       if (request !== this.carRequest) return;
@@ -162,6 +165,7 @@ export class FrontEnd {
     this.carRequest += 1;
     this.carBar.stop();
     this.carLoader.remove();
+    this.root.classList.remove("car-shown");
     this.studio.hideCar();
   }
 

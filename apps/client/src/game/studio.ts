@@ -14,9 +14,11 @@ import {
   smoothstep,
   sub,
   time,
+  uniform,
   vec3,
 } from "three/tsl";
 import { carFile } from "./car-files.ts";
+import { CarOrbit, handleCar } from "./car-orbit.ts";
 import { carEnvironment } from "./carpaint.ts";
 import { disposeDisplay, finishAll, renderDisplay } from "./display.ts";
 import { GltfCar, gltfToSdCar } from "./gltf.ts";
@@ -25,6 +27,7 @@ import { downloadsFromNow, savingData } from "./asset-store.ts";
 import { picturesLoaded } from "./preload.ts";
 import { teams } from "./teams.ts";
 import { disposeTyres } from "./tyre-paint.ts";
+import { Underfloor } from "./underfloor.ts";
 
 const hiResDelayMs = 350;
 const studioCompound = 1;
@@ -36,6 +39,9 @@ const framingEase = 2.4;
 const slideEase = 7;
 const slideDistance = 2.6;
 const mirrorEvery = 8;
+const reflectionFades = { from: 0.85, to: 0.45 };
+const underLight = 2.4;
+const underLightFull = -2;
 
 export interface StudioFraming {
   eye: [number, number, number];
@@ -129,9 +135,12 @@ function floorColour() {
   return base.add(flowColours.rose.mul(glow.mul(glow).mul(0.2)));
 }
 
-function floorOpacityNode() {
+function floorOpacityNode(
+  cover: THREE.Node<"float">,
+  presence: THREE.Node<"float">,
+) {
   const reach = smoothstep(46, 12, length(positionWorld.xy));
-  return reach.mul(floorOpacity);
+  return reach.mul(mix(float(floorOpacity), float(1), cover)).mul(presence);
 }
 
 function surfaceMaterial(
@@ -174,6 +183,15 @@ export class Studio {
   private readonly arriving = new Map<string, Promise<void>>();
   private teamsShare: (() => number) | null = null;
   private showCar = false;
+  private disposed = false;
+  private readonly orbit = new CarOrbit();
+  private readonly floorCover = uniform(0);
+  private readonly floorPresence = uniform(1);
+  private readonly under = new THREE.DirectionalLight(0xffe9ec, 0);
+  private hands?: ReturnType<typeof handleCar>;
+  private underfloor: Underfloor | null = null;
+  private underfloorAsked = false;
+  private wasHeld = false;
 
   constructor(private readonly renderer: THREE.WebGPURenderer) {
     this.env = carEnvironment(renderer);
@@ -195,7 +213,10 @@ export class Studio {
         depthWrite: false,
       }),
     );
-    floor.material.opacityNode = floorOpacityNode();
+    floor.material.opacityNode = floorOpacityNode(
+      this.floorCover,
+      this.floorPresence,
+    );
     floor.renderOrder = -1;
     return [dome, floor];
   }
@@ -209,7 +230,8 @@ export class Studio {
     fill.position.set(8, -5, 2);
     const rim = new THREE.DirectionalLight(0xff4d6d, 2.2);
     rim.position.set(-7, 4, 3);
-    return [sky, key, fill, rim];
+    this.under.position.set(5, -3, -7);
+    return [sky, key, fill, rim, this.under];
   }
 
   private teamReady(team: string): Promise<void> {
@@ -258,6 +280,7 @@ export class Studio {
   }
 
   frame(framing: StudioFraming): void {
+    if (framing !== this.framing) this.orbit.home();
     this.framing = framing;
   }
 
@@ -318,20 +341,45 @@ export class Studio {
     finishAll(car.root);
     car.setCompound(studioCompound);
     this.stand.add(car.root);
+    this.underfloor?.fit(car);
     car.warmMirrors(this.renderer, this.scene);
+  }
+
+  private async fetchUnderfloor(): Promise<void> {
+    if (this.underfloorAsked) return;
+    this.underfloorAsked = true;
+    try {
+      const anisotropy = this.renderer.getMaxAnisotropy();
+      const underfloor = await Underfloor.load(this.env, anisotropy);
+      await this.renderer.compileAsync(
+        underfloor.root,
+        this.camera,
+        this.scene,
+      );
+      if (this.disposed) {
+        underfloor.dispose();
+        return;
+      }
+      this.underfloor = underfloor;
+      if (this.hero) underfloor.fit(this.hero.car);
+    } catch {
+      this.underfloorAsked = false;
+    }
   }
 
   private dropHero(): void {
     if (!this.hero) return;
+    this.underfloor?.root.removeFromParent();
     this.stand.remove(this.hero.car.root);
     for (const tyre of this.lastTyres) tyre.dispatchEvent({ type: "dispose" });
     this.lastTyres = this.hero.car.dispose();
     this.hero = null;
   }
 
-  start(covered: () => boolean): void {
+  start(surface: HTMLElement, covered: () => boolean): void {
     if (this.running) return;
     this.running = true;
+    this.hands = handleCar(this.orbit, surface, () => this.showCar);
     this.resize();
     window.addEventListener("resize", this.resize);
     this.lastFrame = performance.now();
@@ -344,6 +392,7 @@ export class Studio {
   stop(): void {
     if (!this.running) return;
     this.running = false;
+    this.hands?.release();
     window.removeEventListener("resize", this.resize);
     void this.renderer.setAnimationLoop(null);
   }
@@ -374,9 +423,16 @@ export class Studio {
     this.ease(dt);
     this.stand.visible = this.showCar;
     this.stand.position.y = this.slide * slideDistance;
+    const held = this.hands?.held() ?? false;
+    if (held && !this.wasHeld) void this.fetchUnderfloor();
+    this.wasHeld = held;
+    this.orbit.step(dt, held);
+    this.stand.rotation.z = this.orbit.yaw;
     const sway = Math.sin(now / 5200) * 0.12;
     this.camera.position.copy(this.eye);
+    this.orbit.place(this.camera.position, this.target);
     this.camera.position.y += sway;
+    this.clearFloor(this.camera.position.z);
     this.camera.lookAt(this.target);
     const canvas = this.renderer.domElement;
     const width = canvas.clientWidth;
@@ -390,6 +446,16 @@ export class Studio {
       height,
     );
     this.mirrorTick += 1;
+  }
+
+  private clearFloor(height: number): void {
+    const { from, to } = reflectionFades;
+    const { smoothstep: ramp } = THREE.MathUtils;
+    this.floorCover.value = 1 - ramp(height, to, from);
+    this.floorPresence.value = ramp(height, 0, to);
+    this.under.intensity = underLight * (1 - ramp(height, underLightFull, to));
+    for (const reflection of this.mirrored.values())
+      reflection.visible = height > to;
   }
 
   private draw(): void {
@@ -421,6 +487,8 @@ export class Studio {
   }
 
   dispose(): void {
+    this.disposed = true;
+    this.underfloor?.dispose();
     this.stop();
     this.hideCar();
     this.arriving.clear();

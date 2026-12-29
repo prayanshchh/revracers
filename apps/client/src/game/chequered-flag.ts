@@ -11,6 +11,7 @@ import {
   vec3,
 } from "three/tsl";
 import type { Spot } from "./replay.ts";
+import { disposeMeshes } from "./dispose-meshes.ts";
 
 const width = 1.9;
 const height = 1.35;
@@ -77,11 +78,6 @@ export class ChequeredFlag {
   }
 
   dispose(): void {
-    this.root.removeFromParent();
-    this.root.traverse((part) => {
-      if (!(part instanceof THREE.Mesh)) return;
-      (part.geometry as THREE.BufferGeometry).dispose();
-      (part.material as THREE.Material).dispose();
-    });
+    disposeMeshes(this.root);
   }
 }

@@ -40,6 +40,7 @@ for (const team of teams) {
 for (const script of [
   "tools/car/art.py",
   "tools/car/tyre.py",
+  "tools/car/underfloor.py",
   "tools/car/driver/build.py",
   "tools/car/driver/dress.py",
 ])

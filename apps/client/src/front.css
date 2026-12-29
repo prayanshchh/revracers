@@ -11,6 +11,17 @@
   display: none;
 }
 
+.front.car-shown {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.front.turning,
+.front.turning * {
+  cursor: grabbing;
+}
+
 .records {
   background:
     linear-gradient(180deg, rgb(8 3 6 / 94%), rgb(26 5 12 / 90%)),
