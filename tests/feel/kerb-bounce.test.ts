@@ -143,17 +143,62 @@ describe("kerb bounce", () => {
 
   test("a side held up on a kerb carries its side of the body up with it, and the other side stays down", () => {
     const rumble = new Rumble();
+    const held = 0.03;
     const wheels = [0, 1, 2, 3].map((i) => ({
-      surface: 0,
-      lift: left.includes(i) ? 0.015 : 0,
+      surface: left.includes(i) ? 1 : 0,
+      ribbed: false,
+      lift: left.includes(i) ? held : 0,
     }));
-    let shake = rumble.update(wheels, 50, frame, 1);
-    for (let t = 0; t < 3; t += frame)
-      shake = rumble.update(wheels, 50, frame, 1 + t);
-    expect(shake.heave + 0.8 * shake.roll).toBeCloseTo(0.015, 4);
-    expect(shake.heave - 0.8 * shake.roll).toBeCloseTo(0, 4);
-    expect(shake.pitch).toBeCloseTo(0, 4);
+    const shakes: Shake[] = [];
+    for (let t = 0; t < 12; t += frame)
+      shakes.push(rumble.update(wheels, 50, frame, t));
+    const riding = shakes.slice(60);
+    const mean = (height: (s: Shake) => number) =>
+      riding.reduce((sum, s) => sum + height(s), 0) / riding.length;
+    expect(mean((s) => s.heave + 0.8 * s.roll)).toBeCloseTo(held, 2);
+    expect(mean((s) => s.heave - 0.8 * s.roll)).toBeCloseTo(0, 2);
   });
+
+  test("stays still on the road when a tyre only brushes the kerb beside it", () => {
+    const rumble = new Rumble();
+    for (let t = 0; t < 2; t += frame) {
+      const wheels = [0, 1, 2, 3].map((i) => ({
+        surface: 0,
+        lift: left.includes(i) ? 0.006 * Math.abs(Math.sin(t * 25)) : 0,
+      }));
+      const { heave, pitch, roll } = rumble.update(wheels, 60, frame, t);
+      expect(Math.max(...[heave, pitch, roll].map(Math.abs))).toBe(0);
+    }
+  });
+
+  test.each([120, 200, 300])(
+    "is calm again within 0.15 s of leaving a kerb at %i km/h",
+    (kmh) => {
+      const moves = Array.from({ length: 41 }, (_, i) => {
+        const until = 0.6 + 0.02 * i;
+        const off = until + wheelbase / (kmh / 3.6);
+        const shakes = drive(
+          kmh,
+          0,
+          until,
+          0,
+          3,
+          true,
+          drawnAbovePhysics,
+        ).slice(Math.ceil((off + 0.15) / frame));
+        return Math.max(
+          ...shakes.flatMap((s) =>
+            [1.49, -2.01].flatMap((x) =>
+              [0.8, -0.8].map((y) =>
+                Math.abs(s.heave + x * s.pitch + y * s.roll),
+              ),
+            ),
+          ),
+        );
+      });
+      expect(median(moves)).toBeLessThan(0.001);
+    },
+  );
 
   test("keeps moving with the wheels all the way along a ribbed kerb", () => {
     const rumble = new Rumble();

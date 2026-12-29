@@ -27,6 +27,7 @@ const flatLipHit = 0.018;
 const lipDrop = 0.6;
 const hitTime = 0.03;
 const settleTime = 0.015;
+const roadDamper = 9000;
 
 const body = { mass: 730, pitch: 1590, roll: 270 };
 const tyreSpring = 400000;
@@ -161,7 +162,9 @@ class Corner {
     this.level +=
       (roughness(wheel) - this.level) * (1 - Math.exp(-dt / settleTime));
     this.hit *= Math.exp(-dt / hitTime);
-    this.lift += (((wheel.lift ?? 0) - this.lift) * dt) / Math.max(left, dt);
+    if (climbOf(wheel) > 0)
+      this.lift += (((wheel.lift ?? 0) - this.lift) * dt) / Math.max(left, dt);
+    else this.lift *= Math.exp(-dt / settleTime);
     this.hop =
       (this.level > quiet ? this.level * unevenness(side, travel) : 0) +
       this.hit;
@@ -243,6 +246,7 @@ export class Rumble {
     let lift = 0;
     let nose = 0;
     let lean = 0;
+    const calm = wheels.some((wheel) => climbOf(wheel) > 0) ? 0 : roadDamper;
     corners.forEach(({ along, across, spring, damper }, i) => {
       const wheel = wheels[i];
       const corner = this.wheels[i];
@@ -257,7 +261,10 @@ export class Rumble {
       const above = heave.value + along * pitch.value + across * roll.value;
       const rising =
         heave.velocity + along * pitch.velocity + across * roll.velocity;
-      const force = spring * (corner.height - above) + damper * (rise - rising);
+      const force =
+        spring * (corner.height - above) +
+        damper * (rise - rising) -
+        calm * rising;
       lift += force;
       nose += force * along;
       lean += force * across;

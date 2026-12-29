@@ -186,7 +186,6 @@ import type { TyreInfo } from "./tyres.ts";
 const gateLead = 30;
 const onboardReach = 3;
 const onboardFollow = 0.35;
-const shadowLensStep = 1;
 const crewReach = 12;
 const playerBayClear = 7;
 const idleWheels = [false, false, false, false];
@@ -992,7 +991,6 @@ export class Scene {
   private readonly view = new THREE.Matrix4();
   private readonly rumble = new Rumble();
   private readonly cameraFeel = new CameraFeel();
-  private shadowFov = openingLens.fov;
   private readonly shakeMatrix = new THREE.Matrix4();
   private readonly carPose = new THREE.Matrix4();
   private readonly shakeTurn = new THREE.Matrix4();
@@ -2137,30 +2135,18 @@ export class Scene {
     this.cameraFeel.strength = strength;
   }
 
-  private setLens(
-    fov: number,
-    near: number,
-    far: number,
-    shadowFov = fov,
-  ): void {
-    const { camera } = this;
-    const sameDepth = camera.near === near && camera.far === far;
-    if (sameDepth && this.shadowFov === shadowFov && camera.fov === fov) return;
-    const refit = !sameDepth || this.shadowFov !== shadowFov;
-    camera.fov = fov;
-    camera.near = near;
-    camera.far = far;
-    this.shadowFov = shadowFov;
-    if (refit) this.fitShadows();
-    camera.updateProjectionMatrix();
-  }
-
-  private fitShadows(): void {
-    const { fov } = this.camera;
-    this.camera.fov = this.shadowFov;
-    this.sunlight.refit();
+  private setLens(fov: number, near: number, far: number): void {
+    if (
+      this.camera.fov === fov &&
+      this.camera.near === near &&
+      this.camera.far === far
+    )
+      return;
     this.camera.fov = fov;
+    this.camera.near = near;
+    this.camera.far = far;
     this.camera.updateProjectionMatrix();
+    this.sunlight.refit();
   }
 
   private applyDriverView(frame: Float64Array): void {
@@ -2168,7 +2154,7 @@ export class Scene {
     const at = (k: number) => frame[c + k] ?? 0;
     this.view.fromArray(frame, c);
     this.applyShake(frame);
-    const fov = this.cameraFeel.move(frame, this.view);
+    this.cameraFeel.move(frame, this.view);
     const det = this.view.determinant();
     if (Math.abs(det) > 1e-6) {
       this.viewMirrored = det < 0;
@@ -2176,14 +2162,7 @@ export class Scene {
       this.camera.matrixWorld.copy(this.view).invert();
       this.camera.matrixWorldInverse.copy(this.view);
     }
-    this.setLens(fov, at(17), at(18), this.shadowLens(fov, at(16)));
-  }
-
-  private shadowLens(fov: number, base: number): number {
-    const spare = this.shadowFov - fov;
-    if (fov !== base && spare >= 0 && spare < 2 * shadowLensStep)
-      return this.shadowFov;
-    return base + Math.ceil((fov - base) / shadowLensStep) * shadowLensStep;
+    this.setLens(at(16), at(17), at(18));
   }
 
   private applyShake(frame: Float64Array): void {
@@ -2529,6 +2508,7 @@ export class Scene {
   resize(width: number, height: number, pixelRatio = 1): void {
     this.field?.resize(height * pixelRatio);
     this.camera.aspect = width / height;
-    this.fitShadows();
+    this.camera.updateProjectionMatrix();
+    this.sunlight.refit();
   }
 }
