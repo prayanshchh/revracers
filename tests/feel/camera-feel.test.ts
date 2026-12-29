@@ -75,35 +75,23 @@ function awake(strength = 1): CameraFeel {
   return feel;
 }
 
-const typical = (seen: Seen[]) =>
-  Math.sqrt(seen.reduce((sum, s) => sum + s.pixels ** 2, 0) / seen.length);
 const farthest = (seen: Seen[]) =>
   Math.max(...seen.map(({ eye }) => eye.length()));
 
 describe("camera feel", () => {
-  test("is still at a standstill and buzzes harder the faster the car goes", () => {
-    const [still, slow, fast, flat] = [0, 150, 220, 310].map((kmh) =>
-      typical(drive(awake(), steady(kmh), 4).slice(30)),
-    ) as [number, number, number, number];
-    expect(still).toBe(0);
-    expect(slow).toBeGreaterThan(0);
-    expect(fast).toBeGreaterThan(slow * 1.5);
-    expect(flat).toBeGreaterThan(fast * 1.2);
-    expect(flat).toBeGreaterThan(0.8);
-    expect(flat).toBeLessThan(2.5);
-  });
-
-  test("never turns the buzz into a slow sway on a 60 Hz screen", () => {
-    const seen = drive(awake(), steady(310), 20).slice(30);
-    const reach = 7;
-    const sway = seen.slice(reach, -reach).map((_, i) => {
-      const near = seen.slice(i, i + 2 * reach + 1);
-      return near.reduce((sum, { eye }) => sum + eye.y, 0) / near.length;
-    });
-    const size = (values: number[]) =>
-      Math.sqrt(values.reduce((sum, v) => sum + v * v, 0) / values.length);
-    expect(size(sway)).toBeLessThan(size(seen.map(({ eye }) => eye.y)) * 0.25);
-  });
+  test.each([150, 220, 310])(
+    "holds perfectly still at a steady %i km/h",
+    (kmh) => {
+      for (const base of [airbox, eyes]) {
+        const seen = drive(awake(), steady(kmh), 4, base).slice(60);
+        const eye = seen.at(-1)?.eye ?? new THREE.Vector3();
+        for (const now of seen) {
+          expect(now.pixels).toBe(0);
+          expect(now.eye.distanceTo(eye)).toBe(0);
+        }
+      }
+    },
+  );
 
   test("moves the head forward under braking and settles without swinging back", () => {
     const stop = (time: number) => ({
@@ -158,7 +146,7 @@ describe("camera feel", () => {
       const from = m._sdFrame() / 8;
       const frame = m.HEAPF64.slice(from, from + frameIndex.size);
       frame[frameIndex.speed] = 85;
-      return look(awake(), frame).pixels;
+      return look(awake(), frame).fov - (frame[lens] ?? 0);
     };
     for (let camera = 0; camera < cameras; camera++) {
       expect(race()).toBeGreaterThan(0);

@@ -13,8 +13,6 @@ const headRate = 24;
 const kickRate = 45;
 const downshiftShare = 0.6;
 const kickFrom = 5;
-const buzzFrom = 80 / 3.6;
-const buzzFull = 300 / 3.6;
 const lensFrom = 60 / 3.6;
 const lensFull = 320 / 3.6;
 const lensTime = 0.4;
@@ -30,8 +28,6 @@ interface CameraMount {
   shift: number;
   lean: number;
   kick: number;
-  buzz: number;
-  heave: number;
 }
 
 const mounts: Record<string, CameraMount> = {
@@ -43,8 +39,6 @@ const mounts: Record<string, CameraMount> = {
     shift: 0.012,
     lean: 0.001,
     kick: 0.0006,
-    buzz: 0.0003,
-    heave: 0,
   },
   airbox: {
     lens: { rest: 4, fast: 12 },
@@ -54,8 +48,6 @@ const mounts: Record<string, CameraMount> = {
     shift: 0.007,
     lean: 0.0035,
     kick: 0.0035,
-    buzz: 0.0011,
-    heave: 0.0004,
   },
   rollHoop: {
     lens: { rest: 1, fast: 6 },
@@ -65,8 +57,6 @@ const mounts: Record<string, CameraMount> = {
     shift: 0.001,
     lean: 0.0005,
     kick: 0.001,
-    buzz: 0.0009,
-    heave: 0.0002,
   },
   eyes: {
     lens: { rest: 2, fast: 8 },
@@ -76,8 +66,6 @@ const mounts: Record<string, CameraMount> = {
     shift: 0.007,
     lean: 0.004,
     kick: 0.0035,
-    buzz: 0.00095,
-    heave: 0.0004,
   },
   nose: {
     lens: { rest: 0, fast: 6 },
@@ -87,8 +75,6 @@ const mounts: Record<string, CameraMount> = {
     shift: 0.0015,
     lean: 0.0008,
     kick: 0.0012,
-    buzz: 0.0012,
-    heave: 0.0002,
   },
 };
 
@@ -100,13 +86,6 @@ const mountOfLens = new Map([
   [60, mounts["nose"]],
 ]);
 
-const buzzTones = {
-  pitch: [11.3, 14.9, 18.2, 21.7, 25.3],
-  heave: [12.1, 15.7, 19.4, 23.6, 26.2],
-  yaw: [10.7, 13.8, 17.3, 20.9, 24.4],
-};
-const yawShare = 0.35;
-
 export function onCarCamera(frame: Float64Array): boolean {
   return frame[cameraListSlot] === carCameraList;
 }
@@ -115,15 +94,6 @@ function mountOf(frame: Float64Array): CameraMount | null {
   return onCarCamera(frame)
     ? (mountOfLens.get(frame[lensSlot] ?? 0) ?? null)
     : null;
-}
-
-function buzz(tones: number[], time: number): number {
-  let sum = 0;
-  tones.forEach((tone, i) => {
-    const drift = 1.3 * Math.sin(time * (4.1 + i * 0.83) + i * 2.4);
-    sum += Math.sin(2 * Math.PI * tone * time + drift);
-  });
-  return sum / Math.sqrt(tones.length / 2);
 }
 
 function capped(value: number, limit: number): number {
@@ -189,7 +159,7 @@ export class CameraFeel {
       return base;
     }
     this.widen(mount, fresh);
-    this.shake(mount, view);
+    this.lean(mount, view);
     return base + this.widening * this.strength;
   }
 
@@ -256,25 +226,17 @@ export class CameraFeel {
     return 1 - Math.exp(-this.elapsed / lensTime);
   }
 
-  private shake(mount: CameraMount, view: THREE.Matrix4): void {
-    const { time, strength } = this;
+  private lean(mount: CameraMount, view: THREE.Matrix4): void {
+    const { strength } = this;
     const pull = this.pull.value * strength;
     const swing = this.swing.value * strength;
-    const rough =
-      strength *
-      THREE.MathUtils.smoothstep(Math.abs(this.speed), buzzFrom, buzzFull);
-    const pitch =
-      pull * mount.dip -
-      this.knock.value * strength * mount.kick +
-      rough * mount.buzz * buzz(buzzTones.pitch, time);
-    const yaw = rough * yawShare * mount.buzz * buzz(buzzTones.yaw, time);
+    const pitch = pull * mount.dip - this.knock.value * strength * mount.kick;
     this.offset
       .makeTranslation(
         swing * mount.shift,
-        rough * mount.heave * buzz(buzzTones.heave, time),
+        0,
         pull * mount.surge - this.widening * strength * mount.creep,
       )
-      .multiply(this.turn.makeRotationY(yaw))
       .multiply(this.turn.makeRotationX(pitch))
       .multiply(this.turn.makeRotationZ(swing * mount.lean));
     view.premultiply(this.offset.invert());
