@@ -39,7 +39,7 @@ async function seedPlayer(context, base) {
 async function takeControl(page) {
   await page.waitForFunction(
     () =>
-      document.body.dataset["driveStatus"] === "running" &&
+      document.body?.dataset["driveStatus"] === "running" &&
       document.querySelector("[data-testid=drive-status]")?.hidden,
     null,
     { timeout: loadLimit, polling: 200 },

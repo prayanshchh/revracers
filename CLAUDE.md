@@ -6,6 +6,25 @@
   - Any other script that launches Chrome must pass `args: ["--mute-audio", "--disable-speech-api"]`. This includes tools, one-off debug or screenshot scripts and scratch files.
   - `rules/muted-browsers.yml` fails `pnpm run lint` when a launch in the repo is missing either switch. Scripts outside the repo are not checked, so add the switches yourself.
 
+## Circuit pictures and films follow the circuit
+
+When a change alters how a circuit looks (buildings, lights, track, scenery, sky or cars), the same pull request updates every picture and film of that circuit, so the menus always show the circuit as it is in the game.
+
+- **Check each of these:**
+  - World map card: `content/tracks/<track>/show/hero*` and `thumb.webp`.
+  - Loading film: `content/tracks/<track>/show/reel*`.
+  - Weather pictures: `content/tracks/<track>/menu/`.
+  - Opening film with all circuits: `apps/client/public/loading/reel*`.
+  - README pictures: `docs/readme/`.
+  - Race intro: it plays live from `apps/client/src/game/buildup-scenes.ts`, so check that its cameras show the change.
+- **Show the change, not only film it again.** If no camera points at the new thing, move a shot in `tools/showcase/shots/` or in `buildup-scenes.ts` until it is clearly in the picture. The world map card must show the circuit's best-known sight.
+- **Film with the repo's tool:**
+  - `node tools/showcase/film.mjs --track <track>` films the map card and the loading film.
+  - `node tools/showcase/film.mjs --montage --readme` then remakes the opening film and README pictures from the footage in `build/showcase`. They use shots of every circuit; film missing ones first with `--footage --track <other> --only <shots>`.
+  - `node tools/showcase/film.mjs --track <track> --conditions` takes the 36 weather pictures.
+- **Look at the results before you commit.** Put before and after pictures in the pull request.
+- If a change cannot be seen in any of them, say so in one bullet of the pull request.
+
 ## Pull requests
 
 - **Title:** a few words, at most 40 characters. Name the change, not the details. Examples: `Circuit leaderboards`, `Slipstream and dirty air`, `Notices below the mirror`.

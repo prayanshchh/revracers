@@ -240,12 +240,11 @@ const duneBay: BuildUpScenes = {
       name: "Turns 12–14",
       fact: { apex: 4064 },
       shot: {
-        eye: path("convoy", [-32, 7, 16], [-18, -1, 8], [-10, -2, 2.8]),
-        look: path("convoy", [12, 0, 0], [17, 0, 0.6]),
-        fov: [50, 66],
-        roll: [0.08, -0.14],
-        shake: 2,
-        cars: { at: 4110, when: 0.5, follow: 4 },
+        eye: path("air", [3890, 8, 12], [3925, 8, 7], [3950, 6, 4.5]),
+        look: path("air", [4060, 30, 7], [4060, 28, 7]),
+        fov: [34, 28],
+        roll: [0.05, 0],
+        cars: { at: 4040, when: 0.4 },
       },
     },
     {

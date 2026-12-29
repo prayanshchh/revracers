@@ -57,7 +57,7 @@ RevRacers is an independent project and is not endorsed by the Speed Dreams team
     <td><img src="docs/readme/pitstop.jpg" alt="A full pit crew changes tyres"></td>
   </tr>
   <tr>
-    <td><img src="docs/readme/dune.jpg" alt="The start in Qatar, seen from behind the field"></td>
+    <td><img src="docs/readme/dune.jpg" alt="Racing towards the arena, lit pink at night, in Qatar"></td>
     <td><img src="docs/readme/circuits.jpg" alt="Picking one of the five circuits on the world map"></td>
   </tr>
 </table>

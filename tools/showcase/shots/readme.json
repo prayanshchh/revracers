@@ -24,8 +24,8 @@
     "size": [1280, 720]
   },
   "dune.jpg": {
-    "shot": "dune-bay/chase",
-    "frame": 20,
+    "shot": "dune-bay/hero",
+    "frame": 18,
     "size": [1280, 720]
   },
   "rain.jpg": {

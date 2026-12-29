@@ -28,6 +28,7 @@ const { values: options } = parseArgs({
     only: { type: "string" },
     base: { type: "string" },
     look: { type: "boolean", default: false },
+    footage: { type: "boolean", default: false },
     encode: { type: "boolean", default: false },
     montage: { type: "boolean", default: false },
     readme: { type: "boolean", default: false },
@@ -184,7 +185,11 @@ async function finish({ montage, readme }) {
   if (readme)
     await encodePictures(
       footage,
-      read("readme"),
+      Object.fromEntries(
+        Object.entries(read("readme")).filter(
+          ([name]) => !picked || picked.includes(name),
+        ),
+      ),
       path.join(root, "docs/readme"),
       say,
     );
@@ -192,7 +197,7 @@ async function finish({ montage, readme }) {
 
 async function run(tracks) {
   if (tracks.length > 0 && !options.encode) await record(tracks);
-  if (options.look || options.conditions) return;
+  if (options.look || options.footage || options.conditions) return;
   for (const track of tracks) await encode(track, read(track));
   await finish(everything ? { montage: true, readme: true } : options);
 }
