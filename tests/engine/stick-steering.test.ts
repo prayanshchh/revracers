@@ -15,7 +15,8 @@ const keyRight = (1 << 30) | 79;
 const stepMs = 2;
 const settlings = [1000, 1040, 1080, 1120, 1160];
 
-type Mode = "tilt" | "stick" | "key";
+type Mode = "tilt" | "stick" | "wheel" | "key";
+const kinds = { tilt: 0, stick: 1, wheel: 2, key: 0 };
 
 interface Sample {
   ms: number;
@@ -38,7 +39,7 @@ async function turn(
     m._sdInputAnalog(1, 0, 1, 0);
     m._sdStep(1);
   }
-  m._sdInputStick(mode === "stick" ? 1 : 0);
+  m._sdInputStick(kinds[mode]);
   if (mode === "key") {
     m._sdInputAnalog(0, 0, 0, 0);
     m._sdKey(keyLeft, 1);
@@ -137,5 +138,41 @@ describe.runIf(existsSync(wasm))("keyboard steering at 200 km/h", () => {
     m._sdKey(keyRight, 1);
     m._sdStep(250);
     expect(frame()[steerIndex] ?? 0).toBeLessThan(-0.2);
+  }, 60_000);
+});
+
+describe.runIf(existsSync(wasm))("steering wheel", () => {
+  test.each([5, 200 / 3.6])(
+    "at %d m/s the front wheels follow the steering wheel in direct proportion, within a tenth of a second",
+    async (speed) => {
+      for (const input of [0.05, 0.1, 0.2]) {
+        const { samples } = await turn(speed, "wheel", input, 100);
+        expect(at(samples, 100).steer).toBeGreaterThan(0.93 * input);
+        expect(at(samples, 100).steer).toBeLessThan(1.03 * input);
+      }
+    },
+    60_000,
+  );
+
+  test("with Steering Assist off the wheel and pedals still drive the car, both ways", async () => {
+    const m = await startCircuit((module) => {
+      module._sdInputAssist(0);
+    });
+    const frame = () => new Float64Array(m.HEAPF64.buffer, m._sdFrame(), 90);
+    m._sdStep(1000);
+    m._sdInputStick(kinds.wheel);
+    m._sdInputAnalog(1, 0, 1, 0);
+    m._sdStep(1500);
+    const fast = frame()[speedIndex] ?? 0;
+    expect(fast).toBeGreaterThan(15);
+    m._sdInputAnalog(1, 0.1, 0, 0);
+    m._sdStep(50);
+    expect(frame()[steerIndex]).toBeCloseTo(0.1, 2);
+    m._sdInputAnalog(1, -0.1, 0, 0);
+    m._sdStep(50);
+    expect(frame()[steerIndex]).toBeCloseTo(-0.1, 2);
+    m._sdInputAnalog(1, 0, 0, 1);
+    m._sdStep(500);
+    expect(frame()[speedIndex]).toBeLessThan(0.7 * fast);
   }, 60_000);
 });

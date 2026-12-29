@@ -2,6 +2,7 @@ import {
   inputSize,
   InputLog,
   inputSlot,
+  steerKind,
 } from "../../../api/src/race-inputs.ts";
 import {
   bestFields,
@@ -17,7 +18,7 @@ export interface Steering {
   steer: number;
   throttle: number;
   brake: number;
-  stick?: boolean;
+  stick?: number;
 }
 
 const still: Steering = { steer: 0, throttle: 0, brake: 0 };
@@ -78,7 +79,7 @@ export class EngineSeat {
   analog(input: Steering | null, direct: boolean): void {
     const held = input ?? still;
     this.log.set(inputSlot.steerDirect, direct ? 1 : 0);
-    this.log.set(inputSlot.stick, held.stick === true ? 1 : 0);
+    this.log.set(inputSlot.stick, held.stick ?? steerKind.tilt);
     this.log.set(inputSlot.analog, input ? 1 : 0);
     this.log.set(inputSlot.steer, held.steer);
     this.log.set(inputSlot.throttle, held.throttle);

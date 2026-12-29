@@ -189,7 +189,7 @@ if (process.platform !== "linux") {
     });
     await page.goto("/?autostart=1&virtualpad&debug", { waitUntil: "commit" });
     await page.waitForFunction(
-      () => document.body.dataset["driveStatus"] === "running",
+      () => document.querySelector("body[data-drive-status=running]") !== null,
       null,
       { timeout: 360_000 },
     );

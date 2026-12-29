@@ -30,7 +30,7 @@ interface Controls {
     brake: number,
   ) => void;
   direct: (on: boolean) => void;
-  stick: (on: boolean) => void;
+  stick: (kind: number) => void;
   limit: (speed: number) => void;
   hold: (on: boolean) => void;
   mode: (mode: number) => void;
@@ -55,8 +55,8 @@ function viewerControls(m: Solo): Controls {
     direct: (on) => {
       m._sdInputSteerDirect(on ? 1 : 0);
     },
-    stick: (on) => {
-      m._sdInputStick(on ? 1 : 0);
+    stick: (kind) => {
+      m._sdInputStick(kind);
     },
     limit: (speed) => {
       m._sdInputSpeedLimit(speed);
@@ -89,8 +89,8 @@ function carControls(m: Solo): Controls {
       state.steerDirect = on ? 1 : 0;
       send();
     },
-    stick: (on) => {
-      state.stick = on ? 1 : 0;
+    stick: (kind) => {
+      state.stick = kind;
       send();
     },
     limit: (speed) => {
@@ -146,7 +146,7 @@ function script(c: Controls, step: number): void {
       c.limit(15);
     },
     3800: () => {
-      c.stick(true);
+      c.stick(1);
     },
     4400: () => {
       c.limit(0);
@@ -154,11 +154,14 @@ function script(c: Controls, step: number): void {
     4600: () => {
       c.hold(true);
     },
+    4300: () => {
+      c.stick(2);
+    },
     4800: () => {
       c.hold(false);
     },
     4900: () => {
-      c.stick(false);
+      c.stick(0);
     },
     5200: () => {
       c.direct(true);

@@ -367,7 +367,7 @@ describe("controller in the race", () => {
       steer: 0,
       throttle: 0,
       brake: 0,
-      stick: true,
+      stick: 1,
     });
     pad.set("LS-Right", 1);
     pad.set("LT", 1);

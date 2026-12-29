@@ -66,6 +66,13 @@ enum SdInputIndex
     SD_INPUT_SIZE
 };
 
+enum SdSteerKind
+{
+    SD_STEER_TILT,
+    SD_STEER_STICK,
+    SD_STEER_WHEEL
+};
+
 struct SdPhysicsEngine
 {
     void configureCar(tCarElt *car);
