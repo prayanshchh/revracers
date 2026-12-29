@@ -410,7 +410,7 @@ function haloFilm(): THREE.Node<"float"> {
     .mul(step(abs(p.x), 0.44));
 }
 
-function weave(): Weave {
+export function weave(): Weave {
   const plane = carPlane();
   const film = haloFilm();
   const ply = floor(plane.div(vec2(plyWide, plyLong)).add(vec2(0.37, 0.81)));
@@ -451,7 +451,7 @@ function weave(): Weave {
 
 export const resin = vec3(1.08, 1, 0.88);
 
-function laid(colour: THREE.Node<"vec3">, tone: THREE.Node<"float">) {
+export function laid(colour: THREE.Node<"vec3">, tone: THREE.Node<"float">) {
   return colour.mul(resin).mul(tone);
 }
 
