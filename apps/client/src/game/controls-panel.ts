@@ -1,5 +1,5 @@
 import { el, prompt } from "./dom.ts";
-import { controllerBindings } from "./controller-bindings.ts";
+import { controllerBindings, wheelBindings } from "./controller-bindings.ts";
 import { controller, hintLabel, pauseLabel } from "./controller.ts";
 import { ControllerPanel } from "./controller-panel.ts";
 import {
@@ -316,6 +316,7 @@ export function watchKeyHints(root: ParentNode): void {
   paint();
   keyBindings.subscribe(paint);
   controllerBindings.subscribe(paint);
+  wheelBindings.subscribe(paint);
   controller.subscribe(paint);
   void keyBindings.readLayout();
 }
@@ -331,6 +332,11 @@ const devices = [
     label: "Controller",
     note: "Controller. Every change is saved straight away.",
   },
+  {
+    id: "wheel",
+    label: "Wheel",
+    note: "Steering wheel and pedals. Every change is saved straight away.",
+  },
 ] as const;
 
 type Device = (typeof devices)[number]["id"];
@@ -340,9 +346,17 @@ export class ControlsScreen {
   private readonly panels: Record<
     Device,
     SettingsPanel & { dispose: () => void }
-  > = { keyboard: new ControlsPanel(), controller: new ControllerPanel() };
+  > = {
+    keyboard: new ControlsPanel(),
+    controller: new ControllerPanel(),
+    wheel: new ControllerPanel("wheel"),
+  };
   private device: Device =
-    controller.device === "controller" ? "controller" : "keyboard";
+    controller.device !== "controller"
+      ? "keyboard"
+      : controller.wheel
+        ? "wheel"
+        : "controller";
   private readonly body = el("div", "controls-body");
   private readonly tabs = el("div", "controls-tabs");
   private readonly note = el("p", "");
@@ -364,7 +378,10 @@ export class ControlsScreen {
       panel.reset();
     } else if ((key === "q" || key === "e") && !event.repeat) {
       event.preventDefault();
-      this.show(this.device === "keyboard" ? "controller" : "keyboard");
+      const at = devices.findIndex((d) => d.id === this.device);
+      const step = key === "q" ? devices.length - 1 : 1;
+      const next = devices[(at + step) % devices.length];
+      if (next) this.show(next.id);
     }
   };
 
@@ -406,6 +423,7 @@ export class ControlsScreen {
         window.removeEventListener("keydown", this.onKey, true);
         this.panels.keyboard.dispose();
         this.panels.controller.dispose();
+        this.panels.wheel.dispose();
         resolve();
       };
     });

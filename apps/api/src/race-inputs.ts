@@ -23,6 +23,8 @@ export const inputSlot = {
   differential: 21,
 } as const;
 
+export const steerKind = { tilt: 0, stick: 1, wheel: 2 } as const;
+
 export const inputSize = 22;
 export const entrySize = inputSize + 1;
 

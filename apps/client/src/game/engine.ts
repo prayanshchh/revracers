@@ -6,7 +6,7 @@ import {
   type EngineLaunch,
   launchEngine,
 } from "../../../api/src/engine-start.ts";
-import { inputSlot } from "../../../api/src/race-inputs.ts";
+import { inputSlot, steerKind } from "../../../api/src/race-inputs.ts";
 import { EngineSeat } from "./engine-seat.ts";
 import type { EnergyInfo } from "./energy.ts";
 import type { CarStatus } from "./mfd.ts";
@@ -545,7 +545,7 @@ export class Engine {
       steer: number;
       throttle: number;
       brake: number;
-      stick?: boolean;
+      stick?: number;
     } | null,
     direct = false,
   ): void {
@@ -554,7 +554,7 @@ export class Engine {
       return;
     }
     this.module._sdInputSteerDirect(direct ? 1 : 0);
-    this.module._sdInputStick(input?.stick === true ? 1 : 0);
+    this.module._sdInputStick(input?.stick ?? steerKind.tilt);
     if (input)
       this.module._sdInputAnalog(1, input.steer, input.throttle, input.brake);
     else this.module._sdInputAnalog(0, 0, 0, 0);

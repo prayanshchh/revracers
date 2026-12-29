@@ -155,6 +155,23 @@ export class Pilot {
   }
 }
 
+type Analog = RaceSystems["_sdInputAnalog"];
+
+export async function driveLap(
+  through: ((send: Analog) => Analog) | null,
+): Promise<number> {
+  const m = await startRace({ wear: 0 });
+  m._sdStep(1000);
+  const pilot = new Pilot(m, 0.95);
+  if (through) {
+    m._sdInputSteerDirect(0);
+    m._sdInputStick(2);
+    m._sdInputAnalog = through(m._sdInputAnalog.bind(m));
+  }
+  pilot.driveUntil(() => pilot.lapsDone() >= 2, 80_000);
+  return pilot.lastLapTime();
+}
+
 export interface Stint {
   lapsToWear: number;
   wearPerLap: number;

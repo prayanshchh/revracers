@@ -38,6 +38,7 @@ static const double absCut = 30.0;
 static const double absRecover = 3.0;
 static const double directSteerTime = 0.05;
 static const double stickSteerTime = 0.06;
+static const double wheelSteerTime = 0.02;
 static const double analogThrottleTime = 0.08;
 static const double steerHalfSpeed = 33.0;
 static const double steerMinShare = 0.08;
@@ -158,7 +159,7 @@ struct Input
     double steer = 0, throttle = 0, brake = 0, clutch = 0;
     bool keys[BUTTONS] = {};
     bool steerDirect = false;
-    bool stickSteer = false;
+    int steerKind = SD_STEER_TILT;
     double speedLimit = 0;
     bool pitHold = false;
 };
@@ -207,7 +208,7 @@ static void visitFields(Driver &d, Visit visit)
     visit(d.in.clutch);
     visit(d.in.keys);
     visit(d.in.steerDirect);
-    visit(d.in.stickSteer);
+    visit(d.in.steerKind);
     visit(d.in.speedLimit);
     visit(d.in.pitHold);
     visit(d.assist);
@@ -374,7 +375,9 @@ static void followAnalog(Driver &d, tCarElt *car, double dt)
     int dir = analogSteer >= 0 ? 1 : -1;
     if (d.in.steerDirect)
         d.steer = approach(d.steer, analogSteer, std::max(steerMinStep, fabs(analogSteer - d.steer)) / (directSteerTime * steerSlowdown(car)), dt);
-    else if (d.in.stickSteer)
+    else if (d.in.steerKind == SD_STEER_WHEEL)
+        d.steer += (analogSteer - d.steer) * (1.0 - exp(-dt / wheelSteerTime));
+    else if (d.in.steerKind == SD_STEER_STICK)
     {
         double target = analogSteer == 0 ? 0.0 : fabs(analogSteer) * steerLimit(car, dir);
         d.steer = approach(d.steer, target, std::max(steerMinStep, fabs(target - d.steer)) / (stickSteerTime * steerSlowdown(car)), dt);
@@ -561,12 +564,19 @@ static float axisOf(const Driver &d, const Command &cmd)
     return cmd.val >= 0 && cmd.val < 4 ? d.axes[cmd.val] : 0;
 }
 
+static bool rawWheel(const Driver &d)
+{
+    return !d.assist && d.in.analog && !d.in.steerDirect && d.in.steerKind == SD_STEER_WHEEL;
+}
+
 static tdble steerFrom(Driver &d, tCarElt *car, tSituation *s, int command, float &prev, bool left)
 {
     const Command &cmd = d.commands[command];
     tdble ax0;
     tdble steer;
     tdble sensFrac, speedFrac;
+    if (rawWheel(d))
+        return (tdble)(left ? std::max(0.0, d.in.steer) : std::min(0.0, d.in.steer));
     switch (cmd.type)
     {
     case GFCTRL_TYPE_MOUSE_AXIS:
@@ -612,6 +622,10 @@ static tdble pedalFrom(const Driver &d, tCarElt *car, int command)
 {
     const Command &cmd = d.commands[command];
     tdble ax0;
+    if (rawWheel(d) && command == CMD_THROTTLE)
+        return (tdble)d.in.throttle;
+    if (rawWheel(d) && command == CMD_BRAKE)
+        return (tdble)d.in.brake;
     switch (cmd.type)
     {
     case GFCTRL_TYPE_MOUSE_AXIS:
@@ -1195,6 +1209,13 @@ static void setAnalog(Driver &d, bool analog, double steer, double throttle, dou
     d.in.brake = nextBrake;
 }
 
+static int steerKindOf(double value)
+{
+    if (value == SD_STEER_WHEEL)
+        return SD_STEER_WHEEL;
+    return value != 0 ? SD_STEER_STICK : SD_STEER_TILT;
+}
+
 static void setButton(Driver &d, int button, bool pressed)
 {
     d.in.keys[button] = pressed;
@@ -1392,9 +1413,9 @@ EMSCRIPTEN_KEEPALIVE void sdInputSteerDirect(int on)
     viewed().in.steerDirect = on != 0;
 }
 
-EMSCRIPTEN_KEEPALIVE void sdInputStick(int on)
+EMSCRIPTEN_KEEPALIVE void sdInputStick(int kind)
 {
-    viewed().in.stickSteer = on != 0;
+    viewed().in.steerKind = steerKindOf(kind);
 }
 
 EMSCRIPTEN_KEEPALIVE void sdInputSpeedLimit(double metresPerSecond)
@@ -1418,7 +1439,7 @@ EMSCRIPTEN_KEEPALIVE int sdCarInput(int index, const double *values)
     for (int b = 0; b < BUTTONS; b++)
         setButton(d, b, values[buttons[b]] != 0);
     d.in.steerDirect = values[SD_INPUT_STEER_DIRECT] != 0;
-    d.in.stickSteer = values[SD_INPUT_STICK] != 0;
+    d.in.steerKind = steerKindOf(values[SD_INPUT_STICK]);
     d.in.speedLimit = values[SD_INPUT_SPEED_LIMIT];
     d.in.pitHold = values[SD_INPUT_PIT_HOLD] != 0;
     applyControls(index, &values[SD_INPUT_ENERGY_MODE]);

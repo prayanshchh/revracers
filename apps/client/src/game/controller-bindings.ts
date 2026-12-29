@@ -37,12 +37,26 @@ const stickInputs = [
   "RS-Down",
 ] as const;
 
+export const extraInputs = [
+  "E1",
+  "E2",
+  "E3",
+  "E4",
+  "E5",
+  "E6",
+  "E7",
+  "E8",
+] as const;
+
 export type ControllerInput =
-  (typeof buttonInputs)[number] | (typeof stickInputs)[number];
+  | (typeof buttonInputs)[number]
+  | (typeof stickInputs)[number]
+  | (typeof extraInputs)[number];
 
 export const controllerInputs: readonly ControllerInput[] = [
   ...buttonInputs,
   ...stickInputs,
+  ...extraInputs,
 ];
 
 const sticks: Readonly<
@@ -116,6 +130,14 @@ const inputNames: Readonly<Record<ControllerInput, string>> = {
   "RS-Right": "RS →",
   "RS-Up": "RS ↑",
   "RS-Down": "RS ↓",
+  E1: "Extra 1",
+  E2: "Extra 2",
+  E3: "Extra 3",
+  E4: "Extra 4",
+  E5: "Extra 5",
+  E6: "Extra 6",
+  E7: "Extra 7",
+  E8: "Extra 8",
 };
 
 export function inputLabel(input: ControllerInput): string {
@@ -148,9 +170,11 @@ export const analogActions: readonly ControllerAction[] = [
   "steerRight",
 ];
 
-const defaultInputs: Readonly<
+type DefaultInputs = Readonly<
   Partial<Record<ControllerAction, ControllerInput>>
-> = {
+>;
+
+const defaultInputs: DefaultInputs = {
   accelerate: "RT",
   brake: "LT",
   steerLeft: "LS-Left",
@@ -174,6 +198,30 @@ const defaultInputs: Readonly<
   tyreNext: "LSB",
 };
 
+const wheelInputs: DefaultInputs = {
+  accelerate: "RT",
+  brake: "LT",
+  steerLeft: "LS-Left",
+  steerRight: "LS-Right",
+  gearUp: "RB",
+  gearDown: "LB",
+  straightMode: "Y",
+  boost: "A",
+  pitStop: "RB",
+  camera: "X",
+  replay: "View",
+  mfd: "B",
+  tower: "RSB",
+  ersMode: "Up",
+  fuelMix: "Down",
+  brakeBiasDown: "Left",
+  brakeBiasUp: "Right",
+  differentialDown: "E4",
+  differentialUp: "E3",
+  wingChange: "E1",
+  tyreNext: "LSB",
+};
+
 export const pauseInput: ControllerInput = "Menu";
 
 const reserved: Readonly<Partial<Record<ControllerInput, string>>> = {
@@ -185,9 +233,11 @@ export type ControllerBindings = Record<
   ControllerInput | null
 >;
 
-export function defaultControllerBindings(): ControllerBindings {
+export function defaultControllerBindings(
+  profile: BindingProfile = padProfile,
+): ControllerBindings {
   return Object.fromEntries(
-    controllerControls.map((c) => [c.id, defaultInputs[c.id] ?? null]),
+    controllerControls.map((c) => [c.id, profile.inputs[c.id] ?? null]),
   ) as ControllerBindings;
 }
 
@@ -261,20 +311,17 @@ const directionHints: Readonly<
 export function padHint(
   bindings: ControllerBindings,
   actions: readonly ControlAction[],
+  names: (input: ControllerInput) => string = inputLabel,
 ): string {
-  const tokens: string[] = [];
-  const arrows = new Map<string, string>();
+  const tokens = new Map<string, string>();
   for (const action of actions) {
     const input = onPad(action) ? bindings[action] : null;
     if (input === null) continue;
-    const direction = directionHints[input];
-    const token = direction?.[0] ?? inputLabel(input);
-    if (!tokens.includes(token)) tokens.push(token);
-    if (!direction) continue;
-    const had = arrows.get(token) ?? "";
-    if (!had.includes(direction[1])) arrows.set(token, had + direction[1]);
+    const [token, arrow] = directionHints[input] ?? [names(input), ""];
+    const had = tokens.get(token) ?? "";
+    tokens.set(token, had.includes(arrow) ? had : had + arrow);
   }
-  return tokens.map((token) => token + (arrows.get(token) ?? "")).join(" ");
+  return [...tokens].map(([token, arrows]) => token + arrows).join(" ");
 }
 
 export function unboundActions(bindings: ControllerBindings): Control[] {
@@ -358,17 +405,137 @@ export const tuningRows = [
   },
 ] as const;
 
-export type TuningId = (typeof tuningRows)[number]["id"];
+export const wheelRows = [
+  {
+    id: "steerRotation",
+    label: "Steering Rotation",
+    info: "How far you turn the wheel from full left to full right. A Formula car uses about 360 degrees. Lower values steer more for the same movement.",
+    min: 180,
+    max: 1080,
+    step: 10,
+    base: 360,
+  },
+  {
+    id: "wheelRange",
+    label: "Wheel Range",
+    info: "The rotation your wheel is set to in its own software. Most Logitech wheels use 900 degrees and most Thrustmaster wheels 1080.",
+    min: 180,
+    max: 1080,
+    step: 10,
+    base: 900,
+  },
+  {
+    id: "steerDeadzone",
+    label: "Steering Deadzone",
+    info: "How far the wheel turns before the car steers. Raise it only if the wheel has play around the centre.",
+    min: 0,
+    max: 20,
+    step: 1,
+    base: 0,
+  },
+  {
+    id: "steerLinearity",
+    label: "Steering Linearity",
+    info: "0 steers in direct proportion to the wheel, like a real car. Higher values make the centre calmer.",
+    min: 0,
+    max: 100,
+    step: 5,
+    base: 0,
+  },
+  {
+    id: "throttleDeadzone",
+    label: "Throttle Deadzone",
+    info: "How far the pedal moves before the throttle opens.",
+    min: 0,
+    max: 50,
+    step: 1,
+    base: 3,
+  },
+  {
+    id: "throttleSaturation",
+    label: "Throttle Saturation",
+    info: "How much of the pedal's last travel already counts as full throttle.",
+    min: 0,
+    max: 50,
+    step: 1,
+    base: 3,
+  },
+  {
+    id: "brakeDeadzone",
+    label: "Brake Deadzone",
+    info: "How far the pedal moves before the brakes bite.",
+    min: 0,
+    max: 50,
+    step: 1,
+    base: 3,
+  },
+  {
+    id: "brakeSaturation",
+    label: "Brake Saturation",
+    info: "How much of the pedal's last travel already counts as full braking. Raise it if the brake pedal is too stiff to press all the way.",
+    min: 0,
+    max: 80,
+    step: 1,
+    base: 5,
+  },
+  {
+    id: "steerWeight",
+    label: "Steering Weight",
+    info: "How hard the wheel pulls back to the centre. It gets heavier with speed and goes light when the front tyres slide.",
+    min: 0,
+    max: 100,
+    step: 5,
+    base: 50,
+  },
+  {
+    id: "vibration",
+    label: "Road Feel",
+    info: "How hard the wheel shakes over kerbs, grass and in crashes. 0 turns it off.",
+    min: 0,
+    max: 100,
+    step: 5,
+    base: 50,
+  },
+] as const;
+
+export type TuningRow =
+  (typeof tuningRows)[number] | (typeof wheelRows)[number];
+export type TuningId = TuningRow["id"];
 export type Tuning = Record<TuningId, number>;
 
-export function defaultTuning(): Tuning {
+interface BindingProfile {
+  key: string;
+  inputs: DefaultInputs;
+  rows: readonly TuningRow[];
+}
+
+const padProfile: BindingProfile = {
+  key: "revracers.controller",
+  inputs: defaultInputs,
+  rows: tuningRows,
+};
+
+export const wheelProfile: BindingProfile = {
+  key: "revracers.wheel",
+  inputs: wheelInputs,
+  rows: wheelRows,
+};
+
+export function defaultTuning(profile: BindingProfile = padProfile): Tuning {
   return Object.fromEntries(
-    tuningRows.map((row) => [row.id, row.base]),
+    [...wheelRows, ...tuningRows, ...profile.rows].map((row) => [
+      row.id,
+      row.base,
+    ]),
   ) as Tuning;
 }
 
-function clampTuning(id: TuningId, value: number): number {
-  const row = tuningRows.find((r) => r.id === id);
+function clampTuning(
+  profile: BindingProfile,
+  id: TuningId,
+  value: number,
+): number {
+  const row = profile.rows.find((r) => r.id === id);
   if (!row || !Number.isFinite(value)) return row?.base ?? 0;
   const stepped = Math.round(value / row.step) * row.step;
   return Math.min(row.max, Math.max(row.min, stepped));
@@ -415,7 +582,10 @@ function storedInput(value: unknown): ControllerInput | null | undefined {
   return isControllerInput(value) && !reserved[value] ? value : undefined;
 }
 
-export function readControllerSettings(raw: string | null): ControllerSettings {
+export function readControllerSettings(
+  raw: string | null,
+  profile: BindingProfile = padProfile,
+): ControllerSettings {
   const stored = parsed(raw);
   const buttons = record(stored["buttons"]);
   const result: Partial<ControllerBindings> = {};
@@ -427,12 +597,13 @@ export function readControllerSettings(raw: string | null): ControllerSettings {
   }
   for (const c of controllerControls)
     if (!(c.id in result))
-      result[c.id] = usable(c.id, defaultInputs[c.id] ?? null);
-  const tuning = defaultTuning();
+      result[c.id] = usable(c.id, profile.inputs[c.id] ?? null);
+  const tuning = defaultTuning(profile);
   const savedTuning = record(stored["tuning"]);
-  for (const row of tuningRows) {
+  for (const row of profile.rows) {
     const value = savedTuning[row.id];
-    if (typeof value === "number") tuning[row.id] = clampTuning(row.id, value);
+    if (typeof value === "number")
+      tuning[row.id] = clampTuning(profile, row.id, value);
   }
   return { bindings: result as ControllerBindings, tuning };
 }
@@ -445,14 +616,12 @@ export function writeControllerSettings(settings: ControllerSettings): string {
   });
 }
 
-const storageKey = "revracers.controller";
-
 export class ControllerBindingStore {
   private settings: ControllerSettings;
   private readonly listeners = new Set<() => void>();
 
-  constructor() {
-    this.settings = readControllerSettings(loadText(storageKey));
+  constructor(private readonly profile: BindingProfile = padProfile) {
+    this.settings = readControllerSettings(loadText(profile.key), profile);
   }
 
   get current(): Readonly<ControllerBindings> {
@@ -469,7 +638,7 @@ export class ControllerBindingStore {
   }
 
   tune(id: TuningId, value: number): void {
-    const next = clampTuning(id, value);
+    const next = clampTuning(this.profile, id, value);
     if (next === this.settings.tuning[id]) return;
     this.settings = {
       ...this.settings,
@@ -480,8 +649,8 @@ export class ControllerBindingStore {
 
   reset(): void {
     this.settings = {
-      bindings: defaultControllerBindings(),
-      tuning: defaultTuning(),
+      bindings: defaultControllerBindings(this.profile),
+      tuning: defaultTuning(this.profile),
     };
     this.save();
   }
@@ -490,10 +659,13 @@ export class ControllerBindingStore {
     return actionsOnInput(this.settings.bindings, input);
   }
 
-  label(action: ControlAction): string {
+  label(
+    action: ControlAction,
+    names: (input: ControllerInput) => string = inputLabel,
+  ): string {
     if (!onPad(action)) return "Unassigned";
     const input = this.settings.bindings[action];
-    return input === null ? "Unassigned" : inputLabel(input);
+    return input === null ? "Unassigned" : names(input);
   }
 
   subscribe(listener: () => void): () => void {
@@ -504,9 +676,10 @@ export class ControllerBindingStore {
   }
 
   private save(): void {
-    saveText(storageKey, writeControllerSettings(this.settings));
+    saveText(this.profile.key, writeControllerSettings(this.settings));
     for (const listener of this.listeners) listener();
   }
 }
 
 export const controllerBindings = new ControllerBindingStore();
+export const wheelBindings = new ControllerBindingStore(wheelProfile);

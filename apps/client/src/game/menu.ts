@@ -126,6 +126,9 @@ const controlsIntro =
 const controllerIntro =
   "Change the controller button for every action and tune the sticks, triggers and vibration. Changes are saved straight away.";
 
+const wheelIntro =
+  "Set up a steering wheel and pedals: rotation, pedals, force feedback and the button for every action. Changes are saved straight away.";
+
 const tabIntro: Record<string, string> = {
   session:
     "Choose the circuit, the car and the type of session, and set the weather conditions.",
@@ -216,6 +219,7 @@ export class Menu {
   private guardKey: ((event: KeyboardEvent) => boolean) | null = null;
   private readonly controls = new ControlsPanel();
   private readonly pad = new ControllerPanel();
+  private readonly wheel = new ControllerPanel("wheel");
   private panel: SettingsPanel | null = null;
 
   constructor(
@@ -231,6 +235,7 @@ export class Menu {
     sessionSignal().addEventListener("abort", () => {
       this.controls.dispose();
       this.pad.dispose();
+      this.wheel.dispose();
     });
     this.find("reset").addEventListener("click", () => {
       this.resetTab();
@@ -368,6 +373,7 @@ export class Menu {
   private finish(action: MenuAction): void {
     this.controls.cancel();
     this.pad.cancel();
+    this.wheel.cancel();
     this.store(this.settings);
     this.root.classList.remove("open");
     this.root.hidden = true;
@@ -486,6 +492,18 @@ export class Menu {
         },
       },
       {
+        id: "wheel",
+        label: "Wheel",
+        title: "Wheel",
+        info: wheelIntro,
+        setup: false,
+        rows: () => [],
+        panel: this.wheel,
+        reset: () => {
+          this.wheel.reset();
+        },
+      },
+      {
         id: "rules",
         label: "Rules & Flags",
         title: "Rules & Flags",
@@ -554,6 +572,7 @@ export class Menu {
     if (leaving) {
       this.controls.cancel();
       this.pad.cancel();
+      this.wheel.cancel();
     }
     this.panel = panel;
     this.root.dataset["panel"] = panel ? "1" : "";
@@ -1183,7 +1202,7 @@ export class Menu {
       ),
       this.toggle(
         "Steering Assist",
-        "Smooths keyboard and phone steering and adds its own traction control. Turn it off to use Speed Dreams' own ABS, traction control and steering sensitivity.",
+        "Smooths keyboard and phone steering and adds its own traction control. Turn it off on a keyboard or a steering wheel to use Speed Dreams' own ABS, traction control and steering sensitivity.",
         () => s.assist,
         (v) => {
           s.assist = v;

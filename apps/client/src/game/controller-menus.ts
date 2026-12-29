@@ -10,6 +10,7 @@ import {
   type Pad,
 } from "./controller.ts";
 import { keyBindings } from "./key-bindings.ts";
+import { wheelForce } from "./wheel-force.ts";
 
 const arrows: KeyMap = {
   Up: "ArrowUp",
@@ -64,7 +65,7 @@ const replayKeys: KeyMap = {
 
 export function pausedLabel(key: string): string | null {
   const input = controllerInputs.find((i) => pausedKeys[i] === key);
-  return input ? inputLabel(input) : null;
+  return input ? controller.label(input) : null;
 }
 
 const photoKeys: KeyMap = {
@@ -186,6 +187,7 @@ function buttonFor(keys: KeyMap, key: string): ControllerInput | null {
 export function padGlyph(
   text: string,
   keys: KeyMap,
+  names: (input: ControllerInput) => string = inputLabel,
 ): { label: string; input: ControllerInput } | null {
   const parts = tokens(text);
   if (parts.length === 0) return null;
@@ -197,7 +199,7 @@ export function padGlyph(
   );
   const label = pad
     ? `D-pad ${parts.join("")}`
-    : found.map((input) => inputLabel(input)).join(" ");
+    : found.map((input) => names(input)).join(" ");
   return { label, input: found[0] as ControllerInput };
 }
 
@@ -226,7 +228,7 @@ function paint(keys: KeyMap | null): void {
       .querySelectorAll<HTMLElement>(scope.glyphs)
       .forEach((node) => {
         const text = original(node);
-        const glyph = padGlyph(text, keys);
+        const glyph = padGlyph(text, keys, controller.label);
         if (glyph) wanted.set(node, { text, ...glyph });
       });
   document.querySelectorAll<HTMLElement>("[data-pad-input]").forEach((node) => {
@@ -277,6 +279,7 @@ function gamepads(): readonly (Pad | null)[] {
 function keyboardWanted(event: KeyboardEvent): boolean {
   const target = event.target;
   return (
+    controller.setupStep !== null ||
     keyBindings.has("phone", event.code) ||
     target instanceof HTMLInputElement ||
     target instanceof HTMLTextAreaElement ||
@@ -291,12 +294,24 @@ export function startController(): void {
   if (started || typeof navigator.getGamepads !== "function") return;
   started = true;
   controller.use({ gamepads, emit, menu: menuTarget, paint });
+  void wheelForce.resume();
+  window.addEventListener("gamepadconnected", () => {
+    void wheelForce.resume();
+  });
+  const letGo = () => {
+    wheelForce.stop();
+  };
+  window.addEventListener("pagehide", letGo);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) letGo();
+  });
   window.addEventListener(
     "keydown",
     (event) => {
       if (
         event.isTrusted &&
         controller.device === "controller" &&
+        controller.wheel?.exclusive !== false &&
         !keyboardWanted(event)
       )
         event.stopImmediatePropagation();

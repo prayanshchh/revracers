@@ -9,11 +9,16 @@ import {
   inputLabel,
   inputValue,
   padHint,
+  extraInputs,
   pauseInput,
   shaped,
+  wheelBindings,
 } from "./controller-bindings.ts";
+import { steerKind } from "../../../api/src/race-inputs.ts";
 import { type InputSources, inputSources } from "./input-sources.ts";
 import { type ControlAction, keyBindings } from "./key-bindings.ts";
+import { type WheelForce, wheelForce } from "./wheel-force.ts";
+import { type WheelInfo, Wheels, WheelSetup } from "./wheel.ts";
 
 const pressAt = 0.5;
 const releaseAt = 0.35;
@@ -41,13 +46,38 @@ interface Actuator {
 
 export type Pad = GamepadLike & {
   readonly vibrationActuator?: Actuator | null;
+  readonly wheel?: WheelInfo;
 };
+
+const steeringInputs: ReadonlySet<ControllerInput> = new Set([
+  "LS-Left",
+  "LS-Right",
+]);
+const restingInputs: ReadonlySet<ControllerInput> = new Set([
+  ...steeringInputs,
+  "LT",
+  "RT",
+]);
+const padIgnored: ReadonlySet<ControllerInput> = new Set(extraInputs);
+const wheelMenus = new WeakMap<KeyMap, KeyMap>();
+
+function wheelMenu(keys: KeyMap): KeyMap {
+  const known = wheelMenus.get(keys);
+  if (known) return known;
+  const made = Object.fromEntries(
+    Object.entries(keys).filter(
+      ([input]) => !steeringInputs.has(input as ControllerInput),
+    ),
+  ) as KeyMap;
+  wheelMenus.set(keys, made);
+  return made;
+}
 
 export interface StickDrive {
   steer: number;
   throttle: number;
   brake: number;
-  stick: true;
+  stick: number;
 }
 
 export interface PadPress {
@@ -92,7 +122,7 @@ export class PressWatch {
 }
 
 function stickDrive(
-  pad: GamepadLike,
+  pad: Pad,
   store: Pick<ControllerBindingStore, "current" | "tuning">,
 ): StickDrive {
   const bindings = store.current;
@@ -102,19 +132,27 @@ function stickDrive(
     return input === null ? 0 : inputValue(pad, input);
   };
   return {
-    steer: shaped(
-      value("steerLeft") - value("steerRight"),
-      t.steerDeadzone,
-      t.steerSaturation,
-      t.steerLinearity,
-    ),
+    steer: pad.wheel
+      ? shaped(
+          (-(pad.axes[0] ?? 0) * (pad.wheel.range ?? t.wheelRange)) /
+            t.steerRotation,
+          t.steerDeadzone,
+          0,
+          t.steerLinearity,
+        )
+      : shaped(
+          value("steerLeft") - value("steerRight"),
+          t.steerDeadzone,
+          t.steerSaturation,
+          t.steerLinearity,
+        ),
     throttle: shaped(
       value("accelerate"),
       t.throttleDeadzone,
       t.throttleSaturation,
     ),
     brake: shaped(value("brake"), t.brakeDeadzone, t.brakeSaturation),
-    stick: true,
+    stick: pad.wheel ? steerKind.wheel : steerKind.stick,
   };
 }
 
@@ -189,8 +227,12 @@ const quietHooks: ControllerHooks = {
   paint: () => undefined,
 };
 
-function anyDown(pad: GamepadLike): boolean {
-  return controllerInputs.some((input) => inputValue(pad, input) >= pressAt);
+function anyDown(pad: Pad): boolean {
+  return controllerInputs.some(
+    (input) =>
+      !(pad.wheel ? restingInputs : padIgnored).has(input) &&
+      inputValue(pad, input) >= pressAt,
+  );
 }
 
 export class Controller {
@@ -208,6 +250,8 @@ export class Controller {
     watch: PressWatch;
     done: (input: ControllerInput | null) => void;
   } | null = null;
+  private setup: { steps: WheelSetup; done: () => void } | null = null;
+  private raw: Pad | null = null;
   private rumbleAt = -Infinity;
   private rumbling = false;
   private readonly listeners = new Set<() => void>();
@@ -215,6 +259,9 @@ export class Controller {
   constructor(
     private readonly store: ControllerBindingStore = controllerBindings,
     private readonly sources: InputSources = inputSources,
+    private readonly wheelStore: ControllerBindingStore = wheelBindings,
+    private readonly wheels = new Wheels(),
+    private readonly force: Pick<WheelForce, "drive" | "rest"> = wheelForce,
   ) {}
 
   use(hooks: ControllerHooks): void {
@@ -228,6 +275,36 @@ export class Controller {
 
   get connected(): boolean {
     return this.pad !== null;
+  }
+
+  get wheel(): WheelInfo | null {
+    return this.pad?.wheel ?? null;
+  }
+
+  get bindings(): ControllerBindingStore {
+    return this.pad?.wheel ? this.wheelStore : this.store;
+  }
+
+  readonly label = (input: ControllerInput): string =>
+    this.pad?.wheel?.labels[input] ?? inputLabel(input);
+
+  get setupStep(): WheelSetup | null {
+    return this.setup?.steps ?? null;
+  }
+
+  startSetup(done: () => void): boolean {
+    if (!this.raw || (!this.wheel && this.raw.mapping === "standard"))
+      return false;
+    this.capture = null;
+    this.setup = {
+      steps: new WheelSetup(this.wheels.baseButtons(this.raw)),
+      done,
+    };
+    return true;
+  }
+
+  stopSetup(): void {
+    this.setup = null;
   }
 
   get slot(): number | null {
@@ -256,6 +333,7 @@ export class Controller {
   listen(done: (input: ControllerInput | null) => void): void {
     const watch = new PressWatch();
     watch.update(this.pad);
+    this.setup = null;
     this.capture = { watch, done };
   }
 
@@ -272,33 +350,61 @@ export class Controller {
     const pad = this.poll();
     const live = this.sources.active === "controller";
     this.setDevice(live ? "controller" : "keyboard");
-    const menu = this.hooks.menu();
-    const driving = wantDrive && !menu.overlay && this.capture === null;
+    const { keys, overlay } = this.menu(pad);
+    const driving = wantDrive && !overlay && !this.busy;
     if (driving !== this.driving) this.switchMode(driving);
-    if (this.capture) {
+    if (!driving || !live) this.letGo(pad, now);
+    if (this.busy) {
       this.captured(pad);
-      this.menuKeys.update(pad, now, {}, false);
+      this.advanceSetup();
+      this.menuKeys.update(this.pad, now, {}, false);
       return null;
     }
     if (!driving) {
-      this.menuKeys.update(pad, now, menu.keys, live);
-      this.paintGlyphs(now, menu.keys);
+      this.menuKeys.update(pad, now, keys, live);
+      this.paintGlyphs(now, keys);
       return null;
     }
     const frame = this.frame(pad);
     return live ? frame : null;
   }
 
+  private get busy(): boolean {
+    return this.capture !== null || this.setup !== null;
+  }
+
+  private menu(pad: Pad | null): MenuTarget {
+    const menu = this.hooks.menu();
+    return pad?.wheel ? { ...menu, keys: wheelMenu(menu.keys) } : menu;
+  }
+
+  private letGo(pad: Pad | null, now: number): void {
+    if (pad?.wheel)
+      this.force.rest(this.wheelStore.tuning.steerWeight / 100, now);
+  }
+
   analog(): StickDrive | null {
     if (this.current !== "controller" || !this.pad || !this.driving)
       return null;
-    return stickDrive(this.pad, this.store);
+    if (this.pad.wheel?.drives === false) return null;
+    return stickDrive(this.pad, this.bindings);
   }
 
   preview(): StickDrive {
     return this.pad
-      ? stickDrive(this.pad, this.store)
-      : { steer: 0, throttle: 0, brake: 0, stick: true };
+      ? stickDrive(this.pad, this.bindings)
+      : { steer: 0, throttle: 0, brake: 0, stick: steerKind.stick };
+  }
+
+  feel(weight: number, shake: number, now: number): void {
+    if (!this.pad?.wheel || this.current !== "controller" || !this.driving)
+      return;
+    const t = this.wheelStore.tuning;
+    this.force.drive(
+      (weight * t.steerWeight) / 100,
+      (shake * t.vibration) / 100,
+      now,
+    );
   }
 
   rumble(weak: number, strong: number, now: number): void {
@@ -338,16 +444,20 @@ export class Controller {
   private poll(): Pad | null {
     const pads = this.hooks
       .gamepads()
-      .filter((pad): pad is Pad => pad?.connected === true);
+      .filter((pad): pad is Pad => pad?.connected === true)
+      .map((pad): Pad => this.wheels.adapt(pad));
     const active = pads.find((pad) => pad.index === this.padIndex);
     const woken = pads.find((pad) => pad !== active && anyDown(pad));
     const next = woken ?? active ?? pads[0] ?? null;
     if (next?.index !== this.padIndex) {
       this.quiet();
+      if (this.padIndex !== null) this.wheels.forget(this.padIndex);
       this.padIndex = next?.index ?? null;
       this.pad = next;
       this.notify();
     } else this.pad = next;
+    this.raw =
+      this.hooks.gamepads().find((pad) => pad?.index === next?.index) ?? null;
     this.sources.set("controller", next !== null);
     return next;
   }
@@ -365,7 +475,7 @@ export class Controller {
     return {
       pressed: pressed.map((input) => ({
         input,
-        actions: this.store
+        actions: this.bindings
           .actions(input)
           .filter((action) => !analogActions.includes(action)),
       })),
@@ -377,10 +487,26 @@ export class Controller {
   private captured(pad: Pad | null): void {
     const capture = this.capture;
     if (!capture) return;
-    const input = capture.watch.update(pad).pressed[0];
+    const input = capture.watch
+      .update(pad)
+      .pressed.find((i) => !(pad?.wheel ? steeringInputs : padIgnored).has(i));
     if (input === undefined) return;
     this.capture = null;
     capture.done(input === pauseInput ? null : input);
+  }
+
+  private advanceSetup(): void {
+    const { setup, raw } = this;
+    if (!setup || !raw) return;
+    const before = setup.steps.at;
+    const layout = setup.steps.update(raw);
+    if (layout) {
+      this.setup = null;
+      this.wheels.save(raw, layout);
+      this.poll();
+      this.notify();
+      setup.done();
+    } else if (setup.steps.at !== before) this.notify();
   }
 
   private paintGlyphs(now: number, keys: KeyMap): void {
@@ -411,19 +537,37 @@ export const controller = new Controller();
 export function actionLabel(action: ControlAction): string {
   const pad =
     controller.device === "controller"
-      ? controllerBindings.label(action)
+      ? controller.bindings.label(action, controller.label)
       : "Unassigned";
   return pad === "Unassigned" ? keyBindings.label(action) : pad;
 }
 
+const wheelHints: Readonly<Partial<Record<ControllerInput, string>>> = {
+  LT: "Brake",
+  RT: "Gas",
+  LB: "L Paddle",
+  RB: "R Paddle",
+};
+
+function wheelHint(input: ControllerInput): string {
+  return wheelHints[input] ?? controller.label(input);
+}
+
 export function hintLabel(actions: readonly ControlAction[]): string {
   if (controller.device === "controller")
-    return padHint(controllerBindings.current, actions);
+    return controller.wheel
+      ? padHint(controller.bindings.current, actions, wheelHint).replace(
+          /LS[←→]+/,
+          "Wheel",
+        )
+      : padHint(controllerBindings.current, actions);
   return actions
     .flatMap((action) => keyBindings.labels(action)[0] ?? [])
     .join(" ");
 }
 
 export function pauseLabel(): string {
-  return controller.device === "controller" ? inputLabel(pauseInput) : "Esc";
+  return controller.device === "controller"
+    ? controller.label(pauseInput)
+    : "Esc";
 }

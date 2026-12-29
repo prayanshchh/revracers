@@ -73,6 +73,8 @@ import {
 import { watchKeyHints } from "./game/controls-panel.ts";
 import { controller, type PadPress } from "./game/controller.ts";
 import { startController } from "./game/controller-menus.ts";
+import { steeringWeight } from "./game/wheel-force.ts";
+import { wheelSetupNotice } from "./game/wheel.ts";
 import {
   retirementLabel,
   tyreRoughness,
@@ -2525,7 +2527,13 @@ async function runSession(visit: Visit, kept: Kept | null): Promise<void> {
       now,
       tyreRoughness(tyres),
     );
-    controller.rumble(rumble, Math.min(1, scene.shock), now);
+    const shock = Math.min(1, scene.shock);
+    controller.rumble(rumble, shock, now);
+    controller.feel(
+      steeringWeight(audio.speed, audio.wheels),
+      Math.max(rumble, shock),
+      now,
+    );
     pad.feedback(now, speedKph, frame[frameIndex.gear] ?? 0, rumble, energy);
     scene.setWeather(weather);
     if (now - damageClock > damagePeriod) {
@@ -2665,9 +2673,16 @@ async function runSession(visit: Visit, kept: Kept | null): Promise<void> {
       perform(actions, `pad:${input}`, false);
     }
   };
+  let wheelTold = false;
+  const askForWheelSetup = () => {
+    if (wheelTold || controller.wheel?.drives !== false) return;
+    wheelTold = true;
+    hud.announce(wheelSetupNotice);
+  };
   const padTick = () => {
     const frame = controller.tick(performance.now() / 1000, padDriving());
     if (!frame) return;
+    askForWheelSetup();
     for (const input of frame.released) lift(`pad:${input}`);
     if (frame.pause) pause();
     else for (const press of frame.pressed) padPress(press);
