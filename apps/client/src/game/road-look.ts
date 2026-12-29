@@ -29,10 +29,10 @@ const roadTile = 2;
 const stoneScale = 0.32;
 const dragAcross = 0.83;
 const dragAlong = 0.021;
-const streakTone = 0.22;
-const streakRubber = 0.9;
-const streakDust = 0.22;
-const streakSheen = 0.07;
+const streakTone = 0.11;
+const streakRubber = 0.45;
+const streakDust = 0.11;
+const streakSheen = 0.035;
 const tarTone = vec3(0.024, 0.024, 0.025);
 
 export function grazing(): Value {

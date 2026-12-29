@@ -140,6 +140,7 @@ import {
   type SessionLight,
 } from "./daylight.ts";
 import {
+  clearLampPath,
   darkMap,
   floodMap,
   Floodlights,
@@ -1332,6 +1333,7 @@ export class Scene {
     fitStartGrid(road);
     const placed = placeOnTrack(road, frame, start);
     placed.updateMatrixWorld(true);
+    clearLampPath(road, light.night >= 1);
     const culler = new WorldCuller(road, cascadeLayers, casterCascades);
     cullScatter(culler, people, parked, skyline);
     cityGlow.value = light.lamps;
