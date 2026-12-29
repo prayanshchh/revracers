@@ -185,7 +185,7 @@ import type { TyreInfo } from "./tyres.ts";
 
 const gateLead = 30;
 const onboardReach = 3;
-const chaseFollow = 0.5;
+const onboardFollow = 0.35;
 const shadowLensStep = 1;
 const crewReach = 12;
 const playerBayClear = 7;
@@ -1883,7 +1883,10 @@ export class Scene {
       tyreRough,
     );
     this.lastFeel = now;
-    this.car.setRumble(this.shake.heave, this.shake.pitch, this.shake.roll);
+    this.car.setRumble(
+      this.shake,
+      wheels.map((_, i) => this.rumble.hop(i)),
+    );
     return this.shake.amount;
   }
 
@@ -1901,6 +1904,7 @@ export class Scene {
     return wheels.map((wheel, i) => ({
       surface: wheel.surface,
       ribbed: ride.onKerb(0, i) ? ride.ribbed(0, i) : undefined,
+      lift: ride.lifted(0, i),
     }));
   }
 
@@ -2194,11 +2198,11 @@ export class Scene {
       ) <
       onboardReach * onboardReach;
     if (!onboard && !onCarCamera(frame)) return;
-    this.car.bodyBounce(onboard ? 1 : chaseFollow, this.shakeMatrix).invert();
-    this.view
-      .multiply(this.carPose)
-      .multiply(this.shakeMatrix)
-      .multiply(this.carPose.invert());
+    if (onboard)
+      this.view
+        .multiply(this.carPose)
+        .multiply(this.car.bodyBounce(onboardFollow, this.shakeMatrix).invert())
+        .multiply(this.carPose.invert());
     this.view.premultiply(
       this.shakeMatrix
         .makeRotationX(this.shake.buzzPitch)

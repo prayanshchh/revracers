@@ -10,6 +10,7 @@ const frame = 1 / 60;
 const cockpitPixelsPerRadian = 1080 / ((50 * Math.PI) / 180);
 const wheelbase = 3.6;
 const left = [1, 3];
+const drawnAbovePhysics = 0.008;
 
 function drive(
   kmh: number,
@@ -18,6 +19,7 @@ function drive(
   start: number,
   seconds = 2,
   ribbed?: boolean,
+  lift = 0,
 ): Shake[] {
   const rumble = new Rumble();
   const speed = kmh / 3.6;
@@ -27,7 +29,7 @@ function drive(
     const wheels = [0, 1, 2, 3].map((i) => {
       const delay = i >= 2 ? lag : 0;
       const on = left.includes(i) && t >= from + delay && t < until + delay;
-      return { surface: on ? 1 : 0, ribbed };
+      return { surface: on ? 1 : 0, ribbed, lift: on ? lift : 0 };
     });
     shakes.push(rumble.update(wheels, speed, frame, start + t));
   }
@@ -68,7 +70,10 @@ describe("kerb bounce", () => {
 
   test("bounces the cockpit view about as hard as the reference footage on a kerb strike", () => {
     const strikes = [17, 40, 93, 211, 377].map((start) =>
-      bouncePixels(drive(200, 0.4, 1, start), 0.4),
+      bouncePixels(
+        drive(200, 0.4, 1, start, 2, undefined, drawnAbovePhysics),
+        0.4,
+      ),
     );
     expect(median(strikes)).toBeGreaterThan(6);
     expect(median(strikes)).toBeLessThan(11);
@@ -91,7 +96,7 @@ describe("kerb bounce", () => {
       );
     expect(ride(false)).toBeLessThan(ride(true) * 0.6);
     const strikes = starts.map((start) =>
-      bouncePixels(drive(200, 0.4, 1, start, 2, false), 0.4),
+      bouncePixels(drive(200, 0.4, 1, start, 2, false, drawnAbovePhysics), 0.4),
     );
     expect(median(strikes)).toBeGreaterThan(6);
     expect(median(strikes)).toBeLessThan(11);
@@ -134,5 +139,69 @@ describe("kerb bounce", () => {
       new THREE.Vector3(x, y, 0).applyMatrix4(body).z;
     expect(height(2, 0)).toBeGreaterThan(height(-2, 0));
     expect(height(0, 0.8)).toBeGreaterThan(height(0, -0.8));
+  });
+
+  test("a side held up on a kerb carries its side of the body up with it, and the other side stays down", () => {
+    const rumble = new Rumble();
+    const wheels = [0, 1, 2, 3].map((i) => ({
+      surface: 0,
+      lift: left.includes(i) ? 0.015 : 0,
+    }));
+    let shake = rumble.update(wheels, 50, frame, 1);
+    for (let t = 0; t < 3; t += frame)
+      shake = rumble.update(wheels, 50, frame, 1 + t);
+    expect(shake.heave + 0.8 * shake.roll).toBeCloseTo(0.015, 4);
+    expect(shake.heave - 0.8 * shake.roll).toBeCloseTo(0, 4);
+    expect(shake.pitch).toBeCloseTo(0, 4);
+  });
+
+  test("keeps moving with the wheels all the way along a ribbed kerb", () => {
+    const rumble = new Rumble();
+    const speed = 50;
+    const corner: number[] = [];
+    const hub: number[] = [];
+    const kerb = [0, 1, 2, 3].map((i) => ({
+      surface: left.includes(i) ? 1 : 0,
+      ribbed: true,
+    }));
+    for (let t = 0; t < 12; t += frame) {
+      const shake = rumble.update(kerb, speed, frame, t);
+      if (t < 1) continue;
+      corner.push(shake.heave + 1.49 * shake.pitch + 0.8 * shake.roll);
+      hub.push(rumble.hop(1));
+    }
+    const mean = (values: number[]) =>
+      values.reduce((a, b) => a + b, 0) / values.length;
+    const swing = (values: number[]) => {
+      const middle = mean(values);
+      return values.map((v) => v - middle);
+    };
+    const [body, wheel] = [swing(corner), swing(hub)];
+    const size = (values: number[]) =>
+      Math.sqrt(mean(values.map((v) => v * v)));
+    const together = mean(body.map((v, i) => v * (wheel[i] ?? 0)));
+    expect(size(body)).toBeGreaterThan(0.003);
+    expect(size(body)).toBeLessThan(0.012);
+    expect(together / (size(body) * size(wheel))).toBeGreaterThan(0.5);
+  });
+
+  test("the rear wheels meet the same bump where the front wheels met it", () => {
+    const rumble = new Rumble();
+    const speed = 35;
+    const step = 1 / 240;
+    const kerb = [0, 1, 2, 3].map(() => ({ surface: 1, ribbed: true }));
+    const fronts: number[] = [];
+    const rears: number[] = [];
+    for (let t = 0; t < 3; t += step) {
+      rumble.update(kerb, speed, step, t);
+      fronts.push(rumble.hop(1));
+      rears.push(rumble.hop(3));
+    }
+    const lag = Math.round(3.501 / speed / step);
+    const from = 240;
+    for (let i = from; i + lag < fronts.length; i++)
+      expect(Math.abs((rears[i + lag] ?? 0) - (fronts[i] ?? 0))).toBeLessThan(
+        5e-4,
+      );
   });
 });
