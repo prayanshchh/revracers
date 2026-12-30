@@ -99,7 +99,6 @@ import {
   type SkyRadiance,
   Sunlight,
 } from "./road.ts";
-import { CameraFeel, onCarCamera } from "./camera-feel.ts";
 import { Rumble, type RumbleWheel, type Shake } from "./rumble.ts";
 import type { EntryTrack } from "./entry-road-site.ts";
 import type { BankedTrack } from "./kerb-relief.ts";
@@ -186,6 +185,8 @@ import type { TyreInfo } from "./tyres.ts";
 const gateLead = 30;
 const onboardReach = 3;
 const onboardFollow = 0.35;
+const cameraListSlot = frameIndex.camera + 21;
+const carCameraList = -1;
 const crewReach = 12;
 const playerBayClear = 7;
 const idleWheels = [false, false, false, false];
@@ -980,6 +981,10 @@ function offTrack(gravel: Float64Array, car: number): boolean {
 
 const openingLens = { fov: 67.5, near: 1, far: 41000 };
 
+function onCarCamera(frame: Float64Array): boolean {
+  return frame[cameraListSlot] === carCameraList;
+}
+
 export class Scene {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(
@@ -990,7 +995,6 @@ export class Scene {
   );
   private readonly view = new THREE.Matrix4();
   private readonly rumble = new Rumble();
-  private readonly cameraFeel = new CameraFeel();
   private readonly shakeMatrix = new THREE.Matrix4();
   private readonly carPose = new THREE.Matrix4();
   private readonly shakeTurn = new THREE.Matrix4();
@@ -2131,10 +2135,6 @@ export class Scene {
     this.setLens(pose.fov, cinematicNear, cinematicFar);
   }
 
-  set cameraMovement(strength: number) {
-    this.cameraFeel.strength = strength;
-  }
-
   private setLens(fov: number, near: number, far: number): void {
     if (
       this.camera.fov === fov &&
@@ -2154,7 +2154,6 @@ export class Scene {
     const at = (k: number) => frame[c + k] ?? 0;
     this.view.fromArray(frame, c);
     this.applyShake(frame);
-    this.cameraFeel.move(frame, this.view);
     const det = this.view.determinant();
     if (Math.abs(det) > 1e-6) {
       this.viewMirrored = det < 0;
@@ -2418,7 +2417,6 @@ export class Scene {
   private rememberParts(): Restore {
     const { car, crew, field, fieldCrews, sky, skyBox, people, trees } = this;
     const { racingLine, ride, parked, gate, safetyCar, gravel, spray } = this;
-    const { cameraFeel } = this;
     const { smoke, rain, farRain, debris, damageLog, rumble, pitFeed } = this;
     const { marks, marbles, kerbDust, tyreStones, sunlight, culler } = this;
     const cars = { car, field, ride, smoke, debris, damageLog, rumble };
@@ -2435,7 +2433,7 @@ export class Scene {
       sunlight,
       culler,
     };
-    const parts = { ...cars, ...crews, ...ground, ...air, cameraFeel };
+    const parts = { ...cars, ...crews, ...ground, ...air };
     return rememberFields(this, parts);
   }
 
