@@ -528,7 +528,6 @@ export class Menu {
         rows: () => this.osdRows(),
         reset: () => {
           this.settings.hud = { ...defaults.hud };
-          this.settings.cameraMovement = defaults.cameraMovement;
           this.settings.nearbyBlur = defaults.nearbyBlur;
         },
       },
@@ -1387,21 +1386,6 @@ export class Menu {
     );
     return [
       ...parts,
-      {
-        kind: "number",
-        label: "Camera Movement",
-        info: "How much the driving cameras lean and shift in corners. Off keeps the camera fixed to the car.",
-        min: 0,
-        max: 100,
-        step: 5,
-        base: defaults.cameraMovement,
-        get: () => s.cameraMovement,
-        set: (v) => {
-          s.cameraMovement = v;
-        },
-        format: (v) => (v === 0 ? "Off" : `${String(v)}%`),
-        range: "Off - 100%",
-      },
       this.toggle(
         "Nearby Motion Blur",
         "Streaks the road, kerbs, walls and fences right beside your car at speed. Everything further away, every car and the display stay sharp.",

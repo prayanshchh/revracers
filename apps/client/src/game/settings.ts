@@ -231,7 +231,6 @@ export interface Settings {
   engineer: ChoiceId<"engineer">;
   engineerVoice: boolean;
   engineerVolume: number;
-  cameraMovement: number;
   laps: number;
   difficulty: number;
   startSlot: number;
@@ -305,7 +304,6 @@ export const defaults: Settings = {
   engineer: "full",
   engineerVoice: true,
   engineerVolume: 80,
-  cameraMovement: 100,
   laps: 10,
   difficulty: 40,
   startSlot: 10,
